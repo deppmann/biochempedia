@@ -370,73 +370,87 @@ def make_wavy_heat(start, end, color=AMBER, amp=0.09, waves=3, width=3.2):
 # ------------------------------------------------------------------ S00 Hook
 class S00G7Hook(SpokenScene):
     def construct(self):
-        valley = make_valley(center=(0.0, -0.55), scale=1.18, with_boundary=False, with_sun=True, with_cloud=True)
+        badge = level_badge(0)
+        valley = make_valley(center=(0.0, -0.68), scale=1.12, with_boundary=False, with_sun=False, with_cloud=True)
         add_stream_drift(valley, speed=0.55)
-        self.add(valley)
-        self.add(scope_tag("schematic"))
 
-        # AMBER sunlight pulses descending to canopy
-        sun_p = valley.anchors[5].get_center()
-        can_pts = [t.get_top() + DOWN * 0.12 for t in valley.trees[:4]]
-        sun_pulses = VGroup()
-        for cp in can_pts:
-            ln = Arrow(sun_p, cp, color=AMBER, buff=0.12, stroke_width=4, max_tip_length_to_length_ratio=0.12)
-            ln.layout_ok = True
-            sun_pulses.add(ln)
+        # Method name visible from the very first frame (0:00)
+        title_top = T("Ecosystem budgets", size=44, color=TEXT, weight=BOLD).move_to([0.35, 2.95, 0])
+        self.add(badge, valley, title_top, scope_tag("schematic"))
 
-        # TEAL nitrogen rain dots falling into soil
+        # Small steady rain dots under cloud right away
         rng = np.random.default_rng(7)
-        rain_dots = VGroup()
-        cloud_c = valley.cloud.get_bottom()
-        for _ in range(10):
-            dx = rng.uniform(-0.75, 0.75)
-            d = Dot(cloud_c + np.array([dx, rng.uniform(-0.05, 0.1), 0]), radius=0.075, color=TEAL)
+        cloud_b = valley.cloud.get_bottom()
+        rain_arrow = Arrow(
+            cloud_b + DOWN * 0.06,
+            valley.anchors[1].get_center() + UP * 0.25,
+            color=BLUE_IN, stroke_width=6.0, buff=0.04,
+        )
+        rain_arrow.layout_ok = True
+
+        stream_arrow = Arrow(
+            valley.anchors[2].get_center() + LEFT * 0.65,
+            valley.anchors[3].get_center() + RIGHT * 0.25,
+            color=RED_OUT, stroke_width=6.0, buff=0.04,
+        )
+        stream_arrow.layout_ok = True
+
+        rain_dots = VGroup(*[
+            Dot(cloud_b + np.array([rng.uniform(-0.55, 0.55), rng.uniform(-0.18, 0.0), 0]),
+                radius=0.085, color=TEAL)
+            for _ in range(6)
+        ])
+        for d in rain_dots:
             d.layout_ok = True
-            rain_dots.add(d)
+        self.add(rain_dots)
 
-        # Short legend tags (distinct concept colours)
-        sun_tag = T("energy", size=28, color=AMBER, weight=BOLD).next_to(valley.sun, RIGHT, buff=0.22)
-        n_tag = T("nitrogen", size=28, color=TEAL, weight=BOLD).next_to(valley.cloud, RIGHT, buff=0.25)
-
+        # Soft entrance drift before the question cue
         self.play(
-            LaggedStart(*[Create(a) for a in sun_pulses], lag_ratio=0.15),
-            FadeIn(sun_tag),
-            run_time=1.3,
-        )
-        self.play(
-            FadeIn(n_tag),
-            LaggedStart(*[
-                d.animate.shift(DOWN * 1.9 + LEFT * 0.1) for d in rain_dots
-            ], lag_ratio=0.10),
-            run_time=1.6,
+            LaggedStart(*[d.animate.shift(DOWN * 0.95) for d in rain_dots], lag_ratio=0.12),
+            run_time=1.8,
         )
 
-        # On 'where they go', follow moving rainwater downslope toward stream and hold '?'
-        self.at("where they go")
-        soil_start = valley.anchors[8].get_center()
-        stream_end = valley.anchors[3].get_center()
-        path_pts = [soil_start, valley.anchors[1].get_center(), valley.anchors[2].get_center(), stream_end]
-        flow_path = VMobject().set_points_smoothly(path_pts)
-        flow_dots = VGroup(*[Dot(soil_start, radius=0.09, color=TEAL) for _ in range(4)])
-        q_mark = T("?", size=72, color=GOLD, weight=BOLD).move_to([0.2, 0.75, 0])
-        q_bg = Circle(radius=0.55, fill_color=BG, fill_opacity=0.82, stroke_color=GOLD, stroke_width=3.5).move_to(q_mark)
-        q_grp = VGroup(q_bg, q_mark)
-
+        # On 'gaining or losing nitrogen', animate TEAL dots in rain (BLUE) and out stream (RED)
+        self.at("gaining or losing")
+        n_in_dots = VGroup(*[Dot(rain_arrow.get_start(), radius=0.095, color=TEAL) for _ in range(3)])
+        n_out_dots = VGroup(*[Dot(stream_arrow.get_start(), radius=0.095, color=TEAL) for _ in range(3)])
+        for d in (*n_in_dots, *n_out_dots):
+            d.layout_ok = True
         self.play(
-            FadeOut(sun_pulses),
-            LaggedStart(*[MoveAlongPath(d, flow_path) for d in flow_dots], lag_ratio=0.22),
-            FadeIn(q_grp, scale=0.8),
-            run_time=1.5,
+            FadeOut(rain_dots),
+            Create(rain_arrow),
+            Create(stream_arrow),
+            run_time=0.5,
         )
-
-        # On 'gains or loses', pulse the whole valley once
-        self.at("gains or loses")
         self.play(
-            valley.trees.animate.scale(1.04),
-            valley.soil.animate.set_stroke(color=GOLD, width=4.0),
-            q_grp.animate.scale(1.12),
-            rate_func=there_and_back,
-            run_time=0.9,
+            LaggedStart(*[MoveAlongPath(d, rain_arrow) for d in n_in_dots], lag_ratio=0.22),
+            LaggedStart(*[MoveAlongPath(d, stream_arrow) for d in n_out_dots], lag_ratio=0.22),
+            run_time=1.35,
+        )
+        self.remove(*n_in_dots, *n_out_dots)
+
+        # Keep continuous dot motion along both arrows while the question lands
+        in_runner = make_loop_dot(rain_arrow, color=TEAL, radius=0.09, period=1.5, phase=0.0)
+        out_runner = make_loop_dot(stream_arrow, color=TEAL, radius=0.09, period=1.5, phase=0.5)
+        self.add(in_runner, out_runner)
+
+        # On 'and how much?', pulse valley outline softly (no dashed violet border) and hold '+ / - ?' tag
+        self.at("and how much")
+        q_pill = RoundedRectangle(width=2.75, height=0.95, corner_radius=0.22,
+                                  fill_color=BG, fill_opacity=0.92,
+                                  stroke_color=GOLD, stroke_width=3.5).move_to([0.0, 0.35, 0])
+        q_txt = T("+ / − ?", size=42, color=GOLD, weight=BOLD).move_to(q_pill.get_center())
+        q_grp = VGroup(q_pill, q_txt)
+        self.play(
+            FadeIn(q_grp, scale=0.85),
+            valley.soil.animate.set_stroke(color=GOLD, width=4.2),
+            valley.bedrock.animate.set_stroke(color=GOLD, width=3.2),
+            run_time=0.45,
+        )
+        self.play(
+            valley.soil.animate.set_stroke(color=SOIL_STROKE, width=2.2),
+            valley.bedrock.animate.set_stroke(color=BEDROCK_STROKE, width=2.2),
+            run_time=0.5,
         )
         self.finish()
 
@@ -448,111 +462,119 @@ class S01Title(TitleCard):
 
 
 # ------------------------------------------------------------------ S02 Grade 7 Accounts
+# ------------------------------------------------------------------ S02 Grade 7 Accounts
 class S02G7Accounts(SpokenScene):
     def construct(self):
         badge = level_badge(0)
-        valley = make_valley(center=(-2.15, -0.45), scale=0.82, with_boundary=False, with_sun=True, with_cloud=True)
+        valley = make_valley(center=(-2.15, -0.50), scale=0.80, with_boundary=False, with_sun=False, with_cloud=True)
         add_stream_drift(valley, speed=0.4)
         self.add(badge, valley, scope_tag("schematic"))
 
-        # Bank-account ledger on the right third (widened Stored column so labels never touch dividers)
+        # Large phone-readable bank-account ledger over right third
         def make_ledger_box(title_text, title_color):
-            frame = RoundedRectangle(width=4.75, height=3.85, corner_radius=0.16,
+            frame = RoundedRectangle(width=4.75, height=4.05, corner_radius=0.16,
                                      stroke_color=title_color, stroke_width=3.0,
-                                     fill_color=BG, fill_opacity=0.92).move_to([4.15, -0.25, 0])
-            head = T(title_text, size=30, color=title_color, weight=BOLD).move_to([4.15, 1.28, 0])
-            rule = Line([1.98, 0.96, 0], [6.32, 0.96, 0], color=GRAY, stroke_width=2.0)
-            c_in = T("In", size=28, color=BLUE_IN, weight=BOLD).move_to([2.58, 0.55, 0])
-            c_out = T("Out", size=28, color=RED_OUT, weight=BOLD).move_to([3.88, 0.55, 0])
-            c_st = T("Stored", size=28, color=TEXT, weight=BOLD).move_to([5.46, 0.55, 0])
-            div1 = Line([3.20, 0.85, 0], [3.20, -1.90, 0], color=GRAY, stroke_width=1.5)
-            div2 = Line([4.56, 0.85, 0], [4.56, -1.90, 0], color=GRAY, stroke_width=1.5)
+                                     fill_color=BG, fill_opacity=0.94).move_to([4.05, -0.15, 0])
+            head = T(title_text, size=32, color=title_color, weight=BOLD).move_to([4.05, 1.42, 0])
+            rule = Line([1.88, 1.05, 0], [6.22, 1.05, 0], color=GRAY, stroke_width=2.0)
+            c_in = T("In", size=28, color=BLUE_IN, weight=BOLD).move_to([2.48, 0.62, 0])
+            c_out = T("Out", size=28, color=RED_OUT, weight=BOLD).move_to([3.78, 0.62, 0])
+            c_st = T("Stored", size=28, color=TEXT, weight=BOLD).move_to([5.36, 0.62, 0])
+            div1 = Line([3.10, 0.92, 0], [3.10, -1.95, 0], color=GRAY, stroke_width=1.6)
+            div2 = Line([4.46, 0.92, 0], [4.46, -1.95, 0], color=GRAY, stroke_width=1.6)
             g = VGroup(frame, head, rule, c_in, c_out, c_st, div1, div2)
             g.head = head
             g.frame = frame
             return g
 
-        bank = make_ledger_box("Bank account", GOLD)
-        self.play(FadeIn(bank, shift=LEFT * 0.2), run_time=0.8)
+        ledger = make_ledger_box("Bank account", GOLD)
+        self.play(FadeIn(ledger, shift=LEFT * 0.2), run_time=0.75)
 
-        # Generic credit / debit / stored marks
-        self.at("what comes in")
-        credit = M("+", size=44, color=BLUE_IN).move_to([2.58, 1.85, 0])
-        self.play(credit.animate.move_to([2.58, -0.35, 0]), run_time=0.7)
+        # Generic credit / debit / stored marks (drop from just under header line inside columns)
+        self.at("comes in")
+        credit = M("+", size=48, color=BLUE_IN).move_to([2.48, 0.22, 0])
+        self.play(credit.animate.move_to([2.48, -0.45, 0]), run_time=0.65)
 
-        self.at("what goes out")
-        debit = M("−", size=44, color=RED_OUT).move_to([3.88, 1.85, 0])
-        self.play(debit.animate.move_to([3.88, -0.35, 0]), run_time=0.7)
+        self.at("goes out")
+        debit = M("−", size=48, color=RED_OUT).move_to([3.78, 0.22, 0])
+        self.play(debit.animate.move_to([3.78, -0.45, 0]), run_time=0.65)
 
-        self.at("what stays")
-        bal_box = RoundedRectangle(width=0.78, height=0.85, corner_radius=0.08,
-                                   fill_color=TEXT, fill_opacity=0.22, stroke_color=TEXT, stroke_width=2.5).move_to([5.46, -0.45, 0])
-        self.play(FadeIn(bal_box, shift=UP * 0.15), run_time=0.6)
+        self.at("stays")
+        bal_box = RoundedRectangle(width=0.84, height=0.92, corner_radius=0.10,
+                                   fill_color=TEXT, fill_opacity=0.22,
+                                   stroke_color=TEXT, stroke_width=2.6).move_to([5.36, -0.45, 0])
+        self.play(FadeIn(bal_box, scale=0.85), run_time=0.45)
+        self.play(bal_box.animate.scale(1.16), rate_func=there_and_back, run_time=0.4)
 
-        # On 'mass budget', switch ledger to Mass + TEAL nitrogen dots
-        self.at("mass budget")
-        mass_box = make_ledger_box("Mass (nitrogen)", TEAL)
-        n_in = Dot([2.58, -0.35, 0], radius=0.14, color=TEAL)
-        n_out = Dot([3.88, -0.35, 0], radius=0.14, color=TEAL)
-        n_st = VGroup(
-            Dot([5.26, -0.25, 0], radius=0.12, color=TEAL),
-            Dot([5.66, -0.25, 0], radius=0.12, color=TEAL),
-            Dot([5.46, -0.68, 0], radius=0.12, color=TEAL),
+        # On 'follow nitrogen', relabel ledger 'Nitrogen (mass)' & keep TEAL dots entering/leaving/stored
+        self.at("follow nitrogen")
+        old_head = ledger.head
+        ledger.remove(old_head)
+        n_head = T("Nitrogen (mass)", size=32, color=TEAL, weight=BOLD).move_to(old_head.get_center())
+        rain_arrow = Arrow(
+            valley.cloud.get_bottom() + DOWN * 0.04,
+            valley.anchors[1].get_center() + UP * 0.25,
+            color=BLUE_IN, stroke_width=5.0, buff=0.04,
         )
-        self.play(
-            FadeOut(VGroup(bank, credit, debit, bal_box)),
-            FadeIn(mass_box),
-            run_time=0.65,
+        stream_arrow = Arrow(
+            valley.anchors[2].get_center() + LEFT * 0.55,
+            valley.anchors[3].get_center() + RIGHT * 0.15,
+            color=RED_OUT, stroke_width=5.0, buff=0.04,
         )
-        # TEAL nitrogen entering in rain, leaving in stream, staying in soil & wood
-        rain_d = Dot(valley.cloud.get_bottom() + DOWN * 0.05, radius=0.10, color=TEAL)
-        stream_d = Dot(valley.anchors[2].get_center() + LEFT * 0.5, radius=0.10, color=TEAL)
-        wood_d = VGroup(
-            Dot(valley.trees[1].get_center() + UP * 0.08, radius=0.09, color=TEAL),
-            Dot(valley.anchors[1].get_center() + LEFT * 0.2, radius=0.09, color=TEAL),
+        rain_arrow.layout_ok = stream_arrow.layout_ok = True
+        stored_dots = VGroup(
+            Dot(valley.trees[1].get_center() + UP * 0.08, radius=0.085, color=TEAL),
+            Dot(valley.trees[2].get_center() + UP * 0.06, radius=0.085, color=TEAL),
+            Dot(valley.anchors[1].get_center() + LEFT * 0.25, radius=0.085, color=TEAL),
+            Dot(valley.anchors[8].get_center() + RIGHT * 0.12, radius=0.085, color=TEAL),
         )
-        rain_d.layout_ok = stream_d.layout_ok = True
-        for m in wood_d:
+        for m in stored_dots:
             m.layout_ok = True
-        mass_overlay = VGroup(rain_d, stream_d, wood_d, n_in, n_out, n_st)
+        rain_runner = make_loop_dot(rain_arrow, color=TEAL, radius=0.085, period=1.6, phase=0.0)
+        stream_runner = make_loop_dot(stream_arrow, color=TEAL, radius=0.085, period=1.6, phase=0.4)
 
+        self.play(FadeOut(old_head), run_time=0.22)
+        self.remove(old_head)
+        ledger.add(n_head)
+        ledger.head = n_head
         self.play(
-            rain_d.animate.move_to(valley.anchors[1].get_center()),
-            stream_d.animate.move_to(valley.anchors[3].get_center()),
-            FadeIn(wood_d),
-            FadeIn(n_in), FadeIn(n_out), FadeIn(n_st),
-            run_time=1.35,
+            ledger.frame.animate.set_stroke(color=TEAL),
+            FadeIn(n_head),
+            Create(rain_arrow),
+            Create(stream_arrow),
+            FadeIn(stored_dots),
+            run_time=0.80,
         )
-        rain_path = Line(valley.cloud.get_bottom() + DOWN * 0.05, valley.anchors[1].get_center())
-        rain_runner = make_loop_dot(rain_path, color=TEAL, radius=0.085, period=1.8)
-        self.add(rain_runner)
+        self.add(rain_runner, stream_runner)
 
-        # On 'energy budget', completely fade Mass ledger & TEAL overlay, then reveal separate Energy ledger
+        # On 'energy budget', gently dim ledger & show brief AMBER sunlight -> single wavy AMBER heat exiting upward
         self.at("energy budget")
-        self.remove(rain_runner)
-        self.play(FadeOut(VGroup(mass_box, mass_overlay)), run_time=0.55)
+        ledger_all = VGroup(ledger, credit, debit, bal_box)
+        self.play(ledger_all.animate.set_opacity(0.32), run_time=0.45)
 
-        en_box = make_ledger_box("Energy (sunlight)", AMBER)
-        sun_mark = Circle(radius=0.16, fill_color=AMBER, fill_opacity=0.95, stroke_color=AMBER).move_to([2.58, -0.35, 0])
-        st_en = VGroup(
-            Square(side_length=0.28, fill_color=AMBER, fill_opacity=0.88, stroke_color=AMBER).move_to([5.46, -0.25, 0]),
-            T("Stored\nenergy", size=22, color=AMBER, line_spacing=0.85).move_to([5.46, -1.05, 0]),
+        sun_in = Arrow(
+            valley.trees[1].get_top() + np.array([-0.85, 0.72, 0]),
+            valley.trees[1].get_top() + DOWN * 0.04,
+            color=AMBER, stroke_width=5.0, buff=0.06,
         )
-        sun_ray = Arrow(valley.anchors[5].get_center(), valley.trees[1].get_top() + DOWN * 0.08,
-                        color=AMBER, stroke_width=4.5, buff=0.1, max_tip_length_to_length_ratio=0.14)
-        plant_glow = Dot(valley.trees[1].get_center() + UP * 0.1, radius=0.14, color=AMBER)
-        sun_ray.layout_ok = plant_glow.layout_ok = True
+        sun_in.layout_ok = True
+        self.play(Create(sun_in), run_time=0.8)
 
-        self.play(FadeIn(en_box), run_time=0.45)
+        self.at("leaves as heat")
+        h_start = valley.trees[1].get_top() + UP * 0.10
+        h_mid = h_start + UP * 0.82 + RIGHT * 0.15
+        heat_wave = make_wavy_heat(h_start, h_mid, color=AMBER, amp=0.09, waves=3, width=3.8)
+        heat_out = Arrow(h_mid, h_mid + UP * 0.72, color=RED_OUT, stroke_width=5.0, buff=0.02)
+        heat_wave.layout_ok = heat_out.layout_ok = True
+        heat_lab = T("Heat (leaves)", size=24, color=AMBER, weight=BOLD).next_to(heat_out, RIGHT, buff=0.14)
+        self.play(Create(heat_wave), Create(heat_out), FadeIn(heat_lab), run_time=0.85)
+
+        # Fade AMBER energy marks cleanly out at the end so only nitrogen stays active
         self.play(
-            Create(sun_ray),
-            FadeIn(plant_glow, scale=0.6),
-            FadeIn(sun_mark),
-            FadeIn(st_en),
-            run_time=1.4,
+            FadeOut(VGroup(sun_in, heat_wave, heat_out, heat_lab)),
+            ledger_all.animate.set_opacity(1.0),
+            run_time=0.75,
         )
-        sun_runner = make_loop_dot(sun_ray, color=AMBER, radius=0.09, period=1.5)
-        self.add(sun_runner)
         self.finish()
 
 
@@ -560,7 +582,7 @@ class S02G7Accounts(SpokenScene):
 class S03HsScope(SpokenScene):
     def construct(self):
         badge = level_badge(0)  # starts at Grade 7 so hop to High school is visible
-        valley = make_valley(center=(0.45, -0.55), scale=1.08, with_boundary=False, with_sun=False, with_cloud=True)
+        valley = make_valley(center=(0.45, -0.92), scale=0.96, with_boundary=False, with_sun=False, with_cloud=True)
         add_stream_drift(valley, speed=0.45)
         self.add(badge, valley, scope_tag("schematic"))
 
@@ -570,7 +592,7 @@ class S03HsScope(SpokenScene):
         self.play(Create(valley.boundary), run_time=1.15)
 
         self.at("boundary")
-        b_label = T("boundary", size=28, color=VIOLET, weight=BOLD).move_to([3.05, 1.82, 0])
+        b_label = T("boundary", size=28, color=VIOLET, weight=BOLD).move_to([3.05, 1.38, 0])
         self.play(FadeIn(b_label), run_time=0.45)
 
         self.at("entering")
@@ -608,7 +630,7 @@ class S03HsScope(SpokenScene):
         cal_txt = M("1 yr", size=22, color=TEXT).move_to(cal_box.get_center() + DOWN * 0.10)
         cal_icon = VGroup(cal_box, cal_bar, cal_txt)
         hdr_txt = T("Same area, year, units", size=32, color=TEXT, weight=BOLD)
-        hdr = VGroup(cal_icon, hdr_txt).arrange(RIGHT, buff=0.25).move_to([0.9, 2.75, 0])
+        hdr = VGroup(cal_icon, hdr_txt).arrange(RIGHT, buff=0.25).move_to([0.9, 2.86, 0])
         self.play(FadeIn(hdr, shift=DOWN * 0.15), run_time=0.7)
         self.finish()
 
@@ -617,430 +639,320 @@ class S03HsScope(SpokenScene):
 class S04HsMeasure(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        valley = make_valley(center=(-1.35, -0.55), scale=0.88, with_boundary=True, with_sun=False, with_cloud=True)
-        add_stream_drift(valley, speed=0.4)
+        valley = make_valley(center=(-4.15, -0.65), scale=0.46, with_boundary=True, with_sun=False, with_cloud=False)
+        add_stream_drift(valley, speed=0.35)
         self.add(badge, valley, scope_tag("schematic"))
 
         # Stationary TEAL dots in tree wood and soil
         pool_dots = VGroup(
-            Dot(valley.trees[1].get_center() + UP * 0.12, radius=0.085, color=TEAL),
-            Dot(valley.trees[2].get_center() + UP * 0.05, radius=0.085, color=TEAL),
-            Dot(valley.anchors[8].get_center() + RIGHT * 0.15, radius=0.085, color=TEAL),
-            Dot(valley.anchors[1].get_center() + LEFT * 0.25, radius=0.085, color=TEAL),
+            Dot(valley.trees[1].get_center() + UP * 0.08, radius=0.08, color=TEAL),
+            Dot(valley.trees[2].get_center() + UP * 0.05, radius=0.08, color=TEAL),
+            Dot(valley.anchors[8].get_center() + RIGHT * 0.08, radius=0.08, color=TEAL),
+            Dot(valley.anchors[1].get_center() + LEFT * 0.10, radius=0.08, color=TEAL),
         )
         for d in pool_dots:
             d.layout_ok = True
-        self.play(FadeIn(pool_dots), run_time=0.5)
+        self.play(FadeIn(pool_dots), run_time=0.55)
 
-        self.at("are pools")
-        pool_brace = Brace(pool_dots, LEFT, color=TEAL)
-        pool_lab = T("pools", size=28, color=TEAL, weight=BOLD).next_to(pool_brace, LEFT, buff=0.14)
+        # On 'pool', bracket them boldly as 'Pool (stored)'
+        self.at("pool")
+        pool_brace = Brace(pool_dots, DOWN, color=TEAL, buff=0.42)
+        pool_lab = T("Pool (stored)", size=26, color=TEAL, weight=BOLD).next_to(pool_brace, DOWN, buff=0.14)
         self.play(GrowFromCenter(pool_brace), FadeIn(pool_lab), run_time=0.6)
 
+        # On 'flux', move TEAL dots along GRAY internal arrow (soil->tree) and RED stream-outlet arrow
         self.at("flux")
-        self.play(FadeOut(VGroup(pool_brace, pool_lab)), run_time=0.3)
-        flux_dots = VGroup(*[Dot(valley.anchors[2].get_center() + LEFT * 1.2, radius=0.085, color=TEAL) for _ in range(4)])
-        for d in flux_dots:
-            d.layout_ok = True
-        flux_lab = T("Transfer rate", size=26, color=RED_OUT, weight=BOLD).next_to(valley.anchors[2].get_center(), UP, buff=0.38)
+        int_arrow = Arrow(
+            valley.anchors[8].get_center(),
+            valley.trees[2].get_center() + UP * 0.06,
+            color=GRAY, stroke_width=4.5, buff=0.04,
+        )
+        st_arrow = Arrow(
+            valley.anchors[2].get_center() + LEFT * 0.42,
+            valley.anchors[3].get_center() + RIGHT * 0.18,
+            color=RED_OUT, stroke_width=5.5, buff=0.04,
+        )
+        int_arrow.layout_ok = st_arrow.layout_ok = True
+        flux_lab = T("Flux (rate)", size=26, color=RED_OUT, weight=BOLD).move_to([-4.10, 0.95, 0])
+        int_dot = make_loop_dot(int_arrow, color=TEAL, radius=0.075, period=1.5, phase=0.0)
+        st_dot = make_loop_dot(st_arrow, color=TEAL, radius=0.075, period=1.4, phase=0.35)
         self.play(
+            FadeOut(VGroup(pool_brace, pool_lab)),
+            Create(int_arrow),
+            Create(st_arrow),
             FadeIn(flux_lab),
-            LaggedStart(*[d.animate.move_to(valley.anchors[3].get_center()) for d in flux_dots], lag_ratio=0.25),
-            run_time=1.3,
+            run_time=0.65,
         )
-        self.play(FadeOut(VGroup(flux_dots, flux_lab)), run_time=0.3)
+        self.add(int_dot, st_dot)
 
-        # Sampling inset helper (vial + distinct rain/stream-flow gauge)
-        def make_inset(title_str, n_dots, vol_frac, gauge_color, kind="rain", y_center=0.45):
-            panel = RoundedRectangle(width=3.85, height=3.05, corner_radius=0.16,
-                                     stroke_color=TEAL, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([4.55, y_center, 0])
-            ttl = T(title_str, size=26, color=TEXT, weight=BOLD).move_to([4.55, y_center + 1.15, 0])
-            # Sample vial
-            vial = RoundedRectangle(width=0.92, height=1.35, corner_radius=0.12,
-                                    stroke_color=TEXT, stroke_width=2.4, fill_color=STREAM_FILL, fill_opacity=0.35).move_to([3.65, y_center - 0.14, 0])
-            v_lab = T("N / L", size=22, color=TEAL).next_to(vial, DOWN, buff=0.14)
-            rng_local = np.random.default_rng(17 + n_dots)
-            vdots = VGroup(*[
-                Dot([3.65 + rng_local.uniform(-0.28, 0.28), y_center - 0.14 + rng_local.uniform(-0.48, 0.42), 0],
-                    radius=0.065, color=TEAL)
-                for _ in range(n_dots)
-            ])
-            # Distinct gauge: funnel-top rain gauge vs. stream-flow weir/channel gauge
-            gx, gy = 5.38, y_center - 0.14
-            if kind == "rain":
-                # Graduated cylinder with funnel top and tick marks
-                g_outline = Rectangle(width=0.56, height=1.18, stroke_color=TEXT, stroke_width=2.3, fill_opacity=0).move_to([gx, gy - 0.08, 0])
-                funnel = Polygon(
-                    [gx - 0.48, gy + 0.72, 0], [gx + 0.48, gy + 0.72, 0],
-                    [gx + 0.28, gy + 0.51, 0], [gx - 0.28, gy + 0.51, 0],
-                    stroke_color=TEXT, stroke_width=2.2, fill_color=BLUE_IN, fill_opacity=0.15,
-                )
-                ticks = VGroup(*[
-                    Line([gx - 0.28, gy - 0.67 + 0.24 * k, 0], [gx - 0.14, gy - 0.67 + 0.24 * k, 0],
-                         color=TEXT, stroke_width=1.6)
-                    for k in range(1, 5)
-                ])
-                fh = 1.14 * vol_frac
-                g_fill = Rectangle(width=0.52, height=fh, fill_color=gauge_color, fill_opacity=0.85, stroke_width=0)
-                g_fill.move_to([gx, gy - 0.67 + fh / 2 + 0.02, 0])
-                g_deco = VGroup(funnel, ticks)
-                g_lab = T("rain gauge", size=22, color=gauge_color).next_to(g_outline, DOWN, buff=0.14)
-            else:
-                # Stream-flow channel/weir cross-section with flow dashes and staff ticks
-                g_outline = Polygon(
-                    [gx - 0.68, gy + 0.54, 0], [gx - 0.50, gy - 0.66, 0],
-                    [gx + 0.50, gy - 0.66, 0], [gx + 0.68, gy + 0.54, 0],
-                    stroke_color=TEXT, stroke_width=2.3, fill_opacity=0,
-                )
-                fh = 1.12 * vol_frac
-                bot_w = 0.96
-                top_w = bot_w + 0.32 * vol_frac
-                y_bot = gy - 0.64
-                y_top = y_bot + fh
-                g_fill = Polygon(
-                    [gx - bot_w / 2, y_bot, 0], [gx + bot_w / 2, y_bot, 0],
-                    [gx + top_w / 2, y_top, 0], [gx - top_w / 2, y_top, 0],
-                    fill_color=gauge_color, fill_opacity=0.82, stroke_width=0,
-                )
-                ticks = VGroup(*[
-                    Line([gx - 0.06, y_bot + 0.24 * k, 0], [gx + 0.06, y_bot + 0.24 * k, 0],
-                         color=TEXT, stroke_width=1.8)
-                    for k in range(1, 5)
-                ])
-                flow_arrows = VGroup(*[
-                    Line([gx - 0.28, y_bot + fh * f, 0], [gx + 0.28, y_bot + fh * f, 0],
-                         color=TEXT, stroke_width=1.6, stroke_opacity=0.55)
-                    for f in (0.35, 0.7)
-                ])
-                g_deco = VGroup(ticks, flow_arrows)
-                g_lab = T("stream flow", size=22, color=gauge_color).next_to(g_outline, DOWN, buff=0.14)
-            g_outline.layout_ok = True
-            g_fill.layout_ok = True
-            g_deco.layout_ok = True
-            g = VGroup(panel, ttl, vial, vdots, v_lab, g_fill, g_outline, g_deco, g_lab)
-            g.vfill = g_fill
-            g.vdots = vdots
-            g.vial = vial
-            g.g_deco = g_deco
-            g.gx = gx
-            g.gy = gy
-            return g
+        # Calculation card in the right two thirds
+        card_cx = 2.48
+        card_frame = RoundedRectangle(width=8.00, height=4.95, corner_radius=0.18,
+                                      stroke_color=TEAL, stroke_width=3.0,
+                                      fill_color=BG, fill_opacity=0.95).move_to([card_cx, 0.0, 0])
+        card_ttl = T("Stream output", size=32, color=TEXT, weight=BOLD).move_to([0.22, 1.98, 0])
+        quiet_line = T("Same method for rain; gas uses other tools.", size=22, color=GREY).move_to([card_cx, -2.92, 0])
 
-        def make_dots_in_vial(n_dots, seed_val, y_center=0.45):
-            rng_local = np.random.default_rng(seed_val)
-            return VGroup(*[
-                Dot([3.65 + rng_local.uniform(-0.28, 0.28), y_center - 0.14 + rng_local.uniform(-0.48, 0.42), 0],
-                    radius=0.065, color=TEAL)
-                for _ in range(n_dots)
-            ])
-
-        def make_stream_fill(vol_frac, gauge_color, gx=5.38, gy=0.31):
-            fh = 1.12 * vol_frac
-            bot_w = 0.96
-            top_w = bot_w + 0.32 * vol_frac
-            y_bot = gy - 0.64
-            y_top = y_bot + fh
-            f = Polygon(
-                [gx - bot_w / 2, y_bot, 0], [gx + bot_w / 2, y_bot, 0],
-                [gx + top_w / 2, y_top, 0], [gx - top_w / 2, y_top, 0],
-                fill_color=gauge_color, fill_opacity=0.82, stroke_width=0,
-            )
-            f.layout_ok = True
-            return f
-
-        self.at("for rain")
-        rain_inset = make_inset("Rain sample", 5, 0.55, BLUE_IN, kind="rain", y_center=0.45)
-        self.play(FadeIn(rain_inset, shift=LEFT * 0.15), run_time=0.55)
-
-        # Keep Rain sample visible through "nitrogen per liter" (~3 s total) before switching to Stream
-        self.at("measure")
-        self.play(rain_inset.vdots.animate.scale(1.18), rate_func=there_and_back, run_time=0.5)
-
-        self.at("and water")
-        stream_inset = make_inset("Stream sample", 8, 0.72, STREAM_HIGHLIGHT, kind="stream", y_center=0.45)
-        self.play(FadeOut(rain_inset), run_time=0.24)
-        self.play(FadeIn(stream_inset), run_time=0.32)
-
-        # Actively vary BOTH dot count (N/L) and stream-flow water volume on "Both vary"
-        self.at("both vary")
-        cur_dots = stream_inset.vdots
-        cur_fill = stream_inset.vfill
-        mult_txt = T("Nitrogen per liter × Water volume", size=26, color=TEAL, weight=BOLD).move_to([0.2, 2.75, 0])
-        dots_b = make_dots_in_vial(3, 101, y_center=0.45)
-        fill_b = make_stream_fill(0.32, STREAM_HIGHLIGHT, gx=stream_inset.gx, gy=stream_inset.gy)
-        self.play(Transform(cur_dots, dots_b), Transform(cur_fill, fill_b), run_time=0.55)
-
-        dots_c = make_dots_in_vial(11, 202, y_center=0.45)
-        fill_c = make_stream_fill(0.90, STREAM_HIGHLIGHT, gx=stream_inset.gx, gy=stream_inset.gy)
-        self.play(Transform(cur_dots, dots_c), Transform(cur_fill, fill_c), FadeIn(mult_txt, shift=DOWN * 0.1), run_time=0.65)
-
-        dots_d = make_dots_in_vial(6, 303, y_center=0.45)
-        fill_d = make_stream_fill(0.54, STREAM_HIGHLIGHT, gx=stream_inset.gx, gy=stream_inset.gy)
-        self.play(Transform(cur_dots, dots_d), Transform(cur_fill, fill_d), run_time=0.55)
-
-        # On 'add up the year', 4 sampling periods with fixed seeded variation stacked into one bar
-        self.at("add up the year")
-        self.play(FadeOut(stream_inset), run_time=0.28)
-        rng_p = np.random.default_rng(42)
-        conc = rng_p.uniform(0.45, 1.0, 4)
-        vol = rng_p.uniform(0.45, 1.0, 4)
-        prods = conc * vol
-        prods = prods / prods.sum() * 2.55
-
-        stack_frame = RoundedRectangle(width=3.85, height=3.65, corner_radius=0.16,
-                                       stroke_color=TEAL, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([4.55, 0.05, 0])
-        stack_ttl = T("Yearly total", size=26, color=TEAL, weight=BOLD).move_to([4.55, 1.52, 0])
-        self.play(FadeIn(VGroup(stack_frame, stack_ttl)), run_time=0.28)
-
-        bar_y = -1.52
-        segs = VGroup()
-        for i, h in enumerate(prods):
-            seg = Rectangle(width=1.45, height=h - 0.04, fill_color=TEAL, fill_opacity=0.45 + 0.13 * i,
-                            stroke_color=TEAL, stroke_width=2.0)
-            seg.move_to([4.55, bar_y + (h - 0.04) / 2, 0])
-            bar_y += h
-            p_lbl = M(f"P{i+1}", size=22, color=TEXT).next_to(seg, RIGHT, buff=0.16)
-            segs.add(VGroup(seg, p_lbl))
-            self.play(FadeIn(VGroup(seg, p_lbl), shift=DOWN * 0.15), run_time=0.22)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S05 High school Energy
-class S05HsEnergy(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        valley = make_valley(center=(0.0, -0.55), scale=1.02, with_boundary=True, with_sun=False, with_cloud=False)
-        valley.set_opacity(0.45)
-        self.add(badge, valley, scope_tag("schematic"))
-
-        # Stage 1: Plants -> Other organisms (feeding) and Dead material (falling leaves, death)
-        b_plants = boxed_label("Plants", AMBER, size=26, box=(2.0, 0.72)).move_to([-2.4, 0.55, 0])
-        b_other = boxed_label("Other organisms", AMBER, size=25, box=(2.75, 0.72)).move_to([1.6, 1.05, 0])
-        b_dead = boxed_label("Dead material", "#B5BDCC", size=25, box=(2.5, 0.72)).move_to([1.55, -0.75, 0])
-        b_dec = boxed_label("Decomposers", AMBER, size=24, box=(2.45, 0.72)).move_to([4.45, -1.75, 0])
-
-        self.play(FadeIn(b_plants), run_time=0.45)
-
-        self.at("other organisms")
-        a_feed = Arrow(b_plants.get_right(), b_other.get_left(), color=GRAY, stroke_width=4.5, buff=0.1)
-        l_feed = T("feeding", size=24, color=TEXT).next_to(a_feed, UP, buff=0.12)
-        e_dot1 = Dot(b_plants.get_right(), radius=0.10, color=AMBER)
-        self.play(Create(a_feed), FadeIn(l_feed), FadeIn(b_other), run_time=0.55)
-        self.play(MoveAlongPath(e_dot1, a_feed), run_time=0.65)
-        self.remove(e_dot1)
-
-        self.at("dead material")
-        a_death = Arrow(b_plants.get_right() + DOWN * 0.15, b_dead.get_left(), color=GRAY, stroke_width=4.5, buff=0.1)
-        l_death = T("falling leaves, death", size=22, color=TEXT).move_to([-1.65, -1.15, 0])
-        e_dot2 = Dot(b_plants.get_right(), radius=0.10, color=AMBER)
-        self.play(Create(a_death), FadeIn(l_death), FadeIn(b_dead), run_time=0.55)
-        self.play(MoveAlongPath(e_dot2, a_death), run_time=0.65)
-        self.remove(e_dot2)
-
-        # Stage 2: Decomposers + heat leaving every living box (NOT dead material)
-        self.at("decomposers")
-        a_dec = Arrow(b_dead.get_right(), b_dec.get_left() + UP * 0.15, color=GRAY, stroke_width=4.5, buff=0.1)
-        e_dot3 = Dot(b_dead.get_right(), radius=0.10, color=AMBER)
-        self.play(Create(a_dec), FadeIn(b_dec), run_time=0.55)
-        self.play(MoveAlongPath(e_dot3, a_dec), run_time=0.6)
-        self.remove(e_dot3)
-
-        self.at("releases heat")
-        h1 = make_wavy_heat(b_plants.get_top() + UP * 0.08, b_plants.get_top() + UP * 1.15, color=AMBER)
-        h2 = make_wavy_heat(b_other.get_top() + UP * 0.08, b_other.get_top() + UP * 1.05, color=AMBER)
-        h3 = make_wavy_heat(b_dec.get_top() + UP * 0.08, b_dec.get_top() + UP * 1.15 + RIGHT * 0.5, color=AMBER)
-        r1 = Arrow(b_plants.get_top() + UP * 1.15, b_plants.get_top() + UP * 1.75, color=RED_OUT, stroke_width=4, buff=0.04)
-        r2 = Arrow(b_other.get_top() + UP * 1.05, b_other.get_top() + UP * 1.65, color=RED_OUT, stroke_width=4, buff=0.04)
-        r3 = Arrow(b_dec.get_top() + UP * 1.15 + RIGHT * 0.5, b_dec.get_top() + UP * 1.75 + RIGHT * 0.8, color=RED_OUT, stroke_width=4, buff=0.04)
-        heat_lbl = T("heat", size=26, color=AMBER, weight=BOLD).move_to([3.05, 2.75, 0])
-        heat_grp = VGroup(h1, h2, h3, r1, r2, r3, heat_lbl)
-        self.play(Create(h1), Create(h2), Create(h3), FadeIn(heat_lbl), run_time=0.75)
-        self.play(Create(r1), Create(r2), Create(r3), run_time=0.55)
-
-        # Stage 3: fade energy overlay, reveal TEAL nitrogen cycle inside boundary + one last heat pulse
-        self.at("matter can cycle")
-        en_overlay = VGroup(b_plants, b_other, b_dead, b_dec, a_feed, l_feed, a_death, l_death, a_dec, heat_grp)
-        self.play(FadeOut(en_overlay), valley.animate.set_opacity(1.0), run_time=0.55)
-
-        # Clean convex oval loop inside the boundary (soil -> roots/trees -> ground/litter -> soil)
-        n_loop = Ellipse(width=3.05, height=1.32, stroke_color=GRAY, stroke_width=4.5, fill_opacity=0)
-        n_loop.rotate(-0.18).move_to([-0.55, -0.32, 0])
-        n_loop.layout_ok = True
-        # Two directional GRAY arrowheads along the clockwise loop
-        top_pt = n_loop.point_from_proportion(0.25)
-        bot_pt = n_loop.point_from_proportion(0.75)
-        tip_top = Triangle(fill_color=GRAY, fill_opacity=1.0, stroke_width=0).scale(0.14).rotate(-PI / 2 - 0.18).move_to(top_pt)
-        tip_bot = Triangle(fill_color=GRAY, fill_opacity=1.0, stroke_width=0).scale(0.14).rotate(PI / 2 - 0.18).move_to(bot_pt)
-        tip_top.layout_ok = True
-        tip_bot.layout_ok = True
-        # Reverse loop parameterization for clockwise dot motion (soil left -> up into trees -> right -> soil)
-        n_loop_cw = n_loop.copy().reverse_points()
-        n_loop_cw.layout_ok = True
-        n_dot = make_loop_dot(n_loop_cw, color=TEAL, radius=0.115, period=2.2)
-        cyc_lab = T("matter cycles", size=28, color=TEAL, weight=BOLD).move_to([-0.55, 2.55, 0])
-
-        # Heat wave starts INSIDE the violet boundary (top flat edge is y ~ 1.47, x from -4.64 to 1.58)
-        # and exits across the boundary on a RED outgoing arrow
-        last_heat = make_wavy_heat([0.65, 0.52, 0], [0.95, 1.47, 0], color=AMBER)
-        last_heat.layout_ok = True
-        last_out = Arrow([0.95, 1.47, 0], [1.30, 2.28, 0], color=RED_OUT, stroke_width=5.0, buff=0.02)
-        last_out.layout_ok = True
-        last_lab = T("energy leaves", size=26, color=AMBER, weight=BOLD).next_to(last_out, RIGHT, buff=0.18)
-
-        self.play(Create(n_loop_cw), FadeIn(VGroup(tip_top, tip_bot)), FadeIn(cyc_lab), run_time=0.5)
-        self.add(n_dot)
-        self.play(Create(last_heat), run_time=0.65)
-        self.play(Create(last_out), FadeIn(last_lab), run_time=0.75)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S06 High school Uses
-class S06HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        valley = make_valley(center=(0.0, -0.55), scale=0.82, with_boundary=True, with_sun=False, with_cloud=False)
-        valley.set_opacity(0.35)
-        self.add(badge, valley, scope_tag("schematic"))
-
-        def use_card(icon, title, x):
-            frame = RoundedRectangle(width=3.5, height=2.55, corner_radius=0.16,
-                                     stroke_color=TEAL, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([x, -0.15, 0])
-            icon.move_to([x, 0.25, 0])
-            lab = T(title, size=26, color=TEXT, weight=BOLD).move_to([x, -0.95, 0])
-            return VGroup(frame, icon, lab)
-
-        # 1. Forester: wood sample + carbon tally
-        wood = RoundedRectangle(width=0.95, height=0.65, corner_radius=0.06, fill_color=TRUNK_COLOR,
-                                fill_opacity=1.0, stroke_color=TEXT, stroke_width=2.0)
-        tally = VGroup(*[Line([0, 0, 0], [0, 0.42, 0], color=TEAL, stroke_width=3.0) for _ in range(3)]).arrange(RIGHT, buff=0.12)
-        forester_icon = VGroup(wood, tally).arrange(RIGHT, buff=0.25)
-        c1 = use_card(forester_icon, "Forester", -4.05)
-
-        # 2. Fisheries scientist: feeding-group boxes + production arrows
-        b1 = RoundedRectangle(width=0.72, height=0.42, corner_radius=0.06, stroke_color=AMBER, stroke_width=2.2, fill_color=AMBER, fill_opacity=0.2)
-        b2 = RoundedRectangle(width=0.72, height=0.42, corner_radius=0.06, stroke_color=AMBER, stroke_width=2.2, fill_color=AMBER, fill_opacity=0.2)
-        b3 = RoundedRectangle(width=0.72, height=0.42, corner_radius=0.06, stroke_color=AMBER, stroke_width=2.2, fill_color=AMBER, fill_opacity=0.2)
-        b1.move_to([-0.8, 0, 0])
-        b2.move_to([0.2, 0.35, 0])
-        b3.move_to([0.2, -0.35, 0])
-        fish_icon = VGroup(
-            b1, b2, b3,
-            Arrow(b1.get_right(), b2.get_left(), color=GRAY, stroke_width=3, buff=0.05),
-            Arrow(b1.get_right(), b3.get_left(), color=GRAY, stroke_width=3, buff=0.05),
-        )
-        c2 = use_card(fish_icon, "Fisheries scientist", 0.0)
-
-        # 3. Water manager: stream-water sample vial + nutrient tally
-        vial = RoundedRectangle(width=0.68, height=0.95, corner_radius=0.10, fill_color=STREAM_FILL,
-                                fill_opacity=0.55, stroke_color=TEXT, stroke_width=2.2)
-        nt = VGroup(
-            Dot(color=TEAL, radius=0.07),
-            Dot(color=TEAL, radius=0.07),
-            Dot(color=TEAL, radius=0.07),
-        ).arrange(DOWN, buff=0.12)
-        water_icon = VGroup(vial, nt).arrange(RIGHT, buff=0.28)
-        c3 = use_card(water_icon, "Water manager", 4.05)
-
-        self.at("foresters")
-        self.play(FadeIn(c1, scale=0.85), run_time=0.5)
-
-        self.at("fisheries scientists")
-        self.play(FadeIn(c2, scale=0.85), run_time=0.5)
-
-        self.at("water managers")
-        self.play(FadeIn(c3, scale=0.85), run_time=0.5)
-
-        self.wait(0.8)
+        # On 'For the stream', pulse RED arrow & reveal card
+        self.at("for the stream")
         self.play(
-            FadeOut(VGroup(c1, c2, c3)),
-            valley.animate.set_opacity(1.0).scale(1.18),
-            run_time=0.85,
+            Indicate(st_arrow, color=RED_OUT, scale_factor=1.22),
+            FadeIn(VGroup(card_frame, card_ttl, quiet_line), shift=LEFT * 0.15),
+            run_time=0.75,
         )
+
+        # Top row: Vial ('Nitrogen / L') x Gauge ('Water flowing out')
+        self.at("multiply nitrogen")
+        vial_x, top_y = -0.30, 0.72
+        vial = RoundedRectangle(width=0.90, height=1.18, corner_radius=0.12,
+                                stroke_color=TEXT, stroke_width=2.5,
+                                fill_color=STREAM_FILL, fill_opacity=0.40).move_to([vial_x, top_y, 0])
+        rng_v = np.random.default_rng(19)
+        v_dots = VGroup(*[
+            Dot([vial_x + rng_v.uniform(-0.26, 0.26), top_y + rng_v.uniform(-0.38, 0.34), 0],
+                radius=0.062, color=TEAL)
+            for _ in range(7)
+        ])
+        v_lab = T("Nitrogen / L", size=22, color=TEAL, weight=BOLD).next_to(vial, DOWN, buff=0.12)
+        times_sym = M("×", size=38, color=TEXT).move_to([0.74, top_y, 0])
+
+        gx = 1.92
+        g_outline = Polygon(
+            [gx - 0.62, top_y + 0.52, 0], [gx - 0.44, top_y - 0.58, 0],
+            [gx + 0.44, top_y - 0.58, 0], [gx + 0.62, top_y + 0.52, 0],
+            stroke_color=TEXT, stroke_width=2.4, fill_opacity=0,
+        )
+        g_fill = Polygon(
+            [gx - 0.42, top_y - 0.56, 0], [gx + 0.42, top_y - 0.56, 0],
+            [gx + 0.54, top_y + 0.20, 0], [gx - 0.54, top_y + 0.20, 0],
+            fill_color=STREAM_HIGHLIGHT, fill_opacity=0.82, stroke_width=0,
+        )
+        g_ticks = VGroup(*[
+            Line([gx - 0.08, top_y - 0.36 + k * 0.20, 0], [gx + 0.08, top_y - 0.36 + k * 0.20, 0],
+                 color=TEXT, stroke_width=1.8)
+            for k in range(4)
+        ])
+        g_outline.layout_ok = g_fill.layout_ok = g_ticks.layout_ok = True
+        g_lab = T("Water\nflowing out", size=22, color=STREAM_HIGHLIGHT, weight=BOLD, line_spacing=0.85).next_to(g_outline, DOWN, buff=0.10)
+
+        self.play(
+            FadeIn(VGroup(vial, v_dots, v_lab)),
+            FadeIn(times_sym),
+            FadeIn(VGroup(g_fill, g_outline, g_ticks, g_lab)),
+            run_time=0.8,
+        )
+
+        # On 'period by period', show '= Period amount' pulsing bar
+        self.at("period by period")
+        eq_sym = M("=", size=38, color=TEXT).move_to([3.08, top_y, 0])
+        per_bar = RoundedRectangle(width=0.76, height=0.76, corner_radius=0.08,
+                                   fill_color=TEAL, fill_opacity=0.72,
+                                   stroke_color=TEAL, stroke_width=2.4).move_to([4.12, top_y - 0.12, 0])
+        per_lab = T("Period amount", size=22, color=TEAL, weight=BOLD).next_to(per_bar, DOWN, buff=0.12)
+        self.play(FadeIn(eq_sym), FadeIn(VGroup(per_bar, per_lab), scale=0.85), run_time=0.45)
+        self.play(per_bar.animate.scale(1.14), rate_func=there_and_back, run_time=0.45)
+
+        # Bottom row: 4 unnumbered schematic period bars sliding into 'Yearly total' container
+        self.at("add up the year")
+        cont_x, cont_bot = 5.45, -1.96
+        bar_hs = [0.30, 0.50, 0.40, 0.46]  # sum = 1.66 (stays well below 'Period amount'!)
+        cont_h = sum(bar_hs) + 0.08
+        cont_w = 1.12
+        container = Rectangle(width=cont_w, height=cont_h,
+                              stroke_color=TEXT, stroke_width=2.6,
+                              fill_color=BG, fill_opacity=0.5).move_to([cont_x, cont_bot + cont_h / 2, 0])
+        cont_lab = T("Yearly total", size=22, color=TEAL, weight=BOLD).move_to([cont_x, cont_bot - 0.24, 0])
+        src_xs = [-0.20, 0.90, 2.00, 3.10]
+        src_bars = VGroup()
+        for i, (sx, bh) in enumerate(zip(src_xs, bar_hs)):
+            bb = Rectangle(width=0.72, height=bh,
+                           fill_color=TEAL, fill_opacity=0.52 + 0.12 * i,
+                           stroke_color=TEAL, stroke_width=2.0)
+            bb.move_to([sx, cont_bot + 0.04 + bh / 2, 0])
+            src_bars.add(bb)
+        self.play(FadeIn(VGroup(container, cont_lab, src_bars)), run_time=0.25)
+
+        cur_y = cont_bot + 0.04
+        inner_w = cont_w - 0.18
+        slides = []
+        for i, (bb, bh) in enumerate(zip(src_bars, bar_hs)):
+            target_y = cur_y + bh / 2
+            cur_y += bh
+            slides.append(bb.animate.stretch_to_fit_width(inner_w).move_to([cont_x, target_y, 0]))
+        self.play(LaggedStart(*slides, lag_ratio=0.3), run_time=0.9)
+
+        # On 'divide by', show 'divide by area (ha)' beside the Yearly total container
+        self.at("divide by")
+        div_lab = T("divide by\narea (ha)", size=26, color=TEAL, weight=BOLD, line_spacing=0.85).move_to([3.95, -0.95, 0])
+        div_arr = Arrow([4.40, -1.38, 0], [4.85, -1.62, 0], color=TEAL, stroke_width=4.0, buff=0.02)
+        div_arr.layout_ok = True
+        self.play(FadeIn(div_lab, shift=RIGHT * 0.15), Create(div_arr), run_time=0.5)
+
+        # On 'three kilograms', lock top label to '3 kg N/ha/yr' with muted subtitle
+        self.at("three kilograms")
+        val_lbl = T("3 kg N/ha/yr", size=32, color=TEAL, weight=BOLD).move_to([4.55, 2.02, 0])
+        sub_lbl = T("invented valley - stream output - schematic", size=22, color=GREY).move_to([3.05, 1.54, 0])
+        self.play(FadeIn(val_lbl, scale=0.9), FadeIn(sub_lbl), run_time=0.55)
         self.finish()
 
 
-# ------------------------------------------------------------------ Shared invented budget builder (S07-S11)
-def build_budget_valley():
-    valley = make_valley(center=(0.0, -0.78), scale=0.96, with_boundary=True, with_sun=False, with_cloud=True)
-    header = T(HEADER_INV, size=24, color=GREY).move_to([1.5, 3.05, 0])
-    # Combined BLUE input arrow crossing boundary from above
-    in_top = valley.anchors[0].get_center() + UP * 0.25
-    in_bot = valley.anchors[12].get_center() + DOWN * 0.62
-    in_arrow = Arrow(in_top, in_bot, color=BLUE_IN, stroke_width=6.5, buff=0.04)
-    in_arrow.layout_ok = True
-    in_lab = T("Total input: 14 kg nitrogen", size=24, color=BLUE_IN, weight=BOLD).next_to(in_arrow, LEFT, buff=0.18)
-    return valley, header, in_arrow, in_lab
+# ------------------------------------------------------------------ Shared rebuilt budget builder (S07-S10)
+HEADER_REBUILT = "Invented budget - kg N per hectare, this year"
+
+
+def build_rebuilt_budget_valley():
+    """Shared valley & arrow anchors for S07-S10 so S08 -> S09 -> S10 match pixel-for-pixel."""
+    valley = make_valley(center=(0.0, -0.78), scale=0.94, with_boundary=True, with_sun=False, with_cloud=True)
+    header = T(HEADER_REBUILT, size=24, color=TEXT, weight=BOLD).move_to([1.35, 3.22, 0])
+
+    # Arrow 1: Rain (BLUE arrow crossing top VIOLET boundary on left-centre)
+    rain_top = np.array([-0.85, 1.58, 0])
+    rain_bot = np.array([-0.85, 0.35, 0])
+    rain_arrow = Arrow(rain_top, rain_bot, color=BLUE_IN, stroke_width=6.0, buff=0.02)
+    rain_arrow.layout_ok = True
+    rain_lab = T("Rain", size=24, color=BLUE_IN, weight=BOLD).next_to(rain_arrow, LEFT, buff=0.14).shift(UP * 0.15)
+
+    # Arrow 2: N2 gas pulled in by soil microbes (BLUE arrow crossing top VIOLET boundary right of rain)
+    fix_top = np.array([0.85, 1.58, 0])
+    pocket_pos = np.array([0.85, -0.72, 0])
+    fix_arrow = Arrow(fix_top, pocket_pos + UP * 0.24, color=BLUE_IN, stroke_width=6.0, buff=0.02)
+    fix_arrow.layout_ok = True
+    n2_lab = T("N₂ gas", size=22, color=TEXT).move_to([0.85, 1.82, 0])
+    pocket = RoundedRectangle(width=0.95, height=0.42, corner_radius=0.18,
+                              fill_color="#1E4B4F", fill_opacity=0.92,
+                              stroke_color=TEAL, stroke_width=2.8).move_to(pocket_pos)
+    pocket.layout_ok = True
+
+    # Combined top bracket over both BLUE arrows (clear gap under header at y=3.22)
+    in_brace = BraceBetweenPoints([-1.02, 2.02, 0], [1.02, 2.02, 0], direction=UP, color=BLUE_IN)
+    in_brace.layout_ok = True
+    in_total = T("Total input: 14 kg N", size=24, color=BLUE_IN, weight=BOLD).next_to(in_brace, UP, buff=0.06)
+
+    # Output 1: Stream RED arrow
+    st_arrow = Arrow(
+        valley.anchors[2].get_center() + LEFT * 0.55,
+        valley.anchors[3].get_center() + RIGHT * 0.35,
+        color=RED_OUT, stroke_width=6.0, buff=0.04,
+    )
+    st_arrow.layout_ok = True
+    st_lab = T("Stream: 3 kg", size=24, color=RED_OUT, weight=BOLD).next_to(st_arrow, UP, buff=0.14)
+
+    # Output 2: Low-oxygen soil microbe pocket + rising gas loss RED arrow (shifted right clear of N2 gas)
+    lowo2_pos = np.array([2.15, -1.62, 0])
+    lowo2 = RoundedRectangle(width=1.42, height=0.48, corner_radius=0.18,
+                             fill_color="#1D2A38", fill_opacity=0.95,
+                             stroke_color=RED_OUT, stroke_width=2.4).move_to(lowo2_pos)
+    lowo2.layout_ok = True
+    gas_arrow = Arrow(
+        lowo2_pos + UP * 0.25,
+        np.array([2.15, 1.56, 0]),
+        color=RED_OUT, stroke_width=6.0, buff=0.02,
+    )
+    gas_arrow.layout_ok = True
+    gas_lab = T("Gas loss: 2 kg", size=24, color=RED_OUT, weight=BOLD).next_to(gas_arrow, UP, buff=0.10).shift(RIGHT * 0.72)
+
+    # Bottom-right high-contrast question card
+    card_box = RoundedRectangle(width=6.45, height=1.22, corner_radius=0.16,
+                                stroke_color=GOLD, stroke_width=3.0,
+                                fill_color=BG, fill_opacity=0.95).move_to([2.95, -3.02, 0])
+    card_txt = VGroup(
+        T("Storage change = Inputs − Outputs", size=24, color=TEXT),
+        T("How much does the valley gain?", size=26, color=GOLD, weight=BOLD),
+    ).arrange(DOWN, buff=0.08).move_to(card_box.get_center())
+
+    return {
+        "valley": valley,
+        "header": header,
+        "rain_arrow": rain_arrow,
+        "rain_lab": rain_lab,
+        "fix_arrow": fix_arrow,
+        "n2_lab": n2_lab,
+        "pocket": pocket,
+        "in_brace": in_brace,
+        "in_total": in_total,
+        "st_arrow": st_arrow,
+        "st_lab": st_lab,
+        "lowo2": lowo2,
+        "gas_arrow": gas_arrow,
+        "gas_lab": gas_lab,
+        "card_box": card_box,
+        "card_txt": card_txt,
+    }
 
 
 # ------------------------------------------------------------------ S07 College Balance
 class S07ColBalance(SpokenScene):
     def construct(self):
         badge = level_badge(1)  # starts High school -> hops to College
-        valley = make_valley(center=(0.0, -0.78), scale=0.96, with_boundary=True, with_sun=False, with_cloud=True)
+        bv = build_rebuilt_budget_valley()
+        valley = bv["valley"]
         add_stream_drift(valley, speed=0.4)
-        self.add(badge, valley)
+        self.add(badge, valley, bv["header"])
 
-        # Hop to College + both account headings side by side
-        self.at("matter and energy")
+        # Hex hops to College on first words
+        self.at("matter is not")
         badge_hop(self, badge, 2, run_time=0.6)
-        h_mass = T("Mass", size=34, color=TEAL, weight=BOLD).move_to([-1.2, 2.98, 0])
-        h_en = T("Energy", size=34, color=AMBER, weight=BOLD).move_to([2.4, 2.98, 0])
-        self.play(FadeIn(h_mass), FadeIn(h_en), run_time=0.55)
 
+        # Rule across top band above valley
         self.at("inputs minus outputs")
-        eq_card = boxed_label("Storage change = Inputs − Outputs", TEXT, size=28, pad=0.22, fill_opacity=0.0).move_to([0.6, 2.15, 0])
-        eq_bg = BackgroundRectangle(eq_card, fill_color=BG, fill_opacity=0.95, buff=0.04)
+        eq_card = boxed_label("Storage change = Inputs − Outputs", TEXT, size=26, pad=0.18, fill_opacity=0.0).move_to([1.35, 2.38, 0])
+        eq_bg = BackgroundRectangle(eq_card, fill_color=BG, fill_opacity=0.94, buff=0.04)
         eq_grp = VGroup(eq_bg, eq_card)
-        self.play(FadeIn(eq_grp, shift=UP * 0.12), run_time=0.65)
+        self.play(FadeIn(eq_grp, shift=DOWN * 0.10), run_time=0.6)
 
-        self.at("suppose")
-        header = T(HEADER_INV, size=24, color=GREY).move_to([1.5, 3.05, 0])
-        inv_tag = T("Invented budget", size=24, color=GOLD, weight=BOLD).next_to(header, DOWN, buff=0.10)
-        self.play(
-            FadeOut(VGroup(h_en, h_mass, eq_grp)),
-            FadeIn(header),
-            FadeIn(inv_tag),
-            run_time=0.6,
-        )
-
-        self.at("rain and microbes")
-        # Combined BLUE arrow fed by TWO converging sources: rain drops (from cloud) + soil microbes tag
-        merge_pt = np.array([0.45, 1.56, 0])
-        in_bot = np.array([0.45, 0.56, 0])
-        in_arrow = Arrow(merge_pt, in_bot, color=BLUE_IN, stroke_width=6.5, buff=0.02)
-        in_arrow.layout_ok = True
-        rain_branch = Line(valley.cloud.get_bottom() + RIGHT * 0.15, merge_pt, color=BLUE_IN, stroke_width=3.6)
-        rain_branch.layout_ok = True
-        rain_drops = VGroup(*[
-            Dot(valley.cloud.get_bottom() + np.array([dx, dy, 0]), radius=0.055, color=BLUE_IN)
-            for dx, dy in [(-0.18, -0.14), (0.04, -0.22), (0.28, -0.16)]
-        ])
-        for d in rain_drops:
+        # Arrow 1: Rain + TEAL dots
+        self.at("rain")
+        self.play(FadeOut(eq_grp), run_time=0.3)
+        rain_dots = VGroup(*[Dot(bv["rain_arrow"].get_start() + LEFT * 0.08 + UP * (0.12 * i), radius=0.075, color=TEAL) for i in range(3)])
+        for d in rain_dots:
             d.layout_ok = True
-        mic_tag = boxed_label("soil microbes", TEAL, size=22, pad=0.12).move_to([2.45, 2.02, 0])
-        mic_branch = Line(mic_tag.get_left() + LEFT * 0.02, merge_pt, color=BLUE_IN, stroke_width=3.6)
-        mic_branch.layout_ok = True
-        merge_dot = Dot(merge_pt, radius=0.075, color=BLUE_IN)
-        merge_dot.layout_ok = True
         self.play(
-            FadeIn(rain_drops),
-            Create(rain_branch),
-            FadeIn(mic_tag),
-            Create(mic_branch),
-            FadeIn(merge_dot),
-            Create(in_arrow),
-            run_time=0.85,
+            Create(bv["rain_arrow"]),
+            FadeIn(bv["rain_lab"]),
+            LaggedStart(*[MoveAlongPath(d, bv["rain_arrow"]) for d in rain_dots], lag_ratio=0.18),
+            run_time=0.75,
+        )
+        self.remove(*rain_dots)
+
+        # Arrow 2: pale swirling N2 gas dots -> BLUE arrow across VIOLET boundary -> glowing soil-microbe pocket
+        self.at("microbes that pull")
+        gas_dots = VGroup(*[
+            Dot(bv["fix_arrow"].get_start() + np.array([dx, dy, 0]), radius=0.07, color="#D8E6F2")
+            for dx, dy in [(-0.18, 0.16), (0.04, 0.24), (0.20, 0.12)]
+        ])
+        for d in gas_dots:
+            d.layout_ok = True
+        mic_lab = T("Air gas pulled in by soil microbes", size=22, color=TEAL, weight=BOLD).move_to([3.55, -0.78, 0])
+        mic_bg = BackgroundRectangle(mic_lab, fill_color=BG, fill_opacity=1.0, buff=0.10)
+        self.play(
+            FadeIn(bv["n2_lab"]),
+            FadeIn(gas_dots),
+            Create(bv["fix_arrow"]),
+            FadeIn(bv["pocket"], scale=0.8),
+            run_time=0.8,
+        )
+        self.play(
+            LaggedStart(*[d.animate.move_to(bv["pocket"].get_center()).set_color(TEAL) for d in gas_dots], lag_ratio=0.18),
+            FadeIn(VGroup(mic_bg, mic_lab)),
+            run_time=1.0,
+        )
+        self.remove(*gas_dots)
+
+        # Bracket both BLUE arrows as 'Total input: 14 kg N'
+        self.at("14 kilograms")
+        self.play(
+            GrowFromCenter(bv["in_brace"]),
+            FadeIn(bv["in_total"], shift=DOWN * 0.08),
+            run_time=0.55,
         )
 
-        self.at("14 kilograms")
-        in_lab = T("Total input: 14 kg nitrogen", size=24, color=BLUE_IN, weight=BOLD).next_to(valley.anchors[12].get_center(), UL, buff=0.22).shift(LEFT * 0.72)
-        in_lab_bg = BackgroundRectangle(in_lab, fill_color=BG, fill_opacity=0.9, buff=0.05)
-        self.play(FadeIn(VGroup(in_lab_bg, in_lab)), run_time=0.55)
-
+        # On 'hectare', briefly outline a small square patch on the valley floor labeled '1 hectare'
         self.at("hectare")
-        ha_sq = Square(side_length=0.52, stroke_color=TEAL, stroke_width=3.0, fill_color=TEAL, fill_opacity=0.15).move_to([-4.2, -2.55, 0])
-        ha_lab = T("1 hectare", size=24, color=TEAL).next_to(ha_sq, RIGHT, buff=0.14)
-        self.play(Create(ha_sq), FadeIn(ha_lab), run_time=0.6)
+        ha_sq = Square(side_length=0.55, stroke_color=GOLD, stroke_width=3.2,
+                       fill_color=GOLD, fill_opacity=0.18).move_to([-2.45, -1.65, 0])
+        ha_lab = T("1 hectare", size=24, color=GOLD, weight=BOLD).next_to(ha_sq, RIGHT, buff=0.14)
+        ha_bg = BackgroundRectangle(ha_lab, fill_color=BG, fill_opacity=0.88, buff=0.04)
+        self.play(Create(ha_sq), FadeIn(VGroup(ha_bg, ha_lab)), run_time=0.5)
         self.finish()
 
 
@@ -1048,92 +960,91 @@ class S07ColBalance(SpokenScene):
 class S08ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        valley, header, in_arrow, in_lab = build_budget_valley()
+        bv = build_rebuilt_budget_valley()
+        valley = bv["valley"]
         add_stream_drift(valley, speed=0.4)
-        # Compact label matching pause frame
-        in_lab_short = T("14 kg nitrogen", size=24, color=BLUE_IN, weight=BOLD).next_to(in_arrow, LEFT, buff=0.18)
-        self.add(badge, valley, header, in_arrow, in_lab_short)
-
-        self.at("stream")
-        st_arrow = Arrow(
-            valley.anchors[2].get_center() + LEFT * 0.55,
-            valley.anchors[3].get_center() + RIGHT * 0.35,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
+        self.add(
+            badge, valley, bv["header"],
+            bv["rain_arrow"], bv["rain_lab"],
+            bv["fix_arrow"], bv["n2_lab"], bv["pocket"],
+            bv["in_brace"], bv["in_total"],
         )
-        st_arrow.layout_ok = True
-        st_lab = T("3 kg", size=26, color=RED_OUT, weight=BOLD).next_to(st_arrow, UP, buff=0.14)
-        st_dot = Dot(valley.anchors[2].get_center() + LEFT * 0.5, radius=0.09, color=TEAL)
-        self.play(Create(st_arrow), FadeIn(st_lab), st_dot.animate.move_to(valley.anchors[3].get_center()), run_time=0.8)
+
+        # On 'stream', TEAL dots ride RED arrow at stream outlet
+        self.at("stream")
+        st_dot = Dot(bv["st_arrow"].get_start(), radius=0.09, color=TEAL)
+        st_dot.layout_ok = True
+        self.play(
+            Create(bv["st_arrow"]),
+            FadeIn(bv["st_lab"]),
+            MoveAlongPath(st_dot, bv["st_arrow"]),
+            run_time=0.9,
+        )
         self.remove(st_dot)
 
-        self.at("gas")
-        g_arrow = Arrow(
-            valley.anchors[6].get_center() + UP * 0.05,
-            valley.anchors[7].get_center() + UP * 0.10,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
+        # On 'microbes in low', highlight low-oxygen deep soil pocket + rising pale ringed bubbles -> RED arrow
+        self.at("microbes in low")
+        lowo2_lab = T("Low-oxygen soil", size=22, color=TEXT, weight=BOLD).next_to(bv["lowo2"], LEFT, buff=0.14)
+        lowo2_bg = BackgroundRectangle(lowo2_lab, fill_color=BG, fill_opacity=0.90, buff=0.05)
+        conv_lab = T("soil N → gas", size=22, color=RED_OUT).move_to([3.12, -0.15, 0])
+        conv_bg = BackgroundRectangle(conv_lab, fill_color=BG, fill_opacity=0.88, buff=0.05)
+        mic_icon = VGroup(
+            Circle(radius=0.10, fill_color=TEAL, fill_opacity=0.9, stroke_width=0),
+            Circle(radius=0.07, fill_color=TEAL, fill_opacity=0.75, stroke_width=0).shift(RIGHT * 0.14 + UP * 0.04),
+        ).move_to(bv["lowo2"].get_center())
+        bubbles = VGroup(*[
+            Circle(radius=0.08, stroke_color="#E8F1FA", stroke_width=2.2, fill_opacity=0.15).move_to(bv["lowo2"].get_top() + UP * (0.08 * i))
+            for i in range(3)
+        ])
+        for m in (mic_icon, *bubbles):
+            m.layout_ok = True
+        self.play(
+            FadeIn(bv["lowo2"]),
+            FadeIn(mic_icon),
+            FadeIn(VGroup(lowo2_bg, lowo2_lab)),
+            Create(bv["gas_arrow"]),
+            FadeIn(bv["gas_lab"]),
+            run_time=0.95,
         )
-        g_arrow.layout_ok = True
-        g_lab = T("2 kg", size=26, color=RED_OUT, weight=BOLD).next_to(g_arrow, RIGHT, buff=0.14)
-        g_dot = Dot(valley.anchors[6].get_center(), radius=0.09, color=TEAL)
-        self.play(Create(g_arrow), FadeIn(g_lab), g_dot.animate.move_to(valley.anchors[7].get_center()), run_time=0.8)
-        self.remove(g_dot)
+        self.play(
+            LaggedStart(*[MoveAlongPath(b, bv["gas_arrow"]) for b in bubbles], lag_ratio=0.22),
+            FadeIn(VGroup(conv_bg, conv_lab)),
+            run_time=1.05,
+        )
+        self.remove(*bubbles)
 
-        out_br = Brace(VGroup(st_lab, g_lab), RIGHT, color=RED_OUT)
-        out_br_lab = T("only outputs", size=22, color=RED_OUT).next_to(out_br, UP, buff=0.12).shift(LEFT * 0.25)
-        self.play(FadeIn(out_br), FadeIn(out_br_lab), run_time=0.45)
+        # Briefly bracket both RED arrows together as 'Only outputs'
+        self.at("into gas")
+        out_br = Brace(VGroup(bv["st_lab"], bv["gas_lab"]), RIGHT, color=RED_OUT)
+        out_br_lab = T("Only outputs", size=22, color=RED_OUT, weight=BOLD).move_to([4.85, 0.95, 0])
+        out_br_bg = BackgroundRectangle(out_br_lab, fill_color=BG, fill_opacity=0.95, buff=0.06)
+        self.play(FadeIn(out_br), FadeIn(VGroup(out_br_bg, out_br_lab)), run_time=0.45)
 
+        # On 'how much does', clear brief bracket/pocket callouts and reveal bottom-right question card
         self.at("how much does")
-        self.play(FadeOut(VGroup(out_br, out_br_lab)), run_time=0.3)
-        card = VGroup(
-            RoundedRectangle(width=7.8, height=1.18, corner_radius=0.14, stroke_color=GOLD,
-                             stroke_width=3.0, fill_color=BG, fill_opacity=0.94),
-        ).move_to([0.0, -3.15, 0])
-        card_txt = VGroup(
-            T("Storage change = Inputs − Outputs", size=26, color=TEXT),
-            T("How much is gained?", size=28, color=GOLD, weight=BOLD),
-        ).arrange(DOWN, buff=0.08).move_to(card.get_center())
-        self.play(FadeIn(VGroup(card, card_txt), shift=UP * 0.12), run_time=0.65)
+        self.play(
+            FadeOut(VGroup(out_br, out_br_bg, out_br_lab, lowo2_bg, lowo2_lab, conv_bg, conv_lab, mic_icon)),
+            FadeIn(VGroup(bv["card_box"], bv["card_txt"]), shift=UP * 0.12),
+            run_time=0.65,
+        )
         self.finish()
 
 
 # ------------------------------------------------------------------ S09 Silent Predict Pause
 class S09Pause(NarratedScene):
-    """Hold exact 6 visual groups (no timer number, no badge, no duplicate values)."""
+    """Hold exact final frame of rebuilt s08_col_predict for 4.5 s (slow stream drift only)."""
     def construct(self):
-        valley, header, in_arrow, _ = build_budget_valley()
-        in_lab_short = T("14 kg nitrogen", size=24, color=BLUE_IN, weight=BOLD).next_to(in_arrow, LEFT, buff=0.18)
-
-        st_arrow = Arrow(
-            valley.anchors[2].get_center() + LEFT * 0.55,
-            valley.anchors[3].get_center() + RIGHT * 0.35,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
-        )
-        st_arrow.layout_ok = True
-        st_lab = T("3 kg", size=26, color=RED_OUT, weight=BOLD).next_to(st_arrow, UP, buff=0.14)
-
-        g_arrow = Arrow(
-            valley.anchors[6].get_center() + UP * 0.05,
-            valley.anchors[7].get_center() + UP * 0.10,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
-        )
-        g_arrow.layout_ok = True
-        g_lab = T("2 kg", size=26, color=RED_OUT, weight=BOLD).next_to(g_arrow, RIGHT, buff=0.14)
-
-        card_box = RoundedRectangle(width=7.8, height=1.18, corner_radius=0.14, stroke_color=GOLD,
-                                    stroke_width=3.0, fill_color=BG, fill_opacity=0.94).move_to([0.0, -3.15, 0])
-        card_txt = VGroup(
-            T("Storage change = Inputs − Outputs", size=26, color=TEXT),
-            T("How much is gained?", size=28, color=GOLD, weight=BOLD),
-        ).arrange(DOWN, buff=0.08).move_to(card_box.get_center())
-
-        add_stream_drift(valley, speed=0.35)
+        bv = build_rebuilt_budget_valley()
+        add_stream_drift(bv["valley"], speed=0.35)
         self.add(
-            valley,
-            header,
-            VGroup(in_arrow, in_lab_short),
-            VGroup(st_arrow, st_lab),
-            VGroup(g_arrow, g_lab),
-            VGroup(card_box, card_txt),
+            bv["valley"],
+            bv["header"],
+            bv["rain_arrow"], bv["rain_lab"],
+            bv["fix_arrow"], bv["n2_lab"], bv["pocket"],
+            bv["in_brace"], bv["in_total"],
+            bv["st_arrow"], bv["st_lab"],
+            bv["lowo2"], bv["gas_arrow"], bv["gas_lab"],
+            bv["card_box"], bv["card_txt"],
         )
         self.wait(4.5)
         self.finish()
@@ -1143,49 +1054,64 @@ class S09Pause(NarratedScene):
 class S10ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        valley, header, in_arrow, _ = build_budget_valley()
+        bv = build_rebuilt_budget_valley()
+        valley = bv["valley"]
         add_stream_drift(valley, speed=0.4)
-        in_lab_short = T("14 kg nitrogen", size=24, color=BLUE_IN, weight=BOLD).next_to(in_arrow, LEFT, buff=0.18)
-
-        st_arrow = Arrow(
-            valley.anchors[2].get_center() + LEFT * 0.55,
-            valley.anchors[3].get_center() + RIGHT * 0.35,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
+        self.add(
+            badge,
+            valley,
+            bv["header"],
+            bv["rain_arrow"], bv["rain_lab"],
+            bv["fix_arrow"], bv["n2_lab"], bv["pocket"],
+            bv["in_brace"], bv["in_total"],
+            bv["st_arrow"], bv["st_lab"],
+            bv["lowo2"], bv["gas_arrow"], bv["gas_lab"],
+            bv["card_box"], bv["card_txt"],
         )
-        st_arrow.layout_ok = True
-        st_lab = T("3 kg", size=26, color=RED_OUT, weight=BOLD).next_to(st_arrow, UP, buff=0.14)
 
-        g_arrow = Arrow(
-            valley.anchors[6].get_center() + UP * 0.05,
-            valley.anchors[7].get_center() + UP * 0.10,
-            color=RED_OUT, stroke_width=6.0, buff=0.04,
-        )
-        g_arrow.layout_ok = True
-        g_lab = T("2 kg", size=26, color=RED_OUT, weight=BOLD).next_to(g_arrow, RIGHT, buff=0.14)
-
-        card_box = RoundedRectangle(width=7.8, height=1.18, corner_radius=0.14, stroke_color=GOLD,
-                                    stroke_width=3.0, fill_color=BG, fill_opacity=0.94).move_to([0.0, -3.15, 0])
-        card_txt = VGroup(
-            T("Storage change = Inputs − Outputs", size=26, color=TEXT),
-            T("How much is gained?", size=28, color=GOLD, weight=BOLD),
-        ).arrange(DOWN, buff=0.08).move_to(card_box.get_center())
-
-        self.add(badge, valley, header, in_arrow, in_lab_short, st_arrow, st_lab, g_arrow, g_lab, card_box, card_txt)
-
-        self.at("5 kilograms")
-        sum_out = M("3 + 2 = 5", size=30, color=RED_OUT).move_to([4.5, 0.25, 0])
-        self.play(FadeOut(st_lab), FadeOut(g_lab), run_time=0.35)
-        self.play(FadeIn(sum_out, scale=0.85), run_time=0.45)
-
-        self.at("14 minus 5")
-        ans_formula = M("14 − 5 = +9", size=34, color=TEAL).move_to(card_box.get_center())
-        self.play(swap(card_txt, ans_formula, run_time=0.65))
-
-        self.at("gain of 9")
-        net_tag = T("Net gain: +9 kg nitrogen", size=26, color=TEAL, weight=BOLD).next_to(header, DOWN, buff=0.12)
+        # On '3 plus 2 is 5', slide clean '3' and '2' tokens onto bottom-right card as '3 + 2 = 5'
+        self.at("3 plus 2")
+        out_eq = M("3 + 2 = 5", size=34, color=RED_OUT).move_to(bv["card_box"].get_center())
+        num_3 = M("3", size=34, color=RED_OUT).move_to(bv["card_box"].get_center() + LEFT * 1.15)
+        num_2 = M("2", size=34, color=RED_OUT).move_to(bv["card_box"].get_center() + RIGHT * 1.15)
+        self.play(FadeOut(bv["card_txt"]), run_time=0.22)
         self.play(
-            valley.trees.animate.scale(1.04),
-            valley.soil.animate.set_stroke(color=TEAL, width=4.5),
+            Indicate(bv["st_lab"], color=RED_OUT, scale_factor=1.10),
+            Indicate(bv["gas_lab"], color=RED_OUT, scale_factor=1.10),
+            FadeIn(num_3, shift=DOWN * 0.18),
+            FadeIn(num_2, shift=DOWN * 0.18),
+            run_time=0.50,
+        )
+        self.play(FadeOut(VGroup(num_3, num_2)), run_time=0.15)
+        self.play(FadeIn(out_eq, scale=0.92), run_time=0.28)
+
+        # On '14 minus 5', pulse bracketed BLUE input label & transition cleanly to '14 − 5 = +9'
+        self.at("14 minus 5")
+        in_num = M("14", size=34, color=BLUE_IN).move_to(bv["card_box"].get_center() + LEFT * 1.15)
+        ans_eq = M("14 − 5 = +9", size=36, color=TEAL).move_to(bv["card_box"].get_center())
+        self.play(FadeOut(out_eq), run_time=0.18)
+        self.play(
+            Indicate(bv["in_total"], color=BLUE_IN, scale_factor=1.08),
+            FadeIn(in_num, shift=DOWN * 0.18),
+            run_time=0.38,
+        )
+        self.play(FadeOut(in_num), run_time=0.15)
+        tree_halo = valley.trees.copy()
+        for m in tree_halo.family_members_with_points():
+            m.set_fill(opacity=0).set_stroke(color=TEAL, width=5.0, opacity=1.0)
+            m.layout_ok = True
+        tree_halo.layout_ok = True
+        self.play(
+            FadeIn(ans_eq, scale=0.92),
+            FadeIn(tree_halo),
+            valley.soil.animate.set_stroke(color=TEAL, width=5.0),
+            run_time=0.45,
+        )
+
+        # On 'gain of 9', highlight existing combined tree-and-soil store + attach 'Net gain: +9 kg N'
+        self.at("gain of 9")
+        net_tag = T("Net gain: +9 kg N", size=26, color=TEAL, weight=BOLD).move_to([4.35, 2.55, 0])
+        self.play(
             FadeIn(net_tag),
             run_time=0.75,
         )
@@ -1198,7 +1124,7 @@ class S11ColCycle(SpokenScene):
         badge = level_badge(2)
         valley = make_valley(center=(0.0, -0.70), scale=0.96, with_boundary=True, with_sun=False, with_cloud=True)
         add_stream_drift(valley, speed=0.4)
-        net_tag = T("Net gain: +9 kg nitrogen", size=26, color=TEAL, weight=BOLD).move_to([1.5, 2.95, 0])
+        net_tag = T("Net gain: +9 kg N per hectare this year", size=26, color=TEAL, weight=BOLD).move_to([1.5, 2.95, 0])
         in_arrow = Arrow(valley.anchors[0].get_center() + UP * 0.2, valley.anchors[12].get_center() + DOWN * 0.55,
                          color=BLUE_IN, stroke_width=4.0, buff=0.04)
         in_arrow.layout_ok = True
@@ -1217,7 +1143,7 @@ class S11ColCycle(SpokenScene):
         loop_tips = VGroup(tip_top, tip_bot)
 
         p_soil = loop_line.point_from_proportion(0.42)
-        p_tree = loop_line.point_from_proportion(0.80)
+        p_tree = loop_line.point_from_proportion(0.87)
         p_lit = loop_line.point_from_proportion(0.02)
 
         lit_patch = RoundedRectangle(width=1.18, height=0.36, corner_radius=0.1, fill_color=LITTER_FILL,
@@ -1245,196 +1171,217 @@ class S11ColCycle(SpokenScene):
         )
 
         self.at("leaves one pool")
-        soil_pool = Circle(radius=0.46, stroke_color=TEAL, stroke_width=3.0, fill_opacity=0.12).move_to(p_soil)
-        tree_pool = Circle(radius=0.46, stroke_color=TEAL, stroke_width=3.0, fill_opacity=0.12).move_to(p_tree)
-        minus_t = M("−", size=34, color=RED_OUT).next_to(soil_pool, LEFT, buff=0.22)
-        plus_t = M("+", size=34, color=BLUE_IN).next_to(tree_pool, UP, buff=0.14)
+        soil_pool = Circle(radius=0.38, stroke_color=TEAL, stroke_width=3.0, fill_opacity=0.16).move_to(p_soil)
+        tree_pool = Circle(radius=0.38, stroke_color=TEAL, stroke_width=3.0, fill_opacity=0.16).move_to(p_tree)
+        minus_t = M("−", size=34, color=RED_OUT).next_to(soil_pool, LEFT, buff=0.20)
+        plus_t = M("+", size=34, color=BLUE_IN).next_to(tree_pool, RIGHT, buff=0.20)
         self.play(FadeIn(VGroup(soil_pool, tree_pool, minus_t, plus_t)), run_time=0.65)
 
         self.at("cancels")
-        # Clear pool circles into the EXISTING outer violet boundary (no nested inner dashed box!)
+        # Merge the two pool outlines into one whole-valley account matching the outer VIOLET boundary
+        mid_pt = (p_soil + p_tree) / 2
+        merged_pool = valley.boundary.copy().set_stroke(color=TEAL, width=4.0, opacity=0.9)
+        merged_pool.layout_ok = True
         cancel_lab = T("cancels inside boundary", size=26, color=TEXT, weight=BOLD).move_to([2.45, 2.25, 0])
         self.play(
-            FadeOut(VGroup(soil_pool, tree_pool, minus_t, plus_t)),
+            minus_t.animate.move_to(mid_pt).set_opacity(0),
+            plus_t.animate.move_to(mid_pt).set_opacity(0),
+            ReplacementTransform(VGroup(soil_pool, tree_pool), merged_pool),
             FadeIn(cancel_lab),
-            run_time=0.7,
+            run_time=0.75,
         )
         self.play(
+            FadeOut(merged_pool),
             Indicate(valley.boundary, color=VIOLET, scale_factor=1.02),
-            run_time=0.6,
+            run_time=0.55,
         )
+        self.remove(minus_t, plus_t)
         self.finish()
 
 
-# ------------------------------------------------------------------ S12 Graduate Check
+# ------------------------------------------------------------------ S12 Graduate Check (merged)
 class S12GradCheck(SpokenScene):
     def construct(self):
         badge = level_badge(2)  # starts College -> hops to Graduate
-        valley = make_valley(center=(-1.65, -0.65), scale=0.80, with_boundary=True, with_sun=False, with_cloud=False)
-        add_stream_drift(valley, speed=0.35)
-        header = T(HEADER_INV, size=24, color=GREY).move_to([1.5, 3.05, 0])
-        net_tag = T("Net gain: +9 kg nitrogen", size=26, color=TEAL, weight=BOLD).next_to(header, DOWN, buff=0.10)
-        self.add(badge, valley, header, net_tag)
+        self.add(badge)
 
+        # Plot geometry in left two thirds: x in [-3.85, 1.45], y in [-2.25, 1.35]
+        x0, x1 = -3.85, 1.45
+        y0, y1 = -2.25, 1.35
+        start_x, end_x = -3.05, 0.85
+        soil_y = -1.30
+        start_mean_y = -0.65
+        calc_end_y = 0.68
+        band_half = 0.42
+        err_half = 0.44
+
+        # Axes + faint horizontal gridlines
+        y_axis = Line([x0, y0, 0], [x0, y1, 0], color=TEXT, stroke_width=2.6)
+        x_axis = Line([x0, y0, 0], [x1, y0, 0], color=TEXT, stroke_width=2.6)
+        # Zigzag axis break near bottom of y-axis
+        brk_y = y0 + 0.48
+        zigzag = VMobject(stroke_color=TEXT, stroke_width=2.4, fill_opacity=0)
+        zigzag.set_points_as_corners([
+            [x0 - 0.14, brk_y - 0.08, 0],
+            [x0 + 0.14, brk_y - 0.02, 0],
+            [x0 - 0.14, brk_y + 0.04, 0],
+            [x0 + 0.14, brk_y + 0.10, 0],
+        ])
+        brk_mask = Line([x0, brk_y - 0.06, 0], [x0, brk_y + 0.08, 0], color=BG, stroke_width=6.0)
+        grid_ys = [soil_y, -0.65, 0.0, 0.65, 1.25]
+        grids = VGroup(*[
+            Line([x0, gy, 0], [x1, gy, 0], color=GRAY, stroke_width=1.0, stroke_opacity=0.28)
+            for gy in grid_ys
+        ])
+        y_ticks = VGroup(*[
+            Line([x0 - 0.09, gy, 0], [x0 + 0.09, gy, 0], color=TEXT, stroke_width=2.2)
+            for gy in grid_ys
+        ])
+        soil_tick_lab = T("4,500\n(soil pool)", size=22, color=TEXT, line_spacing=0.88).next_to([x0 - 0.12, soil_y, 0], LEFT, buff=0.08)
+        y_lab = T("Stored nitrogen (kg N/ha)", size=22, color=TEXT).rotate(PI / 2).move_to([-6.18, -0.35, 0])
+
+        # Evenly spaced unnumbered x-ticks from Start to End
+        x_tick_xs = np.linspace(start_x, end_x, 5)
+        x_ticks = VGroup(*[
+            Line([tx, y0 - 0.09, 0], [tx, y0 + 0.09, 0], color=TEXT, stroke_width=2.2)
+            for tx in x_tick_xs
+        ])
+        t_start_lab = T("Start", size=22, color=TEXT).next_to([start_x, y0 - 0.09, 0], DOWN, buff=0.08)
+        t_end_lab = T("End", size=22, color=TEXT).next_to([end_x, y0 - 0.09, 0], DOWN, buff=0.08)
+        x_lab = T("Years", size=24, color=TEXT, weight=BOLD).move_to([(x0 + x1) / 2, y0 - 0.56, 0])
+
+        plot_base = VGroup(grids, y_axis, x_axis, brk_mask, zigzag, y_ticks, soil_tick_lab, y_lab, x_ticks, t_start_lab, t_end_lab, x_lab)
+        for m in plot_base:
+            m.layout_ok = True
+
+        self.add(plot_base)
+
+        def make_errorbar(cx, cy, half_h, color=TEXT, seed=11):
+            stem = Line([cx, cy - half_h, 0], [cx, cy + half_h, 0], color=color, stroke_width=3.2)
+            cap_t = Line([cx - 0.18, cy + half_h, 0], [cx + 0.18, cy + half_h, 0], color=color, stroke_width=3.2)
+            cap_b = Line([cx - 0.18, cy - half_h, 0], [cx + 0.18, cy - half_h, 0], color=color, stroke_width=3.2)
+            mean_dot = Dot([cx, cy, 0], radius=0.11, color=color, stroke_color=BG, stroke_width=1.6)
+            rng_r = np.random.default_rng(seed)
+            reps = VGroup(*[
+                Circle(radius=0.06, stroke_color=color, stroke_width=1.6, stroke_opacity=0.55, fill_opacity=0).move_to([
+                    cx + rng_r.uniform(-0.18, 0.18),
+                    cy + rng_r.uniform(-half_h * 0.72, half_h * 0.72),
+                    0,
+                ])
+                for _ in range(5)
+            ])
+            for m in (stem, cap_t, cap_b, mean_dot, reps):
+                m.layout_ok = True
+            return VGroup(reps, stem, cap_t, cap_b, mean_dot)
+
+        # Hop to Graduate on first spoken words
         self.at("check the budget")
         badge_hop(self, badge, 3, run_time=0.6)
 
-        self.at("start")
-        s_tag = boxed_label("Start: kg N / ha", TEAL, size=24, pad=0.16).move_to([-1.65, 1.38, 0])
-        self.play(
-            valley.trees.animate.set_stroke(color=TEAL, width=3.0),
-            valley.soil.animate.set_stroke(color=TEAL, width=4.0),
-            FadeIn(s_tag, shift=DOWN * 0.15),
-            run_time=0.7,
+        # On 'start and end', plot Start data point + error bars + replicate circles
+        self.at("start and end")
+        start_eb = make_errorbar(start_x, start_mean_y, err_half, color=TEXT, seed=13)
+        self.play(FadeIn(start_eb, scale=0.85), run_time=0.75)
+
+        self.at("error bars")
+        self.play(start_eb.animate.scale(1.08), rate_func=there_and_back, run_time=0.5)
+
+        # On 'takes years to detect', plot End data point slightly higher
+        self.at("takes years to detect")
+        end_close_y = calc_end_y - 0.24  # slightly offset, error bar overlaps TEAL band
+        end_eb = make_errorbar(end_x, end_close_y, err_half, color=TEXT, seed=29)
+        self.play(FadeIn(end_eb, shift=RIGHT * 0.18), run_time=0.85)
+
+        # On 'calculated one', draw dashed TEAL line + shaded TEAL error band
+        self.at("calculated one")
+        calc_line = DashedLine([start_x, start_mean_y, 0], [end_x, calc_end_y, 0],
+                               color=TEAL, stroke_width=3.8, dash_length=0.16)
+        calc_band = Polygon(
+            [start_x, start_mean_y - band_half, 0],
+            [end_x, calc_end_y - band_half, 0],
+            [end_x, calc_end_y + band_half, 0],
+            [start_x, start_mean_y + band_half, 0],
+            fill_color=TEAL, fill_opacity=0.22, stroke_width=0,
         )
+        calc_line.layout_ok = calc_band.layout_ok = True
+        calc_lab = T("Calculated: +9 kg N/ha/yr", size=22, color=TEAL, weight=BOLD).move_to([-1.10, 1.05, 0])
+        band_lab = T("Calculated error", size=22, color=TEAL).move_to([-1.10, -0.78, 0])
+        self.play(FadeIn(calc_band), Create(calc_line), FadeIn(calc_lab), FadeIn(band_lab), run_time=0.85)
 
-        self.at("takes years")
-        yr = ValueTracker(1)
-        yr_counter = counter("Year {:.0f}", yr, at=[4.2, 1.65, 0], size=28, color=GOLD)
-        self.add(yr_counter)
-        self.play(yr.animate.set_value(5), run_time=1.3, rate_func=linear)
-        e_tag = boxed_label("End: kg N / ha", TEAL, size=24, pad=0.16).move_to([-1.65, 1.38, 0])
-        self.play(swap(s_tag, e_tag, run_time=0.55))
+        # STATE 1 (CLOSES) on 'budget closes'
+        self.at("budget closes")
+        ov_bot = max(end_close_y - err_half, calc_end_y - band_half)
+        ov_top = min(end_close_y + err_half, calc_end_y + band_half)
+        ov_glow = Rectangle(width=0.46, height=max(0.18, ov_top - ov_bot),
+                            fill_color=TEAL, fill_opacity=0.38,
+                            stroke_color=TEAL, stroke_width=2.0).move_to([end_x, (ov_bot + ov_top) / 2, 0])
+        ov_glow.layout_ok = True
+        stamp_pos = np.array([-0.35, 2.38, 0])
+        stamp_close = boxed_label("Within error: closes", TEAL, size=26, pad=0.16).move_to(stamp_pos)
+        self.play(FadeIn(ov_glow), FadeIn(stamp_close, scale=0.9), run_time=0.65)
 
-        self.at("huge next to")
-        b_start = Rectangle(width=1.05, height=3.15, fill_color=TEAL, fill_opacity=0.62,
-                            stroke_color=TEAL, stroke_width=2.5).move_to([3.35, -0.45, 0])
-        b_end = Rectangle(width=1.05, height=3.26, fill_color=TEAL, fill_opacity=0.80,
-                          stroke_color=TEAL, stroke_width=2.5).move_to([4.95, -0.395, 0])
-        l_s = T("Start", size=24, color=TEXT).next_to(b_start, DOWN, buff=0.12)
-        l_e = T("End", size=24, color=TEXT).next_to(b_end, DOWN, buff=0.12)
-        diff_lab = T("End − Start, per year", size=24, color=GOLD, weight=BOLD).move_to([4.15, -2.65, 0])
-        self.play(FadeIn(VGroup(b_start, b_end, l_s, l_e)), run_time=0.7)
-        self.play(FadeIn(diff_lab), run_time=0.5)
+        # STATE 2 (FAILS TO CLOSE) on 'a mismatch'
+        self.at("a mismatch")
+        end_fail_y = -0.78  # top cap = -0.34, band bottom at end_x = 0.26 -> clear gap!
+        gap_top = calc_end_y - band_half
+        gap_bot = end_fail_y + err_half
+        gap_line = Line([end_x + 0.30, gap_bot, 0], [end_x + 0.30, gap_top, 0], color=RED_OUT, stroke_width=3.8)
+        gap_t = Line([end_x + 0.20, gap_top, 0], [end_x + 0.40, gap_top, 0], color=RED_OUT, stroke_width=3.2)
+        gap_b = Line([end_x + 0.20, gap_bot, 0], [end_x + 0.40, gap_bot, 0], color=RED_OUT, stroke_width=3.2)
+        gap_lab = T("Gap", size=24, color=RED_OUT, weight=BOLD).next_to(gap_line, RIGHT, buff=0.10)
+        gap_grp = VGroup(gap_line, gap_t, gap_b, gap_lab)
+        stamp_fail = boxed_label("Outside error: fails to close", RED_OUT, size=26, pad=0.16).move_to(stamp_pos)
 
-        self.at("measured change")
-        self.play(FadeOut(VGroup(b_start, b_end, l_s, l_e, diff_lab, yr_counter, e_tag)), run_time=0.45)
-
-        # Small plot: calculated +9 line, unnumbered error band, point inside
-        P = Plot(box=(2.25, 6.25, -2.05, 1.35), xr=(0, 2), yr=(0, 18), xticks=[], yticks=[], ylabel="kg N/ha/yr")
-        band = Rectangle(width=4.0, height=1.25, fill_color=TEAL, fill_opacity=0.22, stroke_width=0).move_to(P.pt(1.0, 9.0))
-        calc_line = P.hline(9.0, "calculated +9", color=TEAL, size=22, dashed=True)
-        calc_line[1].shift(UP * 0.16)
-        band_lab = T("likely error of both", size=22, color=TEXT).move_to([4.25, -1.05, 0])
-        meas_dot = Dot(P.pt(0.65, 9.4), radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2.0)
-        meas_lab = T("Possible measured change", size=22, color=GOLD).next_to(P.pt(1.0, 9.0), DOWN, buff=0.85)
-        self.play(Create(P), FadeIn(band), FadeIn(calc_line), FadeIn(band_lab), run_time=0.75)
-        self.play(FadeIn(meas_dot, scale=0.7), FadeIn(meas_lab), run_time=0.55)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S13 Graduate Limits
-class S13GradLimits(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        valley = make_valley(center=(-2.15, -0.55), scale=0.78, with_boundary=True, with_sun=False, with_cloud=False)
-        add_stream_drift(valley, speed=0.35)
-        self.add(badge, valley, scope_tag("schematic"))
-
-        P = Plot(box=(2.15, 6.15, -1.95, 1.55), xr=(0, 2), yr=(0, 18), xticks=[], yticks=[], ylabel="kg N/ha/yr")
-        band = Rectangle(width=4.0, height=1.25, fill_color=TEAL, fill_opacity=0.22, stroke_width=0).move_to(P.pt(1.0, 9.0))
-        calc_line = P.hline(9.0, "calculated +9", color=TEAL, size=22, dashed=True)
-        calc_line[1].shift(UP * 0.18)
-        meas_dot = Dot(P.pt(0.7, 9.3), radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2.0)
-        meas_lab = T("Possible measured change", size=22, color=GOLD).move_to([4.15, 0.85, 0])
-        self.add(P, band, calc_line, meas_dot, meas_lab)
-
-        self.at("disagree")
-        gap_line = Line(P.pt(0.7, 5.7), P.pt(0.7, 2.8), color=RED_OUT, stroke_width=4.0)
-        gap_lab = T("Check measurements", size=24, color=RED_OUT, weight=BOLD).move_to([4.15, -2.55, 0])
-        meas_lab_low = VGroup(
-            T("Possible measured", size=22, color=GOLD),
-            T("change", size=22, color=GOLD),
-        ).arrange(DOWN, aligned_edge=LEFT, buff=0.04).next_to(P.pt(0.7, 2.6), RIGHT, buff=0.22)
-        self.play(
-            meas_dot.animate.move_to(P.pt(0.7, 2.6)),
-            Transform(meas_lab, meas_lab_low),
-            Create(gap_line),
-            FadeIn(gap_lab),
-            run_time=0.85,
-        )
-
-        self.at("missed flux")
+        # Right-third compact valley inset with 'Missed flux?' & 'Bad measurement?'
+        inset_valley = make_valley(center=(4.25, -0.55), scale=0.38, with_boundary=True, with_sun=False, with_cloud=False)
+        add_stream_drift(inset_valley, speed=0.3)
         miss_arr = DashedLine(
-            valley.anchors[2].get_center() + LEFT * 0.3,
-            valley.anchors[3].get_center() + RIGHT * 0.15,
-            color=RED_OUT, stroke_width=5.5,
+            inset_valley.anchors[2].get_center() + LEFT * 0.22,
+            inset_valley.anchors[3].get_center() + RIGHT * 0.16,
+            color=RED_OUT, stroke_width=5.0,
         )
-        miss_tip = Triangle(fill_color=RED_OUT, fill_opacity=1, stroke_width=0).scale(0.14).rotate(-PI / 2).move_to(miss_arr.get_end())
-        miss_lab = T("missed output?", size=24, color=RED_OUT, weight=BOLD).move_to([0.35, -0.05, 0])
-        self.play(Create(miss_arr), FadeIn(miss_tip), FadeIn(miss_lab), run_time=0.65)
+        miss_tip = Triangle(fill_color=RED_OUT, fill_opacity=1, stroke_width=0).scale(0.12).rotate(-PI / 2).move_to(miss_arr.get_end())
+        miss_arr.layout_ok = miss_tip.layout_ok = True
+        miss_lab = T("Missed flux?", size=24, color=RED_OUT, weight=BOLD).move_to([4.25, -1.65, 0])
 
-        self.at("faulty measurement")
-        g_c = np.array([-1.45, 1.45, 0])
-        gauge = Arc(radius=0.45, start_angle=PI, angle=-PI, arc_center=g_c, color=GOLD, stroke_width=5)
-        g_q = T("?", size=38, color=RED_OUT, weight=BOLD).move_to(g_c + DOWN * 0.12)
-        g_lab = T("faulty measurement?", size=24, color=RED_OUT, weight=BOLD).next_to(gauge, UP, buff=0.14)
-        self.play(FadeOut(VGroup(miss_arr, miss_tip, miss_lab)), Create(gauge), FadeIn(g_q), FadeIn(g_lab), run_time=0.65)
+        g_c = np.array([4.25, 0.92, 0])
+        g_arc = Arc(radius=0.40, start_angle=PI, angle=-PI, arc_center=g_c, color=AMBER, stroke_width=4.5)
+        g_q = T("?", size=34, color=AMBER, weight=BOLD).move_to(g_c + DOWN * 0.10)
+        g_lab = T("Bad measurement?", size=24, color=AMBER, weight=BOLD).next_to(g_arc, UP, buff=0.14)
+        bad_grp = VGroup(g_arc, g_q, g_lab)
+        inset_grp = VGroup(inset_valley, miss_arr, miss_tip, miss_lab, bad_grp)
 
-        self.at("even agreement")
-        # Clear disagreement example completely (including meas_dot) before separate canceling-errors example
-        self.play(FadeOut(VGroup(gauge, g_q, g_lab, gap_line, gap_lab, meas_lab, meas_dot)), run_time=0.4)
-        # Separate small agreement example: canceling errors leave result unchanged inside band
-        up_err = Arrow(P.pt(0.6, 9.0), P.pt(0.6, 13.5), color=BLUE_IN, stroke_width=5.5, buff=0.04)
-        dn_err = Arrow(P.pt(1.4, 9.0), P.pt(1.4, 4.5), color=RED_OUT, stroke_width=5.5, buff=0.04)
-        canc_lab = T("Possible canceling errors", size=24, color=GOLD, weight=BOLD).move_to([4.15, -2.55, 0])
-        self.play(Create(up_err), Create(dn_err), FadeIn(canc_lab), run_time=0.85)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S14 Graduate Enabled
-class S14GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        valley = make_valley(center=(0.0, -0.55), scale=0.82, with_boundary=True, with_sun=False, with_cloud=False)
-        valley.set_opacity(0.32)
-        self.add(badge, valley, scope_tag("schematic"))
-
-        def en_card(icon, title, x):
-            frame = RoundedRectangle(width=3.65, height=2.65, corner_radius=0.16,
-                                     stroke_color=VIOLET, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([x, -0.15, 0])
-            icon.move_to([x, 0.28, 0])
-            lab = fit_text(title, max_w=3.25, size=24, color=TEXT, max_lines=2).move_to([x, -0.92, 0])
-            return VGroup(frame, icon, lab)
-
-        # 1. Pair of VIOLET-outlined valley plots
-        p1 = DashedVMobject(RoundedRectangle(width=0.9, height=0.65, corner_radius=0.08, stroke_color=VIOLET, stroke_width=2.8), num_dashes=16)
-        p2 = DashedVMobject(RoundedRectangle(width=0.9, height=0.65, corner_radius=0.08, stroke_color=VIOLET, stroke_width=2.8), num_dashes=16)
-        pair_icon = VGroup(p1, p2).arrange(RIGHT, buff=0.22)
-        c1 = en_card(pair_icon, "Whole-ecosystem experiments", -4.1)
-
-        # 2. Food-web network of boxes + GRAY arrows
-        n1 = Rectangle(width=0.55, height=0.35, stroke_color=AMBER, stroke_width=2.2, fill_color=AMBER, fill_opacity=0.2).move_to([-0.6, 0.3, 0])
-        n2 = Rectangle(width=0.55, height=0.35, stroke_color=AMBER, stroke_width=2.2, fill_color=AMBER, fill_opacity=0.2).move_to([0.6, 0.3, 0])
-        n3 = Rectangle(width=0.55, height=0.35, stroke_color=TEAL, stroke_width=2.2, fill_color=TEAL, fill_opacity=0.2).move_to([0.0, -0.35, 0])
-        net_icon = VGroup(
-            n1, n2, n3,
-            Line(n1.get_right(), n2.get_left(), color=GRAY, stroke_width=2.5),
-            Line(n1.get_bottom(), n3.get_top(), color=GRAY, stroke_width=2.5),
-            Line(n2.get_bottom(), n3.get_top(), color=GRAY, stroke_width=2.5),
+        self.play(
+            FadeOut(ov_glow),
+            end_eb.animate.shift(DOWN * (end_close_y - end_fail_y)),
+            swap(stamp_close, stamp_fail, run_time=0.4),
+            Create(gap_grp),
+            FadeIn(inset_grp, shift=LEFT * 0.15),
+            run_time=0.9,
         )
-        c2 = en_card(net_icon, "Food-web models", 0.0)
 
-        # 3. Globe with GRAY bidirectional arrows
-        globe = Circle(radius=0.48, stroke_color=TEXT, stroke_width=2.5, fill_color=STREAM_FILL, fill_opacity=0.45)
-        eq_l = Line(globe.get_left(), globe.get_right(), color=TEXT, stroke_width=1.4)
-        mer = Ellipse(width=0.42, height=0.96, stroke_color=TEXT, stroke_width=1.4)
-        a_up = Arrow([0.68, -0.18, 0], [0.68, 0.38, 0], color=GRAY, stroke_width=3.5, buff=0.02)
-        a_dn = Arrow([-0.68, 0.38, 0], [-0.68, -0.18, 0], color=GRAY, stroke_width=3.5, buff=0.02)
-        globe_icon = VGroup(globe, eq_l, mer, a_up, a_dn)
-        c3 = en_card(globe_icon, "Global carbon accounting", 4.1)
+        # STATE 3 (CANCELING ERRORS) on 'even a match'
+        self.at("even a match")
+        stamp_agree = boxed_label("Within error: agrees", TEAL, size=26, pad=0.16).move_to(stamp_pos)
+        canc_frame = RoundedRectangle(width=3.85, height=3.15, corner_radius=0.16,
+                                      stroke_color=GOLD, stroke_width=2.8,
+                                      fill_color=BG, fill_opacity=0.94).move_to([4.25, -0.35, 0])
+        canc_ttl = T("Canceling errors", size=26, color=GOLD, weight=BOLD).move_to([4.25, 0.85, 0])
+        a_up = Arrow([3.65, -0.75, 0], [3.65, 0.25, 0], color=BLUE_IN, stroke_width=6.0, buff=0.02)
+        a_dn = Arrow([4.85, 0.25, 0], [4.85, -0.75, 0], color=RED_OUT, stroke_width=6.0, buff=0.02)
+        p_sym = M("+", size=32, color=BLUE_IN).next_to(a_up, DOWN, buff=0.12)
+        m_sym = M("−", size=32, color=RED_OUT).next_to(a_dn, DOWN, buff=0.12)
+        zero_sym = M("= 0", size=36, color=TEXT).move_to([4.25, -1.45, 0])
+        canc_card = VGroup(canc_frame, canc_ttl, a_up, a_dn, p_sym, m_sym, zero_sym)
 
-        self.at("whole ecosystem")
-        self.play(FadeIn(c1, scale=0.85), run_time=0.5)
-
-        self.at("food web")
-        self.play(FadeIn(c2, scale=0.85), run_time=0.5)
-
-        self.at("global carbon")
-        self.play(FadeIn(c3, scale=0.85), run_time=0.5)
-
-        self.wait(0.6)
-        self.play(FadeOut(VGroup(c1, c2, c3)), valley.animate.set_opacity(1.0), run_time=0.7)
+        self.play(
+            FadeOut(gap_grp),
+            FadeOut(inset_grp),
+            end_eb.animate.shift(UP * (end_close_y - end_fail_y)),
+            swap(stamp_fail, stamp_agree, run_time=0.4),
+            FadeIn(canc_card, shift=LEFT * 0.15),
+            run_time=0.9,
+        )
         self.finish()
 
 
@@ -1449,33 +1396,66 @@ class S15Close(SpokenScene):
         ]
         lad = HopLadder(rungs, here=3, x=-5.95, y_bottom=-2.45, spacing=1.48, text_w=5.15,
                         hex_h=0.68, level_size=22, title_size=22)
-        valley = make_valley(center=(3.55, -0.35), scale=0.64, with_boundary=True, with_sun=True, with_cloud=True)
+
+        # Right two thirds: opening schematic valley with dashed VIOLET boundary, BLUE inputs (14 kg), RED outputs (3 kg, 2 kg)
+        valley = make_valley(center=(3.45, -0.45), scale=0.62, with_boundary=True, with_sun=False, with_cloud=True)
         add_stream_drift(valley, speed=0.45)
 
-        self.add(lad, valley, scope_tag("schematic"))
+        rain_arrow = Arrow(np.array([2.95, 1.05, 0]), np.array([2.95, 0.25, 0]),
+                           color=BLUE_IN, stroke_width=5.0, buff=0.02)
+        fix_arrow = Arrow(np.array([3.95, 1.05, 0]), np.array([3.95, -0.35, 0]),
+                          color=BLUE_IN, stroke_width=5.0, buff=0.02)
+        pocket = RoundedRectangle(width=0.58, height=0.26, corner_radius=0.12,
+                                  fill_color="#1E4B4F", fill_opacity=0.92,
+                                  stroke_color=TEAL, stroke_width=2.2).move_to([3.95, -0.45, 0])
+        pocket.layout_ok = True
+        in_lab = T("14 kg", size=24, color=BLUE_IN, weight=BOLD).move_to([3.45, 1.78, 0])
+
+        st_arrow = Arrow(
+            valley.anchors[2].get_center() + LEFT * 0.35,
+            valley.anchors[3].get_center() + RIGHT * 0.22,
+            color=RED_OUT, stroke_width=5.0, buff=0.02,
+        )
+        st_lab = T("3 kg", size=22, color=RED_OUT, weight=BOLD).next_to(st_arrow, UP, buff=0.14).shift(RIGHT * 0.02)
+        gas_arrow = Arrow(np.array([4.65, -0.92, 0]), np.array([4.65, 1.05, 0]),
+                          color=RED_OUT, stroke_width=5.0, buff=0.02)
+        gas_lab = T("2 kg", size=22, color=RED_OUT, weight=BOLD).next_to(gas_arrow, UP, buff=0.12)
+
+        for m in (rain_arrow, fix_arrow, st_arrow, gas_arrow):
+            m.layout_ok = True
+
+        self.add(lad, valley, pocket, rain_arrow, fix_arrow, in_lab, st_arrow, st_lab, gas_arrow, gas_lab, scope_tag("schematic"))
+
+        # Glowing TEAL summary pill reading '+9 kg N/ha/yr' cleanly below the valley (leaving trees & arrows clear)
+        self.at("gained 9")
+        pill = RoundedRectangle(width=3.15, height=0.74, corner_radius=0.20,
+                                fill_color=BG, fill_opacity=1.0,
+                                stroke_color=TEAL, stroke_width=3.5).move_to([3.45, -2.35, 0])
+        pill.set_z_index(5)
+        pill_txt = T("+9 kg N/ha/yr", size=30, color=TEAL, weight=BOLD).move_to(pill.get_center())
+        pill_txt.set_z_index(6)
+        pill_txt.layout_ok = True
+        pill_grp = VGroup(pill, pill_txt)
+        self.play(FadeIn(pill_grp, scale=0.85), run_time=0.6)
 
         self.at("track")
-        self.play(FadeIn(lad.fill(0, "Keep accounts for nature")), run_time=0.5)
+        self.play(
+            FadeIn(lad.fill(0, "Keep accounts for nature")),
+            Indicate(valley.boundary, color=VIOLET, scale_factor=1.03),
+            run_time=0.55,
+        )
 
         self.at("crosses")
-        n_in = Arrow(valley.anchors[0].get_center() + UP * 0.25, valley.anchors[12].get_center() + DOWN * 0.45,
-                     color=BLUE_IN, stroke_width=5, buff=0.04)
-        n_out = Arrow(valley.anchors[2].get_center() + LEFT * 0.3, valley.anchors[3].get_center() + RIGHT * 0.2,
-                      color=RED_OUT, stroke_width=5, buff=0.04)
-        e_in = Arrow(valley.anchors[5].get_center(), valley.trees[1].get_top(), color=AMBER, stroke_width=4, buff=0.06)
-        n_in.layout_ok = n_out.layout_ok = e_in.layout_ok = True
-        self.play(FadeIn(lad.fill(1, "Measure stores and transfers")), Create(n_in), Create(n_out), run_time=0.55)
+        self.play(FadeIn(lad.fill(1, "Measure stores and transfers")), run_time=0.45)
 
         self.at("ecosystem's")
-        self.play(FadeIn(lad.fill(2, "Inputs minus outputs gives change")), Create(e_in), run_time=0.55)
+        self.play(FadeIn(lad.fill(2, "Inputs minus outputs gives change")), run_time=0.45)
 
         self.at("and")
-        self.play(FadeIn(lad.fill(3, "Check the calculated change")), run_time=0.5)
+        self.play(FadeIn(lad.fill(3, "Check the calculated change")), run_time=0.45)
 
         self.at("gains or loses")
-        pm_n = M("N: +/−", size=28, color=TEAL).move_to([2.45, -2.55, 0])
-        pm_e = M("E: +/−", size=28, color=AMBER).move_to([4.25, -2.55, 0])
-        self.play(FadeIn(pm_n), FadeIn(pm_e), run_time=0.55)
+        self.play(pill_grp.animate.scale(1.12), rate_func=there_and_back, run_time=0.55)
         self.finish()
 
 

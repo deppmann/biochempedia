@@ -1,0 +1,3633 @@
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+// ---------------------------------------------------------------------------
+// Palette & Typography (STAGING.md binding color key)
+// ---------------------------------------------------------------------------
+export const PAL = {
+  red: "#B23026",
+  redLight: "#C23B30",
+  redDark: "#9A241C",
+  ink: "#3B2E25",
+  inkDark: "#2A2018",
+  inkLine: "#4A3A2E",
+  inkMuted: "#6B5A4C",
+  cream: "#F6EFE2",
+  creamBorder: "#6A5847",
+  creamSoft: "rgba(246, 239, 226, 0.91)",
+  creamStrip: "rgba(246, 239, 226, 0.89)",
+  damp: "#6F7363",
+  dampLight: "#878B7B",
+  washDark: "rgba(36, 28, 22, 0.60)",
+  washDarkDeep: "rgba(36, 28, 22, 0.63)",
+  fontSans: "'Avenir Next', 'Helvetica Neue', Arial, sans-serif",
+  fontSerif: "Georgia, 'Times New Roman', serif",
+} as const;
+
+export const PLATE_W = 1920;
+export const PLATE_H = 1080;
+
+// ---------------------------------------------------------------------------
+// Office floor geometry (source pixels on 1920x1080 office.jpg)
+// Outer brick border: x 0..22, 1898..1920; y 0..24, 1054..1080.
+// ---------------------------------------------------------------------------
+export const OFFICE_FLOORS = [
+  { id: 0, ceiling: 28, floor: 278, baseline: 264, roomH: 250 },
+  { id: 1, ceiling: 305, floor: 538, baseline: 524, roomH: 233 },
+  { id: 2, ceiling: 562, floor: 804, baseline: 789, roomH: 242 },
+  { id: 3, ceiling: 828, floor: 1052, baseline: 1036, roomH: 224 },
+] as const;
+
+export const PER_FLOOR_BAR_SRC_X = 1585;
+export const PER_FLOOR_BAR_W = 104;
+export const PER_FLOOR_UNIT_H = 68; // 1.0x = 68px; 1.6x = 108.8px; 2.2x = 149.6px
+
+export const PER_FLOOR_BARS = [
+  {
+    floor: 0,
+    ratio: 1,
+    bodyH: 68, // exact
+    openTop: false,
+    arrowTipExtra: 0,
+    baseline: OFFICE_FLOORS[0].baseline,
+  },
+  {
+    floor: 1,
+    ratio: 1.6,
+    bodyH: 108.8, // 68 * 1.6 exact
+    openTop: false,
+    arrowTipExtra: 0,
+    baseline: OFFICE_FLOORS[1].baseline,
+  },
+  {
+    floor: 2,
+    ratio: 2.2,
+    bodyH: 149.6, // 68 * 2.2 exact
+    openTop: false,
+    arrowTipExtra: 0,
+    baseline: OFFICE_FLOORS[2].baseline,
+  },
+  {
+    floor: 3,
+    ratio: null,
+    bodyH: 184, // visibly > 2.2x (149.6), wavy top + arrow tip reaching 208px
+    openTop: true,
+    arrowTipExtra: 24,
+    baseline: OFFICE_FLOORS[3].baseline,
+  },
+] as const;
+
+// ---------------------------------------------------------------------------
+// Round 2 Bar Constants (2× scale: 1.0x = 136px exact!)
+// ---------------------------------------------------------------------------
+export const CLOSE_UNIT_H = 136; // 1.0x = 136px; 1.6x = 217.6px; 2.2x = 299.2px
+export const CLOSE_BAR_W = 220;
+export const CLOSE_COL = {
+  x: 1338,
+  w: 412, // 21.5% of 1920px frame width; clears CountdownRing on right!
+  barX: 1434, // centered inside column: 1338 + (412 - 220) / 2
+} as const;
+
+export const ROUND2_BARS = [
+  { floor: 0, ratio: 1, label: "1", bodyH: 136, openTop: false, arrowTipExtra: 0 },
+  { floor: 1, ratio: 1.6, label: "1.6", bodyH: 217.6, openTop: false, arrowTipExtra: 0 },
+  { floor: 2, ratio: 2.2, label: "2.2", bodyH: 299.2, openTop: false, arrowTipExtra: 0 },
+  { floor: 3, ratio: null, label: "Higher still", bodyH: 445, openTop: true, arrowTipExtra: 45 },
+] as const;
+
+// Shared-baseline staircase geometry (s05 — exact same heights as s03/s04!)
+export const SHARED_BASELINE_Y = 890;
+export const SHARED_BAR_W = 110;
+export const SHARED_BAR_GAP = 50;
+export const SHARED_BAR_START_X = 1168;
+export const SHARED_UNIT_H = 136; // exact 1.0x = 136px!
+
+export const SHARED_BARS = [
+  { x: SHARED_BAR_START_X, w: SHARED_BAR_W, bodyH: 136, openTop: false, arrowTipExtra: 0 },
+  {
+    x: SHARED_BAR_START_X + (SHARED_BAR_W + SHARED_BAR_GAP),
+    w: SHARED_BAR_W,
+    bodyH: 217.6, // 136 * 1.6 exact
+    openTop: false,
+    arrowTipExtra: 0,
+  },
+  {
+    x: SHARED_BAR_START_X + 2 * (SHARED_BAR_W + SHARED_BAR_GAP),
+    w: SHARED_BAR_W,
+    bodyH: 299.2, // 136 * 2.2 exact
+    openTop: false,
+    arrowTipExtra: 0,
+  },
+  {
+    x: SHARED_BAR_START_X + 3 * (SHARED_BAR_W + SHARED_BAR_GAP),
+    w: SHARED_BAR_W,
+    bodyH: 445, // wavy top + upward arrow reaching 490px (45.4% of frame height!)
+    openTop: true,
+    arrowTipExtra: 45,
+  },
+] as const;
+
+export const SHARED_BAND = {
+  x: 1120,
+  y: 350,
+  w: 686,
+  h: 638,
+} as const;
+
+// Corner bar panel geometry (s06 — 465x310px, 24.2% of frame width)
+export const CORNER_PANEL = {
+  x: 1350,
+  y: 715,
+  w: 465,
+  h: 310,
+  baselineY: 958, // leaves room inside bottom for 35px labels (y 966..1012)
+  barW: 68,
+  barGap: 28,
+  unitH: 54,
+} as const;
+
+export const CORNER_BARS = [
+  { bodyH: 54, openTop: false, arrowTipExtra: 0, label: "1" },
+  { bodyH: 86.4, openTop: false, arrowTipExtra: 0, label: "1.6" },
+  { bodyH: 118.8, openTop: false, arrowTipExtra: 0, label: "2.2" },
+  { bodyH: 162, openTop: true, arrowTipExtra: 22, label: "" },
+] as const;
+
+// ---------------------------------------------------------------------------
+// Camera helpers (always keeps visible plate inside safe inset so no border shows)
+// ---------------------------------------------------------------------------
+export interface CameraState {
+  cx: number;
+  cy: number;
+  s: number;
+}
+
+export function clampCamera(
+  cam: CameraState,
+  inset = { left: 24, right: 24, top: 28, bottom: 28 }
+): CameraState {
+  const s = Math.max(1.06, cam.s);
+  const halfW = PLATE_W / (2 * s);
+  const halfH = PLATE_H / (2 * s);
+  const minCx = inset.left + halfW;
+  const maxCx = PLATE_W - inset.right - halfW;
+  const minCy = inset.top + halfH;
+  const maxCy = PLATE_H - inset.bottom - halfH;
+  return {
+    s,
+    cx: minCx <= maxCx ? clamp(cam.cx, minCx, maxCx) : PLATE_W / 2,
+    cy: minCy <= maxCy ? clamp(cam.cy, minCy, maxCy) : PLATE_H / 2,
+  };
+}
+
+export function lerpCamera(
+  a: CameraState,
+  b: CameraState,
+  t: number,
+  inset?: { left: number; right: number; top: number; bottom: number }
+): CameraState {
+  const k = clamp(t);
+  return clampCamera(
+    {
+      cx: lerp(a.cx, b.cx, k),
+      cy: lerp(a.cy, b.cy, k),
+      s: lerp(a.s, b.s, k),
+    },
+    inset
+  );
+}
+
+export function camTransform(cam: CameraState): string {
+  const tx = PLATE_W / 2 - cam.cx * cam.s;
+  const ty = PLATE_H / 2 - cam.cy * cam.s;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${cam.s.toFixed(4)})`;
+}
+
+export function toScreen(cam: CameraState, srcX: number, srcY: number): { x: number; y: number } {
+  return {
+    x: (srcX - cam.cx) * cam.s + PLATE_W / 2,
+    y: (srcY - cam.cy) * cam.s + PLATE_H / 2,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Painted Plate layer (always remotion <Img>, always scaled >= 1.06)
+// ---------------------------------------------------------------------------
+export const PaintedStage: React.FC<{
+  src: string;
+  cam: CameraState;
+  children?: React.ReactNode;
+}> = ({ src, cam, children }) => (
+  <AbsoluteFill
+    data-background="true"
+    style={{
+      overflow: "hidden",
+      backgroundColor: "#E8E0D2",
+    }}
+  >
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: PLATE_W,
+        height: PLATE_H,
+        transformOrigin: "0 0",
+        transform: camTransform(cam),
+        willChange: "transform",
+      }}
+    >
+      <Img
+        data-background="true"
+        src={src}
+        style={{
+          width: PLATE_W,
+          height: PLATE_H,
+          display: "block",
+          objectFit: "cover",
+        }}
+      />
+      {children}
+    </div>
+  </AbsoluteFill>
+);
+
+// ---------------------------------------------------------------------------
+// Cream Paper Tag / Card (drawn outside camera transform so text never scales)
+// ---------------------------------------------------------------------------
+export const PaperTag: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  maxWidth?: number;
+  fontSize?: number;
+  lineHeight?: number;
+  opacity?: number;
+  padding?: string;
+  align?: "left" | "center" | "right";
+  borderWidth?: number;
+  borderColor?: string;
+  translateY?: number;
+  scale?: number;
+  fixedNumberReason?: string;
+  leadingSwatch?: string;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  width,
+  maxWidth,
+  fontSize = 46,
+  lineHeight = 1.15,
+  opacity = 1,
+  padding = "12px 22px",
+  align = "left",
+  borderWidth = 2,
+  borderColor = PAL.creamBorder,
+  translateY = 0,
+  scale = 1,
+  fixedNumberReason,
+  leadingSwatch,
+  children,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        maxWidth,
+        opacity,
+        transform: `translateY(${translateY.toFixed(1)}px) scale(${scale.toFixed(3)})`,
+        transformOrigin: "center center",
+        backgroundColor: PAL.cream,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 6,
+        boxShadow: "0 4px 12px rgba(36, 28, 22, 0.18)",
+        padding,
+        color: PAL.inkDark,
+        fontFamily: PAL.fontSans,
+        fontWeight: 600,
+        fontSize,
+        lineHeight,
+        textAlign: align,
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start",
+        gap: 14,
+        pointerEvents: "none",
+      }}
+    >
+      {leadingSwatch ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 24,
+            height: 24,
+            flexShrink: 0,
+            borderRadius: 3,
+            backgroundColor: leadingSwatch,
+            border: `2px solid ${PAL.ink}`,
+          }}
+        />
+      ) : null}
+      <span>{children}</span>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Neutral Choice Tag (Same / Higher, Yes / No)
+// ---------------------------------------------------------------------------
+export const ChoiceTag: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width?: number;
+  opacity?: number;
+  scale?: number;
+  emphasized?: boolean;
+}> = ({ label, x, y, width = 200, opacity = 1, scale = 1, emphasized = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 82,
+        opacity,
+        transform: `scale(${scale.toFixed(3)})`,
+        transformOrigin: "center center",
+        backgroundColor: PAL.cream,
+        border: `${emphasized ? 4 : 2.5}px solid ${emphasized ? PAL.ink : PAL.creamBorder}`,
+        borderRadius: 8,
+        boxShadow: emphasized
+          ? "0 6px 16px rgba(36, 28, 22, 0.28), inset 0 0 0 2px #F6EFE2, inset 0 0 0 4px #3B2E25"
+          : "0 4px 12px rgba(36, 28, 22, 0.18)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: PAL.fontSans,
+        fontWeight: 700,
+        fontSize: 46,
+        color: PAL.inkDark,
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Red CHD Mortality Risk Bar (SVG primitive, crisp ink-brown border)
+// Supports open wavy top + upward arrow tip for "Higher still".
+// ---------------------------------------------------------------------------
+export const RiskBarSvg: React.FC<{
+  x: number;
+  baselineY: number;
+  w: number;
+  bodyH: number;
+  openTop?: boolean;
+  arrowTipExtra?: number;
+  arrowProgress?: number; // 0..1
+  opacity?: number;
+  idSuffix: string;
+}> = ({
+  x,
+  baselineY,
+  w,
+  bodyH,
+  openTop = false,
+  arrowTipExtra = 0,
+  arrowProgress = 1,
+  opacity = 1,
+  idSuffix,
+}) => {
+  if (opacity <= 0.01 || bodyH <= 0.5) return null;
+  const topY = baselineY - bodyH;
+  const gradId = `red-bar-grad-${idSuffix}`;
+
+  if (!openTop) {
+    return (
+      <g opacity={opacity}>
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PAL.redLight} />
+            <stop offset="100%" stopColor={PAL.redDark} />
+          </linearGradient>
+        </defs>
+        <rect
+          x={x}
+          y={topY}
+          width={w}
+          height={bodyH}
+          fill={`url(#${gradId})`}
+          stroke={PAL.ink}
+          strokeWidth={2.2}
+          strokeLinejoin="miter"
+        />
+        {/* Subtle horizontal paper tone ridge */}
+        <line
+          x1={x + 2}
+          y1={topY + 2}
+          x2={x + w - 2}
+          y2={topY + 2}
+          stroke="rgba(255, 224, 210, 0.25)"
+          strokeWidth={2}
+        />
+      </g>
+    );
+  }
+
+  // Torn / wavy open top bar + upward arrow tip
+  const waveAmp = 5.5;
+  const s1 = x + w * 0.2;
+  const s2 = x + w * 0.4;
+  const s3 = x + w * 0.6;
+  const s4 = x + w * 0.8;
+  const pathD = [
+    `M ${x} ${baselineY}`,
+    `L ${x} ${topY + waveAmp}`,
+    `Q ${(x + s1) / 2} ${topY - waveAmp} ${s1} ${topY + 1}`,
+    `Q ${(s1 + s2) / 2} ${topY + waveAmp + 1.5} ${s2} ${topY - 1}`,
+    `Q ${(s2 + s3) / 2} ${topY - waveAmp} ${s3} ${topY + 1.5}`,
+    `Q ${(s3 + s4) / 2} ${topY + waveAmp + 1} ${s4} ${topY - 1}`,
+    `Q ${(s4 + x + w) / 2} ${topY - waveAmp} ${x + w} ${topY + 2}`,
+    `L ${x + w} ${baselineY}`,
+    "Z",
+  ].join(" ");
+
+  const cx = x + w / 2;
+  const arrowBaseY = topY + 2;
+  const tipY = baselineY - bodyH - arrowTipExtra;
+  const headW = Math.min(22, w * 0.24);
+  const headH = Math.min(18, arrowTipExtra * 0.62);
+
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={PAL.redLight} />
+          <stop offset="100%" stopColor={PAL.redDark} />
+        </linearGradient>
+      </defs>
+      <path d={pathD} fill={`url(#${gradId})`} stroke={PAL.ink} strokeWidth={2.2} strokeLinejoin="round" />
+      {arrowProgress > 0.02 ? (
+        <g opacity={clamp(arrowProgress)}>
+          <line
+            x1={cx}
+            y1={arrowBaseY + 16}
+            x2={cx}
+            y2={lerp(arrowBaseY, tipY + 6, easeOutCubic(arrowProgress))}
+            stroke={PAL.ink}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <polyline
+            points={`${cx - headW},${lerp(arrowBaseY, tipY + headH, easeOutCubic(arrowProgress))} ${cx},${lerp(arrowBaseY, tipY, easeOutCubic(arrowProgress))} ${cx + headW},${lerp(arrowBaseY, tipY + headH, easeOutCubic(arrowProgress))}`}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Unknown "?" Card for s03 & s03_hold (exact same width & height as 1x ref bar!)
+// ---------------------------------------------------------------------------
+export const UnknownBarCard: React.FC<{
+  x: number;
+  baselineY: number;
+  w: number;
+  h: number;
+  fontSize?: number;
+  opacity?: number;
+}> = ({ x, baselineY, w, h, fontSize = 72, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const topY = baselineY - h;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x}
+        y={topY}
+        width={w}
+        height={h}
+        rx={4}
+        fill={PAL.cream}
+        stroke={PAL.ink}
+        strokeWidth={4}
+        strokeDasharray="12 8"
+      />
+      <text
+        x={x + w / 2}
+        y={topY + h / 2 + fontSize * 0.35}
+        textAnchor="middle"
+        fontFamily={PAL.fontSans}
+        fontWeight={700}
+        fontSize={fontSize}
+        fill={PAL.ink}
+      >
+        ?
+      </text>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Corner Bar Panel for s06 (465x310px, 24.2% of frame width)
+// Supports uniform 15% shrink with dashed ghost outline + subtle lower bracket.
+// ---------------------------------------------------------------------------
+export const CornerBarPanel: React.FC<{
+  opacity?: number;
+  shrinkP?: number; // 0 = 100% height, 1 = 85% height (15% shorter)
+  bracketP?: number; // 0..1 ink-brown bracket under 3 lower bars (1.6, 2.2, Higher still)
+  idPrefix?: string;
+}> = ({ opacity = 1, shrinkP = 0, bracketP = 0, idPrefix = "cb" }) => {
+  if (opacity <= 0.01) return null;
+  const totalBarsW = 4 * CORNER_PANEL.barW + 3 * CORNER_PANEL.barGap; // 356px
+  const startX = CORNER_PANEL.x + (CORNER_PANEL.w - totalBarsW) / 2;
+  const scaleFactor = lerp(1, 0.85, clamp(shrinkP));
+  const baselineY = CORNER_PANEL.baselineY;
+  const refY = baselineY - CORNER_PANEL.unitH * scaleFactor;
+  const origRefY = baselineY - CORNER_PANEL.unitH;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Shadow + cream panel card */}
+        <rect
+          x={CORNER_PANEL.x + 3}
+          y={CORNER_PANEL.y + 6}
+          width={CORNER_PANEL.w}
+          height={CORNER_PANEL.h}
+          rx={10}
+          fill="rgba(36, 28, 22, 0.24)"
+        />
+        <rect
+          x={CORNER_PANEL.x}
+          y={CORNER_PANEL.y}
+          width={CORNER_PANEL.w}
+          height={CORNER_PANEL.h}
+          rx={10}
+          fill={PAL.cream}
+          stroke={PAL.ink}
+          strokeWidth={2.5}
+        />
+
+        {/* Shared baseline */}
+        <line
+          x1={CORNER_PANEL.x + 28}
+          y1={baselineY}
+          x2={CORNER_PANEL.x + CORNER_PANEL.w - 28}
+          y2={baselineY}
+          stroke={PAL.ink}
+          strokeWidth={3.5}
+        />
+
+        {/* Ghost outline of original 100% bar heights when shrunk */}
+        {shrinkP > 0.02
+          ? CORNER_BARS.map((b, i) => {
+              const bx = startX + i * (CORNER_PANEL.barW + CORNER_PANEL.barGap);
+              const topY = baselineY - b.bodyH;
+              return (
+                <rect
+                  key={`ghost-${i}`}
+                  x={bx}
+                  y={topY}
+                  width={CORNER_PANEL.barW}
+                  height={b.bodyH}
+                  fill="none"
+                  stroke={PAL.inkMuted}
+                  strokeWidth={2.2}
+                  strokeDasharray="6 5"
+                  opacity={clamp(shrinkP) * 0.9}
+                />
+              );
+            })
+          : null}
+
+        {/* Original 1x dashed reference line when shrinking */}
+        {shrinkP > 0.02 ? (
+          <line
+            x1={CORNER_PANEL.x + 32}
+            y1={origRefY}
+            x2={CORNER_PANEL.x + CORNER_PANEL.w - 32}
+            y2={origRefY}
+            stroke={PAL.inkMuted}
+            strokeWidth={1.8}
+            strokeDasharray="5 5"
+            opacity={clamp(shrinkP) * 0.6}
+          />
+        ) : null}
+
+        {/* Four red bars (current height) */}
+        {CORNER_BARS.map((b, i) => {
+          const bx = startX + i * (CORNER_PANEL.barW + CORNER_PANEL.barGap);
+          return (
+            <RiskBarSvg
+              key={`bar-${i}`}
+              x={bx}
+              baselineY={baselineY}
+              w={CORNER_PANEL.barW}
+              bodyH={b.bodyH * scaleFactor}
+              openTop={b.openTop}
+              arrowTipExtra={b.arrowTipExtra * scaleFactor}
+              idSuffix={`${idPrefix}-${i}`}
+            />
+          );
+        })}
+
+        {/* Active 1x dashed reference line across all 4 bars */}
+        <line
+          x1={CORNER_PANEL.x + 32}
+          y1={refY}
+          x2={CORNER_PANEL.x + CORNER_PANEL.w - 32}
+          y2={refY}
+          stroke={PAL.ink}
+          strokeWidth={2.2}
+          strokeDasharray="8 6"
+          opacity={0.78}
+        />
+
+        {/* Downward ink-brown ticks between ghost top & shrunk top (shows 15% drop visually!) */}
+        {shrinkP > 0.15
+          ? CORNER_BARS.map((b, i) => {
+              const bx = startX + i * (CORNER_PANEL.barW + CORNER_PANEL.barGap) + CORNER_PANEL.barW / 2;
+              const yOrig = baselineY - b.bodyH;
+              const yNow = baselineY - b.bodyH * scaleFactor;
+              if (yNow - yOrig < 5) return null;
+              return (
+                <line
+                  key={`drop-${i}`}
+                  x1={bx}
+                  y1={yOrig + 2}
+                  x2={bx}
+                  y2={yNow - 2}
+                  stroke={PAL.inkDark}
+                  strokeWidth={2.6}
+                  opacity={clamp((shrinkP - 0.15) / 0.35) * 0.85}
+                />
+              );
+            })
+          : null}
+
+        {/* Upward ink arrow under bar 4 (drawn SVG glyph, no unapproved text) */}
+        {(() => {
+          const cx = startX + 3 * (CORNER_PANEL.barW + CORNER_PANEL.barGap) + CORNER_PANEL.barW / 2;
+          return (
+            <g transform={`translate(${cx} ${baselineY + 26})`}>
+              <line x1={0} y1={13} x2={0} y2={-11} stroke={PAL.inkDark} strokeWidth={4} strokeLinecap="round" />
+              <polyline
+                points="-9,-3 0,-12 9,-3"
+                fill="none"
+                stroke={PAL.inkDark}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          );
+        })()}
+
+        {/* Subtle ink-brown bracket under the 3 lower bars (s06(c) "more new signs of heart disease") */}
+        {bracketP > 0.02 ? (() => {
+          const bx1 = startX + (CORNER_PANEL.barW + CORNER_PANEL.barGap) - 4;
+          const bx2 = startX + 4 * CORNER_PANEL.barW + 3 * CORNER_PANEL.barGap + 4;
+          const by = baselineY + 52;
+          const bw = bx2 - bx1;
+          return (
+            <g opacity={clamp(bracketP)}>
+              <line
+                x1={bx1}
+                y1={by}
+                x2={bx1 + bw * easeInOutCubic(clamp(bracketP))}
+                y2={by}
+                stroke={PAL.inkDark}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <line x1={bx1} y1={by - 8} x2={bx1} y2={by} stroke={PAL.inkDark} strokeWidth={4} strokeLinecap="round" />
+              {bracketP > 0.85 ? (
+                <line
+                  x1={bx2}
+                  y1={by - 8}
+                  x2={bx2}
+                  y2={by}
+                  stroke={PAL.inkDark}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={clamp((bracketP - 0.85) / 0.15)}
+                />
+              ) : null}
+            </g>
+          );
+        })() : null}
+      </svg>
+
+      {/* Fixed spoken ratio labels (>= 34px for readability) */}
+      {CORNER_BARS.slice(0, 3).map((b, i) => {
+        const bx = startX + i * (CORNER_PANEL.barW + CORNER_PANEL.barGap);
+        return (
+          <div
+            key={`lbl-${i}`}
+            data-safe-check="true"
+            data-fixed-number={
+              i === 0
+                ? "reference risk ratio set to 1"
+                : i === 1
+                ? "relative CHD mortality risk ratio for professionals and managers"
+                : "relative CHD mortality risk ratio for clerks"
+            }
+            style={{
+              position: "absolute",
+              left: bx - 10,
+              top: baselineY + 6,
+              width: CORNER_PANEL.barW + 20,
+              height: 44,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: PAL.fontSans,
+              fontWeight: 700,
+              fontSize: 35,
+              color: PAL.inkDark,
+              lineHeight: 1,
+            }}
+          >
+            {b.label}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Large Wall-Hung Attendance Calendar for s07 & s07_hold (376x450px, 19.6% width!)
+// 5x5 grid of empty ink-brown day squares (NO digits, NO red, NO words).
+// Left calendar: 2 light × marks. Right calendar: 9 bold × marks.
+// ---------------------------------------------------------------------------
+const CAL_LEFT_MARKS = new Set([6, 17]); // 2 faint absences
+const CAL_RIGHT_ORDER = [1, 3, 6, 9, 11, 13, 16, 18, 22]; // 9 bold absences
+const CAL_RIGHT_MARKS = new Set(CAL_RIGHT_ORDER);
+
+export const WallCalendar: React.FC<{
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  isRight: boolean;
+  marksP: number; // 0..2 left, 0..9 right
+  opacity?: number;
+  frameP?: number; // 0..1 neutral outer highlight on "money"
+}> = ({ x, y, w = 376, h = 450, isRight, marksP, opacity = 1, frameP = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const cols = 5;
+  const rows = 5;
+  const padX = 28;
+  const topHeaderH = 66;
+  const padBottom = 26;
+  const gap = 8;
+  const cellW = (w - padX * 2 - (cols - 1) * gap) / cols;
+  const cellH = (h - topHeaderH - padBottom - (rows - 1) * gap) / rows;
+  const dowelOverhang = 16;
+  const outerPerim = 2 * (w + 20 + h + 28);
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Optional neutral ink-brown frame on "money" (equal on both calendars!) */}
+      {frameP > 0.02 ? (
+        <rect
+          x={x - 10}
+          y={y - 18}
+          width={w + 20}
+          height={h + 28}
+          rx={10}
+          fill="none"
+          stroke={PAL.ink}
+          strokeWidth={5.5}
+          opacity={clamp(frameP)}
+          strokeDasharray={outerPerim}
+          strokeDashoffset={outerPerim * (1 - easeInOutCubic(clamp(frameP)))}
+        />
+      ) : null}
+
+      {/* Hanging cords */}
+      <line x1={x + w * 0.24} y1={y - 12} x2={x + w * 0.5} y2={y - 44} stroke={PAL.ink} strokeWidth={3} strokeLinecap="round" />
+      <line x1={x + w * 0.76} y1={y - 12} x2={x + w * 0.5} y2={y - 44} stroke={PAL.ink} strokeWidth={3} strokeLinecap="round" />
+      {/* Brass wall nail */}
+      <circle cx={x + w * 0.5} cy={y - 44} r={7} fill="#A3844A" stroke={PAL.ink} strokeWidth={2.2} />
+
+      {/* Paper drop shadow */}
+      <rect x={x + 6} y={y + 8} width={w} height={h} rx={4} fill="rgba(36, 28, 22, 0.26)" />
+
+      {/* Cream paper sheet */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={4}
+        fill={PAL.cream}
+        stroke={PAL.ink}
+        strokeWidth={2.8}
+      />
+
+      {/* Dark wooden top hanging dowel + two brass hooks */}
+      <rect
+        x={x - dowelOverhang}
+        y={y - 10}
+        width={w + dowelOverhang * 2}
+        height={18}
+        rx={6}
+        fill="#5A4331"
+        stroke={PAL.inkDark}
+        strokeWidth={2.2}
+      />
+      <circle cx={x + w * 0.24} cy={y - 1} r={5.5} fill="#C7A661" stroke={PAL.inkDark} strokeWidth={1.6} />
+      <circle cx={x + w * 0.76} cy={y - 1} r={5.5} fill="#C7A661" stroke={PAL.inkDark} strokeWidth={1.6} />
+
+      {/* Subtle neutral header rule band (no words, no digits) */}
+      <line x1={x + padX} y1={y + 44} x2={x + w - padX} y2={y + 44} stroke={PAL.ink} strokeWidth={3} strokeLinecap="round" />
+
+      {/* 5x5 empty school-day squares (NO digits, NO red) */}
+      {Array.from({ length: rows * cols }).map((_, idx) => {
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        const cx = x + padX + c * (cellW + gap);
+        const cy = y + topHeaderH + r * (cellH + gap);
+
+        let markOp = 0;
+        if (!isRight && CAL_LEFT_MARKS.has(idx)) {
+          const ord = idx === 6 ? 0 : 1;
+          markOp = clamp(marksP - ord) * 0.56;
+        }
+        if (isRight && CAL_RIGHT_MARKS.has(idx)) {
+          const ord = CAL_RIGHT_ORDER.indexOf(idx);
+          markOp = clamp(marksP - ord);
+        }
+
+        const padM = 11;
+        return (
+          <g key={idx}>
+            <rect
+              x={cx}
+              y={cy}
+              width={cellW}
+              height={cellH}
+              rx={3}
+              fill="rgba(232, 222, 204, 0.36)"
+              stroke={PAL.inkMuted}
+              strokeWidth={1.8}
+            />
+            {markOp > 0.02 ? (
+              <g opacity={markOp}>
+                <line
+                  x1={cx + padM}
+                  y1={cy + padM}
+                  x2={cx + cellW - padM}
+                  y2={cy + cellH - padM}
+                  stroke={isRight ? PAL.inkDark : PAL.inkMuted}
+                  strokeWidth={isRight ? 6 : 3.8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={cx + cellW - padM}
+                  y1={cy + padM}
+                  x2={cx + padM}
+                  y2={cy + cellH - padM}
+                  stroke={isRight ? PAL.inkDark : PAL.inkMuted}
+                  strokeWidth={isRight ? 6 : 3.8}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 Reason Card Icons (ALL ink-brown, NO red, NO human figures, NO digits)
+// ---------------------------------------------------------------------------
+export const IconHealthCoverage: React.FC<{ drawP?: number; fillP?: number }> = ({
+  drawP = 1,
+  fillP = 0,
+}) => {
+  const op = clamp(drawP);
+  const fp = easeOutCubic(clamp(fillP));
+  return (
+    <svg width={132} height={96} viewBox="0 0 132 96" style={{ opacity: op, overflow: "visible" }}>
+      {/* Soft muted parchment shield backing (NO red!) */}
+      <path
+        d="M66 6 L108 19 V47 C108 69 89 84 66 90 C43 84 24 69 24 47 V19 Z"
+        fill={fp > 0.02 ? "#D9CBB4" : "none"}
+        fillOpacity={fp}
+        stroke={PAL.ink}
+        strokeWidth={4}
+        strokeLinejoin="round"
+      />
+      {/* Hollow neutral cross outline */}
+      <path
+        d="M59 29 H73 V43 H87 V57 H73 V71 H59 V57 H45 V43 H59 Z"
+        fill={fp > 0.02 ? PAL.cream : "none"}
+        fillOpacity={fp}
+        stroke={PAL.ink}
+        strokeWidth={3.4}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+export const IconRisksOnlyPart: React.FC<{ bracketP?: number }> = ({ bracketP = 0 }) => {
+  const bp = easeInOutCubic(clamp(bracketP));
+  const barX = 16;
+  const barY = 58;
+  const barW = 316;
+  const barH = 30;
+  const partW = Math.round(barW * 0.44);
+  return (
+    <svg width={348} height={98} viewBox="0 0 348 98" style={{ overflow: "visible" }}>
+      {/* Simple cigarette + curling smoke wisp on left */}
+      <rect x={82} y={31} width={44} height={11} rx={2} fill="none" stroke={PAL.ink} strokeWidth={3} />
+      <line x1={94} y1={31} x2={94} y2={42} stroke={PAL.ink} strokeWidth={2.4} />
+      <path
+        d="M126 26 C131 20, 122 15, 127 9"
+        fill="none"
+        stroke={PAL.inkMuted}
+        strokeWidth={2.6}
+        strokeLinecap="round"
+      />
+      {/* Simple pulse line on right */}
+      <polyline
+        points="164,34 184,34 194,12 206,46 218,22 228,34 252,34"
+        fill="none"
+        stroke={PAL.ink}
+        strokeWidth={3.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Proportional "only part" explanation strip: unfilled dashed whole + solid ink-brown partial share */}
+      <rect
+        x={barX}
+        y={barY}
+        width={barW}
+        height={barH}
+        rx={4}
+        fill="#E9DEC9"
+        stroke={PAL.inkMuted}
+        strokeWidth={2.8}
+        strokeDasharray="10 7"
+      />
+      {bp > 0.02 ? (
+        <rect
+          x={barX}
+          y={barY}
+          width={partW * bp}
+          height={barH}
+          rx={4}
+          fill={PAL.ink}
+          stroke={PAL.inkDark}
+          strokeWidth={2.5}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+export const IconControlDial: React.FC<{ turnP?: number }> = ({ turnP = 0 }) => {
+  const tp = easeInOutCubic(clamp(turnP));
+  // Needle turns from balanced upward-right (-25 deg) to lower-left (-132 deg)
+  const angleDeg = lerp(-24, -132, tp);
+  const rad = (angleDeg * Math.PI) / 180;
+  const cx = 174;
+  const cy = 62;
+  const tipX = cx + Math.cos(rad) * 34;
+  const tipY = cy + Math.sin(rad) * 34;
+  // Horizontal control meter below dial showing shift into low-control zone
+  const barX = 16;
+  const barY = 72;
+  const barW = 316;
+  const barH = 22;
+  const fillW = lerp(barW * 0.72, barW * 0.24, tp);
+  return (
+    <svg width={348} height={98} viewBox="0 0 348 98" style={{ overflow: "visible" }}>
+      {/* Semicircular dial */}
+      <path
+        d="M128 62 A46 46 0 0 1 220 62"
+        fill="none"
+        stroke={PAL.ink}
+        strokeWidth={3.8}
+        strokeLinecap="round"
+      />
+      {/* Low-control ink-brown filled wedge appearing as needle swings left */}
+      {tp > 0.04 ? (
+        <path
+          d={`M128 62 A46 46 0 0 1 ${174 + Math.cos(rad) * 46} ${62 + Math.sin(rad) * 46} L174 62 Z`}
+          fill="#C9B79B"
+          stroke={PAL.ink}
+          strokeWidth={2}
+        />
+      ) : null}
+      {/* Tick marks */}
+      {[-150, -120, -90, -60, -30].map((d) => {
+        const r = (d * Math.PI) / 180;
+        return (
+          <line
+            key={d}
+            x1={cx + Math.cos(r) * 38}
+            y1={cy + Math.sin(r) * 38}
+            x2={cx + Math.cos(r) * 46}
+            y2={cy + Math.sin(r) * 46}
+            stroke={PAL.ink}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      <line x1={cx} y1={cy} x2={tipX} y2={tipY} stroke={PAL.inkDark} strokeWidth={4.5} strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r={6.5} fill={PAL.inkDark} />
+      {/* Unnumbered control meter track: fills right->left shrinkage visually */}
+      <rect x={barX} y={barY} width={barW} height={barH} rx={4} fill="#E9DEC9" stroke={PAL.inkMuted} strokeWidth={2.4} />
+      <rect x={barX} y={barY} width={fillW} height={barH} rx={4} fill={PAL.ink} />
+    </svg>
+  );
+};
+
+export const IconPromotionStairs: React.FC<{ arrowP?: number }> = ({ arrowP = 0 }) => {
+  const ap = easeInOutCubic(clamp(arrowP));
+  return (
+    <svg width={184} height={96} viewBox="0 0 184 96" style={{ overflow: "visible" }}>
+      {/* 3-step staircase outline (top step dashed when stopped) */}
+      <polyline
+        points="20,82 70,82 70,56 120,56"
+        fill="none"
+        stroke={PAL.ink}
+        strokeWidth={4.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polyline
+        points="120,56 120,30 168,30"
+        fill="none"
+        stroke={ap > 0.5 ? PAL.inkMuted : PAL.ink}
+        strokeWidth={3.8}
+        strokeDasharray={ap > 0.5 ? "8 6" : undefined}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Curved arrow pausing short of top step */}
+      <path
+        d="M42 66 C46 30, 82 14, 112 24"
+        fill="none"
+        stroke={PAL.ink}
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeDasharray={102}
+        strokeDashoffset={102 * (1 - ap)}
+      />
+      {ap > 0.65 ? (
+        <g opacity={clamp((ap - 0.65) / 0.35)}>
+          {/* Bold stop bar halting arrow short of step 3 */}
+          <line x1={120} y1={10} x2={120} y2={38} stroke={PAL.inkDark} strokeWidth={5.5} strokeLinecap="round" />
+          <polyline
+            points="103,15 113,25 101,30"
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 Reason Card Container
+// ---------------------------------------------------------------------------
+export const ReasonCard: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+  translateY?: number;
+  icon: React.ReactNode;
+  label: string;
+  fontSize?: number;
+  bgColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  opacity,
+  translateY = 0,
+  icon,
+  label,
+  fontSize = 38,
+  bgColor = PAL.cream,
+  borderColor = PAL.creamBorder,
+  borderWidth = 2.5,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `translateY(${translateY.toFixed(1)}px)`,
+        backgroundColor: bgColor,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 8,
+        boxShadow: "0 6px 18px rgba(24, 18, 12, 0.30)",
+        padding: "16px 22px 14px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 102, width: "100%" }}>
+        {icon}
+      </div>
+      <div
+        style={{
+          color: PAL.inkDark,
+          fontFamily: PAL.fontSans,
+          fontWeight: 600,
+          fontSize,
+          lineHeight: 1.15,
+          textAlign: "center",
+          width: "100%",
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 Qualitative Unnumbered Attendance Sheets (NO digits, NO red, NO words)
+// ---------------------------------------------------------------------------
+const LEFT_MARKS = new Set([3, 14]); // 2 faint absences
+const RIGHT_MARKS = new Set([1, 4, 6, 9, 11, 13, 16, 18]); // 8 bold absences
+const RIGHT_ORDER = [1, 4, 6, 9, 11, 13, 16, 18];
+
+export const AttendanceSheets: React.FC<{
+  x: number;
+  y: number;
+  opacity: number;
+  leftMarksP: number; // 0..2
+  rightMarksP: number; // 0..8
+  borderP: number; // 0..1 linking frame
+}> = ({ x, y, opacity, leftMarksP, rightMarksP, borderP }) => {
+  if (opacity <= 0.01) return null;
+  const sheetW = 192;
+  const sheetH = 248;
+  const gap = 36;
+  const cols = 4;
+  const rows = 5;
+  const cellW = 32;
+  const cellH = 32;
+  const cellGap = 8;
+  const gridW = cols * cellW + (cols - 1) * cellGap;
+  const gridH = rows * cellH + (rows - 1) * cellGap;
+  const gx = (sheetW - gridW) / 2;
+  const gy = 38;
+
+  const renderSheet = (sx: number, isRight: boolean) => (
+    <g transform={`translate(${sx} ${y})`}>
+      {/* Sheet shadow & paper */}
+      <rect x={4} y={5} width={sheetW} height={sheetH} rx={4} fill="rgba(36,28,22,0.22)" />
+      <rect
+        x={0}
+        y={0}
+        width={sheetW}
+        height={sheetH}
+        rx={4}
+        fill={PAL.cream}
+        stroke={PAL.ink}
+        strokeWidth={2.5}
+      />
+      {/* Brass pin dot at top center */}
+      <circle cx={sheetW / 2} cy={16} r={5} fill="#A3844A" stroke={PAL.ink} strokeWidth={1.6} />
+      {/* 4x5 grid of empty school day squares (NO digits) */}
+      {Array.from({ length: rows * cols }).map((_, idx) => {
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        const cx = gx + c * (cellW + cellGap);
+        const cy = gy + r * (cellH + cellGap);
+        let markOp = 0;
+        if (!isRight && LEFT_MARKS.has(idx)) {
+          const order = idx === 3 ? 0 : 1;
+          markOp = clamp(leftMarksP - order) * 0.52;
+        }
+        if (isRight && RIGHT_MARKS.has(idx)) {
+          const order = RIGHT_ORDER.indexOf(idx);
+          markOp = clamp(rightMarksP - order);
+        }
+        return (
+          <g key={idx}>
+            <rect
+              x={cx}
+              y={cy}
+              width={cellW}
+              height={cellH}
+              rx={2}
+              fill="rgba(232, 222, 204, 0.35)"
+              stroke={PAL.inkMuted}
+              strokeWidth={1.5}
+            />
+            {markOp > 0.02 ? (
+              <g opacity={markOp}>
+                <line
+                  x1={cx + 6}
+                  y1={cy + 6}
+                  x2={cx + cellW - 6}
+                  y2={cy + cellH - 6}
+                  stroke={PAL.ink}
+                  strokeWidth={isRight ? 3.8 : 2.6}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={cx + cellW - 6}
+                  y1={cy + 6}
+                  x2={cx + 6}
+                  y2={cy + cellH - 6}
+                  stroke={PAL.ink}
+                  strokeWidth={isRight ? 3.8 : 2.6}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+
+  const totalW = sheetW * 2 + gap;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Optional ink-brown border tightening around both sheets on "money" */}
+      {borderP > 0.02 ? (
+        <rect
+          x={x - 16}
+          y={y - 16}
+          width={totalW + 32}
+          height={sheetH + 32}
+          rx={10}
+          fill="none"
+          stroke={PAL.ink}
+          strokeWidth={4.5}
+          opacity={clamp(borderP)}
+          strokeDasharray={2 * (totalW + sheetH + 64)}
+          strokeDashoffset={2 * (totalW + sheetH + 64) * (1 - easeInOutCubic(clamp(borderP)))}
+        />
+      ) : null}
+      {renderSheet(x, false)}
+      {renderSheet(x + sheetW + gap, true)}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 Icon Cards (NO people, NO digits, NO red)
+// ---------------------------------------------------------------------------
+export const IconDampBedroom: React.FC<{ sec: number; enterP: number }> = ({ sec, enterP }) => {
+  const dropPhase = (offset: number) => ((sec * 1.15 + offset) % 1);
+  return (
+    <svg width={260} height={210} viewBox="0 0 260 210" style={{ opacity: clamp(enterP) }}>
+      {/* Corner wall lines */}
+      <line x1={26} y1={22} x2={234} y2={22} stroke={PAL.inkMuted} strokeWidth={2.5} />
+      <line x1={26} y1={22} x2={26} y2={184} stroke={PAL.ink} strokeWidth={3} />
+      <line x1={26} y1={184} x2={234} y2={184} stroke={PAL.ink} strokeWidth={3} />
+      {/* Muted olive-grey damp patch */}
+      <path
+        d="M28 24 H136 C132 48, 118 68, 96 74 C76 80, 56 96, 28 104 Z"
+        fill={PAL.damp}
+        opacity={0.76}
+      />
+      <path
+        d="M28 24 H102 C96 42, 78 52, 58 58 C44 62, 34 72, 28 80 Z"
+        fill={PAL.dampLight}
+        opacity={0.45}
+      />
+      {/* 3 falling ink-brown droplets */}
+      {[0, 0.34, 0.68].map((off, i) => {
+        const dp = dropPhase(off);
+        const dx = 52 + i * 24;
+        const dy = lerp(74 + i * 4, 128, dp);
+        const dop = dp < 0.8 ? 0.9 : (1 - dp) / 0.2;
+        return (
+          <path
+            key={i}
+            d={`M${dx} ${dy - 7} Q${dx + 5} ${dy + 2} ${dx} ${dy + 6} Q${dx - 5} ${dy + 2} ${dx} ${dy - 7} Z`}
+            fill={PAL.ink}
+            opacity={dop * clamp(enterP)}
+          />
+        );
+      })}
+      {/* Simple bed frame */}
+      <rect x={44} y={136} width={174} height={24} rx={3} fill="#E6D9C4" stroke={PAL.ink} strokeWidth={3.2} />
+      <line x1={44} y1={108} x2={44} y2={182} stroke={PAL.ink} strokeWidth={4.5} strokeLinecap="round" />
+      <line x1={218} y1={134} x2={218} y2={182} stroke={PAL.ink} strokeWidth={4.5} strokeLinecap="round" />
+      {/* Pillow & blanket curve */}
+      <rect x={52} y={120} width={44} height={16} rx={6} fill={PAL.cream} stroke={PAL.ink} strokeWidth={2.6} />
+      <path d="M98 136 Q130 120 212 134" fill="none" stroke={PAL.ink} strokeWidth={2.8} strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export const IconNightJob: React.FC<{ sec: number; enterP: number }> = ({ sec, enterP }) => {
+  // Minute hand turns very gently; NO digits on clock face!
+  const minAngle = -20 + sec * 18;
+  const hourAngle = 150;
+  const minRad = (minAngle * Math.PI) / 180;
+  const hrRad = (hourAngle * Math.PI) / 180;
+  return (
+    <svg width={260} height={210} viewBox="0 0 260 210" style={{ opacity: clamp(enterP) }}>
+      {/* Crescent moon */}
+      <path
+        d="M92 38 A42 42 0 1 0 118 110 A34 34 0 1 1 92 38 Z"
+        fill={PAL.ink}
+      />
+      {/* 3 small stars */}
+      {[
+        [44, 52, 8],
+        [136, 48, 7],
+        [114, 152, 6],
+      ].map(([sx, sy, sr], idx) => (
+        <path
+          key={idx}
+          d={`M${sx} ${sy - sr} L${sx + sr * 0.28} ${sy - sr * 0.28} L${sx + sr} ${sy} L${sx + sr * 0.28} ${sy + sr * 0.28} L${sx} ${sy + sr} L${sx - sr * 0.28} ${sy + sr * 0.28} L${sx - sr} ${sy} L${sx - sr * 0.28} ${sy - sr * 0.28} Z`}
+          fill={PAL.inkMuted}
+        />
+      ))}
+      {/* Hand-only analog clock face (NO digits) */}
+      <circle cx={182} cy={118} r={54} fill={PAL.cream} stroke={PAL.ink} strokeWidth={4} />
+      {Array.from({ length: 12 }).map((_, i) => {
+        const a = (i * 30 * Math.PI) / 180;
+        const inner = i % 3 === 0 ? 40 : 45;
+        return (
+          <line
+            key={i}
+            x1={182 + Math.cos(a) * inner}
+            y1={118 + Math.sin(a) * inner}
+            x2={182 + Math.cos(a) * 49}
+            y2={118 + Math.sin(a) * 49}
+            stroke={PAL.ink}
+            strokeWidth={i % 3 === 0 ? 3.2 : 2}
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1={182}
+        y1={118}
+        x2={182 + Math.cos(hrRad) * 28}
+        y2={118 + Math.sin(hrRad) * 28}
+        stroke={PAL.ink}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+      />
+      {/* Minute hand */}
+      <line
+        x1={182}
+        y1={118}
+        x2={182 + Math.cos(minRad) * 38}
+        y2={118 + Math.sin(minRad) * 38}
+        stroke={PAL.ink}
+        strokeWidth={3.2}
+        strokeLinecap="round"
+      />
+      <circle cx={182} cy={118} r={5} fill={PAL.ink} />
+    </svg>
+  );
+};
+
+export const IconClosedDoor: React.FC<{ enterP: number }> = ({ enterP }) => {
+  return (
+    <svg width={260} height={210} viewBox="0 0 260 210" style={{ opacity: clamp(enterP) }}>
+      {/* Outer door frame */}
+      <rect x={68} y={20} width={124} height={170} fill="none" stroke={PAL.ink} strokeWidth={4.5} />
+      {/* Solid closed paneled wooden door */}
+      <rect x={78} y={28} width={104} height={160} fill="#D9C8B0" stroke={PAL.ink} strokeWidth={3} />
+      {/* Upper panels */}
+      <rect x={92} y={44} width={32} height={46} fill="none" stroke={PAL.inkMuted} strokeWidth={2.4} />
+      <rect x={136} y={44} width={32} height={46} fill="none" stroke={PAL.inkMuted} strokeWidth={2.4} />
+      {/* Lower panels */}
+      <rect x={92} y={118} width={32} height={54} fill="none" stroke={PAL.inkMuted} strokeWidth={2.4} />
+      <rect x={136} y={118} width={32} height={54} fill="none" stroke={PAL.inkMuted} strokeWidth={2.4} />
+      {/* Solid metal latch bar across center (NO red, NO person) */}
+      <rect x={60} y={98} width={140} height={12} rx={3} fill={PAL.ink} />
+      <circle cx={78} cy={104} r={3.5} fill={PAL.cream} />
+      <circle cx={182} cy={104} r={3.5} fill={PAL.cream} />
+    </svg>
+  );
+};
+
+export const IconCardFrame: React.FC<{
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  opacity: number;
+  translateY?: number;
+  children?: React.ReactNode;
+}> = ({ x, y, w = 410, h = 310, opacity, translateY = 0, children }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `translateY(${translateY.toFixed(1)}px)`,
+        backgroundColor: PAL.cream,
+        border: `2.5px solid ${PAL.creamBorder}`,
+        borderRadius: 10,
+        boxShadow: "0 8px 22px rgba(24, 18, 12, 0.34)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CLOSE_BAR_W,
+  CLOSE_COL,
+  CLOSE_UNIT_H,
+  ChoiceTag,
+  CornerBarPanel,
+  OFFICE_FLOORS,
+  PAL,
+  PLATE_H,
+  PLATE_W,
+  PaintedStage,
+  PaperTag,
+  ROUND2_BARS,
+  RiskBarSvg,
+  SHARED_BAND,
+  SHARED_BARS,
+  SHARED_BASELINE_Y,
+  SHARED_UNIT_H,
+  UnknownBarCard,
+  WallCalendar,
+  camTransform,
+  clampCamera,
+  lerpCamera,
+  toScreen,
+  type CameraState,
+} from "./shared";
+
+// ---------------------------------------------------------------------------
+// Shared camera presets (every scale >= 1.06; zero edge/brick border visible)
+// ---------------------------------------------------------------------------
+const OFFICE_FULL: CameraState = clampCamera({ cx: 960, cy: 540, s: 1.06 });
+// s03 close: Floor 1 + upper half of Floor 2 (~1.5 floors fill the frame!)
+const OFFICE_S03_CLOSE: CameraState = clampCamera({ cx: 630, cy: 258, s: 2.35 });
+// s03 pair / s04 stop A: Floor 1 + Floor 2
+const OFFICE_S03_PAIR: CameraState = clampCamera({ cx: 650, cy: 288, s: 2.08 });
+// s04 stop B: Floor 2 + Floor 3
+const OFFICE_S04_F23: CameraState = clampCamera({ cx: 660, cy: 556, s: 2.08 });
+// s04 stop C: Floor 3 + Floor 4
+const OFFICE_S04_F34: CameraState = clampCamera({ cx: 660, cy: 791, s: 2.05 });
+
+const CLINIC_START: CameraState = clampCamera({ cx: 960, cy: 540, s: 1.06 });
+const CLINIC_HOLD: CameraState = clampCamera({ cx: 990, cy: 525, s: 1.14 });
+const CLINIC_END: CameraState = clampCamera({ cx: 1005, cy: 518, s: 1.17 });
+
+// Exact bar column baselines in s03 / s03_hold / s04 close views (column y=100..1024)
+const CLOSE_COL_Y = 100;
+const CLOSE_COL_H = 924;
+const CLOSE_TOP_BASE_Y = 492;
+const CLOSE_BOT_BASE_Y = 1000;
+const CLOSE_F3_TOP_BASE_Y = 472; // 38px gap above Floor 4 arrow tip (1000-490=510)
+const CLOSE_F4_BOT_BASE_Y = 1000;
+
+// Subtle perspective window polygons on street.jpg (government building only,
+// strictly inside unoccluded glass panes — never over stone columns, bus, car, or pedestrians)
+const UPPER_WINDOW_QUADS: string[] = [
+  "501,322 528,327 528,365 501,361",
+  "668,358 695,364 695,400 668,395",
+  "768,378 791,382 791,414 768,410",
+  "857,397 878,401 878,430 857,426",
+  "1188,468 1205,472 1205,498 1188,494",
+  "1240,480 1255,484 1255,509 1240,505",
+];
+
+const LOWER_WINDOW_QUADS: string[] = [
+  "502,433 531,439 531,512 502,508",
+  "667,454 695,459 695,526 667,522",
+  "767,469 792,474 792,534 767,530",
+  "857,484 880,489 880,545 857,541",
+  "1188,544 1206,548 1206,598 1188,594",
+  "1240,554 1256,558 1256,606 1240,602",
+];
+
+// Focal camera helper for zoom-toward-point plates (origin = target focal pixel)
+function pushCamToward(targetX: number, targetY: number, scale: number): CameraState {
+  const s = Math.max(1.06, scale);
+  const t = clamp((s - 1.06) / 0.22);
+  return clampCamera(
+    {
+      cx: lerp(PLATE_W / 2, targetX, t * 0.65),
+      cy: lerp(PLATE_H / 2, targetY, t * 0.65),
+      s,
+    },
+    { left: 20, right: 20, top: 20, bottom: 20 }
+  );
+}
+
+// Helper for shared s04->s05 pullback handoff (t in [0..1]: 0 = end of s04 F34, 1 = s05 full staircase)
+function computePullbackBar(idx: number, t: number) {
+  const k = easeInOutCubic(clamp(t));
+  const sb = SHARED_BARS[idx];
+  const rb = ROUND2_BARS[idx];
+
+  // Starting positions at end of s04 Stop C (bars 0 & 1 enter cleanly from above top of column)
+  let startX = CLOSE_COL.barX;
+  let startBaseY = CLOSE_F4_BOT_BASE_Y;
+  let startW = CLOSE_BAR_W;
+
+  if (idx === 0) {
+    startX = CLOSE_COL.barX;
+    startBaseY = -120;
+    startW = CLOSE_BAR_W;
+  } else if (idx === 1) {
+    startX = CLOSE_COL.barX;
+    startBaseY = 40;
+    startW = CLOSE_BAR_W;
+  } else if (idx === 2) {
+    startX = CLOSE_COL.barX;
+    startBaseY = CLOSE_F3_TOP_BASE_Y;
+    startW = CLOSE_BAR_W;
+  } else {
+    startX = CLOSE_COL.barX;
+    startBaseY = CLOSE_F4_BOT_BASE_Y;
+    startW = CLOSE_BAR_W;
+  }
+
+  return {
+    x: lerp(startX, sb.x, k),
+    baselineY: lerp(startBaseY, SHARED_BASELINE_Y, k),
+    w: lerp(startW, sb.w, k),
+    bodyH: rb.bodyH, // exact heights preserved throughout!
+    openTop: rb.openTop,
+    arrowTipExtra: rb.arrowTipExtra,
+    opacity: idx < 2 ? clamp(k * 1.8) : 1,
+  };
+}
+
+// Small reusable s04/s05 shared-baseline panel SVG for seamless s05 -> s06 crossfade
+const SharedStaircasePanel: React.FC<{
+  lineP: number;
+  refLineP: number;
+  frameP: number;
+  stepBandsP?: readonly [number, number, number];
+  opacity?: number;
+  idPrefix: string;
+}> = ({ lineP, refLineP, frameP, stepBandsP = [0, 0, 0], opacity = 1, idPrefix }) => {
+  const pts = SHARED_BARS.map((b) => ({
+    x: b.x + b.w / 2,
+    y: SHARED_BASELINE_Y - b.bodyH,
+  }));
+  const polyStr = pts.map((pt) => `${pt.x},${pt.y}`).join(" ");
+  let totalLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  const stairPerim = 2 * (SHARED_BAND.w + SHARED_BAND.h);
+  const bandX = SHARED_BAND.x + 24;
+  const bandW = SHARED_BAND.w - 48;
+  const extraSteps = [
+    {
+      y: SHARED_BASELINE_Y - SHARED_BARS[1].bodyH,
+      h: SHARED_BARS[1].bodyH - SHARED_BARS[0].bodyH,
+      fill: "#D2BD9B",
+      p: stepBandsP[0],
+    },
+    {
+      y: SHARED_BASELINE_Y - SHARED_BARS[2].bodyH,
+      h: SHARED_BARS[2].bodyH - SHARED_BARS[1].bodyH,
+      fill: "#C5AC86",
+      p: stepBandsP[1],
+    },
+    {
+      y: SHARED_BASELINE_Y - SHARED_BARS[3].bodyH,
+      h: SHARED_BARS[3].bodyH - SHARED_BARS[2].bodyH,
+      fill: "#B89C73",
+      p: stepBandsP[2],
+    },
+  ];
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Cream panel backing */}
+      <rect
+        x={SHARED_BAND.x}
+        y={SHARED_BAND.y}
+        width={SHARED_BAND.w}
+        height={SHARED_BAND.h}
+        rx={10}
+        fill={PAL.creamSoft}
+        stroke={PAL.creamBorder}
+        strokeWidth={2.5}
+      />
+      {/* Shared horizontal baseline */}
+      <line
+        x1={bandX}
+        y1={SHARED_BASELINE_Y}
+        x2={bandX + bandW}
+        y2={SHARED_BASELINE_Y}
+        stroke={PAL.ink}
+        strokeWidth={4}
+      />
+
+      {/* Muted warm 1x reference band */}
+      {refLineP > 0.02 ? (
+        <g>
+          <rect
+            x={bandX}
+            y={SHARED_BASELINE_Y - SHARED_UNIT_H}
+            width={bandW * refLineP}
+            height={SHARED_UNIT_H}
+            fill="#DFCFB4"
+            opacity={0.72}
+          />
+          <line
+            x1={bandX}
+            y1={SHARED_BASELINE_Y - SHARED_UNIT_H}
+            x2={lerp(bandX, bandX + bandW, refLineP)}
+            y2={SHARED_BASELINE_Y - SHARED_UNIT_H}
+            stroke={PAL.ink}
+            strokeWidth={3.5}
+            strokeDasharray="12 8"
+          />
+        </g>
+      ) : null}
+
+      {/* Ascending neutral step-level bands behind the bars (no red!) */}
+      {extraSteps.map((step, i) =>
+        step.p > 0.02 ? (
+          <g key={i}>
+            <rect
+              x={bandX}
+              y={step.y}
+              width={bandW * step.p}
+              height={step.h}
+              fill={step.fill}
+              opacity={0.66}
+            />
+            <line
+              x1={bandX}
+              y1={step.y}
+              x2={lerp(bandX, bandX + bandW, step.p)}
+              y2={step.y}
+              stroke={PAL.ink}
+              strokeWidth={2.2}
+              strokeDasharray="10 8"
+              opacity={0.75}
+            />
+          </g>
+        ) : null
+      )}
+
+      {/* Four exact red bars */}
+      {SHARED_BARS.map((b, i) => (
+        <RiskBarSvg
+          key={i}
+          x={b.x}
+          baselineY={SHARED_BASELINE_Y}
+          w={b.w}
+          bodyH={b.bodyH}
+          openTop={b.openTop}
+          arrowTipExtra={b.arrowTipExtra}
+          arrowProgress={1}
+          idSuffix={`${idPrefix}-b${i}`}
+        />
+      ))}
+
+      {/* Bold ink-brown rising line connecting bar tops */}
+      {lineP > 0.02 ? (
+        <g>
+          <polyline
+            points={polyStr}
+            fill="none"
+            stroke={PAL.inkDark}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={totalLen}
+            strokeDashoffset={totalLen * (1 - lineP)}
+          />
+          {pts.map((pt, i) => {
+            const threshold = i === 0 ? 0 : i / 3.15;
+            const dotOp = clamp((lineP - threshold) / 0.14);
+            return (
+              <circle
+                key={i}
+                cx={pt.x}
+                cy={pt.y}
+                r={9.5}
+                fill={PAL.cream}
+                stroke={PAL.inkDark}
+                strokeWidth={4}
+                opacity={dotOp}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* Outer crisp ink-brown frame */}
+      {frameP > 0.02 ? (
+        <rect
+          x={SHARED_BAND.x}
+          y={SHARED_BAND.y}
+          width={SHARED_BAND.w}
+          height={SHARED_BAND.h}
+          rx={10}
+          fill="none"
+          stroke={PAL.inkDark}
+          strokeWidth={7}
+          strokeDasharray={stairPerim}
+          strokeDashoffset={stairPerim * (1 - frameP)}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+// Architectural ink-brown floor-slab ribbons connecting the 4 painted office floors
+// into the s05 staircase panel (placed strictly on the concrete floor slabs, no people covered)
+const S05FloorConnectors: React.FC<{
+  progresses: readonly [number, number, number, number];
+  opacity?: number;
+}> = ({ progresses, opacity = 1 }) => {
+  const bar0Cx = SHARED_BARS[0].x + SHARED_BARS[0].w / 2;
+  const bar3Cx = SHARED_BARS[3].x + SHARED_BARS[3].w / 2;
+  const bandTop = SHARED_BAND.y;
+  const bandBot = SHARED_BAND.y + SHARED_BAND.h;
+  const bandLeft = SHARED_BAND.x;
+
+  // Screen Ys of the concrete slabs at OFFICE_FULL (cx=960, cy=540, s=1.06):
+  // source y=291 -> 276, source y=550 -> 551, source y=816 -> 833, bottom trim -> 1064
+  const ribbons: Array<{
+    pts: Array<[number, number]>;
+    totalLen: number;
+    endDot: [number, number];
+    p: number;
+  }> = [
+    {
+      pts: [
+        [0, 276],
+        [bar0Cx, 276],
+        [bar0Cx, bandTop],
+      ],
+      totalLen: bar0Cx + (bandTop - 276),
+      endDot: [bar0Cx, bandTop],
+      p: progresses[0],
+    },
+    {
+      pts: [
+        [0, 551],
+        [bandLeft, 551],
+      ],
+      totalLen: bandLeft,
+      endDot: [bandLeft, 551],
+      p: progresses[1],
+    },
+    {
+      pts: [
+        [0, 833],
+        [bandLeft, 833],
+      ],
+      totalLen: bandLeft,
+      endDot: [bandLeft, 833],
+      p: progresses[2],
+    },
+    {
+      pts: [
+        [0, 1064],
+        [bar3Cx, 1064],
+        [bar3Cx, bandBot],
+      ],
+      totalLen: bar3Cx + (1064 - bandBot),
+      endDot: [bar3Cx, bandBot],
+      p: progresses[3],
+    },
+  ];
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {ribbons.map((r, i) => {
+        if (r.p <= 0.01) return null;
+        const d = r.pts.map((pt, j) => `${j === 0 ? "M" : "L"}${pt[0]},${pt[1]}`).join(" ");
+        const dashOff = r.totalLen * (1 - r.p);
+        const dotOp = clamp((r.p - 0.85) / 0.15);
+        return (
+          <g key={i}>
+            {/* Crisp cream trim halo for legibility against brick/concrete slabs */}
+            <path
+              d={d}
+              fill="none"
+              stroke={PAL.cream}
+              strokeWidth={24}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+              strokeDasharray={r.totalLen}
+              strokeDashoffset={dashOff}
+              opacity={0.92}
+            />
+            {/* Ink-brown architectural slab band */}
+            <path
+              d={d}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={18}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+              strokeDasharray={r.totalLen}
+              strokeDashoffset={dashOff}
+            />
+            <circle
+              cx={r.endDot[0]}
+              cy={r.endDot[1]}
+              r={10.5}
+              fill={PAL.cream}
+              stroke={PAL.inkDark}
+              strokeWidth={4}
+              opacity={dotOp}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// Reusable compact labels under the shared s05 staircase bars
+const SharedStaircaseLabels: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {[
+        { text: "1", x: SHARED_BARS[0].x, w: SHARED_BARS[0].w, fixed: "reference risk ratio set to 1" },
+        {
+          text: "1.6",
+          x: SHARED_BARS[1].x,
+          w: SHARED_BARS[1].w,
+          fixed: "relative CHD mortality risk ratio for professionals and managers",
+        },
+        {
+          text: "2.2",
+          x: SHARED_BARS[2].x,
+          w: SHARED_BARS[2].w,
+          fixed: "relative CHD mortality risk ratio for clerks",
+        },
+      ].map((lb) => (
+        <div
+          key={lb.text}
+          data-safe-check="true"
+          data-fixed-number={lb.fixed}
+          style={{
+            position: "absolute",
+            left: lb.x,
+            top: SHARED_BASELINE_Y + 12,
+            width: lb.w,
+            height: 54,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: PAL.fontSans,
+            fontWeight: 700,
+            fontSize: 44,
+            color: PAL.inkDark,
+          }}
+        >
+          {lb.text}
+        </div>
+      ))}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: SHARED_BARS[3].x - 24,
+          top: SHARED_BASELINE_Y + 8,
+          width: SHARED_BARS[3].w + 48,
+          height: 64,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          fontFamily: PAL.fontSans,
+          fontWeight: 700,
+          fontSize: 36,
+          lineHeight: 1.02,
+          color: PAL.inkDark,
+        }}
+      >
+        Higher still
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01 — London street & government building (15.075 s)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const camStart = clampCamera({ cx: 960, cy: 540, s: 1.06 });
+  const camMid = clampCamera({ cx: 1020, cy: 505, s: 1.18 });
+  const camEnd = clampCamera({ cx: 1045, cy: 465, s: 1.24 });
+
+  const fClerks = at("office clerks");
+  const cam =
+    frame < fClerks
+      ? lerpCamera(camStart, camMid, easeInOutCubic(progress(frame, 0, fClerks)))
+      : lerpCamera(camMid, camEnd, easeInOutCubic(progress(frame, fClerks, 100)));
+
+  const londonOp = fadeIn(frame, at("London"), 12);
+  const upperGlow = easeOutCubic(progress(frame, at("Thousands"), 36)) * 0.34;
+  const lowerGlow = easeOutCubic(progress(frame, at("steady jobs"), 36)) * 0.28;
+  const nhsOp = fadeIn(frame, at("National Health Service"), 12);
+  const clerksLift = easeInOutCubic(progress(frame, fClerks, 42));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("street.jpg") ?? ""} cam={cam}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <filter id="win-glow-blur" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="2.2" />
+            </filter>
+          </defs>
+          {/* Warm amber interior window light — strictly inside glass panes */}
+          <g filter="url(#win-glow-blur)" opacity={upperGlow + clerksLift * 0.12}>
+            {UPPER_WINDOW_QUADS.map((pts, i) => (
+              <polygon key={`u-${i}`} points={pts} fill="#F4C76E" />
+            ))}
+          </g>
+          <g filter="url(#win-glow-blur)" opacity={lowerGlow * (1 - clerksLift * 0.18)}>
+            {LOWER_WINDOW_QUADS.map((pts, i) => (
+              <polygon key={`l-${i}`} points={pts} fill="#E9B85B" />
+            ))}
+          </g>
+        </svg>
+      </PaintedStage>
+
+      {/* Quiet upper-right sky (clear of Hex mark x>1800, y<120) */}
+      <PaperTag
+        x={1240}
+        y={84}
+        fontSize={46}
+        opacity={londonOp}
+        fixedNumberReason="setting decade spoken by narrator"
+      >
+        London, late 1960s
+      </PaperTag>
+
+      {/* Quiet lower-left asphalt (clear of bus, car, and distant pedestrians) */}
+      <PaperTag
+        x={116}
+        y={926}
+        fontSize={46}
+        opacity={nhsOp}
+        translateY={(1 - nhsOp) * 10}
+      >
+        National Health Service
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop card (3.8 s)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Four stacked office floors, one per spoken grade (17.2 s)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fMore = at("more than");
+  const fYears = at("years");
+  const fSorted = at("sorted");
+  const fTop = at("top administrators");
+  const fProf = at("professionals and managers");
+  const fClerks = at("clerks");
+  const fMess = at("messengers");
+  const fCounted = at("Then they counted");
+
+  const camF1 = clampCamera({ cx: 960, cy: 360, s: 1.44 });
+  const camF2 = clampCamera({ cx: 960, cy: 430, s: 1.44 });
+  const camF3 = clampCamera({ cx: 960, cy: 640, s: 1.44 });
+  const camF4 = clampCamera({ cx: 960, cy: 700, s: 1.44 });
+
+  let cam: CameraState = OFFICE_FULL;
+  if (frame < fSorted) {
+    cam = OFFICE_FULL;
+  } else if (frame < fTop) {
+    cam = lerpCamera(OFFICE_FULL, camF1, easeInOutCubic(progress(frame, fSorted, Math.max(1, fTop - fSorted))));
+  } else if (frame < fProf) {
+    cam = lerpCamera(camF1, camF2, easeInOutCubic(progress(frame, fTop, Math.max(1, fProf - fTop))));
+  } else if (frame < fClerks) {
+    cam = lerpCamera(camF2, camF3, easeInOutCubic(progress(frame, fProf, Math.max(1, fClerks - fProf))));
+  } else if (frame < fCounted) {
+    cam = lerpCamera(camF3, camF4, easeInOutCubic(progress(frame, fClerks, Math.max(1, fMess - fClerks))));
+  } else {
+    cam = lerpCamera(camF4, OFFICE_FULL, easeInOutCubic(progress(frame, fCounted, 54)));
+  }
+
+  const cohortFrameP = easeInOutCubic(progress(frame, at("followed"), Math.max(36, fYears - at("followed") + 16)));
+  const cohortFrameFade = fadeOut(frame, fCounted + 8, 18);
+  const cohortPerim = 2 * (1864 + 1024);
+
+  const slabYs = [291, 550, 816];
+  const slabSweep = (idx: number) => easeInOutCubic(progress(frame, fYears + idx * 14, 28));
+  const slabFade = fadeOut(frame, fCounted + 4, 18);
+
+  const sortIn = easeInOutCubic(progress(frame, fSorted, 24));
+  const sortOut = 1 - easeInOutCubic(progress(frame, fCounted, 30));
+  const sortStrength = sortIn * sortOut;
+
+  const activeFloorOp = (startF: number, endF: number) =>
+    clamp(fadeIn(frame, startF, 10) * fadeOut(frame, endF, 12));
+
+  const floorBorders = [
+    activeFloorOp(fTop, fProf),
+    activeFloorOp(fProf, fClerks),
+    activeFloorOp(fClerks, fMess),
+    activeFloorOp(fMess, fCounted),
+  ];
+
+  const floorDimAmount = (idx: number) => {
+    if (sortStrength <= 0.01) return 0;
+    const isFloorActive = (fIdx: number) => {
+      if (fIdx === 0) return frame < fProf ? 1 : 0;
+      if (fIdx === 1) return frame >= fProf && frame < fClerks ? 1 : 0;
+      if (fIdx === 2) return frame >= fClerks && frame < fMess ? 1 : 0;
+      return frame >= fMess ? 1 : 0;
+    };
+    let brightness = isFloorActive(idx);
+    if (idx === 0 && frame >= fProf) brightness = Math.max(0, 1 - progress(frame, fProf, 14));
+    if (idx === 1) {
+      if (frame >= fProf && frame < fClerks) brightness = progress(frame, fProf, 14);
+      else if (frame >= fClerks) brightness = Math.max(0, 1 - progress(frame, fClerks, 14));
+    }
+    if (idx === 2) {
+      if (frame >= fClerks && frame < fMess) brightness = progress(frame, fClerks, 14);
+      else if (frame >= fMess) brightness = Math.max(0, 1 - progress(frame, fMess, 14));
+    }
+    if (idx === 3 && frame >= fMess) brightness = progress(frame, fMess, 14);
+    return (1 - brightness) * 0.36 * sortStrength;
+  };
+
+  const pullP = easeInOutCubic(progress(frame, fCounted, 54));
+
+  const gradeLabels = [
+    { idx: 0, enter: fTop, text: "Top administrators", maxW: 520, finalY: 164 },
+    { idx: 1, enter: fProf, text: "Professionals and managers", maxW: 660, finalY: 428 },
+    { idx: 2, enter: fClerks, text: "Clerks", maxW: 320, finalY: 694 },
+    {
+      idx: 3,
+      enter: fMess,
+      text: "Lowest grade: messengers and other manual workers",
+      maxW: 720,
+      finalY: 896,
+    },
+  ];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={cam}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {OFFICE_FLOORS.map((fl, i) => {
+            const dimOp = floorDimAmount(i);
+            if (dimOp <= 0.005) return null;
+            return (
+              <rect
+                key={`dim-${fl.id}`}
+                x={22}
+                y={fl.ceiling}
+                width={1876}
+                height={fl.roomH + 4}
+                fill="#241C16"
+                opacity={dimOp}
+              />
+            );
+          })}
+
+          {cohortFrameP > 0.01 && cohortFrameFade > 0.01 ? (
+            <rect
+              x={28}
+              y={28}
+              width={1864}
+              height={1024}
+              rx={4}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={10}
+              opacity={cohortFrameFade * 0.88}
+              strokeDasharray={cohortPerim}
+              strokeDashoffset={cohortPerim * (1 - cohortFrameP)}
+            />
+          ) : null}
+
+          {slabFade > 0.01
+            ? slabYs.map((sy, idx) => {
+                const sp = slabSweep(idx);
+                if (sp <= 0.01) return null;
+                return (
+                  <g key={`slab-${idx}`} opacity={slabFade * 0.92}>
+                    <rect x={28} y={sy - 7} width={1864 * sp} height={14} fill={PAL.ink} />
+                  </g>
+                );
+              })
+            : null}
+
+          {OFFICE_FLOORS.map((fl, i) => {
+            const op = floorBorders[i];
+            if (op <= 0.01) return null;
+            return (
+              <rect
+                key={fl.id}
+                x={30}
+                y={fl.ceiling + 4}
+                width={1860}
+                height={fl.roomH - 6}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={7}
+                opacity={op * 0.92}
+                rx={3}
+              />
+            );
+          })}
+        </svg>
+      </PaintedStage>
+
+      <PaperTag
+        x={112}
+        y={68}
+        fontSize={44}
+        opacity={fadeIn(frame, fMore, 12)}
+        fixedNumberReason="study cohort size spoken by narrator"
+      >
+        More than 17,000 men followed
+      </PaperTag>
+
+      {gradeLabels.map((gl) => {
+        const fl = OFFICE_FLOORS[gl.idx];
+        const mid = toScreen(cam, 96, (fl.ceiling + fl.floor) / 2);
+        const yTracked = clamp(mid.y - 36, 158, 920);
+        const yPos = lerp(yTracked, gl.finalY, pullP);
+        const beforePullOp =
+          gl.idx < 3
+            ? clamp(fadeIn(frame, gl.enter, 10) * fadeOut(frame, gradeLabels[gl.idx + 1].enter - 2, 10))
+            : fadeIn(frame, gl.enter, 10);
+        const afterPullOp = fadeIn(frame, fCounted + gl.idx * 4, 12);
+        const op = frame < fCounted ? beforePullOp : Math.max(beforePullOp, afterPullOp);
+        return (
+          <PaperTag
+            key={gl.idx}
+            x={112}
+            y={yPos}
+            maxWidth={gl.maxW}
+            fontSize={gl.idx === 3 ? 40 : 44}
+            opacity={op}
+          >
+            {gl.text}
+          </PaperTag>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — ROUND 2: Closer (~1.5 floors), 2× wide bar column (x 1380..1800, 420px!)
+// Red bar "1" (220x136px) + dashed "?" card (EXACT same 220x136px!)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fTopStep = at("top step");
+  const fOneDown = at("One step down");
+  const fProf = at("professionals and managers");
+  const fGoodJobs = at("good jobs");
+  const fRiskQ = at("Is their risk");
+
+  // Zoom smoothly from s02 full view into Floor 1 + upper half of Floor 2 (scale 2.35),
+  // then ease out slightly on "One step down" to reveal both Floor 1 & Floor 2 baselines cleanly.
+  let cam: CameraState;
+  if (frame < fOneDown) {
+    cam = lerpCamera(OFFICE_FULL, OFFICE_S03_CLOSE, easeInOutCubic(progress(frame, 0, Math.min(72, fTopStep))));
+  } else {
+    cam = lerpCamera(OFFICE_S03_CLOSE, OFFICE_S03_PAIR, easeInOutCubic(progress(frame, fOneDown, 36)));
+  }
+
+  // Carryover fade from s02 header
+  const s02Fade = fadeOut(frame, 2, 12);
+
+  // Right-side cream translucent bar column slides in on "top step"
+  const colOp = fadeIn(frame, fTopStep - 8, 14);
+  const colSlideX = (1 - easeOutCubic(progress(frame, fTopStep - 8, 18))) * 36;
+
+  // Floor 1 reference bar grows smoothly (220 x 136px exact!)
+  const bar1Grow = easeOutCubic(progress(frame, fTopStep, 28));
+  const bar1H = CLOSE_UNIT_H * bar1Grow;
+
+  // Floor 2 dashed "?" card (EXACT same 220 x 136px as reference bar — ZERO hint of 1.6×!)
+  const base2Op = fadeIn(frame, fOneDown + 8, 12);
+  const qCardOp = fadeIn(frame, fProf - 2, 14);
+
+  // Gentle focus highlight on Floor 2 during "also have good jobs"
+  const f2FocusIn = easeInOutCubic(progress(frame, fGoodJobs - 22, 22));
+  const f2FocusOut = 1 - easeInOutCubic(progress(frame, fRiskQ, 18));
+  const f1QuietDim = f2FocusIn * f2FocusOut * 0.28;
+  const f2FrameOp = f2FocusIn * f2FocusOut;
+
+  // Subtle neutral ink-brown frame around the column during the question
+  const pairFrameP = easeInOutCubic(progress(frame, fRiskQ, 28));
+  const pairPerim = 2 * (CLOSE_COL.w + CLOSE_COL_H);
+
+  const labelChdOp = fadeIn(frame, fTopStep + 4, 12);
+  const labelCompOp = fadeIn(frame, fTopStep + 14, 12);
+  const oneMarkOp = fadeIn(frame, fTopStep + 12, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={cam}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Warm-dark focus dim on Floor 1 while pointing out Floor 2 also has good jobs */}
+          {f1QuietDim > 0.005 ? (
+            <rect
+              x={22}
+              y={OFFICE_FLOORS[0].ceiling}
+              width={1876}
+              height={OFFICE_FLOORS[0].roomH + 4}
+              fill="#241C16"
+              opacity={f1QuietDim}
+            />
+          ) : null}
+
+          {/* Floor 2 neutral focus outline */}
+          {f2FrameOp > 0.01 ? (
+            <rect
+              x={210}
+              y={OFFICE_FLOORS[1].ceiling + 4}
+              width={1060}
+              height={OFFICE_FLOORS[1].roomH - 8}
+              rx={4}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={6}
+              opacity={f2FrameOp * 0.88}
+            />
+          ) : null}
+        </svg>
+      </PaintedStage>
+
+      {/* Brief fading carryover of s02 header */}
+      <PaperTag
+        x={112}
+        y={68}
+        fontSize={44}
+        opacity={s02Fade}
+        fixedNumberReason="study cohort size spoken by narrator"
+      >
+        More than 17,000 men followed
+      </PaperTag>
+
+      {/* Viewport-space 2x Bar Column (x 1380..1800, width 420px = 21.9% of frame!) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: colOp,
+          transform: `translateX(${colSlideX.toFixed(1)}px)`,
+          pointerEvents: "none",
+        }}
+      >
+        {/* Cream translucent column backing (clear of Hex mark x>1800 AND CountdownRing!) */}
+        <rect
+          x={CLOSE_COL.x}
+          y={CLOSE_COL_Y}
+          width={CLOSE_COL.w}
+          height={CLOSE_COL_H}
+          rx={10}
+          fill="rgba(246, 239, 226, 0.91)"
+          stroke={PAL.ink}
+          strokeWidth={2.5}
+        />
+
+        {/* Floor 1 baseline & huge red reference bar "1" (220x136px!) */}
+        <line
+          x1={CLOSE_COL.x + 34}
+          y1={CLOSE_TOP_BASE_Y}
+          x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+          y2={CLOSE_TOP_BASE_Y}
+          stroke={PAL.ink}
+          strokeWidth={4}
+        />
+        <RiskBarSvg
+          x={CLOSE_COL.barX}
+          baselineY={CLOSE_TOP_BASE_Y}
+          w={CLOSE_BAR_W}
+          bodyH={bar1H}
+          idSuffix="s03-r2-f1"
+        />
+
+        {/* Floor 2 baseline & dashed "?" card (EXACT 220x136px — zero hint!) */}
+        <g opacity={base2Op}>
+          <line
+            x1={CLOSE_COL.x + 34}
+            y1={CLOSE_BOT_BASE_Y}
+            x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+            y2={CLOSE_BOT_BASE_Y}
+            stroke={PAL.ink}
+            strokeWidth={4}
+          />
+        </g>
+        <UnknownBarCard
+          x={CLOSE_COL.barX}
+          baselineY={CLOSE_BOT_BASE_Y}
+          w={CLOSE_BAR_W}
+          h={CLOSE_UNIT_H}
+          fontSize={72}
+          opacity={qCardOp}
+        />
+
+        {/* Outer neutral ink-brown frame tying column together on the question */}
+        {pairFrameP > 0.02 ? (
+          <rect
+            x={CLOSE_COL.x}
+            y={CLOSE_COL_Y}
+            width={CLOSE_COL.w}
+            height={CLOSE_COL_H}
+            rx={10}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={6}
+            strokeDasharray={pairPerim}
+            strokeDashoffset={pairPerim * (1 - pairFrameP)}
+          />
+        ) : null}
+
+        {/* Leader line from "Risk compared with the top grade" to reference bar */}
+        <g opacity={labelCompOp}>
+          <line x1={1298} y1={424} x2={CLOSE_COL.barX - 10} y2={424} stroke={PAL.ink} strokeWidth={3.5} />
+          <circle cx={CLOSE_COL.barX - 10} cy={424} r={5.5} fill={PAL.ink} />
+        </g>
+      </svg>
+
+      {/* Large "1" above reference bar */}
+      <div
+        data-safe-check="true"
+        data-fixed-number="reference risk ratio set to 1"
+        style={{
+          position: "absolute",
+          left: CLOSE_COL.barX + CLOSE_BAR_W / 2 - 44,
+          top: CLOSE_TOP_BASE_Y - CLOSE_UNIT_H - 72,
+          width: 88,
+          height: 60,
+          opacity: oneMarkOp,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: PAL.fontSans,
+          fontWeight: 700,
+          fontSize: 54,
+          color: PAL.inkDark,
+          pointerEvents: "none",
+        }}
+      >
+        1
+      </div>
+
+      {/* Main color-keyed label upper-left */}
+      <PaperTag
+        x={112}
+        y={68}
+        maxWidth={820}
+        fontSize={44}
+        opacity={labelChdOp}
+        leadingSwatch={PAL.red}
+      >
+        Risk of dying from coronary heart disease
+      </PaperTag>
+
+      {/* Reference bar label left of column */}
+      <PaperTag
+        x={776}
+        y={374}
+        maxWidth={510}
+        fontSize={42}
+        opacity={labelCompOp}
+      >
+        Risk compared with the top grade
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03_hold — Silent 5 s guess (Same / Higher, zero hint!)
+// ---------------------------------------------------------------------------
+const s03_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const choiceOp = fadeIn(frame, 4, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={OFFICE_S03_PAIR} />
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <rect
+          x={CLOSE_COL.x}
+          y={CLOSE_COL_Y}
+          width={CLOSE_COL.w}
+          height={CLOSE_COL_H}
+          rx={10}
+          fill="rgba(246, 239, 226, 0.91)"
+          stroke={PAL.ink}
+          strokeWidth={6}
+        />
+        <line
+          x1={CLOSE_COL.x + 34}
+          y1={CLOSE_TOP_BASE_Y}
+          x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+          y2={CLOSE_TOP_BASE_Y}
+          stroke={PAL.ink}
+          strokeWidth={4}
+        />
+        <RiskBarSvg
+          x={CLOSE_COL.barX}
+          baselineY={CLOSE_TOP_BASE_Y}
+          w={CLOSE_BAR_W}
+          bodyH={CLOSE_UNIT_H}
+          idSuffix="s03h-r2-f1"
+        />
+
+        <line
+          x1={CLOSE_COL.x + 34}
+          y1={CLOSE_BOT_BASE_Y}
+          x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+          y2={CLOSE_BOT_BASE_Y}
+          stroke={PAL.ink}
+          strokeWidth={4}
+        />
+        <UnknownBarCard
+          x={CLOSE_COL.barX}
+          baselineY={CLOSE_BOT_BASE_Y}
+          w={CLOSE_BAR_W}
+          h={CLOSE_UNIT_H}
+          fontSize={72}
+        />
+
+        <line x1={1298} y1={424} x2={CLOSE_COL.barX - 10} y2={424} stroke={PAL.ink} strokeWidth={3.5} />
+        <circle cx={CLOSE_COL.barX - 10} cy={424} r={5.5} fill={PAL.ink} />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        data-fixed-number="reference risk ratio set to 1"
+        style={{
+          position: "absolute",
+          left: CLOSE_COL.barX + CLOSE_BAR_W / 2 - 44,
+          top: CLOSE_TOP_BASE_Y - CLOSE_UNIT_H - 72,
+          width: 88,
+          height: 60,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: PAL.fontSans,
+          fontWeight: 700,
+          fontSize: 54,
+          color: PAL.inkDark,
+          pointerEvents: "none",
+        }}
+      >
+        1
+      </div>
+
+      <PaperTag x={112} y={68} maxWidth={820} fontSize={44} leadingSwatch={PAL.red}>
+        Risk of dying from coronary heart disease
+      </PaperTag>
+
+      <PaperTag x={776} y={374} maxWidth={510} fontSize={42}>
+        Risk compared with the top grade
+      </PaperTag>
+
+      {/* Two identical neutral choice tags left of "?" card (gap 80px) */}
+      <ChoiceTag label="Same" x={620} y={886} width={230} opacity={choiceOp} />
+      <ChoiceTag label="Higher" x={930} y={886} width={230} opacity={choiceOp} />
+
+      <CountdownRing durationSec={5} color={PAL.ink} trackColor="rgba(59,46,37,0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — THE SHOT THAT CARRIES THE IDEA (2× bars, camera tracks down floors!)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fAbout = at("about");
+  const fAnother = at("Another step down");
+  const fClerks = at("clerks");
+  const fTwice = at("more than twice");
+  const fBottom = at("At the bottom");
+  const fMess = at("messengers");
+  const fHigherStill = at("higher still");
+  const fPullStart = Math.max(fHigherStill + 10, durationInFrames - 26);
+
+  // Camera tracking: Stops A (F1-2) -> B (F2-3) -> C (F3-4) -> begin smooth pullback to OFFICE_FULL
+  const glideB = easeInOutCubic(progress(frame, fAnother, Math.max(28, fClerks - fAnother + 10)));
+  const glideC = easeInOutCubic(progress(frame, fBottom, Math.max(28, fMess - fBottom + 10)));
+  const pullHalf = progress(frame, fPullStart, Math.max(1, durationInFrames - fPullStart)) * 0.5;
+
+  let cam: CameraState = OFFICE_S03_PAIR;
+  if (frame >= fPullStart) {
+    cam = lerpCamera(OFFICE_S04_F34, OFFICE_FULL, easeInOutCubic(pullHalf));
+  } else if (frame >= fBottom) {
+    cam = lerpCamera(OFFICE_S04_F23, OFFICE_S04_F34, glideC);
+  } else if (frame >= fAnother) {
+    cam = lerpCamera(OFFICE_S03_PAIR, OFFICE_S04_F23, glideB);
+  }
+
+  // Carryover fades from s03_hold
+  const sameFade = fadeOut(frame, 2, 10);
+  const higherChoiceOp = fadeOut(frame, 18, 10);
+  const higherPulse = 1 + 0.05 * Math.sin(clamp(frame / 14) * Math.PI);
+  const qFade = fadeOut(frame, 2, 10);
+  const s03LabelsFade = fadeOut(frame, 4, 14);
+
+  // Bar growth animations (exact 1 : 1.6 : 2.2 heights!)
+  const bar2Grow = easeOutCubic(progress(frame, fAbout, 30));
+  const bar3Grow = easeOutCubic(progress(frame, fTwice, 30));
+  const bar4Grow = easeOutCubic(progress(frame, fHigherStill - 10, 24));
+  const bar4Arrow = progress(frame, fHigherStill, 12);
+
+  // Labels fade cleanly during pullback so s05 gathers them gracefully
+  const pullFadeOut = fadeOut(frame, fPullStart, 14);
+  const lbl16Op = clamp(fadeIn(frame, fAbout + 6, 10) * fadeOut(frame, fAnother + 14, 12));
+  const lbl22Op = clamp(fadeIn(frame, fTwice + 6, 10) * fadeOut(frame, fBottom + 14, 12));
+  const lblHiOp = clamp(fadeIn(frame, fHigherStill - 2, 10) * pullFadeOut);
+
+  // Vertical slot positions for the close bar column during Stops A -> B -> C
+  const bar1Y = lerp(CLOSE_TOP_BASE_Y, -160, glideB);
+  const bar1Op = clamp(1 - glideB * 1.4);
+
+  let bar2Y = CLOSE_BOT_BASE_Y;
+  let bar2Op = 1;
+  if (frame >= fBottom) {
+    bar2Y = lerp(CLOSE_TOP_BASE_Y, -240, glideC);
+    bar2Op = clamp(1 - glideC * 1.4);
+  } else if (frame >= fAnother) {
+    bar2Y = lerp(CLOSE_BOT_BASE_Y, CLOSE_TOP_BASE_Y, glideB);
+  }
+
+  let bar3Y = CLOSE_BOT_BASE_Y;
+  let bar3Op = fadeIn(frame, fClerks - 8, 12);
+  if (frame >= fBottom) {
+    bar3Y = lerp(CLOSE_BOT_BASE_Y, CLOSE_F3_TOP_BASE_Y, glideC);
+    bar3Op = 1;
+  }
+
+  const bar4Op = fadeIn(frame, fMess - 8, 12);
+
+  // Crisp dashed "1" reference tick inside the bottom active slot on Stops B & C
+  const activeRefY = frame >= fBottom ? CLOSE_F4_BOT_BASE_Y - CLOSE_UNIT_H : CLOSE_BOT_BASE_Y - CLOSE_UNIT_H;
+  const activeRefOp = clamp(fadeIn(frame, fAnother + 18, 14) * pullFadeOut);
+
+  const colOp = fadeOut(frame, fPullStart + 4, 16);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={cam} />
+
+      {/* Brief carryover fades from s03_hold */}
+      <PaperTag x={112} y={68} maxWidth={820} fontSize={44} opacity={s03LabelsFade} leadingSwatch={PAL.red}>
+        Risk of dying from coronary heart disease
+      </PaperTag>
+      <PaperTag x={776} y={374} maxWidth={510} fontSize={42} opacity={s03LabelsFade}>
+        Risk compared with the top grade
+      </PaperTag>
+      <ChoiceTag label="Same" x={620} y={886} width={230} opacity={sameFade} />
+      <ChoiceTag label="Higher" x={930} y={886} width={230} opacity={higherChoiceOp} scale={higherPulse} emphasized />
+
+      {/* Close-up 2× Bar Column (Stops A, B, C) */}
+      {frame < fPullStart ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <clipPath id="s04-col-clip">
+              <rect x={CLOSE_COL.x} y={CLOSE_COL_Y} width={CLOSE_COL.w} height={CLOSE_COL_H} rx={10} />
+            </clipPath>
+          </defs>
+          <rect
+            x={CLOSE_COL.x}
+            y={CLOSE_COL_Y}
+            width={CLOSE_COL.w}
+            height={CLOSE_COL_H}
+            rx={10}
+            fill="rgba(246, 239, 226, 0.91)"
+            stroke={PAL.ink}
+            strokeWidth={2.5}
+          />
+
+          <g clipPath="url(#s04-col-clip)">
+            {/* Bar 1 (reference = 136px) */}
+            <g opacity={bar1Op}>
+              <line
+                x1={CLOSE_COL.x + 34}
+                y1={bar1Y}
+                x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+                y2={bar1Y}
+                stroke={PAL.ink}
+                strokeWidth={4}
+              />
+              <RiskBarSvg
+                x={CLOSE_COL.barX}
+                baselineY={bar1Y}
+                w={CLOSE_BAR_W}
+                bodyH={ROUND2_BARS[0].bodyH}
+                idSuffix="s04-r2-b1"
+              />
+            </g>
+
+            {/* Bar 2 (1.6x = 217.6px exact) */}
+            <g opacity={bar2Op}>
+              <line
+                x1={CLOSE_COL.x + 34}
+                y1={bar2Y}
+                x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+                y2={bar2Y}
+                stroke={PAL.ink}
+                strokeWidth={4}
+              />
+              <UnknownBarCard
+                x={CLOSE_COL.barX}
+                baselineY={bar2Y}
+                w={CLOSE_BAR_W}
+                h={CLOSE_UNIT_H}
+                fontSize={72}
+                opacity={qFade}
+              />
+              <RiskBarSvg
+                x={CLOSE_COL.barX}
+                baselineY={bar2Y}
+                w={CLOSE_BAR_W}
+                bodyH={ROUND2_BARS[1].bodyH * bar2Grow}
+                idSuffix="s04-r2-b2"
+              />
+            </g>
+
+            {/* Bar 3 (2.2x = 299.2px exact) */}
+            {frame >= fClerks - 8 ? (
+              <g opacity={bar3Op}>
+                <line
+                  x1={CLOSE_COL.x + 34}
+                  y1={bar3Y}
+                  x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+                  y2={bar3Y}
+                  stroke={PAL.ink}
+                  strokeWidth={4}
+                />
+                <RiskBarSvg
+                  x={CLOSE_COL.barX}
+                  baselineY={bar3Y}
+                  w={CLOSE_BAR_W}
+                  bodyH={ROUND2_BARS[2].bodyH * bar3Grow}
+                  idSuffix="s04-r2-b3"
+                />
+              </g>
+            ) : null}
+
+            {/* Bar 4 ("Higher still", 445px + arrow to 490px!) */}
+            {frame >= fMess - 8 ? (
+              <g opacity={bar4Op}>
+                <line
+                  x1={CLOSE_COL.x + 34}
+                  y1={CLOSE_F4_BOT_BASE_Y}
+                  x2={CLOSE_COL.x + CLOSE_COL.w - 34}
+                  y2={CLOSE_F4_BOT_BASE_Y}
+                  stroke={PAL.ink}
+                  strokeWidth={4}
+                />
+                <RiskBarSvg
+                  x={CLOSE_COL.barX}
+                  baselineY={CLOSE_F4_BOT_BASE_Y}
+                  w={CLOSE_BAR_W}
+                  bodyH={ROUND2_BARS[3].bodyH * bar4Grow}
+                  openTop={bar4Grow > 0.25}
+                  arrowTipExtra={ROUND2_BARS[3].arrowTipExtra}
+                  arrowProgress={bar4Arrow}
+                  idSuffix="s04-r2-b4"
+                />
+              </g>
+            ) : null}
+
+            {/* Dashed "1" reference tick inside bottom active slot during Stops B & C */}
+            {activeRefOp > 0.02 ? (
+              <line
+                x1={CLOSE_COL.x + 32}
+                y1={activeRefY}
+                x2={CLOSE_COL.x + CLOSE_COL.w - 32}
+                y2={activeRefY}
+                stroke={PAL.ink}
+                strokeWidth={3.5}
+                strokeDasharray="10 7"
+                opacity={activeRefOp * 0.85}
+              />
+            ) : null}
+          </g>
+        </svg>
+      ) : (
+        /* Smooth pullback handoff (first half 0.0 -> 0.50; s05 finishes 0.50 -> 1.0!) */
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect
+            x={CLOSE_COL.x}
+            y={CLOSE_COL_Y}
+            width={CLOSE_COL.w}
+            height={CLOSE_COL_H}
+            rx={10}
+            fill="rgba(246, 239, 226, 0.91)"
+            stroke={PAL.ink}
+            strokeWidth={2.5}
+            opacity={colOp}
+          />
+          <rect
+            x={SHARED_BAND.x}
+            y={SHARED_BAND.y}
+            width={SHARED_BAND.w}
+            height={SHARED_BAND.h}
+            rx={10}
+            fill={PAL.creamSoft}
+            stroke={PAL.creamBorder}
+            strokeWidth={2.5}
+            opacity={pullHalf * 1.4}
+          />
+          {[0, 1, 2, 3].map((i) => {
+            const b = computePullbackBar(i, pullHalf);
+            return (
+              <RiskBarSvg
+                key={i}
+                x={b.x}
+                baselineY={b.baselineY}
+                w={b.w}
+                bodyH={b.bodyH}
+                openTop={b.openTop}
+                arrowTipExtra={b.arrowTipExtra}
+                arrowProgress={1}
+                opacity={b.opacity}
+                idSuffix={`s04p-b${i}`}
+              />
+            );
+          })}
+        </svg>
+      )}
+
+      {/* "1" reference mark: sits above Bar 1 on Stop A, then beside dashed 1x tick on Stops B & C */}
+      {frame < fPullStart ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="reference risk ratio set to 1"
+          style={{
+            position: "absolute",
+            left: frame < fAnother + 10 ? CLOSE_COL.barX + CLOSE_BAR_W / 2 - 44 : CLOSE_COL.x + 12,
+            top:
+              frame < fAnother + 10
+                ? CLOSE_TOP_BASE_Y - CLOSE_UNIT_H - 72
+                : activeRefY - 26,
+            width: frame < fAnother + 10 ? 88 : 54,
+            height: 52,
+            opacity: frame < fAnother ? bar1Op : Math.max(bar1Op, activeRefOp),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: PAL.fontSans,
+            fontWeight: 700,
+            fontSize: frame < fAnother + 10 ? 54 : 42,
+            color: PAL.inkDark,
+            backgroundColor: frame < fAnother + 10 ? "transparent" : PAL.cream,
+            borderRadius: 6,
+            pointerEvents: "none",
+          }}
+        >
+          1
+        </div>
+      ) : null}
+
+      {/* Upper bar ratio reminder on Stops B (1.6) and C (2.2) */}
+      {frame >= fAnother + 16 && frame < fBottom + 6 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="relative CHD mortality risk ratio for professionals and managers"
+          style={{
+            position: "absolute",
+            left: CLOSE_COL.barX + CLOSE_BAR_W / 2 - 58,
+            top: CLOSE_TOP_BASE_Y - ROUND2_BARS[1].bodyH - 64,
+            width: 116,
+            height: 50,
+            opacity: clamp(fadeIn(frame, fAnother + 16, 10) * fadeOut(frame, fBottom - 2, 8)),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: PAL.fontSans,
+            fontWeight: 700,
+            fontSize: 46,
+            color: PAL.inkDark,
+            pointerEvents: "none",
+          }}
+        >
+          1.6
+        </div>
+      ) : null}
+
+      {frame >= fBottom + 16 && frame < fPullStart ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="relative CHD mortality risk ratio for clerks"
+          style={{
+            position: "absolute",
+            left: CLOSE_COL.barX + CLOSE_BAR_W / 2 - 58,
+            top: CLOSE_F3_TOP_BASE_Y - ROUND2_BARS[2].bodyH - 58,
+            width: 116,
+            height: 48,
+            opacity: clamp(fadeIn(frame, fBottom + 16, 10) * pullFadeOut),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: PAL.fontSans,
+            fontWeight: 700,
+            fontSize: 46,
+            color: PAL.inkDark,
+            pointerEvents: "none",
+          }}
+        >
+          2.2
+        </div>
+      ) : null}
+
+      {/* Large value tags (left of close-up bar column, 46-48px!) */}
+      <PaperTag
+        x={674}
+        y={848}
+        width={618}
+        fontSize={46}
+        align="center"
+        opacity={lbl16Op}
+        fixedNumberReason="relative CHD mortality risk ratio for professionals and managers"
+      >
+        1.6 times the top grade
+      </PaperTag>
+
+      <PaperTag
+        x={924}
+        y={790}
+        width={368}
+        fontSize={48}
+        align="center"
+        opacity={lbl22Op}
+        fixedNumberReason="relative CHD mortality risk ratio for clerks"
+      >
+        2.2 times
+      </PaperTag>
+
+      <PaperTag
+        x={904}
+        y={678}
+        width={388}
+        fontSize={48}
+        align="center"
+        opacity={lblHiOp}
+      >
+        Higher still
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Shared-baseline staircase, rising line, term tag (14.1 s)
+// Hero frame at 77.2 s absolute (+11.5 s into s05) -> poster_time.txt!
+// Stays warm and bright (NO dark wash!) to crossfade cleanly into s06(a).
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fOnlyBottom = at("only the people");
+  const fRiskChanges = at("risk changes");
+  const fAllTheWay = at("all the way up");
+  const fPattern = at("pattern like that");
+  const fTerm = at("socioeconomic gradient");
+  const fHealth = at("health that follows");
+  const fSocial = at("social position");
+  const fStepTime = at("step at a time");
+
+  // Seamless second half of pullback (t = 0.50 -> 1.0 over frames 0..26)
+  const settleT = 0.5 + progress(frame, 0, 26) * 0.5;
+  const cam = lerpCamera(OFFICE_S04_F34, OFFICE_FULL, easeInOutCubic(settleT));
+  const settled = frame >= 26;
+
+  // 1x baseline reference band sweeps left->right on "isn't only the people"
+  const refLineP = easeInOutCubic(progress(frame, Math.max(26, fOnlyBottom + 12), 40));
+
+  // Rising line draws across bar tops on "The risk changes step by step, all the way up"
+  const lineDur = Math.max(44, fAllTheWay - fRiskChanges + 26);
+  const lineP = easeInOutCubic(progress(frame, fRiskChanges, lineDur));
+
+  // Three ascending neutral step-level bands fill behind the red bars as the line climbs
+  const stepBandsP: readonly [number, number, number] = [
+    easeInOutCubic(progress(frame, fRiskChanges, 30)),
+    easeInOutCubic(progress(frame, fRiskChanges + 26, 30)),
+    easeInOutCubic(progress(frame, fRiskChanges + 52, Math.max(30, fAllTheWay - fRiskChanges - 26))),
+  ];
+
+  // Crisp outer frame traces around panel on "pattern like that"
+  const frameStart = Math.max(fPattern, fAllTheWay + 16);
+  const frameP = easeInOutCubic(progress(frame, frameStart, Math.max(36, fTerm - frameStart + 14)));
+
+  // Floor-to-chart slab ribbons sweep across one floor at a time on "health that follows social position, one step at a time"
+  const floorP: readonly [number, number, number, number] = [
+    easeInOutCubic(progress(frame, fHealth, 26)),
+    easeInOutCubic(progress(frame, fSocial, 26)),
+    easeInOutCubic(progress(frame, fSocial + 22, 26)),
+    easeInOutCubic(progress(frame, fStepTime, 24)),
+  ];
+
+  // Compact bar labels appear once bars land
+  const compactTagIn = fadeIn(frame, 20, 14);
+
+  // Term card arrives on "socioeconomic gradient"
+  const termOp = fadeIn(frame, fTerm, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={cam} />
+
+      {!settled ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect
+            x={SHARED_BAND.x}
+            y={SHARED_BAND.y}
+            width={SHARED_BAND.w}
+            height={SHARED_BAND.h}
+            rx={10}
+            fill={PAL.creamSoft}
+            stroke={PAL.creamBorder}
+            strokeWidth={2.5}
+            opacity={lerp(0.7, 1, progress(frame, 0, 20))}
+          />
+          <line
+            x1={SHARED_BAND.x + 24}
+            y1={SHARED_BASELINE_Y}
+            x2={SHARED_BAND.x + SHARED_BAND.w - 24}
+            y2={SHARED_BASELINE_Y}
+            stroke={PAL.ink}
+            strokeWidth={4}
+            opacity={progress(frame, 8, 16)}
+          />
+          {[0, 1, 2, 3].map((i) => {
+            const b = computePullbackBar(i, settleT);
+            return (
+              <RiskBarSvg
+                key={i}
+                x={b.x}
+                baselineY={b.baselineY}
+                w={b.w}
+                bodyH={b.bodyH}
+                openTop={b.openTop}
+                arrowTipExtra={b.arrowTipExtra}
+                arrowProgress={1}
+                opacity={b.opacity}
+                idSuffix={`s05m-b${i}`}
+              />
+            );
+          })}
+        </svg>
+      ) : (
+        <SharedStaircasePanel
+          lineP={lineP}
+          refLineP={refLineP}
+          frameP={frameP}
+          stepBandsP={stepBandsP}
+          idPrefix="s05"
+        />
+      )}
+
+      <S05FloorConnectors progresses={floorP} />
+
+      <SharedStaircaseLabels opacity={compactTagIn} />
+
+      {/* Prominent term card on quiet left area (sits cleanly between floor slabs 0 and 1) */}
+      <PaperTag
+        x={112}
+        y={336}
+        maxWidth={920}
+        fontSize={46}
+        lineHeight={1.2}
+        padding="22px 30px"
+        borderWidth={3}
+        borderColor={PAL.ink}
+        opacity={termOp}
+        translateY={(1 - termOp) * 14}
+        leadingSwatch={PAL.red}
+      >
+        Socioeconomic gradient: health follows position, step by step
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — ROUND 2: FOUR FULL PAINTED PLATES + PERSISTENT CORNER BAR PANEL (22.3 s)
+// NO dark building, NO icon cards, NO blank cards!
+// Ends on warm light parchment (#EDE4D3) with 4 side-by-side framed tiles.
+// ---------------------------------------------------------------------------
+const S06_TILE_W = 414;
+const S06_TILE_H = 233; // exact 16:9!
+const S06_TILE_GAP = 24; // 4*414 + 3*24 = 1728 -> x = 96..1824 exact!
+const S06_TILE_X0 = 96;
+const S06_TILE_Y = 264;
+
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  // Exact cue frames from words.json
+  const fCovTag = at("all of them had health coverage"); // ~2.68s
+  const fSmoke = at("Smoking"); // 5.40s
+  const fOnlyPart = at("only part"); // 7.62s
+  const fSecond = at("second study"); // 9.16s (wait: "second study" is 9.38s; "In a second study" is 9.16s!)
+  const fInSecond = at("In a second study"); // 9.16s
+  const fLessSay = at("less say"); // 11.08s
+  const fNewSigns = at("new signs"); // 13.58s
+  const fIll = at("But being ill"); // 15.54s
+  const fIllTag = at("being ill"); // 15.68s
+  const fMoveUp = at("moving up"); // 17.62s
+  const fArgue = at("Researchers still argue"); // 19.32s
+
+  // Seamless quick crossfade out of s05 closing frame (frames 0..10)
+  const s05Out = fadeOut(frame, 0, 10);
+
+  // Plate crossfade weights (8-frame crossfades!)
+  const docOp = fadeOut(frame, fSmoke - 4, 8);
+  const deskOp = clamp(fadeIn(frame, fSmoke - 4, 8) * fadeOut(frame, fInSecond - 4, 8));
+  const clerkOp = clamp(fadeIn(frame, fInSecond - 4, 8) * fadeOut(frame, fIll - 4, 8));
+  const bedOp = clamp(fadeIn(frame, fIll - 4, 8) * fadeOut(frame, fArgue - 4, 10));
+  const finaleOp = fadeIn(frame, fArgue - 4, 10);
+
+  // Slow eased camera pushes toward each plate's focal target (scale 1.06 -> 1.24)
+  const docCam = pushCamToward(925, 445, lerp(1.06, 1.24, easeInOutCubic(progress(frame, 0, fSmoke))));
+  const deskCam = pushCamToward(760, 560, lerp(1.06, 1.24, easeInOutCubic(progress(frame, fSmoke - 4, fInSecond - fSmoke + 4))));
+  const clerkCam = pushCamToward(960, 605, lerp(1.06, 1.24, easeInOutCubic(progress(frame, fInSecond - 4, fIll - fInSecond + 4))));
+  const bedExtra = easeInOutCubic(progress(frame, fMoveUp - 4, Math.max(18, fArgue - fMoveUp))) * 0.04;
+  const bedCam = pushCamToward(
+    1310,
+    520,
+    lerp(1.06, 1.22, easeInOutCubic(progress(frame, fIll - 4, fArgue - fIll))) + bedExtra
+  );
+
+  // Corner bar panel: stays visible throughout s06!
+  // Shrinks uniformly by 15% on "only part" (with dashed ghost outline), returns to 100% at s06(c)!
+  const shrinkIn = easeInOutCubic(progress(frame, fOnlyPart - 2, 20));
+  const shrinkOut = easeInOutCubic(progress(frame, fInSecond + 6, 20));
+  const shrinkP = clamp(shrinkIn * (1 - shrinkOut));
+
+  // Subtle ink-brown bracket under the 3 lower bars on "more new signs of heart disease"
+  const bracketIn = progress(frame, fNewSigns, 18);
+  const bracketOut = 1 - progress(frame, fIll, 10);
+  const bracketP = clamp(bracketIn * bracketOut);
+
+  // Per-plate cream tags (each fades in on its word, fades out before next plate)
+  const tag1Op = clamp(fadeIn(frame, fCovTag, 12) * fadeOut(frame, fSmoke - 10, 8));
+  const tag2Op = clamp(fadeIn(frame, fSmoke + 2, 12) * fadeOut(frame, fInSecond - 10, 8));
+  const tag3Op = clamp(fadeIn(frame, fLessSay, 12) * fadeOut(frame, fIll - 10, 8));
+  const tag4Op = clamp(fadeIn(frame, fIllTag + 4, 12) * fadeOut(frame, fArgue - 10, 8));
+  const argueTagOp = fadeIn(frame, fArgue + 2, 12);
+
+  // Keep fSecond referenced cleanly so no unused var warning
+  void fSecond;
+
+  const finaleTiles = [
+    { src: "doctor.jpg", cam: pushCamToward(925, 445, 1.24) },
+    { src: "desk_risks.jpg", cam: pushCamToward(760, 560, 1.24) },
+    { src: "clerk_supervisor.jpg", cam: pushCamToward(960, 605, 1.24) },
+    { src: "ill_in_bed.jpg", cam: pushCamToward(1310, 520, 1.24) },
+  ];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#EDE4D3" }}>
+      {/* (a) doctor.jpg — push toward stethoscope */}
+      {docOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: docOp }}>
+          <PaintedStage src={mediaSrc("doctor.jpg") ?? ""} cam={docCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* (b) desk_risks.jpg — push toward ashtray & blood pressure cuff */}
+      {deskOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: deskOp }}>
+          <PaintedStage src={mediaSrc("desk_risks.jpg") ?? ""} cam={deskCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* (c) clerk_supervisor.jpg — push toward wire in-tray & clerk's desk */}
+      {clerkOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: clerkOp }}>
+          <PaintedStage src={mediaSrc("clerk_supervisor.jpg") ?? ""} cam={clerkCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* (d) ill_in_bed.jpg — push toward jacket & tie on chair */}
+      {bedOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: bedOp }}>
+          <PaintedStage src={mediaSrc("ill_in_bed.jpg") ?? ""} cam={bedCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Finale Row: warm light parchment + 4 framed 16:9 tiles side by side! */}
+      {finaleOp > 0.01 ? (
+        <AbsoluteFill style={{ backgroundColor: "#EDE4D3", opacity: finaleOp }}>
+          {finaleTiles.map((tile, i) => {
+            const tx = S06_TILE_X0 + i * (S06_TILE_W + S06_TILE_GAP);
+            const tileScale = S06_TILE_W / PLATE_W;
+            return (
+              <div
+                key={tile.src}
+                style={{
+                  position: "absolute",
+                  left: tx,
+                  top: S06_TILE_Y,
+                  width: S06_TILE_W,
+                  height: S06_TILE_H,
+                  overflow: "hidden",
+                  borderRadius: 6,
+                  border: `3px solid ${PAL.ink}`,
+                  boxShadow: "0 8px 20px rgba(36, 28, 22, 0.20)",
+                  backgroundColor: PAL.cream,
+                  boxSizing: "border-box",
+                  transform: `translateY(${((1 - easeOutCubic(finaleOp)) * 18).toFixed(1)}px)`,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: PLATE_W,
+                    height: PLATE_H,
+                    transformOrigin: "0 0",
+                    transform: `scale(${tileScale.toFixed(5)}) ${camTransform(tile.cam)}`,
+                  }}
+                >
+                  <Img
+                    src={mediaSrc(tile.src) ?? ""}
+                    style={{ width: PLATE_W, height: PLATE_H, display: "block", objectFit: "cover" }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Brief seamless dissolve from s05 closing frame */}
+      {s05Out > 0.01 ? (
+        <AbsoluteFill style={{ opacity: s05Out, pointerEvents: "none" }}>
+          <PaintedStage src={mediaSrc("office.jpg") ?? ""} cam={OFFICE_FULL} />
+          <SharedStaircasePanel
+            lineP={1}
+            refLineP={1}
+            frameP={1}
+            stepBandsP={[1, 1, 1]}
+            idPrefix="s06-fade"
+          />
+          <S05FloorConnectors progresses={[1, 1, 1, 1]} />
+          <SharedStaircaseLabels opacity={1} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Per-plate cream tags (each placed on quiet paint, never over faces or objects!) */}
+      <PaperTag x={980} y={72} maxWidth={420} fontSize={38} opacity={tag1Op}>
+        Health coverage at every rank
+      </PaperTag>
+
+      <PaperTag x={568} y={816} maxWidth={736} fontSize={38} opacity={tag2Op}>
+        Smoking, blood pressure, other risks: only part
+      </PaperTag>
+
+      <PaperTag x={1228} y={78} maxWidth={490} fontSize={44} opacity={tag3Op}>
+        Control over work
+      </PaperTag>
+
+      <PaperTag x={1048} y={88} maxWidth={680} fontSize={42} opacity={tag4Op}>
+        Illness might slow promotion
+      </PaperTag>
+
+      {/* Finale banner centered cleanly above the 4 side-by-side tiles */}
+      <PaperTag
+        x={560}
+        y={132}
+        width={800}
+        fontSize={48}
+        align="center"
+        borderWidth={3}
+        borderColor={PAL.ink}
+        opacity={argueTagOp}
+        translateY={(1 - argueTagOp) * -10}
+      >
+        Researchers still argue
+      </PaperTag>
+
+      {/* Persistent corner bar panel (465x310px, 24.2% width, lower-right!) */}
+      <CornerBarPanel opacity={1} shrinkP={shrinkP} bracketP={bracketP} idPrefix="s06-cb" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — ROUND 2: clinic.jpg + TWO LARGE WALL-HUNG CALENDARS (376x450px each!)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+
+  const fSchool = at("school");
+  const fFree = at("free");
+  const fPoorer = at("Students from poorer families");
+  const fMiss = at("still miss more days");
+  const fMoney = at("money");
+
+  const cam = lerpCamera(CLINIC_START, CLINIC_HOLD, easeInOutCubic(p));
+
+  const exOp = fadeIn(frame, at("Try"), 12);
+  // Subtle warm daylight inside the EMPTY sunlit clinic room (never over any person)
+  const roomWarm = easeOutCubic(progress(frame, fSchool, 30)) * 0.14;
+
+  // Left wall-hung calendar arrives on "free"
+  const leftCalOp = fadeIn(frame, fFree, 12);
+  const freeOp = fadeIn(frame, fFree + 4, 12);
+
+  // Right wall-hung calendar arrives on "Students from poorer families"
+  // Left calendar shows 2 light ink-brown × marks; right fills with 9 bold × marks!
+  const rightCalOp = fadeIn(frame, fPoorer, 12);
+  const leftMarksP = progress(frame, fPoorer + 8, 22) * 2;
+  const rightMarksP = progress(frame, fMiss, 40) * 9;
+  const missLblOp = fadeIn(frame, fMiss + 4, 12);
+  const frameP = progress(frame, fMoney, 24);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("clinic.jpg") ?? ""} cam={cam}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect x={1048} y={200} width={346} height={680} rx={2} fill="#F7D98C" opacity={roomWarm} />
+        </svg>
+      </PaintedStage>
+
+      {/* Two large wall-hung calendars flanking open clinic doorway (376x450px = 19.6% width!) */}
+      <WallCalendar x={220} y={290} isRight={false} marksP={leftMarksP} opacity={leftCalOp} frameP={frameP} />
+      <WallCalendar x={1428} y={290} isRight={true} marksP={rightMarksP} opacity={rightCalOp} frameP={frameP} />
+
+      {/* Quiet upper plaster wall above doorway */}
+      <PaperTag x={780} y={64} fontSize={44} opacity={exOp}>
+        A made-up example
+      </PaperTag>
+
+      {/* Left calendar label */}
+      <PaperTag x={112} y={766} maxWidth={592} fontSize={40} opacity={freeOp}>
+        Free clinic for every student
+      </PaperTag>
+
+      {/* Right calendar label */}
+      <PaperTag x={1316} y={766} maxWidth={502} fontSize={38} opacity={missLblOp}>
+        Poorer students still miss more days
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold — Silent 5 s guess (Yes / No, zero hint!)
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const choiceOp = fadeIn(frame, 4, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      <PaintedStage src={mediaSrc("clinic.jpg") ?? ""} cam={CLINIC_HOLD}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect x={1048} y={200} width={346} height={680} rx={2} fill="#F7D98C" opacity={0.14} />
+        </svg>
+      </PaintedStage>
+
+      <WallCalendar x={220} y={290} isRight={false} marksP={2} opacity={1} frameP={1} />
+      <WallCalendar x={1428} y={290} isRight={true} marksP={9} opacity={1} frameP={1} />
+
+      <PaperTag x={780} y={64} fontSize={44}>
+        A made-up example
+      </PaperTag>
+      <PaperTag x={112} y={766} maxWidth={592} fontSize={40}>
+        Free clinic for every student
+      </PaperTag>
+      <PaperTag x={1316} y={766} maxWidth={502} fontSize={38}>
+        Poorer students still miss more days
+      </PaperTag>
+
+      {/* Two identical neutral choice tags on sunlit hallway floor */}
+      <ChoiceTag label="Yes" x={810} y={908} width={200} opacity={choiceOp} />
+      <ChoiceTag label="No" x={1080} y={908} width={200} opacity={choiceOp} />
+
+      <CountdownRing durationSec={5} color={PAL.ink} trackColor="rgba(59,46,37,0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — ROUND 2: clinic "No." -> THREE FULL PAINTED PLATES (9.275 s)
+// NO blank cards, NO icon cards, NO dark clinic!
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  // Cue "No." directly at frame 0 (aligner wrote "Now,")
+  const fHelps = at("free care helps");
+  const fCantChange = at("change everything else");
+  const fDamp = at("damp bedroom"); // ~5.38s ("A" 5.26s)
+  const fADamp = at("A damp bedroom");
+  const fNight = at("a night job");
+  const fParent = at("a parent");
+
+  const clinicCam = lerpCamera(CLINIC_HOLD, CLINIC_END, easeInOutCubic(progress(frame, 0, Math.max(1, fADamp))));
+
+  const yesFade = fadeOut(frame, 2, 10);
+  const s07Out = fadeOut(frame, fCantChange - 6, 10);
+  const roomWarm = lerp(0.14, 0.28, easeOutCubic(progress(frame, fHelps, 24)));
+
+  // Three full painted plate crossfades (8-frame crossfades!)
+  const clinicOp = fadeOut(frame, fADamp - 4, 8);
+  const dampOp = clamp(fadeIn(frame, fADamp - 4, 8) * fadeOut(frame, fNight - 4, 8));
+  const nightOp = clamp(fadeIn(frame, fNight - 4, 8) * fadeOut(frame, fParent - 4, 8));
+  const sofaOp = fadeIn(frame, fParent - 4, 8);
+
+  // Slow eased pushes toward each focal target
+  const dampCam = pushCamToward(560, 340, lerp(1.06, 1.24, easeInOutCubic(progress(frame, fADamp - 4, Math.max(1, fNight - fADamp + 4)))));
+  const nightCam = pushCamToward(1180, 440, lerp(1.06, 1.22, easeInOutCubic(progress(frame, fNight - 4, Math.max(1, fParent - fNight + 4)))));
+  // Keep analog wall clock (y=45..175) visible inside sofa_thermometer.jpg!
+  const sofaP = easeInOutCubic(progress(frame, fParent - 4, Math.max(1, durationInFrames - fParent + 4)));
+  const sofaCam = clampCamera(
+    {
+      cx: lerp(960, 1080, sofaP),
+      cy: lerp(540, 476, sofaP),
+      s: lerp(1.06, 1.22, sofaP),
+    },
+    { left: 20, right: 20, top: 20, bottom: 20 }
+  );
+
+  // One cream tag per full plate
+  const dampTagOp = clamp(fadeIn(frame, fDamp - 2, 10) * fadeOut(frame, fNight - 10, 8));
+  const nightTagOp = clamp(fadeIn(frame, fNight, 10) * fadeOut(frame, fParent - 10, 8));
+  const sofaTagOp = fadeIn(frame, fParent + 2, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8E0D2" }}>
+      {/* Opening clinic.jpg ("No." -> "free care helps") */}
+      {clinicOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: clinicOp }}>
+          <PaintedStage src={mediaSrc("clinic.jpg") ?? ""} cam={clinicCam}>
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <rect x={1048} y={200} width={346} height={680} rx={2} fill="#F7D98C" opacity={roomWarm} />
+            </svg>
+          </PaintedStage>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Carryover s07 calendars, labels & "Yes"/"No" choice tags */}
+      <WallCalendar x={220} y={290} isRight={false} marksP={2} opacity={s07Out} frameP={1} />
+      <WallCalendar x={1428} y={290} isRight={true} marksP={9} opacity={s07Out} frameP={1} />
+      <PaperTag x={780} y={64} fontSize={44} opacity={s07Out}>
+        A made-up example
+      </PaperTag>
+      <PaperTag x={112} y={766} maxWidth={592} fontSize={40} opacity={s07Out}>
+        Free clinic for every student
+      </PaperTag>
+      <PaperTag x={1316} y={766} maxWidth={502} fontSize={38} opacity={s07Out}>
+        Poorer students still miss more days
+      </PaperTag>
+      <ChoiceTag label="Yes" x={810} y={908} width={200} opacity={yesFade} />
+      <ChoiceTag label="No" x={1080} y={908} width={200} opacity={s07Out} emphasized />
+
+      {/* Plate 1: bedroom_damp.jpg */}
+      {dampOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: dampOp }}>
+          <PaintedStage src={mediaSrc("bedroom_damp.jpg") ?? ""} cam={dampCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Plate 2: kitchen_night.jpg */}
+      {nightOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: nightOp }}>
+          <PaintedStage src={mediaSrc("kitchen_night.jpg") ?? ""} cam={nightCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Plate 3: sofa_thermometer.jpg */}
+      {sofaOp > 0.01 ? (
+        <AbsoluteFill style={{ opacity: sofaOp }}>
+          <PaintedStage src={mediaSrc("sofa_thermometer.jpg") ?? ""} cam={sofaCam} />
+        </AbsoluteFill>
+      ) : null}
+
+      {/* One cream label per plate on quiet paint (clear of faces/heads/Hex mark!) */}
+      <PaperTag x={1268} y={214} maxWidth={460} fontSize={46} opacity={dampTagOp}>
+        Damp bedroom
+      </PaperTag>
+
+      <PaperTag x={1380} y={136} maxWidth={380} fontSize={46} opacity={nightTagOp}>
+        Night job
+      </PaperTag>
+
+      <PaperTag x={748} y={102} maxWidth={580} fontSize={42} opacity={sofaTagOp}>
+        Parent cannot take time off
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — shared STEMhop end card (3.9 s)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};

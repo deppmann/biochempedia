@@ -17,16 +17,15 @@
 #
 # WHAT CHANGES IN EACH SPOKEN SCENE (and what computes it):
 #   s00_g7_hook       : 24 varied gray shapes and 3 identical teal notched targets drift (fixed-seed RNG) inside the well; leader lines track all 3 targets; "?" chip pops on cue.
-#   s02_g7_analogy    : Anchored orange hook catches a teal target; second hook + blue dye maker docks; wash sweeps loose shapes; white substrate dots convert into gold dye dots while liquid tints gold.
-#   s03_hs_antibody   : Hook morphs into schematic Y-shaped orange antibody; target docks lower notch while gray shapes pass; zooms out to 4 floor antibodies catching 3 targets; wash sweeps gray away.
-#   s04_hs_sandwich   : Detector antibodies with blue badges descend onto the 3 caught targets (skipping empty one); wash sweeps unbound detectors; white dots become gold dots; mini pair compares few vs many sandwiches with identical stopwatches.
-#   s05_hs_uses       : Gold well shrinks left; 3 small schematic object groups pop in per clause (tube rack, two-band strip, food jar).
-#   s06_col_curve     : Light beam dims through well while absorbance bar rises; 5 wells (0, 10, 20, 40, 60) collapse onto the computed curve y = 2*(1-exp(-x/12)); saturation inset appears as right tail highlights.
+#   s02_g7_analogy    : Large orange Y-shaped antibody rises from well floor; one teal target locks onto one arm tip while two gray shapes drift past; soft gold glow blooms around the caught target ("color signal").
+#   s03_hs_antibody   : Badge hops to High school; glow fades; zooms out to 5 floor antibodies catching 3 teal targets; translucent wave washes unbound gray molecules away.
+#   s04_hs_sandwich   : Detector antibodies with blue badges descend onto the 3 caught targets (skipping empty ones); wash sweeps unbound detectors; white dots become gold dye dots; mini pair compares few vs many sandwiches with identical stopwatches.
+#   s05_hs_uses       : Gold well shrinks left ("immunoassays"); arrow connects right to test-tube rack beside a gold micro-well labeled "hormones in blood".
+#   s06_col_curve     : Badge hops to College; light beam dims through cutout well while absorbance bar rises; 5 cylindrical wells (0, 10, 20, 40, 60 ng/mL) fill with computed gold optical depth; dots lift onto computed standard curve y = 2*(1-exp(-x/12)); 40 and 60 pulse together.
 #   s07_col_predict   : Sample A (undiluted) and deep-gold Sample B wells; 4 cups (1 B + 3 clear) pour into a 1/4-strength well that lightens; dashed guide hits curve at x=10; question card appears.
 #   s09_col_answer    : Question card clears; Sample A reads 10 ng/mL; math builds beside B (10 x 4 = 40 ng/mL); curve dot stays at 10 (no point plotted at 40).
 #   s10_grad_controls : Two control wells play in sequence: blank (stray detector causes unwanted gold dye -> failed) then known target (substrate dots fail to convert -> stays pale -> failed).
-#   s11_grad_limits   : Magenta look-alike docks into capture + detector sandwich and adds gold dye; receptor schematic appears at right with "?" ("activity untested"); look-alike sandwich pulses once.
-#   s12_grad_enabled  : Orange antibody icon feeds 3 schematic objects per clause (blood typing wells, hormone pulse wave, western blot membrane strip).
+#   s11_grad_limits   : Centered blood-sample well with teal sandwiches; magenta look-alike docks into open capture + detector sandwich and adds gold dye; look-alike sandwich pulses once.
 #   s13_close         : Corner badge grows into full HopLadder (here=3) while well shows magnified sandwich generating gold dye; 4 rung lines fill on cue.
 
 import numpy as np
@@ -399,22 +398,30 @@ def make_enzyme_reaction_dots(scene, enzyme_centers, n_per_enzyme=3, run_time=1.
 
 def build_sandwich_row(well, xs, scale=0.88, with_targets=(True, True, True, False), with_detectors=False,
                        with_enzymes=False):
-    """Build capture antibodies anchored on well floor, optional targets and detector antibodies."""
+    """Build capture antibodies anchored on well floor, optional targets and detector antibodies.
+    Only ONE arm tip (the right arm) of each capture antibody engages the target's lower notch,
+    and only ONE arm tip (the right downward arm) of each detector antibody engages the upper notch;
+    both left arms remain free."""
     caps = VGroup()
     targs = VGroup()
     dets = VGroup()
     floor_y = well.y0 + 0.04
+    tip_dx = 0.36 * scale
+    t_scale = scale * 0.72
     for i, x in enumerate(xs):
         cap = make_antibody(scale=scale, detector=False)
         cap.move_to([x, floor_y + cap.height / 2, 0])
         caps.add(cap)
         if i < len(with_targets) and with_targets[i]:
-            tg = make_target(scale=scale * 1.02)
-            tg.move_to([x, cap.get_top()[1] + tg.height * 0.24, 0])
+            tg = make_target(scale=t_scale)
+            tg_x = x + tip_dx
+            tg_y = cap.get_top()[1] + (tg.get_y() - (tg.get_bottom()[1] + 0.14 * t_scale))
+            tg.move_to([tg_x, tg_y, 0])
             targs.add(tg)
             if with_detectors:
                 det = make_antibody(scale=scale, detector=True, with_enzyme=with_enzymes)
-                det.move_to([x, tg.get_top()[1] + det.height * 0.35, 0])
+                det_y = det.get_y() + ((tg.get_top()[1] - 0.12 * t_scale) - det.get_bottom()[1])
+                det.move_to([x, det_y, 0])
                 dets.add(det)
     return caps, targs, dets
 
@@ -423,14 +430,19 @@ def build_mini_well(n_sandwiches=2, dye_opacity=0.14, center=(0, 0, 0), w=2.3, h
     well = make_well(width=w, height=h, center=center, dye_opacity=dye_opacity, fill_level=0.84)
     xs = np.linspace(well.x0 + 0.42, well.x1 - 0.42, max(n_sandwiches, 2))
     caps, targs, dets = VGroup(), VGroup(), VGroup()
+    sc = 0.45
+    tip_dx = 0.36 * sc
+    t_sc = sc * 0.72
     for i in range(n_sandwiches):
         x = xs[i] if n_sandwiches > 1 else well.cx
-        c = make_antibody(scale=0.45, detector=False)
+        c = make_antibody(scale=sc, detector=False)
         c.move_to([x, well.y0 + 0.04 + c.height / 2, 0])
-        t = make_target(scale=0.45)
-        t.move_to([x, c.get_top()[1] + t.height * 0.22, 0])
-        d = make_antibody(scale=0.45, detector=True, with_enzyme=True)
-        d.move_to([x, t.get_top()[1] + d.height * 0.32, 0])
+        t = make_target(scale=t_sc)
+        t_y = c.get_top()[1] + (t.get_y() - (t.get_bottom()[1] + 0.14 * t_sc))
+        t.move_to([x + tip_dx, t_y, 0])
+        d = make_antibody(scale=sc, detector=True, with_enzyme=True)
+        d_y = d.get_y() + ((t.get_top()[1] - 0.12 * t_sc) - d.get_bottom()[1])
+        d.move_to([x, d_y, 0])
         caps.add(c)
         targs.add(t)
         dets.add(d)
@@ -500,89 +512,58 @@ class S01Title(TitleCard):
 
 class S02G7Analogy(SpokenScene):
     def construct(self):
-        rng = np.random.default_rng(12)
         badge = level_badge(0)
-        well = make_well(width=8.8, height=4.15, center=(0.55, -0.78, 0), dye_opacity=0.0)
-        tag = scope_tag("schematic")
+        well = make_well(width=8.6, height=4.45, center=(0.45, -0.78, 0), dye_opacity=0.0)
+        tag = T("schematic", size=22, color=TEXT).move_to([-5.55, -3.28, 0])
+        self.add(badge, well, tag)
 
-        # Carry blood sample molecules
-        bounds = (well.x0 + 0.5, well.x1 - 0.5, well.y0 + 0.55, well.y1 - 0.85)
-        others = VGroup()
-        for i in range(10):
-            sh = make_other_shape(i % 5, scale=0.8)
-            sh.move_to([rng.uniform(bounds[0], bounds[1]), rng.uniform(well.cy, bounds[3]), 0])
-            vel = rng.uniform(-0.38, 0.38, size=2)
-            if abs(vel[0]) < 0.14:
-                vel[0] = 0.22
-            add_drift_updater(sh, vel, bounds)
-            others.add(sh)
+        # Two smaller GRAY non-matching molecules that will drift past the left arm without docking
+        g1 = make_other_shape(2, scale=0.82).move_to([well.x0 + 1.0, well.y1 - 0.95, 0])
+        g2 = make_other_shape(3, scale=0.78).move_to([well.x0 + 0.7, well.cy + 0.15, 0])
 
-        self.add(badge, well, tag, others)
+        self.at("they use an")
+        hdr = T("ELISA", size=40, color=DYE, weight=BOLD).move_to([0.45, 2.75, 0])
+        self.play(FadeIn(hdr, shift=UP * 0.08), run_time=0.55)
 
-        self.at("enzyme linked")
-        hdr = T("ELISA = enzyme-linked immunosorbent assay", size=28, color=DYE, weight=BOLD)
-        if hdr.width > 9.4:
-            hdr.scale(9.4 / hdr.width)
-        hdr.move_to([1.35, 3.05, 0])
-        self.play(FadeIn(hdr, shift=UP * 0.1), run_time=0.6)
-
-        self.at("one kind of immunoassay")
-        sub = T("immunoassay: a test using antibodies", size=24, color=TEXT)
-        sub.next_to(hdr, DOWN, buff=0.14)
-        self.play(FadeIn(sub, shift=UP * 0.08), run_time=0.6)
-
-        self.at("custom hooks")
-        hook1 = make_hook(scale=1.25)
-        hook1.move_to([well.cx - 1.1, well.y0 + 0.04 + hook1.height / 2, 0])
-        hook_lab = T("custom hook", size=26, color=ANTIBODY, weight=BOLD).move_to([hook1.get_x(), well.y0 - 0.36, 0])
-        target1 = make_target(scale=1.18).move_to([hook1.get_x() + 0.55, well.y1 - 0.75, 0])
-        self.play(FadeIn(hook1), FadeIn(hook_lab), FadeIn(target1), run_time=0.5)
-        dock_pt = [hook1.get_x(), hook1.get_top()[1] + target1.height * 0.25, 0]
-        self.play(target1.animate.move_to(dock_pt), run_time=0.8)
-
-        self.at("a second hook")
-        hook2 = make_hook(scale=1.2, flipped=True, with_enzyme=True)
-        hook2.move_to([hook1.get_x() + 0.35, well.y1 - 0.35, 0])
-        loose_hook = make_hook(scale=1.0, flipped=True, with_enzyme=True)
-        loose_hook.move_to([well.cx + 2.2, well.cy + 0.4, 0])
-        dye_lab = T("dye maker", size=26, color=ENZYME, weight=BOLD).move_to([hook1.get_x() - 1.65, target1.get_y() + 0.85, 0])
-        self.play(FadeIn(hook2), FadeIn(loose_hook), FadeIn(dye_lab), run_time=0.5)
-        dock2_pt = [hook1.get_x(), target1.get_top()[1] + hook2.height * 0.35, 0]
-        self.play(hook2.animate.move_to(dock2_pt), run_time=0.7)
-
-        # Quick wash sweeps loose hook and gray shapes out
-        for o in others:
-            o.clear_updaters()
-        wave = make_wash_wave(well)
-        self.play(FadeIn(wave), run_time=0.2)
+        self.at("one y")
+        ab_scale = 2.65
+        ab = make_antibody(scale=ab_scale, detector=False)
+        ab_end = np.array([well.cx - 0.35, well.y0 + 0.04 + ab.height / 2, 0])
+        ab.move_to(ab_end)
+        ab_lab = T("antibody", size=30, color=ANTIBODY, weight=BOLD).move_to([ab_end[0] - 1.95, ab_end[1] - 0.45, 0])
         self.play(
-            wave.animate.move_to([well.x1 - 0.35, wave.get_y(), 0]),
-            others.animate.shift(RIGHT * 5.0).set_opacity(0.0),
-            loose_hook.animate.shift(RIGHT * 5.0).set_opacity(0.0),
-            run_time=0.85,
+            FadeIn(ab, shift=UP * 0.28),
+            FadeIn(ab_lab, shift=UP * 0.08),
+            run_time=1.05,
         )
-        self.remove(wave, others, loose_hook)
 
-        self.at("keeps making dye")
-        e_pos = [hook2.enzyme.get_center()]
-        make_enzyme_reaction_dots(self, e_pos, n_per_enzyme=4, run_time=1.4, seed=21,
-                                  convert_to_gold=True, well=well, final_dye_opacity=0.14)
+        self.at("gripping one matching target")
+        tg = make_target(scale=1.58)
+        # Right arm tip of the Y-shaped antibody
+        r_tip_x = ab_end[0] + 0.32 * ab_scale
+        r_tip_y = ab_end[1] + 0.38 * ab_scale
+        tg_start = np.array([r_tip_x + 0.9, well.y1 + 0.25, 0])
+        tg_dock = np.array([r_tip_x, r_tip_y + tg.height * 0.14, 0])
+        tg.move_to(tg_start)
+        self.play(FadeIn(tg), FadeIn(g1), FadeIn(g2), run_time=0.35)
+        self.play(
+            tg.animate.move_to(tg_dock),
+            g1.animate.move_to([well.cx + 1.5, well.y1 - 0.65, 0]),
+            g2.animate.move_to([well.cx - 2.35, well.cy - 0.25, 0]),
+            run_time=1.15,
+        )
+        self.play(tg.animate.scale(1.07), run_time=0.22, rate_func=there_and_back)
 
-        self.at("small amounts show up")
-        # Show two more caught stacks pouring out gold dye
-        extras = VGroup()
-        extra_enz_pos = []
-        for ex in (well.cx + 1.0, well.cx + 2.75):
-            eh1 = make_hook(scale=1.15).move_to([ex, well.y0 + 0.04 + 0.56 * 1.15 / 2, 0])
-            eh1.align_to([0, well.y0 + 0.04, 0], DOWN)
-            et = make_target(scale=1.08).move_to([ex, eh1.get_top()[1] + 0.25, 0])
-            eh2 = make_hook(scale=1.08, flipped=True, with_enzyme=True)
-            eh2.move_to([ex, et.get_top()[1] + eh2.height * 0.32, 0])
-            extras.add(eh1, et, eh2)
-            extra_enz_pos.append(eh2.enzyme.get_center())
-        self.play(FadeIn(extras), run_time=0.35)
-        make_enzyme_reaction_dots(self, e_pos + extra_enz_pos, n_per_enzyme=3, run_time=1.3, seed=22,
-                                  convert_to_gold=True, well=well, final_dye_opacity=0.30)
+        self.at("a later color step")
+        # No gold glow and no 'color signal' label: keep liquid clear and target un-glowing
+        later_note = T("color step comes later", size=22, color=TEXT).set_opacity(0.68)
+        later_note.move_to([well.x1 - 1.95, well.y0 + 0.55, 0])
+        self.play(
+            FadeIn(later_note, shift=UP * 0.06),
+            g1.animate.set_opacity(0.40).shift(RIGHT * 1.15),
+            g2.animate.set_opacity(0.40).shift(LEFT * 0.95 + DOWN * 0.25),
+            run_time=1.05,
+        )
         self.finish()
 
 
@@ -590,45 +571,74 @@ class S03HsAntibody(SpokenScene):
     def construct(self):
         rng = np.random.default_rng(31)
         badge = level_badge(0)  # Start on Grade 7 so hop is visible
-        well = make_well(width=8.8, height=4.15, center=(0.55, -0.65, 0), dye_opacity=0.0)
-        tag = scope_tag("schematic")
+        well = make_well(width=8.6, height=4.45, center=(0.45, -0.78, 0), dye_opacity=0.0)
+        tag = T("schematic", size=22, color=TEXT).move_to([-5.55, -3.28, 0])
 
-        # Start zoomed on one hook + target
-        hook = make_hook(scale=1.85).move_to([well.cx - 0.5, -1.15, 0])
-        target_zoom = make_target(scale=1.65).move_to([well.cx + 2.0, 0.35, 0])
-        self.add(badge, well, tag, hook, target_zoom)
+        # Match exact final frame of s02: large ORANGE Y-antibody gripping TEAL target in clear liquid (NO gold glow)
+        ab_scale = 2.65
+        ab_zoom = make_antibody(scale=ab_scale, detector=False)
+        ab_end = np.array([well.cx - 0.35, well.y0 + 0.04 + ab_zoom.height / 2, 0])
+        ab_zoom.move_to(ab_end)
+        ab_lab = T("antibody", size=30, color=ANTIBODY, weight=BOLD).move_to([ab_end[0] - 1.95, ab_end[1] - 0.45, 0])
 
-        self.at("the hook is")
+        tg_zoom = make_target(scale=1.58)
+        r_tip_x = ab_end[0] + 0.32 * ab_scale
+        r_tip_y = ab_end[1] + 0.38 * ab_scale
+        tg_dock = np.array([r_tip_x, r_tip_y + tg_zoom.height * 0.14, 0])
+        tg_zoom.move_to(tg_dock)
+
+        self.add(badge, well, tag, ab_zoom, tg_zoom, ab_lab)
+
+        # Hop to High school right as scene opens
         badge_hop(self, badge, 1, run_time=0.6)
 
-        self.at("antibody")
-        ab_zoom = make_antibody(scale=1.85, detector=False).move_to(hook.get_center())
-        ab_lab = T("antibody", size=30, color=ANTIBODY, weight=BOLD).move_to([ab_zoom.get_x() - 1.8, ab_zoom.get_y() - 0.2, 0])
-        self.play(ReplacementTransform(hook, ab_zoom), FadeIn(ab_lab), run_time=0.8)
+        self.at("antibodies coat")
+        # Pull back smoothly to reveal horizontal row of FIVE ORANGE Y-shaped antibodies anchored along the floor
+        xs = np.linspace(well.x0 + 1.05, well.x1 - 1.05, 5)
+        sc = 0.88
+        tip_dx = 0.36 * sc
+        t_sc = sc * 0.72
+        caps, _, _ = build_sandwich_row(well, xs, scale=sc, with_targets=(False,) * 5)
+        # Keep the captured TEAL target on the RIGHT arm tip only of antibody index 0 (left arm free)
+        kept_tg = make_target(scale=t_sc)
+        kept_y = caps[0].get_top()[1] + (kept_tg.get_y() - (kept_tg.get_bottom()[1] + 0.14 * t_sc))
+        kept_tg.move_to([xs[0] + tip_dx, kept_y, 0])
 
-        self.at("recognize a matching spot")
-        dock_pt = [ab_zoom.get_x(), ab_zoom.get_top()[1] + target_zoom.height * 0.25, 0]
-        bounds = (well.x0 + 0.55, well.x1 - 0.55, well.cy - 0.2, well.y1 - 0.55)
+        self.play(
+            FadeOut(ab_lab),
+            ReplacementTransform(ab_zoom, caps[0]),
+            ReplacementTransform(tg_zoom, kept_tg),
+            LaggedStart(*[FadeIn(caps[i], shift=DOWN * 0.15) for i in range(1, 5)], lag_ratio=0.12),
+            run_time=1.2,
+        )
+
+        self.at("each arm tip binds")
+        # Two more TEAL targets drop onto the RIGHT arm tip of antibodies 2 and 3 (left arms free; 1 and 4 empty)
+        new_targs = VGroup()
+        dock_pts = []
+        for idx in (2, 3):
+            tg = make_target(scale=t_sc)
+            tg.move_to([xs[idx] + tip_dx, well.y1 - 0.15, 0])
+            new_targs.add(tg)
+            dy = caps[idx].get_top()[1] + (tg.get_y() - (tg.get_bottom()[1] + 0.14 * t_sc))
+            dock_pts.append([xs[idx] + tip_dx, dy, 0])
+
+        bounds = (well.x0 + 0.55, well.x1 - 0.55, well.cy + 0.15, well.y1 - 0.45)
         passers = VGroup()
         for i in range(6):
-            sh = make_other_shape(i % 5, scale=0.88)
-            sh.move_to([rng.uniform(well.x0 + 0.8, well.cx + 1.5), rng.uniform(0.0, well.y1 - 0.6), 0])
-            add_drift_updater(sh, (float(rng.uniform(0.35, 0.65)), float(rng.uniform(-0.18, 0.18))), bounds)
+            sh = make_other_shape(i % 5, scale=0.80)
+            sh.move_to([rng.uniform(well.x0 + 0.7, well.cx + 1.2), rng.uniform(well.cy + 0.35, well.y1 - 0.5), 0])
+            add_drift_updater(sh, (float(rng.uniform(0.35, 0.65)), float(rng.uniform(-0.16, 0.16))), bounds)
             passers.add(sh)
-        self.play(target_zoom.animate.move_to(dock_pt), FadeIn(passers), run_time=1.0)
 
-        self.at("antibodies coating")
-        xs = np.linspace(well.x0 + 1.35, well.x1 - 1.35, 4)
-        caps, targs, _ = build_sandwich_row(well, xs, scale=0.95, with_targets=(True, True, True, False))
-        # Fade zoomed view into the 4-antibody row
+        self.play(FadeIn(new_targs), FadeIn(passers), run_time=0.45)
         self.play(
-            FadeOut(ab_zoom), FadeOut(ab_lab), FadeOut(target_zoom),
-            FadeIn(caps),
-            run_time=0.7,
+            new_targs[0].animate.move_to(dock_pts[0]),
+            new_targs[1].animate.move_to(dock_pts[1]),
+            run_time=1.05,
         )
-        self.play(FadeIn(targs, shift=DOWN * 0.45), run_time=0.8)
 
-        self.at("a rinse washes")
+        self.at("a rinse washes unbound")
         for p in passers:
             p.clear_updaters()
         wave = make_wash_wave(well)
@@ -636,7 +646,7 @@ class S03HsAntibody(SpokenScene):
         self.play(
             wave.animate.move_to([well.x1 - 0.35, wave.get_y(), 0]),
             passers.animate.shift(RIGHT * 5.8).set_opacity(0.0),
-            run_time=1.2,
+            run_time=1.25,
         )
         self.remove(wave, passers)
         self.finish()
@@ -645,37 +655,58 @@ class S03HsAntibody(SpokenScene):
 class S04HsSandwich(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        well = make_well(width=8.8, height=4.15, center=(0.55, -0.65, 0), dye_opacity=0.0)
-        tag = scope_tag("schematic")
-        xs = np.linspace(well.x0 + 1.35, well.x1 - 1.35, 4)
-        caps, targs, _ = build_sandwich_row(well, xs, scale=0.95, with_targets=(True, True, True, False))
+        well = make_well(width=8.6, height=4.45, center=(0.45, -0.78, 0), dye_opacity=0.0)
+        tag = T("schematic", size=22, color=TEXT).move_to([-5.55, -3.28, 0])
+        xs = np.linspace(well.x0 + 1.05, well.x1 - 1.05, 5)
+        target_mask = (True, False, True, True, False)
+        caps, targs, _ = build_sandwich_row(well, xs, scale=0.88, with_targets=target_mask)
         self.add(badge, well, tag, caps, targs)
 
         self.at("second antibody")
+        sc = 0.88
+        t_sc = sc * 0.72
+        caught_idxs = [0, 2, 3]
         dets = VGroup()
-        det_starts = []
-        for i in range(3):
-            d = make_antibody(scale=0.95, detector=True, with_enzyme=True)
-            tx = xs[i]
-            d.move_to([tx, well.y1 - 0.25, 0])
+        det_docks = []
+        for k, idx in enumerate(caught_idxs):
+            d = make_antibody(scale=sc, detector=True, with_enzyme=True)
+            d.move_to([xs[idx], well.y1 - 0.15, 0])
             dets.add(d)
-            det_starts.append([tx, targs[i].get_top()[1] + d.height * 0.35, 0])
-        loose_det = make_antibody(scale=0.95, detector=True, with_enzyme=True)
-        loose_det.move_to([xs[3], well.y1 - 0.5, 0])
-        enz_lab = T("enzyme = dye maker", size=26, color=ENZYME, weight=BOLD).move_to([well.cx, well.y1 + 0.62, 0])
-        self.play(FadeIn(dets, shift=DOWN * 0.3), FadeIn(loose_det, shift=DOWN * 0.25), FadeIn(enz_lab), run_time=0.8)
+            d_y = d.get_y() + ((targs[k].get_top()[1] - 0.12 * t_sc) - d.get_bottom()[1])
+            det_docks.append([xs[idx], d_y, 0])
+
+        # Extra ORANGE+BLUE antibodies drift over empty capture antibodies (1 and 4) without sticking
+        loose_dets = VGroup()
+        for idx in (1, 4):
+            ld = make_antibody(scale=0.88, detector=True, with_enzyme=True)
+            ld.move_to([xs[idx], well.y1 - 0.35, 0])
+            loose_dets.add(ld)
+
+        enz_lab = T("enzyme = dye maker", size=28, color=ENZYME, weight=BOLD).move_to([well.cx, well.y1 + 0.90, 0])
+        self.play(
+            FadeIn(dets, shift=DOWN * 0.25),
+            FadeIn(loose_dets, shift=DOWN * 0.25),
+            FadeIn(enz_lab),
+            run_time=0.8,
+        )
 
         self.at("binds another spot")
         self.play(
-            *[dets[i].animate.move_to(det_starts[i]) for i in range(3)],
-            loose_det.animate.move_to([xs[3], well.cy + 0.35, 0]),
-            run_time=1.0,
+            *[dets[k].animate.move_to(det_docks[k]) for k in range(3)],
+            loose_dets[0].animate.move_to([xs[1], well.cy + 0.45, 0]),
+            loose_dets[1].animate.move_to([xs[4], well.cy + 0.55, 0]),
+            run_time=1.05,
         )
 
         self.at("forming a sandwich")
-        sw_lab = T("sandwich", size=28, color=TARGET, weight=BOLD).move_to([well.x0 - 0.95, targs[0].get_y(), 0])
-        sw_arrow = Arrow(sw_lab.get_right() + RIGHT * 0.08, [xs[0] - 0.45, targs[0].get_y(), 0],
-                         color=TARGET, stroke_width=3, buff=0.05)
+        sw_lab = T("sandwich", size=28, color=TARGET, weight=BOLD).move_to([well.x0 - 1.05, targs[0].get_y(), 0])
+        sw_arrow = Arrow(
+            sw_lab.get_right() + RIGHT * 0.08,
+            [xs[0] - 0.42, targs[0].get_y(), 0],
+            color=TARGET,
+            stroke_width=3,
+            buff=0.05,
+        )
         self.play(FadeIn(sw_lab), Create(sw_arrow), run_time=0.5)
 
         self.at("rinsing off loose antibodies")
@@ -683,152 +714,289 @@ class S04HsSandwich(SpokenScene):
         self.play(FadeIn(wave), run_time=0.2)
         self.play(
             wave.animate.move_to([well.x1 - 0.35, wave.get_y(), 0]),
-            loose_det.animate.shift(RIGHT * 2.2).set_opacity(0.0),
-            run_time=1.1,
+            loose_dets.animate.shift(RIGHT * 4.2).set_opacity(0.0),
+            run_time=1.15,
         )
-        self.remove(wave, loose_det)
+        self.remove(wave, loose_dets)
 
         self.at("added colorless chemical")
         enz_centers = [d.enzyme.get_center() for d in dets]
-        s4_subs, s4_dyes = make_enzyme_reaction_dots(self, enz_centers, n_per_enzyme=3, run_time=1.8, seed=41,
-                                                     convert_to_gold=True, well=well, final_dye_opacity=0.24)
+        s4_subs, s4_dyes = make_enzyme_reaction_dots(
+            self, enz_centers, n_per_enzyme=3, run_time=1.75, seed=41,
+            convert_to_gold=True, well=well, final_dye_opacity=0.26,
+        )
 
         self.at("more target makes more color")
-        few = build_mini_well(n_sandwiches=1, dye_opacity=0.14, center=(well.cx - 1.85, well.cy + 0.15, 0), w=2.7, h=2.2)
-        many = build_mini_well(n_sandwiches=3, dye_opacity=0.48, center=(well.cx + 1.85, well.cy + 0.15, 0), w=2.7, h=2.2)
+        few = build_mini_well(n_sandwiches=1, dye_opacity=0.14, center=(well.cx - 1.95, well.cy + 0.15, 0), w=2.75, h=2.25)
+        many = build_mini_well(n_sandwiches=3, dye_opacity=0.52, center=(well.cx + 1.95, well.cy + 0.15, 0), w=2.75, h=2.25)
         few_lbl = T("few targets", size=26, color=TEXT).next_to(few, DOWN, buff=0.18)
         many_lbl = T("more targets", size=26, color=DYE).next_to(many, DOWN, buff=0.18)
-        self.play(FadeOut(sw_lab), FadeOut(sw_arrow), FadeOut(enz_lab),
-                  FadeOut(well), FadeOut(caps), FadeOut(targs), FadeOut(dets),
-                  FadeOut(s4_subs), FadeOut(s4_dyes), run_time=0.35)
-        self.play(FadeIn(few), FadeIn(many), FadeIn(few_lbl), FadeIn(many_lbl), run_time=0.6)
+        self.play(
+            FadeOut(sw_lab), FadeOut(sw_arrow), FadeOut(enz_lab),
+            FadeOut(well), FadeOut(caps), FadeOut(targs), FadeOut(dets),
+            FadeOut(s4_subs), FadeOut(s4_dyes),
+            FadeIn(few), FadeIn(many), FadeIn(few_lbl), FadeIn(many_lbl),
+            run_time=0.6,
+        )
+        # Brief fade out at the very end as requested before s05 opens
         self.finish()
 
 
 class S05HsUses(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        well = make_well(width=8.8, height=4.15, center=(0.55, -0.65, 0), dye_opacity=0.26)
-        xs = np.linspace(well.x0 + 1.35, well.x1 - 1.35, 4)
-        caps, targs, dets = build_sandwich_row(well, xs, scale=0.95, with_targets=(True, True, True, False),
-                                               with_detectors=True, with_enzymes=True)
+        tag = T("schematic", size=22, color=TEXT).move_to([-5.55, -3.28, 0])
+
+        well = make_well(width=8.6, height=4.45, center=(0.45, -0.78, 0), dye_opacity=0.28)
+        xs = np.linspace(well.x0 + 1.05, well.x1 - 1.05, 5)
+        caps, targs, dets = build_sandwich_row(
+            well, xs, scale=0.88, with_targets=(True, False, True, True, False),
+            with_detectors=True, with_enzymes=True,
+        )
         main_well = VGroup(well, caps, targs, dets)
-        tag = scope_tag("schematic")
         self.add(badge, tag, main_well)
 
-        # Shrink gold well to the left
-        self.play(main_well.animate.scale(0.36).move_to([-4.75, -0.45, 0]), run_time=0.7)
+        self.at("antibody tests like")
+        target_pos = np.array([-3.85, -0.55, 0])
+        self.play(main_well.animate.scale(0.46).move_to(target_pos), run_time=0.85)
+        hdr = T("immunoassays", size=34, color=DYE, weight=BOLD).move_to([-3.85, 0.92, 0])
+        sub = T("antibody tests (like ELISA)", size=24, color=TEXT).move_to([-3.85, -2.02, 0])
+        self.play(FadeIn(hdr, shift=UP * 0.08), FadeIn(sub, shift=UP * 0.06), run_time=0.65)
 
-        # Object 1: tube rack beside gold well -> hospital lab technician
-        rack_base = RoundedRectangle(width=1.8, height=0.28, corner_radius=0.06, fill_color=TEXT, fill_opacity=0.2,
-                                     stroke_color=TEXT, stroke_width=2.5)
+        self.at("in hospitals")
+        arr = Arrow([-1.65, -0.55, 0], [0.55, -0.55, 0], color=TEXT, stroke_width=4, buff=0.05)
+
+        # Clean schematic object group: small test-tube rack beside a single GOLD micro-well
+        rack_base = RoundedRectangle(
+            width=2.3, height=0.34, corner_radius=0.08,
+            fill_color=TEXT, fill_opacity=0.22, stroke_color=TEXT, stroke_width=2.8,
+        )
+        rack_top = RoundedRectangle(
+            width=2.3, height=0.14, corner_radius=0.05,
+            fill_color=TEXT, fill_opacity=0.16, stroke_color=TEXT, stroke_width=2.2,
+        ).next_to(rack_base, UP, buff=0.72)
         tubes = VGroup(*[
-            RoundedRectangle(width=0.28, height=1.15, corner_radius=0.14, fill_color=DYE,
-                             fill_opacity=0.22 + 0.14 * i, stroke_color=TEXT, stroke_width=2.2)
+            RoundedRectangle(
+                width=0.36, height=1.55, corner_radius=0.18,
+                fill_color=DYE if i == 1 else TEXT,
+                fill_opacity=0.42 if i == 1 else 0.16,
+                stroke_color=TEXT, stroke_width=2.6,
+            )
             for i in range(3)
-        ]).arrange(RIGHT, buff=0.2).next_to(rack_base, UP, buff=-0.08)
-        obj1 = VGroup(rack_base, tubes)
-        lab1 = T("hospital lab\ntechnician", size=24, color=TEXT, line_spacing=0.9).next_to(obj1, DOWN, buff=0.24)
-        g1 = VGroup(obj1, lab1).move_to([-1.15, -0.5, 0])
+        ]).arrange(RIGHT, buff=0.26).next_to(rack_base, UP, buff=-0.08)
+        rack = VGroup(tubes, rack_base, rack_top)
 
-        # Object 2: clinical test strip showing two bands -> clinician
-        strip = RoundedRectangle(width=0.85, height=1.8, corner_radius=0.1, fill_color=TEXT, fill_opacity=0.12,
-                                 stroke_color=TEXT, stroke_width=2.5)
-        band1 = Line([-0.28, 0.35, 0], [0.28, 0.35, 0], color=TARGET, stroke_width=7)
-        band2 = Line([-0.28, -0.1, 0], [0.28, -0.1, 0], color=DYE, stroke_width=7)
-        obj2 = VGroup(strip, band1, band2)
-        lab2 = T("clinician", size=24, color=TEXT).next_to(obj2, DOWN, buff=0.24)
-        g2 = VGroup(obj2, lab2).move_to([2.0, -0.5, 0])
+        micro = make_well(width=1.35, height=1.25, center=(0, 0, 0), dye_opacity=0.48, fill_level=0.78)
+        micro.next_to(rack, RIGHT, buff=0.55).align_to(rack_base, DOWN)
+        obj_group = VGroup(rack, micro).move_to([3.0, -0.45, 0])
+        obj_lab = T("hormones in blood", size=30, color=DYE, weight=BOLD).next_to(obj_group, DOWN, buff=0.34)
 
-        # Object 3: food jar beside micro-well -> food inspector
-        jar_body = RoundedRectangle(width=1.0, height=1.2, corner_radius=0.16, fill_color=DYE, fill_opacity=0.22,
-                                    stroke_color=TEXT, stroke_width=2.5)
-        jar_lid = RoundedRectangle(width=0.86, height=0.24, corner_radius=0.05, fill_color=TEXT, fill_opacity=0.35,
-                                   stroke_color=TEXT, stroke_width=2.0).next_to(jar_body, UP, buff=-0.03)
-        micro = RoundedRectangle(width=0.55, height=0.5, corner_radius=0.06, fill_color=DYE, fill_opacity=0.38,
-                                 stroke_color=TEXT, stroke_width=2.0).next_to(jar_body, RIGHT, buff=0.18).align_to(jar_body, DOWN)
-        obj3 = VGroup(jar_body, jar_lid, micro)
-        lab3 = T("food inspector", size=24, color=TEXT).next_to(obj3, DOWN, buff=0.24)
-        g3 = VGroup(obj3, lab3).move_to([4.9, -0.5, 0])
-
-        self.at("hospital lab technicians")
-        self.play(FadeIn(g1, shift=UP * 0.15), run_time=0.55)
-        self.at("clinicians")
-        self.play(FadeIn(g2, shift=UP * 0.15), run_time=0.55)
-        self.at("food inspectors")
-        self.play(FadeIn(g3, shift=UP * 0.15), run_time=0.55)
+        self.play(Create(arr), FadeIn(obj_group, shift=UP * 0.12), FadeIn(obj_lab), run_time=0.7)
+        self.play(obj_group.animate.scale(1.07), run_time=0.35, rate_func=there_and_back)
+        if self.renderer.time < 8.4:
+            self.wait(8.4 - self.renderer.time)
+        self.play(FadeOut(arr), FadeOut(obj_group), FadeOut(obj_lab), FadeOut(main_well), FadeOut(hdr), FadeOut(sub), run_time=0.45)
         self.finish()
 
 
 class S06ColCurve(SpokenScene):
     def construct(self):
         badge = level_badge(1)  # Start on High school -> hop to College
-        tag = scope_tag("schematic")
-        well = make_well(width=3.2, height=2.9, center=(-2.2, -0.45, 0), dye_opacity=0.18)
-        self.add(badge, tag, well)
+        self.add(badge)
+
+        # Single front-facing cutout well centered in the right half for the plate-reader absorbance demo
+        abs_val = ValueTracker(0.14)
+
+        def _abs_liquid_color(v):
+            # Pale backlit clear -> rich gold -> dark amber-brown as absorbance rises
+            c_low = np.array([240, 236, 224])   # pale clear (#F0ECE0)
+            c_mid = np.array([212, 168, 67])    # gold (#D4A843)
+            c_hi = np.array([78, 48, 8])        # dark amber-brown (#4E3008)
+            t = float(np.clip((v - 0.14) / (0.88 - 0.14), 0.0, 1.0))
+            if t < 0.5:
+                rgb = c_low + (c_mid - c_low) * (t * 2.0)
+            else:
+                rgb = c_mid + (c_hi - c_mid) * ((t - 0.5) * 2.0)
+            return f"#{int(rgb[0]):02x}{int(rgb[1]):02x}{int(rgb[2]):02x}"
+
+        demo_well = make_well(width=2.6, height=2.6, center=(2.3, -0.35, 0), dye_opacity=0.0)
+        demo_well.liquid.set_fill(_abs_liquid_color(0.14), opacity=0.95)
+        self.add(demo_well)
 
         self.at("how much target")
         badge_hop(self, badge, 2, run_time=0.6)
 
-        self.at("measures absorbance")
-        beam_top = Arrow([-2.2, 2.25, 0], [-2.2, well.y1 - 0.1, 0], color=TEXT, stroke_width=7, buff=0)
-        beam_bot = Arrow([-2.2, well.y0 - 0.06, 0], [-2.2, -2.85, 0], color=TEXT, stroke_width=3.5,
-                         stroke_opacity=0.55, buff=0)
-        light_lab = T("light", size=24, color=TEXT).next_to(beam_top, RIGHT, buff=0.15)
-        abs_val = ValueTracker(0.35)
-        bar_bg = Rectangle(width=0.55, height=2.4, stroke_color=TEXT, stroke_width=2.2, fill_opacity=0.05).move_to([0.9, -0.45, 0])
-        bar_fill = always_redraw(lambda: Rectangle(
-            width=0.47,
-            height=max(0.08, 2.32 * abs_val.get_value()),
-            fill_color=DYE,
-            fill_opacity=0.88,
+        self.at("a plate reader measures absorbance")
+        beam_top = Arrow([2.3, 2.35, 0], [2.3, demo_well.y1 - 0.05, 0], color=TEXT, stroke_width=8, buff=0)
+        def _make_beam_bot():
+            frac = float(np.clip((abs_val.get_value() - 0.14) / 0.74, 0.0, 1.0))
+            op = 1.0 - 0.80 * frac
+            sw = max(2.0, 8.0 * (1.0 - 0.76 * frac))
+            arr = Arrow([2.3, demo_well.y0 - 0.08, 0], [2.3, -2.85, 0], color=TEXT, stroke_width=sw, buff=0)
+            arr.set_stroke(opacity=op)
+            arr.set_fill(opacity=op)
+            if hasattr(arr, "tip"):
+                arr.tip.set_stroke(opacity=op)
+                arr.tip.set_fill(opacity=op)
+            return arr
+
+        beam_bot = always_redraw(_make_beam_bot)
+        demo_liq_live = always_redraw(lambda: Rectangle(
+            width=demo_well.w - 0.08,
+            height=demo_well.h * 0.82,
+            fill_color=_abs_liquid_color(abs_val.get_value()),
+            fill_opacity=0.95,
             stroke_width=0,
-        ).move_to([0.9, bar_bg.get_bottom()[1] + 0.04 + max(0.08, 2.32 * abs_val.get_value()) / 2, 0]))
-        bar_lab = T("absorbance", size=26, color=TEXT).next_to(bar_bg, UP, buff=0.18)
-        self.play(Create(beam_top), Create(beam_bot), FadeIn(light_lab), FadeIn(bar_bg), FadeIn(bar_fill), FadeIn(bar_lab), run_time=0.7)
+        ).move_to(demo_well.liquid.get_center()))
+        demo_well_rim = demo_well.rim
+        demo_well_rim.set_z_index(2)
+        bar_bg = Rectangle(width=0.62, height=2.5, stroke_color=TEXT, stroke_width=2.6, fill_opacity=0.05).move_to([4.75, -0.35, 0])
+        bar_fill = always_redraw(lambda: Rectangle(
+            width=0.54,
+            height=max(0.08, 2.42 * abs_val.get_value()),
+            fill_color=DYE,
+            fill_opacity=0.90,
+            stroke_width=0,
+        ).move_to([4.75, bar_bg.get_bottom()[1] + 0.04 + max(0.08, 2.42 * abs_val.get_value()) / 2, 0]))
+        bar_lab = T("absorbance", size=28, color=TEXT, weight=BOLD).next_to(bar_bg, UP, buff=0.22)
+        self.remove(demo_well.liquid)
+        self.add(demo_liq_live, demo_well_rim)
         self.play(
-            well.liquid.animate.set_fill(DYE, opacity=0.62),
-            abs_val.animate.set_value(0.86),
-            beam_bot.animate.set_stroke(opacity=0.22, width=2.2),
-            run_time=1.3,
+            FadeIn(beam_top), FadeIn(beam_bot),
+            FadeIn(bar_bg), FadeIn(bar_fill), FadeIn(bar_lab),
+            run_time=0.55,
         )
-
-        self.at("known concentrations of target")
-        p, curve, dots = make_std_plot()
-        # Show 5 known-concentration wells (pale -> deep GOLD) that collapse into the white dots
-        mini_wells = VGroup()
-        for i, x in enumerate(STD_XS):
-            op = 0.04 + 0.72 * (std_curve(x) / 2.0)
-            mw = make_well(width=0.66, height=0.82, center=(-5.5 + i * 0.92, -0.45, 0), dye_opacity=op)
-            mini_wells.add(mw)
+        self.play(
+            abs_val.animate.set_value(0.88),
+            run_time=1.45,
+        )
         bar_fill.clear_updaters()
+        beam_bot.clear_updaters()
+        demo_liq_live.clear_updaters()
+
+        # Build five cylindrical clear-walled ELISA wells in the lower-left (high-opacity backlit progression)
+        well_cols = [
+            ("#F2EFE8", 0.95),  # 0: pale clear backlit liquid
+            ("#F2D37A", 0.96),  # 10: light pale gold
+            ("#D4A843", 0.96),  # 20: medium rich gold
+            ("#8F5D10", 0.97),  # 40: rich dark amber-gold
+            ("#734808", 0.97),  # 60: almost identically rich dark amber-gold (distinct from dark BG)
+        ]
+
+        def _make_cyl_well(cx, cy, w=0.92, h=1.75):
+            # Bright clear-glass outline + top rim ellipse
+            body = RoundedRectangle(
+                width=w, height=h, corner_radius=0.10,
+                stroke_color=TEXT, stroke_width=2.8, fill_color=TEXT, fill_opacity=0.04,
+            ).move_to([cx, cy, 0])
+            top_rim = Ellipse(width=w, height=0.20, stroke_color=TEXT, stroke_width=2.6, fill_opacity=0).move_to([cx, cy + h / 2 - 0.02, 0])
+            # Empty liquid rectangle + meniscus (animated in from bottom)
+            liq_h = h * 0.72
+            liq = Rectangle(width=w - 0.08, height=0.02, fill_color=DYE, fill_opacity=0.0, stroke_width=0)
+            liq.move_to([cx, cy - h / 2 + 0.05, 0])
+            men = Ellipse(width=w - 0.08, height=0.16, stroke_color=TEXT, stroke_width=1.8, fill_color=DYE, fill_opacity=0.0)
+            men.move_to([cx, cy - h / 2 + 0.06, 0])
+            g = VGroup(liq, men, body, top_rim)
+            g.liq = liq
+            g.men = men
+            g.body = body
+            g.top_rim = top_rim
+            g.cx, g.cy, g.w, g.h, g.liq_h = cx, cy, w, h, liq_h
+            return g
+
+        strip_xs = [-5.55 + i * 1.12 for i in range(5)]
+        strip_y = -0.35
+        wells = VGroup(*[_make_cyl_well(x, strip_y) for x in strip_xs])
+        num_labels = VGroup(*[
+            T(str(val), size=28, color=TEXT, weight=BOLD).move_to([strip_xs[i], strip_y - 1.24, 0])
+            for i, val in enumerate(STD_XS)
+        ])
+        unit_lab = T("ng/mL", size=28, color=TEXT, weight=BOLD).move_to([strip_xs[2], strip_y - 1.78, 0])
+
+        self.at("standards")
         self.play(
-            FadeOut(beam_top), FadeOut(beam_bot), FadeOut(light_lab), FadeOut(well),
+            FadeOut(beam_top), FadeOut(beam_bot), FadeOut(demo_liq_live), FadeOut(demo_well_rim),
             FadeOut(bar_bg), FadeOut(bar_fill), FadeOut(bar_lab),
-            FadeIn(mini_wells),
-            run_time=0.45,
+            FadeIn(wells), FadeIn(num_labels), FadeIn(unit_lab),
+            run_time=0.5,
         )
-        self.play(Create(p), Create(curve), run_time=0.75)
-        curve_lab = T("standard curve", size=26, color=TEXT, weight=BOLD).move_to(p.pt(38, 1.48))
+
+        # Fill each well as its number is spoken
+        cues = ["0", "10", "20", "40", "60"]
+        for i, cue in enumerate(cues):
+            self.at(cue)
+            w_obj = wells[i]
+            col, op = well_cols[i]
+            target_h = w_obj.liq_h
+            target_y = w_obj.cy - w_obj.h / 2 + 0.04 + target_h / 2
+            men_y = w_obj.cy - w_obj.h / 2 + 0.04 + target_h
+            new_liq = Rectangle(
+                width=w_obj.w - 0.08, height=target_h,
+                fill_color=col, fill_opacity=op, stroke_width=0,
+            ).move_to([w_obj.cx, target_y, 0])
+            new_men = Ellipse(
+                width=w_obj.w - 0.08, height=0.16,
+                stroke_color=TEXT, stroke_width=1.8, fill_color=col, fill_opacity=min(1.0, op + 0.12),
+            ).move_to([w_obj.cx, men_y, 0])
+            self.play(
+                Transform(w_obj.liq, new_liq),
+                Transform(w_obj.men, new_men),
+                run_time=0.45,
+            )
+
+        # White axes in the right half matching CURVE_BOX exactly so s07 carries the exact same plot
+        p = Plot(
+            box=CURVE_BOX,
+            xr=(0, 66),
+            yr=(0, 2.28),
+            xticks=[(x, str(x)) for x in STD_XS],
+            yticks=[],
+            xlabel="Concentration (ng/mL)",
+            ylabel="Absorbance",
+            color=TEXT,
+            size=28,
+            label_size=28,
+            stroke=3.2,
+        )
+        # Nudge x-axis tick labels slightly down so '0' clears the origin dot
+        for mob in p.tick_labels:
+            mob.shift(DOWN * 0.10)
+        if p.xlabel is not None:
+            p.xlabel.shift(DOWN * 0.08)
+        # Small upward arrow at top of y-axis
+        y_top = p.pt(0, 2.28)
+        y_arrow = Arrow(y_top + DOWN * 0.25, y_top + UP * 0.12, color=TEXT, stroke_width=3.2, buff=0)
+        p.add(y_arrow)
+        curve = p.curve(std_curve, x0=0, x1=64, color=TEXT, width=5)
+        dots = VGroup(*[
+            Dot(p.pt(x, std_curve(x)), radius=0.10, color=TEXT, stroke_color=BG, stroke_width=1.6)
+            for x in STD_XS
+        ])
+        curve_lab = T("standard curve", size=28, color=TEXT, weight=BOLD).move_to(p.pt(38, 1.48))
+
+        self.play(Create(p), run_time=0.65)
+
+        self.at("plot a standard curve")
+        for i in range(5):
+            travel = Dot(wells[i].men.get_center(), radius=0.10, color=TEXT, stroke_color=BG, stroke_width=1.6)
+            self.add(travel)
+            self.play(travel.animate.move_to(dots[i].get_center()), run_time=0.22)
+            self.remove(travel)
+            self.add(dots[i])
+        self.play(Create(curve), FadeIn(curve_lab), run_time=0.75)
+
+        self.at("flattens near the top")
+        # Softly pulse 40 and 60 wells and their matching white dots together once
         self.play(
-            *[ReplacementTransform(mini_wells[i], dots[i]) for i in range(len(STD_XS))],
-            FadeIn(curve_lab),
-            run_time=1.0,
+            wells[3].animate.scale(1.10),
+            wells[4].animate.scale(1.10),
+            dots[3].animate.scale(1.45),
+            dots[4].animate.scale(1.45),
+            run_time=0.55,
+            rate_func=there_and_back,
         )
-
-        self.at("once antibodies fill up")
-        # Brief saturation inset at left below badge
-        inset_well = make_well(width=3.6, height=2.1, center=(-4.25, -0.6, 0), dye_opacity=0.52)
-        ixs = np.linspace(inset_well.x0 + 0.72, inset_well.x1 - 0.72, 3)
-        icaps, itargs, _ = build_sandwich_row(inset_well, ixs, scale=0.68, with_targets=(True, True, True))
-        inset_lab = T("antibodies filled", size=24, color=ANTIBODY, weight=BOLD).next_to(inset_well, UP, buff=0.14)
-        flat_seg = p.curve(std_curve, x0=40, x1=64, color=DYE, width=8)
-        self.play(FadeIn(inset_well), FadeIn(icaps), FadeIn(itargs), FadeIn(inset_lab), Create(flat_seg), run_time=0.8)
-
-        self.at("hard to tell apart")
-        ring40 = Circle(radius=0.19, color=DYE, stroke_width=3.5).move_to(dots[3].get_center())
-        ring60 = Circle(radius=0.19, color=DYE, stroke_width=3.5).move_to(dots[4].get_center())
-        self.play(Create(ring40), Create(ring60), run_time=0.55)
+        # Clear well strip while keeping white standard curve in place for s07
+        self.play(FadeOut(wells), FadeOut(num_labels), FadeOut(unit_lab), run_time=0.45)
         self.finish()
 
 
@@ -844,7 +1012,7 @@ class S07ColPredict(SpokenScene):
 
         self.add(badge, tag, p, curve, dots, curve_lab, well_a, lab_a)
 
-        self.at("sample b")
+        self.at("b is too dark")
         dark_b_col = "#221604"
         well_b = make_well(width=1.75, height=1.75, center=(-2.35, -0.1, 0), dye_opacity=0.0)
         well_b.liquid.set_fill(dark_b_col, opacity=0.96)
@@ -854,68 +1022,104 @@ class S07ColPredict(SpokenScene):
             color="#6E4E18",
             stroke_width=3.5,
         )
+        well_b_grp = VGroup(well_b, meniscus_b)
         lab_b = T("Sample B", size=24, color=TEXT).next_to(well_b, DOWN, buff=0.18)
         dark_tag = T("too dark to read reliably", size=22, color=DYE).next_to(well_b, UP, buff=0.15)
-        self.play(FadeIn(well_b), FadeIn(meniscus_b), FadeIn(lab_b), FadeIn(dark_tag), run_time=0.6)
+        self.play(FadeIn(well_b_grp), FadeIn(lab_b), FadeIn(dark_tag), run_time=0.6)
 
-        self.at("one part b")
+        self.at("one part fresh b")
+        # Keep the already-developed dark Sample B well separate (do NOT pour its gold dye)
+        # Shrink and park it beside Sample A on the left while a fresh empty well sits beside it
+        dark_b_park = np.array([-3.82, -0.1, 0])
+        a_park = np.array([-5.38, -0.1, 0])
+        b_dark_all = VGroup(well_b_grp, lab_b)
+        fresh_b = make_well(width=1.55, height=1.55, center=(-2.00, -0.1, 0), dye_opacity=0.0, fill_level=0.82)
+        fresh_b.liquid.set_fill("#E6ECF5", opacity=0.0)
+        fresh_lab = T("Sample B\n(1/4 strength)", size=22, color=TEXT, line_spacing=0.9).move_to([-2.00, -1.52, 0])
+
+        # Four equal small cups above fresh_b:
+        #   cup 0: pale/clear original sample ('1 fresh B', NOT developed dye)
+        #   cups 1..3: clear assay diluent ('3 assay diluent')
         cups = VGroup()
         for i in range(4):
-            c = make_well(width=0.62, height=0.68, center=(-4.75 + i * 0.92, -2.35, 0), dye_opacity=0.0)
+            cx = -2.85 + i * 0.56
+            c = make_well(width=0.44, height=0.48, center=(cx, 1.48, 0), dye_opacity=0.0)
             if i == 0:
-                c.liquid.set_fill(dark_b_col, opacity=0.96)
-                cm = Line(
-                    [c.x0 + 0.05, c.liquid.get_top()[1], 0],
-                    [c.x1 - 0.05, c.liquid.get_top()[1], 0],
-                    color="#6E4E18",
-                    stroke_width=2.5,
-                )
-                c.add(cm)
+                c.liquid.set_fill("#E8F2F2", opacity=0.52)
             else:
-                c.liquid.set_fill(TEXT, opacity=0.22)
+                c.liquid.set_fill("#E6ECF5", opacity=0.72)
             cups.add(c)
-        cup_b_lab = T("1 B", size=22, color=DYE).next_to(cups[0], DOWN, buff=0.10)
-        cup_c_lab = T("3 clear", size=22, color=TEXT).next_to(VGroup(cups[1], cups[2], cups[3]), DOWN, buff=0.10)
-        self.play(FadeIn(cups), FadeIn(cup_b_lab), FadeIn(cup_c_lab), FadeOut(dark_tag), run_time=0.45)
+        cup_b_lab = T("1 fresh B", size=22, color=TARGET, weight=BOLD).next_to(cups[0], UP, buff=0.12)
+        cup_b_lab.shift(LEFT * 0.22)
+        cup_c_lab = T("3 assay\ndiluent", size=22, color=TEXT, weight=BOLD, line_spacing=0.85).next_to(
+            VGroup(cups[1], cups[2], cups[3]), UP, buff=0.10
+        )
+        cup_c_lab.shift(RIGHT * 0.22)
 
-        # Clearly lift, tilt, and pour each cup into Sample B well (lightening step by step)
-        pour_pos = np.array([well_b.cx - 0.52, well_b.y1 + 0.42, 0])
-        stream_colors = [dark_b_col, "#B8C4D4", "#B8C4D4", "#B8C4D4"]
+        self.play(
+            FadeOut(dark_tag),
+            well_a.animate.scale(0.74).move_to(a_park),
+            lab_a.animate.scale(0.92).move_to([a_park[0], -1.32, 0]),
+            well_b_grp.animate.scale(0.74).move_to(dark_b_park),
+            lab_b.animate.scale(0.92).move_to([dark_b_park[0], -1.12, 0]),
+            FadeIn(fresh_b), FadeIn(fresh_lab),
+            FadeIn(cups), FadeIn(cup_b_lab), FadeIn(cup_c_lab),
+            run_time=0.6,
+        )
+
+        # Pour each pale/clear cup DOWN into the fresh empty well (no developed gold dye poured)
+        full_liq_h = fresh_b.h * 0.82
+        stream_colors = ["#E8F2F2", "#DCE5F2", "#DCE5F2", "#DCE5F2"]
         step_fills = [
-            (dark_b_col, 0.96),
-            ("#32250F", 0.90),
-            ("#41341B", 0.72),
-            (DYE, 0.32),
+            ("#E8F2F2", 0.34),
+            ("#E8EFF5", 0.34),
+            ("#E7EEF6", 0.34),
+            ("#E6ECF5", 0.36),
         ]
-        new_lab_b = T("Sample B\n(1/4 strength)", size=24, color=TEXT, line_spacing=0.9).next_to(well_b, DOWN, buff=0.18)
         for i, c in enumerate(cups):
-            self.play(c.animate.move_to(pour_pos).rotate(-PI * 0.34), run_time=0.26)
+            pour_pos = np.array([fresh_b.cx - 0.26, fresh_b.y1 + 0.44, 0])
+            self.play(c.animate.move_to(pour_pos).rotate(-PI * 0.32), run_time=0.22)
+            target_h = full_liq_h * ((i + 1) / 4.0)
+            target_liq = Rectangle(
+                width=fresh_b.w - 0.08,
+                height=target_h,
+                fill_color=step_fills[i][0],
+                fill_opacity=step_fills[i][1],
+                stroke_width=0,
+            ).move_to([fresh_b.cx, fresh_b.y0 + 0.04 + target_h / 2, 0])
+            stream_end_y = fresh_b.y0 + 0.04 + target_h * 0.85
             stream = Line(
-                [well_b.cx - 0.16, well_b.y1 + 0.12, 0],
-                [well_b.cx - 0.16, well_b.liquid.get_top()[1] - 0.15, 0],
+                [fresh_b.cx - 0.02, fresh_b.y1 + 0.14, 0],
+                [fresh_b.cx - 0.02, stream_end_y, 0],
                 color=stream_colors[i],
-                stroke_width=5.5,
+                stroke_width=5.0,
                 stroke_opacity=0.88,
             )
             stream.layout_ok = True
-            col_i, op_i = step_fills[i]
-            anims = [
-                Create(stream, run_time=0.16),
-                well_b.liquid.animate(run_time=0.32).set_fill(col_i, opacity=op_i),
-                c.liquid.animate(run_time=0.32).set_fill(opacity=0.02),
-            ]
-            if i == 3:
-                anims.append(FadeOut(meniscus_b, run_time=0.32))
-            self.play(*anims, run_time=0.34)
-            self.play(FadeOut(stream), FadeOut(c), run_time=0.16)
-        self.play(
-            FadeOut(cup_b_lab), FadeOut(cup_c_lab),
-            swap(lab_b, new_lab_b, run_time=0.5),
-            run_time=0.5,
-        )
+            self.play(
+                Create(stream, run_time=0.12),
+                Transform(fresh_b.liquid, target_liq, run_time=0.30),
+                c.liquid.animate(run_time=0.30).set_fill(opacity=0.02),
+                run_time=0.32,
+            )
+            self.play(FadeOut(stream), FadeOut(c), run_time=0.14)
         self.remove(cups)
 
-        self.at("both then read")
+        # Brief 'rerun ELISA' step developing fresh_b's color to match Sample A's gold shade
+        rerun_tag = chip("rerun ELISA", color=DYE, size=24, pad=0.14, fill_opacity=0.22)
+        rerun_tag.next_to(fresh_b, UP, buff=0.18)
+        self.play(
+            FadeOut(cup_b_lab), FadeOut(cup_c_lab),
+            FadeIn(rerun_tag, scale=0.88),
+            run_time=0.35,
+        )
+        self.play(
+            fresh_b.liquid.animate.set_fill(DYE, opacity=0.32),
+            run_time=0.85,
+        )
+
+        self.at("both read 10")
+        # Return Sample A and Sample B (1/4 strength) to match S08Pause positions; fade separate dark B out cleanly
         y10 = std_curve(10)
         pt10 = p.pt(10, y10)
         hguide = DashedLine(p.pt(0, y10), pt10, color=DYE, stroke_width=3, dash_length=0.12)
@@ -925,17 +1129,26 @@ class S07ColPredict(SpokenScene):
         ab_tag = T("A, B: 10 ng/mL", size=24, color=DYE, weight=BOLD).move_to(p.pt(36, 0.72))
         ab_ptr = Line(ab_tag.get_left() + LEFT * 0.08, pt10 + RIGHT * 0.2, color=DYE, stroke_width=2.5)
         ab_ptr.layout_ok = True
-        self.play(Create(hguide), Create(vguide), FadeIn(dot_a), FadeIn(dot_b), Create(ab_ptr), FadeIn(ab_tag), run_time=1.0)
+        self.play(
+            FadeOut(rerun_tag),
+            FadeOut(b_dark_all),
+            well_a.animate.scale(1.0 / 0.74).move_to([-5.2, -0.1, 0]),
+            lab_a.animate.scale(1.0 / 0.92).move_to([-5.2, -1.48, 0]),
+            fresh_b.animate.scale(1.75 / 1.55).move_to([-2.35, -0.1, 0]),
+            fresh_lab.animate.scale(24.0 / 22.0).move_to([-2.35, -1.48, 0]),
+            Create(hguide), Create(vguide), FadeIn(dot_a), FadeIn(dot_b), Create(ab_ptr), FadeIn(ab_tag),
+            run_time=0.95,
+        )
 
         self.at("which started")
-        qc = question_card("Which started with more target, and how much?", max_w=9.2, left=-6.05, y=-3.12)
-        self.play(FadeIn(qc), run_time=0.5)
+        qc = question_card("Which started with more target, and how much?", max_w=9.2, left=-6.05, y=-3.12, color=TEXT)
+        self.play(FadeIn(qc), run_time=0.3)
         self.finish()
 
 
 class S08Pause(PredictPause):
     QUESTION = "Which started with more target, and how much?"
-    CARD = {"max_w": 9.2, "left": -6.05, "y": -3.12}
+    CARD = {"max_w": 9.2, "left": -6.05, "y": -3.12, "color": TEXT}
     RING_AT = (4.35, -3.12, 0)
     SECONDS = 4.5
 
@@ -979,7 +1192,7 @@ class S09ColAnswer(SpokenScene):
         ab_tag = T("A, B: 10 ng/mL", size=24, color=DYE, weight=BOLD).move_to(p.pt(36, 0.72))
         ab_ptr = Line(ab_tag.get_left() + LEFT * 0.08, pt10 + RIGHT * 0.2, color=DYE, stroke_width=2.5)
         ab_ptr.layout_ok = True
-        qc = question_card("Which started with more target, and how much?", max_w=9.2, left=-6.05, y=-3.12)
+        qc = question_card("Which started with more target, and how much?", max_w=9.2, left=-6.05, y=-3.12, color=TEXT)
         self.add(badge, tag, p, curve, dots, curve_lab, well_a, lab_a, well_b, lab_b, hguide, vguide, dot_a, dot_b, ab_ptr, ab_tag, qc)
 
         self.at("sample b")
@@ -990,18 +1203,20 @@ class S09ColAnswer(SpokenScene):
         self.play(FadeIn(a_res), run_time=0.45)
 
         self.at("if both behave like the standards")
-        assume = T("assumes samples behave like the standards", size=22, color=TEXT).move_to([-3.65, -3.36, 0])
+        assume = T("assumes samples behave\nlike the standards", size=22, color=TEXT, line_spacing=0.95).move_to([2.05, -2.95, 0])
         self.play(FadeIn(assume), run_time=0.45)
 
         self.at("10 times 4 gives 40")
-        orig_hdr = T("Original B", size=24, color=DYE, weight=BOLD).move_to([-2.35, -2.32, 0])
-        t1 = M("10", size=30, color=TEXT)
-        t2 = M(" × 4", size=30, color=TEXT)
-        t3 = M(" = 40 ng/mL", size=30, color=DYE)
-        eq = VGroup(t1, t2, t3).arrange(RIGHT, buff=0.05).next_to(orig_hdr, DOWN, buff=0.08)
+        orig_hdr = T("Original B", size=24, color=DYE, weight=BOLD).move_to([-2.35, -2.30, 0])
+        t1 = M("10", size=28, color=TEXT)
+        t2 = M("×", size=28, color=TEXT)
+        t3 = M("4", size=28, color=TEXT)
+        t4 = M("=", size=28, color=TEXT)
+        t5 = M("40 ng/mL", size=28, color=DYE)
+        eq = VGroup(t1, t2, t3, t4, t5).arrange(RIGHT, buff=0.14).next_to(orig_hdr, DOWN, buff=0.18)
         self.play(FadeIn(orig_hdr), FadeIn(t1), run_time=0.3)
-        self.play(FadeIn(t2), run_time=0.35)
-        self.play(FadeIn(t3), run_time=0.45)
+        self.play(FadeIn(t2), FadeIn(t3), run_time=0.35)
+        self.play(FadeIn(t4), FadeIn(t5), run_time=0.45)
 
         self.at("four times as much")
         fourx = T("4× as much", size=28, color=DYE, weight=BOLD).next_to(well_b, UP, buff=0.16)
@@ -1104,91 +1319,39 @@ class S10GradControls(SpokenScene):
 class S11GradLimits(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        tag = scope_tag("schematic")
-        well = make_well(width=7.4, height=3.85, center=(-1.55, -0.65, 0), dye_opacity=0.20)
-        xs = np.linspace(well.x0 + 1.25, well.x1 - 1.25, 3)
-        caps, targs, dets = build_sandwich_row(well, xs, scale=0.86, with_targets=(True, True, False),
-                                               with_detectors=True, with_enzymes=True)
+        tag = T("schematic", size=22, color=TEXT).move_to([-5.55, -3.28, 0])
+        well = make_well(width=8.6, height=4.45, center=(0.45, -0.78, 0), dye_opacity=0.20)
+        well.liquid.set_z_index(-2)
+        xs = np.linspace(well.x0 + 1.05, well.x1 - 1.05, 5)
+        caps, targs, dets = build_sandwich_row(
+            well, xs, scale=0.88, with_targets=(True, True, False, True, False),
+            with_detectors=True, with_enzymes=True,
+        )
         self.add(badge, tag, well, caps, targs, dets)
 
         self.at("look")
-        la = make_target(scale=0.86, color=LOOKALIKE, lookalike=True)
-        la.move_to([xs[2], well.y1 - 0.35, 0])
-        la_lab = T("look-alike", size=24, color=LOOKALIKE, weight=BOLD).move_to([xs[2], well.y0 - 0.34, 0])
+        sc = 0.88
+        tip_dx = 0.36 * sc
+        t_sc = sc * 0.72
+        la = make_target(scale=t_sc, color=LOOKALIKE, lookalike=True)
+        la.move_to([xs[2] + tip_dx, well.y1 - 0.15, 0])
+        la_lab = T("look-alike", size=28, color=LOOKALIKE, weight=BOLD).move_to([xs[2] + tip_dx, well.y0 - 0.42, 0])
         self.play(FadeIn(la), FadeIn(la_lab), run_time=0.45)
-        self.play(la.animate.move_to([xs[2], caps[2].get_top()[1] + la.height * 0.24, 0]), run_time=0.65)
-        la_det = make_antibody(scale=0.86, detector=True, with_enzyme=True)
-        la_det.move_to([xs[2], la.get_top()[1] + la_det.height * 0.35, 0])
-        self.play(FadeIn(la_det, shift=DOWN * 0.4), run_time=0.5)
-        make_enzyme_reaction_dots(self, [la_det.enzyme.get_center()], n_per_enzyme=3, run_time=1.0, seed=61,
-                                  convert_to_gold=True, well=well, final_dye_opacity=0.38)
+        la_y = caps[2].get_top()[1] + (la.get_y() - (la.get_bottom()[1] + 0.14 * t_sc))
+        self.play(la.animate.move_to([xs[2] + tip_dx, la_y, 0]), run_time=0.75)
 
-        self.at("reports what antibodies recognize")
-        rec_lab = T("counts what antibodies recognize", size=26, color=TEXT, weight=BOLD).move_to([well.cx, well.y1 + 0.34, 0])
-        self.play(FadeIn(rec_lab), run_time=0.5)
-
-        self.at("whether the caught molecules are active")
-        # Schematic receptor at right with TEAL target beside it and '?' over response
-        rec_arc = Arc(radius=0.55, start_angle=PI, angle=PI, stroke_color=TEXT, stroke_width=6).move_to([4.4, -0.35, 0])
-        rec_stem = Line([4.4, -0.9, 0], [4.4, -1.65, 0], stroke_color=TEXT, stroke_width=6)
-        rec_t = make_target(scale=0.8).move_to([4.4, 0.25, 0])
-        rec_q = T("?", size=42, color=DYE, weight=BOLD).move_to([4.95, -1.25, 0])
-        rec_lbl = T("activity untested", size=24, color=TEXT).move_to([4.4, -2.05, 0])
-        self.play(Create(rec_arc), Create(rec_stem), FadeIn(rec_t), FadeIn(rec_q), FadeIn(rec_lbl), run_time=0.7)
+        la_det = make_antibody(scale=sc, detector=True, with_enzyme=True)
+        la_det_y = la_det.get_y() + ((la.get_top()[1] - 0.12 * t_sc) - la_det.get_bottom()[1])
+        la_det.move_to([xs[2], la_det_y, 0])
+        self.play(FadeIn(la_det, shift=DOWN * 0.35), run_time=0.55)
+        make_enzyme_reaction_dots(
+            self, [la_det.enzyme.get_center()], n_per_enzyme=3, run_time=1.2, seed=61,
+            convert_to_gold=True, well=well, final_dye_opacity=0.38,
+        )
 
         self.at("surprising results")
-        la_stack = VGroup(la, la_det)
-        self.play(la_stack.animate.scale(1.12), run_time=0.35, rate_func=there_and_back)
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        ab = make_antibody(scale=1.35, detector=False).move_to([-4.6, -0.5, 0])
-        self.add(badge, tag, ab)
-
-        # 1. Blood typing: clumped vs evenly spread pale discs
-        w_clump = make_well(width=1.05, height=1.05, center=(-1.85, -0.45, 0), dye_opacity=0.04, fill_level=0.88)
-        d_clump = VGroup(*[Dot(w_clump.get_center() + p, radius=0.075, color=TEXT)
-                           for p in ([0, 0, 0], [0.12, 0.08, 0], [-0.11, 0.07, 0], [0.02, -0.13, 0], [-0.09, -0.10, 0])])
-        w_even = make_well(width=1.05, height=1.05, center=(-0.6, -0.45, 0), dye_opacity=0.04, fill_level=0.88)
-        d_even = VGroup(*[Dot(w_even.get_center() + p, radius=0.075, color=TEXT)
-                          for p in ([-0.25, 0.2, 0], [0.22, 0.24, 0], [0, -0.02, 0], [-0.22, -0.22, 0], [0.26, -0.2, 0])])
-        obj1 = VGroup(w_clump, d_clump, w_even, d_even)
-        l1 = T("blood typing", size=24, color=TEXT).next_to(obj1, DOWN, buff=0.26)
-        g1 = VGroup(obj1, l1)
-
-        # 2. Hormone pulses: pulsing wave above row of tiny wells
-        wave = FunctionGraph(lambda x: 0.36 * np.abs(np.sin(x * 2.2)), x_range=[-1.15, 1.15],
-                             color=DYE, stroke_width=4).move_to([2.1, 0.05, 0])
-        tiny_wells = VGroup(*[
-            make_well(width=0.38, height=0.45, center=(1.25 + i * 0.56, -0.7, 0), dye_opacity=0.12 + 0.25 * (i % 2))
-            for i in range(4)
-        ])
-        obj2 = VGroup(wave, tiny_wells)
-        l2 = T("hormone pulses", size=24, color=TEXT).next_to(obj2, DOWN, buff=0.26)
-        g2 = VGroup(obj2, l2)
-
-        # 3. Western blot: vertical membrane strip with lit horizontal bands
-        mem = RoundedRectangle(width=0.95, height=1.85, corner_radius=0.08, fill_color=TEXT, fill_opacity=0.12,
-                               stroke_color=TEXT, stroke_width=2.5).move_to([5.0, -0.4, 0])
-        bands = VGroup(
-            Line([4.68, 0.12, 0], [5.32, 0.12, 0], color=ANTIBODY, stroke_width=8),
-            Line([4.68, -0.28, 0], [5.32, -0.28, 0], color=DYE, stroke_width=6),
-            Line([4.68, -0.78, 0], [5.32, -0.78, 0], color=TARGET, stroke_width=7),
-        )
-        obj3 = VGroup(mem, bands)
-        l3 = T("western blot", size=24, color=TEXT).next_to(obj3, DOWN, buff=0.26)
-        g3 = VGroup(obj3, l3)
-
-        self.at("blood typing")
-        self.play(FadeIn(g1, shift=UP * 0.15), run_time=0.55)
-        self.at("hormone pulses")
-        self.play(FadeIn(g2, shift=UP * 0.15), run_time=0.55)
-        self.at("western blot")
-        self.play(FadeIn(g3, shift=UP * 0.15), run_time=0.55)
+        la_stack = VGroup(caps[2], la, la_det)
+        self.play(la_stack.animate.scale(1.10), run_time=0.45, rate_func=there_and_back)
         self.finish()
 
 
@@ -1218,10 +1381,22 @@ class S13Close(SpokenScene):
         xs = np.linspace(well.x0 + 0.95, well.x1 - 0.95, 3)
         caps, targs, dets = build_sandwich_row(well, xs, scale=0.88, with_targets=(True, True, True),
                                                with_detectors=True, with_enzymes=True)
-        # Magnify middle sandwich slightly
+        # Magnify middle sandwich slightly (preserving single-arm-tip binding)
+        m_sc = 0.88 * 1.18
+        m_t_sc = m_sc * 0.72
         caps[1].scale(1.18)
-        targs[1].scale(1.18).move_to([xs[1], caps[1].get_top()[1] + targs[1].height * 0.24, 0])
-        dets[1].scale(1.18).move_to([xs[1], targs[1].get_top()[1] + dets[1].height * 0.35, 0])
+        targs[1].scale(1.18)
+        targs[1].move_to([
+            xs[1] + 0.36 * m_sc,
+            caps[1].get_top()[1] + (targs[1].get_y() - (targs[1].get_bottom()[1] + 0.14 * m_t_sc)),
+            0,
+        ])
+        dets[1].scale(1.18)
+        dets[1].move_to([
+            xs[1],
+            dets[1].get_y() + ((targs[1].get_top()[1] - 0.12 * m_t_sc) - dets[1].get_bottom()[1]),
+            0,
+        ])
 
         self.add(badge, tag, well, caps, targs, dets)
         self.play(ReplacementTransform(badge, lad), run_time=0.55)

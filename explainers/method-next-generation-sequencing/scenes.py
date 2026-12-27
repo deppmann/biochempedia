@@ -29,34 +29,32 @@
 #                     grow beside them, strips morph into overlapping book
 #                     scraps (shared phrase highlighted), then back as many
 #                     gold reads emerge up to "Hundreds of millions".
-#   s03_hs_clusters   Hex hops to High school; blue DNA cuts, tags dock on
-#                     glass anchors, one spot pulses, and a spot zooms into
-#                     an unlit cluster of identical tagged copies.
+#   s03_hs_clusters   Hex hops to High school; short blue DNA pieces slide
+#                     onto distinct spots on a wide flat glass plate anchored
+#                     by plain gray ends, two spots ring, left-center zooms
+#                     into an unlit cluster labeled 'cluster'.
 #   s04_hs_add        Two clusters show enzymes adding one dye-and-block base
 #                     per copy; next tile bounces off the perpendicular block,
 #                     keeping each cluster's copies in step.
 #   s05_hs_image      Excitation light washes both clusters so matching dyes
 #                     glow together, camera exposes and records gold letters,
 #                     dye+block lift off, and 2 more cycles extend the reads.
-#   s06_hs_uses       Gold reads hold center while three small labeled objects
-#                     (changed DNA strip, culture vial, tissue slide) pop in
-#                     one per clause and clear together.
 #   s07_col_place     Hex hops to College; two overlapping gold reads slide and
-#                     merge, ivory reference enters, staggered reads align with
-#                     one central mismatch outlined in amber.
+#                     merge then fade, crisp 12-letter ivory reference + 3
+#                     directional gold reads align with one amber mismatch.
 #   s08_col_predict   Two aligned 5-read stacks under reference A (Site 1: 4A/1G,
 #                     Site 2: 1A/4G); fragments step in and spoken counts
 #                     highlight corresponding rows.
 #   s10_col_answer    Site 2 stack outlined, single G in Site 1 gets amber ?,
 #                     four Gs in Site 2 pulse one by one and get "variant?".
-#   s11_grad_controls Hex hops to Graduate; Known DNA control aligns to ivory
-#                     "expected" with an amber error flash, then Blank tube
-#                     stays empty before a stray blue piece yields "Contamination?".
-#   s12_grad_limits   Three sequential beats: early copy error spreads into
-#                     separate clusters (braced as 1 fragment), uncovered gap
-#                     labeled "Unknown", short read sliding between 2 repeats.
-#   s13_grad_enabled  Gold reads + reference hold center while three small
-#                     labeled objects pop in one per clause and clear together.
+#   s11_grad_controls Hex hops to Graduate; side-by-side Known DNA (expected vs
+#                     Error?) and Blank (empty vs Contamination?) control panels.
+#   s12_grad_limits   One 14-letter ivory reference with two identical 4-letter
+#                     repeats; short gold read slides between both, then extra
+#                     reads hover ambiguously above both amber-outlined sites.
+#   s13_grad_enabled  Zoomed-out ivory whole-genome ribbon with dense gold read
+#                     texture zooms on one column into 4 staggered gold bars
+#                     sharing an amber-outlined variant letter.
 #   s14_close         Sample tube -> glass -> reference continuous route builds
 #                     in parallel as corner badge expands into full HopLadder
 #                     and each rung title fills on its cue word.
@@ -520,24 +518,26 @@ class S02G7Pieces(SpokenScene):
             cut_lines.add(cl)
         self.play(LaggedStart(*[Create(cl) for cl in cut_lines], lag_ratio=0.14), run_time=0.8)
 
-        short_seqs = [
-            "ATGCTAG", "CATGCGT",
-            "GCTAGCA", "TGCGTAC",
-            "TAGCATG", "CGTACGA",
-            "CGTACGA", "TGCTAGC",
-        ]
+        # each piece = exactly the letters between its own cuts (cut after tile ci)
         short_pieces = VGroup()
-        for idx, ss in enumerate(short_seqs):
-            col = idx % 2
-            row = idx // 2
-            px = -1.05 + col * 4.05
-            py = 1.40 - row * 0.88
-            p = dna_strip(ss, center=(px, py, 0), tile_w=0.46, tile_h=0.42,
-                          color=DNA_BLUE, font_size=24, gap=0.04)
-            short_pieces.add(p)
+        for i, ci in enumerate(cut_indices):
+            st = long_strands[i]
+            left_seq, right_seq = seqs[i][:ci + 1], seqs[i][ci + 1:]
+            for side, ss in enumerate((left_seq, right_seq)):
+                p = dna_strip(ss, center=(0, st.get_center()[1], 0), tile_w=0.46, tile_h=0.42,
+                              color=DNA_BLUE, font_size=24, gap=0.04)
+                if side == 0:
+                    p.shift(RIGHT * (st.get_left()[0] - p.get_left()[0]))
+                else:
+                    p.shift(RIGHT * (st.get_right()[0] - p.get_right()[0]))
+                p.dx = -0.25 if side == 0 else 0.25
+                short_pieces.add(p)
 
+        # same letters, same places: swap the strands for their pieces, then pull the pieces apart
+        self.remove(long_strands)
+        self.add(short_pieces)
         self.play(FadeOut(cut_lines, run_time=0.3),
-                  ReplacementTransform(long_strands, short_pieces), run_time=1.3)
+                  *[p.animate.shift(RIGHT * p.dx) for p in short_pieces], run_time=1.3)
 
         # Cue: reads many short -> tiny gold strips grow simultaneously beside pieces
         self.at("reads many short")
@@ -631,93 +631,96 @@ class S03HsClusters(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        strands = VGroup(
-            dna_strip("ATGCTAGCATGC", center=(0.9, 1.15, 0), tile_w=0.44, tile_h=0.42,
+        # Short blue DNA pieces left over as Grade 7 overview clears away
+        pieces_init = VGroup(
+            dna_strip("ATGCTA", center=(-3.20, 0.45, 0), tile_w=0.40, tile_h=0.36,
                       color=DNA_BLUE, font_size=22, gap=0.03),
-            dna_strip("GCTACGTAGCAT", center=(0.9, 0.25, 0), tile_w=0.44, tile_h=0.42,
+            dna_strip("GCTACG", center=(3.20, 0.15, 0), tile_w=0.40, tile_h=0.36,
+                      color=DNA_BLUE, font_size=22, gap=0.03),
+            dna_strip("CGATGC", center=(-0.20, -0.75, 0), tile_w=0.40, tile_h=0.36,
+                      color=DNA_BLUE, font_size=22, gap=0.03),
+            dna_strip("TACGTG", center=(0.10, 0.85, 0), tile_w=0.40, tile_h=0.36,
                       color=DNA_BLUE, font_size=22, gap=0.03),
         )
-        self.add(strands)
+        self.add(pieces_init)
 
-        # Cue: in illumina sequencing -> Hex hops to High school!
+        # Cue: in illumina sequencing -> Hex hops immediately to High school
         self.at("in illumina sequencing")
         hop_badge(self, badge, 1)
 
-        # Cue: cut into pieces -> staggered cut lines between tiles
-        self.at("cut into pieces")
-        x1 = (strands[0].tiles[5].get_right()[0] + strands[0].tiles[6].get_left()[0]) / 2
-        x2 = (strands[1].tiles[5].get_right()[0] + strands[1].tiles[6].get_left()[0]) / 2
-        c1 = DashedLine([x1, 1.55, 0], [x1, 0.75, 0], color=UNCERTAIN_AMBER, stroke_width=3.5)
-        c2 = DashedLine([x2, 0.65, 0], [x2, -0.15, 0], color=UNCERTAIN_AMBER, stroke_width=3.5)
-        self.play(Create(c1), Create(c2), run_time=0.6)
+        # Wide flat schematic glass rectangle centered across middle third
+        glass = glass_plate(center=(0.0, -0.35, 0), width=11.2, height=3.1, label=None)
+        glass.rect.set_stroke(GLASS_COL, width=3.2).set_fill(GLASS_COL, opacity=0.12)
+        self.play(FadeIn(glass), run_time=0.55)
 
-        p1 = dna_strip("ATGCTA", center=(-0.7, 0.95, 0), tile_w=0.44, tile_h=0.40, color=DNA_BLUE, font_size=22)
-        p2 = dna_strip("GCTACG", center=(2.4, 0.45, 0), tile_w=0.44, tile_h=0.40, color=DNA_BLUE, font_size=22)
-        self.play(FadeOut(c1), FadeOut(c2), ReplacementTransform(strands, VGroup(p1, p2)), run_time=1.0)
+        # Before 'spot': slide well-separated short blue pieces onto distinct spots
+        # each anchored by a small plain gray rectangular end (NO jargon label)
+        # Non-crossing paths: each piece stays in its own lane on the glass.
+        spot_positions = [
+            np.array([-3.10, 0.05, 0]),
+            np.array([3.10, -0.25, 0]),
+            np.array([-0.15, -1.20, 0]),
+            np.array([0.10, 0.68, 0]),
+        ]
+        anchored = VGroup()
+        for i, p in enumerate(pieces_init):
+            dt = dock_tag(p.get_left() + LEFT * 0.13, w=0.18, h=0.34)
+            anchored.add(VGroup(dt, p))
+        self.play(*[FadeIn(a[0]) for a in anchored], run_time=0.25)
+        self.play(*[a.animate.move_to(spot_positions[i]) for i, a in enumerate(anchored)],
+                  run_time=1.05)
 
-        # Cue: tags hold each -> glass enters large enough to hold BOTH final clusters cleanly
-        self.at("tags hold each")
-        glass = glass_plate(center=(0.85, -0.35, 0), width=9.6, height=4.4, label="glass")
-        self.play(FadeIn(glass), run_time=0.6)
+        # Cue: held at its own spot -> gently ring two separated spots with pale outlines
+        self.at("held at its own spot")
+        ring1 = RoundedRectangle(corner_radius=0.20, width=3.35, height=0.88,
+                                 stroke_color=REF_IVORY, stroke_width=3.2,
+                                 fill_opacity=0.0).move_to(anchored[0].get_center())
+        ring2 = RoundedRectangle(corner_radius=0.20, width=3.35, height=0.88,
+                                 stroke_color=REF_IVORY, stroke_width=3.2,
+                                 fill_opacity=0.0).move_to(anchored[1].get_center())
+        ring1.layout_ok = True
+        ring2.layout_ok = True
+        self.play(Create(ring1), Create(ring2), run_time=0.65)
+        self.play(ring1.animate.scale(1.06), ring2.animate.scale(1.06),
+                  rate_func=there_and_back, run_time=0.85)
 
-        t1 = dock_tag(p1.get_left() + LEFT * 0.14)
-        t2 = dock_tag(p2.get_left() + LEFT * 0.14)
-        a1 = anchor_pad([-1.95, 0.35, 0])
-        a2 = anchor_pad([1.55, -1.05, 0])
-        tag_lbl = T("tag", size=24, color=TAG_GRAY, weight=BOLD).next_to(t1, UP, buff=0.14)
-
-        self.play(FadeIn(t1), FadeIn(t2), FadeIn(a1), FadeIn(a2), FadeIn(tag_lbl), run_time=0.6)
-        g1 = VGroup(p1, t1)
-        g2 = VGroup(p2, t2)
-        self.play(
-            FadeOut(tag_lbl, run_time=0.25),
-            g1.animate.move_to([a1.get_center()[0] + g1.width / 2 - 0.10, a1.get_center()[1] + 0.24, 0]),
-            g2.animate.move_to([a2.get_center()[0] + g2.width / 2 - 0.10, a2.get_center()[1] + 0.24, 0]),
-            run_time=1.1,
-        )
-
-        # Cue: imaged each cycle -> pulse one spot's outline
-        self.at("imaged each cycle")
-        spot_ring = Circle(radius=0.80, stroke_color=TEXT, stroke_width=3.5).move_to(g1.get_center())
-        spot_ring.layout_ok = True
-        self.play(Create(spot_ring), run_time=0.45)
-        self.play(spot_ring.animate.scale(1.18), rate_func=there_and_back, run_time=0.85)
-
-        # Cue: copied into a cluster -> BOTH clusters cleanly INSIDE the glass plate!
+        # Cue: copied into a cluster -> zoom into left-center spot, keep smaller neighbor on right-center
         self.at("copied into a cluster")
+        glass_zoom = glass_plate(center=(0.0, -0.35, 0), width=11.6, height=4.1, label=None)
+
         cl_copies = VGroup()
         for i in range(4):
-            y = 1.25 - i * 0.56
-            row = dna_strip("ATGCTA", center=(-1.55, y, 0), tile_w=0.44, tile_h=0.40,
-                            color=DNA_BLUE, font_size=22, gap=0.03)
-            dt = dock_tag(row.get_left() + LEFT * 0.14)
+            y = 0.65 - i * 0.64
+            row = dna_strip("ATGCTA", center=(-2.35, y, 0), tile_w=0.52, tile_h=0.46,
+                            color=DNA_BLUE, font_size=24, gap=0.04)
+            dt = dock_tag(row.get_left() + LEFT * 0.16, w=0.20, h=0.40)
             cl_copies.add(VGroup(dt, row))
-
-        brace = Brace(cl_copies, RIGHT, buff=0.16, color=TEXT)
-        cl_lbl = T("cluster", size=26, color=TEXT, weight=BOLD).next_to(brace, RIGHT, buff=0.14)
 
         nb_copies = VGroup()
         for i in range(3):
-            y = -0.65 - i * 0.52
-            row = dna_strip("GCTACG", center=(2.35, y, 0), tile_w=0.42, tile_h=0.38,
+            y = 0.20 - i * 0.48
+            row = dna_strip("GCTACG", center=(3.35, y, 0), tile_w=0.38, tile_h=0.34,
                             color=DNA_BLUE, font_size=22, gap=0.03)
-            dt = dock_tag(row.get_left() + LEFT * 0.13, w=0.18, h=0.32)
+            dt = dock_tag(row.get_left() + LEFT * 0.12, w=0.16, h=0.30)
             nb_copies.add(VGroup(dt, row))
-        nb_lbl = T("neighbor", size=22, color=GREY).next_to(nb_copies, UP, buff=0.16)
+
+        brace = Brace(cl_copies, RIGHT, buff=0.18, color=TEXT)
+        cl_lbl = T("cluster", size=30, color=TEXT, weight=BOLD).next_to(brace, RIGHT, buff=0.16)
 
         self.play(
-            FadeOut(spot_ring),
-            FadeOut(a1), FadeOut(a2),
-            ReplacementTransform(g1, cl_copies[0]),
-            ReplacementTransform(g2, nb_copies[0]),
-            run_time=0.9,
+            FadeOut(ring1), FadeOut(ring2),
+            FadeOut(anchored[2]), FadeOut(anchored[3]),
+            Transform(glass, glass_zoom),
+            ReplacementTransform(anchored[0], cl_copies[0]),
+            ReplacementTransform(anchored[1], nb_copies[0]),
+            run_time=0.80,
         )
         self.play(
-            LaggedStart(*[FadeIn(cl_copies[i], shift=DOWN * 0.15) for i in range(1, 4)], lag_ratio=0.14),
-            LaggedStart(*[FadeIn(nb_copies[i], shift=DOWN * 0.12) for i in range(1, 3)], lag_ratio=0.14),
-            Create(brace), FadeIn(cl_lbl), FadeIn(nb_lbl),
-            run_time=1.3,
+            LaggedStart(*[FadeIn(cl_copies[i], shift=DOWN * 0.14) for i in range(1, 4)], lag_ratio=0.13),
+            LaggedStart(*[FadeIn(nb_copies[i], shift=DOWN * 0.10) for i in range(1, 3)], lag_ratio=0.13),
+            run_time=0.95,
         )
+        self.play(Create(brace), FadeIn(cl_lbl), run_time=0.45)
         self.finish()
 
 
@@ -742,7 +745,9 @@ class S04HsAdd(SpokenScene):
                 s_strip = dna_strip(start_seq,
                                     center=[t_strip.tiles[0].get_center()[0], y - 0.52, 0],
                                     tile_w=0.56, tile_h=0.38, color=READ_GOLD, font_size=22, gap=0.05)
-                enz = enzyme_blob([t_strip.tiles[2].get_center()[0], y - 0.52, 0], scale=0.68)
+                # enzyme rides just under the growing end (between the last base and the next slot)
+                enz = enzyme_blob([(t_strip.tiles[0].get_center()[0] + t_strip.tiles[1].get_center()[0]) / 2,
+                                   y - 0.80, 0], scale=0.55)
                 row = VGroup(dt, t_strip, s_strip, enz)
                 row.t_strip = t_strip
                 row.s_strip = s_strip
@@ -754,9 +759,9 @@ class S04HsAdd(SpokenScene):
             grp.rows = rows
             return grp
 
-        c1 = make_cluster("TACGT", "A", 1.75, "cluster 1", show_enz_lbl=False)
-        c2 = make_cluster("GCTAC", "C", -0.85, "cluster 2", show_enz_lbl=False)
-        enz_lbl = T("enzyme", size=24, color=TEXT).next_to(c1.rows[0].enz, RIGHT, buff=0.18)
+        c1 = make_cluster("ATGCTA", "T", 1.75, "cluster 1", show_enz_lbl=False)
+        c2 = make_cluster("GCTACG", "C", -0.85, "cluster 2", show_enz_lbl=False)
+        enz_lbl = T("enzyme", size=24, color=TEXT).next_to(c1.rows[0].enz, RIGHT, buff=0.18).shift(UP * 0.1)
         self.add(c1, c2, enz_lbl)
 
         # Cue: a with t -> clean, spacious base-pair legend with dye dots
@@ -775,7 +780,7 @@ class S04HsAdd(SpokenScene):
         # Cue: incoming bases carry -> incoming dye+block tiles glide in from right
         self.at("incoming bases carry")
         in1 = VGroup(*[
-            dye_base_tile("T", [r.t_strip.tiles[4].get_center()[0] + 1.45,
+            dye_base_tile("A", [r.t_strip.tiles[4].get_center()[0] + 1.45,
                                 r.s_strip.get_center()[1], 0],
                           tile_w=0.56, tile_h=0.38, with_dye=True, with_block=True)
             for r in c1.rows
@@ -790,14 +795,8 @@ class S04HsAdd(SpokenScene):
         self.play(FadeIn(in1, shift=LEFT * 0.35), FadeIn(in2, shift=LEFT * 0.35), FadeIn(blk_lbl),
                   run_time=1.3)
 
-        # Cue: stops growth -> slide enzyme out of docking path FIRST, then dock tiles cleanly
+        # Cue: stops growth -> base docks at the growing end, enzyme stays; it moves on only after
         self.at("stops growth")
-        enz_move = []
-        for r in (*c1.rows, *c2.rows):
-            dest_enz = [r.t_strip.tiles[3].get_center()[0], r.s_strip.get_center()[1], 0]
-            enz_move.append(r.enz.animate.shift(np.array([dest_enz[0] - r.enz[0].get_center()[0], 0, 0])))
-        self.play(*enz_move, FadeOut(blk_lbl, run_time=0.25), FadeOut(enz_lbl, run_time=0.25), run_time=0.55)
-
         anims = []
         for i, r in enumerate(c1.rows):
             dest = [r.t_strip.tiles[1].get_center()[0], r.s_strip.get_center()[1], 0]
@@ -805,7 +804,13 @@ class S04HsAdd(SpokenScene):
         for i, r in enumerate(c2.rows):
             dest = [r.t_strip.tiles[1].get_center()[0], r.s_strip.get_center()[1], 0]
             anims.append(in2[i].animate.shift(np.array(dest) - in2[i].rect.get_center()))
-        self.play(*anims, run_time=0.95)
+        self.play(*anims, FadeOut(blk_lbl, run_time=0.25), FadeOut(enz_lbl, run_time=0.25), run_time=0.95)
+
+        enz_move = []
+        for r in (*c1.rows, *c2.rows):
+            dx = r.t_strip.tiles[1].get_center()[0] - r.t_strip.tiles[0].get_center()[0]
+            enz_move.append(r.enz.animate.shift(np.array([dx, 0, 0])))
+        self.play(*enz_move, run_time=0.55)
 
         # Second tile bounces off crossbar cleanly
         extra_t = dye_base_tile("G", [c1.rows[0].t_strip.tiles[4].get_center()[0] + 1.55,
@@ -821,7 +826,7 @@ class S04HsAdd(SpokenScene):
                                    stroke_width=3.2, buff=0.06)
         hi2 = SurroundingRectangle(VGroup(in2[0].rect, in2[1].rect), color=READ_GOLD,
                                    stroke_width=3.2, buff=0.06)
-        step_lbl = caption("All copies stop at the same letter", size=28, color=READ_GOLD, y=-3.08)
+        step_lbl = caption("All copies stop at the same letter", size=28, color=READ_GOLD, y=-3.2)
         self.play(Create(hi1), Create(hi2), FadeIn(step_lbl), run_time=0.9)
         self.finish()
 
@@ -840,33 +845,38 @@ class S05HsImage(SpokenScene):
         new1 = [COMP[b] for b in tmpl1[1:]]  # T, G, C, A
         new2 = [COMP[b] for b in tmpl2[1:]]  # G, A, T, G
 
-        def cluster_block(tmpl, y_center, name_txt):
+        def cluster_block(tmpl, start_base, y_center, name_txt):
             rows = VGroup()
             for i in range(2):
                 y = y_center + 0.55 - i * 1.05
                 t_strip = dna_strip(tmpl, center=(-1.1, y, 0), tile_w=0.48, tile_h=0.38,
                                     color=DNA_BLUE, font_size=22, gap=0.04)
                 dt = dock_tag(t_strip.get_left() + LEFT * 0.14, w=0.18, h=0.34)
-                rows.add(VGroup(dt, t_strip))
+                primer = dna_strip(start_base,
+                                   center=[t_strip.tiles[0].get_center()[0],
+                                           t_strip.tiles[0].get_bottom()[1] - 0.36, 0],
+                                   tile_w=0.48, tile_h=0.40, color=READ_GOLD,
+                                   fill_opacity=0.26, font_size=22, gap=0.04)
+                rows.add(VGroup(dt, t_strip, primer))
             lbl = T(name_txt, size=24, color=TEXT, weight=BOLD).next_to(rows, LEFT, buff=0.36)
             g = VGroup(rows, lbl)
             g.rows = rows
             return g
 
-        cl1 = cluster_block(tmpl1, 1.15, "spot 1")
-        cl2 = cluster_block(tmpl2, -1.35, "spot 2")
+        cl1 = cluster_block(tmpl1, "A", 1.15, "spot 1")
+        cl2 = cluster_block(tmpl2, "C", -1.35, "spot 2")
 
         # Place new dye+block base tiles cleanly BELOW each template row (zero overlap!)
         c1_tiles = VGroup(*[
             dye_base_tile(new1[0], [cl1.rows[i][1].tiles[1].get_center()[0],
-                                    cl1.rows[i][1].tiles[1].get_bottom()[1] - 0.30, 0],
-                          tile_w=0.52, tile_h=0.40, with_dye=True, with_block=True)
+                                    cl1.rows[i][1].tiles[1].get_bottom()[1] - 0.36, 0],
+                          tile_w=0.48, tile_h=0.40, with_dye=True, with_block=True)
             for i in range(2)
         ])
         c2_tiles = VGroup(*[
             dye_base_tile(new2[0], [cl2.rows[i][1].tiles[1].get_center()[0],
-                                    cl2.rows[i][1].tiles[1].get_bottom()[1] - 0.30, 0],
-                          tile_w=0.52, tile_h=0.40, with_dye=True, with_block=True)
+                                    cl2.rows[i][1].tiles[1].get_bottom()[1] - 0.36, 0],
+                          tile_w=0.48, tile_h=0.40, with_dye=True, with_block=True)
             for i in range(2)
         ])
 
@@ -941,14 +951,14 @@ class S05HsImage(SpokenScene):
             col_idx = cyc + 1
             new_c1 = VGroup(*[
                 dye_base_tile(nxt1, [cl1.rows[i][1].tiles[col_idx].get_center()[0],
-                                     cl1.rows[i][1].tiles[col_idx].get_bottom()[1] - 0.30, 0],
-                              tile_w=0.52, tile_h=0.40, with_dye=True, with_block=True)
+                                     cl1.rows[i][1].tiles[col_idx].get_bottom()[1] - 0.36, 0],
+                              tile_w=0.48, tile_h=0.40, with_dye=True, with_block=True)
                 for i in range(2)
             ])
             new_c2 = VGroup(*[
                 dye_base_tile(nxt2, [cl2.rows[i][1].tiles[col_idx].get_center()[0],
-                                     cl2.rows[i][1].tiles[col_idx].get_bottom()[1] - 0.30, 0],
-                              tile_w=0.52, tile_h=0.40, with_dye=True, with_block=True)
+                                     cl2.rows[i][1].tiles[col_idx].get_bottom()[1] - 0.36, 0],
+                              tile_w=0.48, tile_h=0.40, with_dye=True, with_block=True)
                 for i in range(2)
             ])
             c1_tiles.add(*new_c1)
@@ -994,63 +1004,6 @@ class S05HsImage(SpokenScene):
 
 
 # =============================================================================
-# S06: HIGH SCHOOL — COMMON USES
-# =============================================================================
-class S06HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        reads = VGroup(
-            dna_strip("TGCATG", center=(0.0, 1.0, 0), tile_w=0.54, tile_h=0.46,
-                      color=READ_GOLD, font_size=26),
-            dna_strip("GATCGA", center=(0.45, 0.30, 0), tile_w=0.54, tile_h=0.46,
-                      color=READ_GOLD, font_size=26),
-            dna_strip("CGATGC", center=(-0.25, -0.40, 0), tile_w=0.54, tile_h=0.46,
-                      color=READ_GOLD, font_size=26),
-        )
-        self.add(reads)
-
-        self.at("medical geneticists")
-        med_strip = dna_strip("ATGCT", center=(0, 0, 0), tile_w=0.40, tile_h=0.36,
-                              color=DNA_BLUE, font_size=22, highlight_idx=2,
-                              highlight_color=UNCERTAIN_AMBER)
-        med_lbl = T("Medical geneticist", size=26, color=TEXT, weight=BOLD).next_to(med_strip, DOWN, buff=0.18)
-        obj1 = VGroup(med_strip, med_lbl).move_to([-4.0, -2.05, 0])
-        self.play(FadeIn(obj1, shift=UP * 0.18), run_time=0.8)
-
-        self.at("microbiologists")
-        vial_body = RoundedRectangle(corner_radius=0.12, width=0.88, height=1.12,
-                                     stroke_color=TEXT, stroke_width=2.6,
-                                     fill_color=GREEN, fill_opacity=0.22)
-        vial_cap = Rectangle(width=0.58, height=0.20, stroke_color=TEXT, stroke_width=2.4,
-                             fill_color=GREY, fill_opacity=0.55).next_to(vial_body, UP, buff=0)
-        bac_dots = VGroup(*[
-            Dot(vial_body.get_center() + np.array([dx, dy, 0]), radius=0.065, color=GREEN)
-            for dx, dy in [(-0.18, -0.2), (0.14, -0.1), (0.0, 0.18), (-0.15, 0.22), (0.2, 0.2)]
-        ])
-        vial = VGroup(vial_body, vial_cap, bac_dots)
-        mic_lbl = T("Microbiologist", size=26, color=TEXT, weight=BOLD).next_to(vial, DOWN, buff=0.16)
-        obj2 = VGroup(vial, mic_lbl).move_to([0.0, -2.0, 0])
-        self.play(FadeIn(obj2, shift=UP * 0.18), run_time=0.8)
-
-        self.at("cancer researchers")
-        slide_rect = Rectangle(width=1.70, height=0.74, stroke_color=TEXT, stroke_width=2.6,
-                               fill_color=REF_IVORY, fill_opacity=0.18)
-        sample_spot = Circle(radius=0.20, stroke_color=DYE_T, stroke_width=2.5,
-                             fill_color=DYE_T, fill_opacity=0.45).move_to(slide_rect)
-        slide = VGroup(slide_rect, sample_spot)
-        can_lbl = T("Cancer researcher", size=26, color=TEXT, weight=BOLD).next_to(slide, DOWN, buff=0.18)
-        obj3 = VGroup(slide, can_lbl).move_to([4.0, -2.05, 0])
-        self.play(FadeIn(obj3, shift=UP * 0.18), run_time=0.8)
-
-        self.wait(max(0.2, self.narration_s - 0.55 - self.elapsed()))
-        self.play(FadeOut(obj1), FadeOut(obj2), FadeOut(obj3), run_time=0.45)
-        self.finish()
-
-
-# =============================================================================
 # S07: COLLEGE — PLACE & COMPARE READS
 # =============================================================================
 class S07ColPlace(SpokenScene):
@@ -1059,61 +1012,126 @@ class S07ColPlace(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        glass = glass_plate(center=(0.6, -1.25, 0), width=7.2, height=1.8, label="glass")
-        r_a = dna_strip("ATGCTAG", center=(-1.55, 0.55, 0), tile_w=0.50, tile_h=0.46,
+        r_a = dna_strip("ATGCTAG", center=(-1.55, 0.35, 0), tile_w=0.50, tile_h=0.46,
                         color=READ_GOLD, font_size=24)
-        r_b = dna_strip("CTAGCAT", center=(2.45, 0.55, 0), tile_w=0.50, tile_h=0.46,
+        r_b = dna_strip("CTAGCAT", center=(2.25, -0.35, 0), tile_w=0.50, tile_h=0.46,
                         color=READ_GOLD, font_size=24)
-        self.add(glass, r_a, r_b)
+        self.add(r_a, r_b)
 
-        # Cue: where do the -> Hex hops to College!
+        # Cue: where do the -> Hex hops to College as reads slide to center
         self.at("where do the")
         hop_badge(self, badge, 2)
+        self.play(r_a.animate.move_to([-1.25, 0.40, 0]),
+                  r_b.animate.move_to([1.95, -0.45, 0]),
+                  run_time=0.70)
 
-        # Cue: overlapping reads -> align matching CTAG columns cleanly and merge without smearing
-        self.at("overlapping reads")
-        self.play(FadeOut(glass, run_time=0.4),
-                  r_a.animate.move_to([-0.36, 0.72, 0]),
-                  r_b.animate.move_to([1.26, -0.12, 0]),
-                  run_time=1.0)
-        ov_hi = SurroundingRectangle(r_a.tiles[3:], color=TEXT, stroke_width=3.0, buff=0.05)
-        ov_hi2 = SurroundingRectangle(r_b.tiles[:4], color=TEXT, stroke_width=3.0, buff=0.05)
-        self.play(Create(ov_hi), Create(ov_hi2), run_time=0.45)
+        # Cue: overlapping reads can join -> slide horizontally so CTAG snaps into register, merge, fade out
+        self.at("overlapping reads can join")
+        self.play(
+            r_a.animate.move_to([-0.36, 0.42, 0]),
+            r_b.animate.move_to([1.26, -0.42, 0]),
+            run_time=0.60,
+        )
+        ov_hi1 = SurroundingRectangle(r_a.tiles[3:], color=REF_IVORY, stroke_width=3.0, buff=0.05)
+        ov_hi2 = SurroundingRectangle(r_b.tiles[:4], color=REF_IVORY, stroke_width=3.0, buff=0.05)
+        self.play(Create(ov_hi1), Create(ov_hi2), run_time=0.30)
 
-        merged = dna_strip("ATGCTAGCAT", center=(0.45, 0.30, 0), tile_w=0.50, tile_h=0.48,
-                           color=READ_GOLD, font_size=25)
-        self.play(FadeOut(ov_hi), FadeOut(ov_hi2), run_time=0.25)
-        self.play(r_a.animate.move_to([-0.36, 0.30, 0]).set_opacity(0),
-                  r_b.animate.move_to([1.26, 0.30, 0]).set_opacity(0),
-                  run_time=0.45)
+        merged = dna_strip("ATGCTAGCAT", center=(0.45, 0.0, 0), tile_w=0.52, tile_h=0.48,
+                           color=READ_GOLD, font_size=26)
+        self.play(FadeOut(ov_hi1), FadeOut(ov_hi2), run_time=0.18)
+        self.play(
+            r_a.animate.move_to([-0.36, 0.0, 0]),
+            r_b.animate.move_to([1.26, 0.0, 0]),
+            FadeOut(r_a), FadeOut(r_b),
+            FadeIn(merged),
+            run_time=0.42,
+        )
         self.remove(r_a, r_b)
-        self.play(FadeIn(merged), run_time=0.40)
 
-        # Cue: reference -> slide ivory reference strip in
-        self.at("reference")
-        ref_strip = dna_strip("ATGCTAGCATGC", center=(0.75, 1.35, 0), tile_w=0.52, tile_h=0.50,
-                              color=REF_IVORY, fill_opacity=0.26, font_size=25)
-        ref_lbl = T("reference", size=26, color=REF_IVORY, weight=BOLD).next_to(ref_strip, LEFT, buff=0.30)
-        self.play(FadeIn(ref_strip, shift=LEFT * 0.3), FadeIn(ref_lbl),
-                  merged.animate.move_to([ref_strip.tiles[4].get_center()[0] + 0.28, 0.45, 0]),
-                  run_time=1.1)
+        # Cue: or line up against -> fade merged strip, build clean 12-letter pileup readout
+        self.at("or line up against")
+        self.play(FadeOut(merged), run_time=0.30)
 
-        # Cue: reads line up -> staggered gold reads slide under matching portions
-        self.at("reads line up")
-        st_read1 = dna_strip("GCTAGCAT", center=[ref_strip.tiles[6].get_center()[0] - 0.28, -0.35, 0],
-                             tile_w=0.52, tile_h=0.46, color=READ_GOLD, font_size=24)
-        st_read2 = dna_strip("AGCATGC", center=[ref_strip.tiles[8].get_center()[0], -1.10, 0],
-                             tile_w=0.52, tile_h=0.46, color=READ_GOLD, font_size=24)
-        self.play(FadeIn(st_read1, shift=UP * 0.25), FadeIn(st_read2, shift=UP * 0.25), run_time=1.0)
+        tw, th, gap = 0.64, 0.56, 0.05
+        pitch = tw + gap
+        ref_seq = "ATGCTAGCATGC"
+        ref_strip = dna_strip(ref_seq, center=(0.95, 0.92, 0), tile_w=tw, tile_h=th,
+                              color=REF_IVORY, fill_opacity=0.28, font_size=28, gap=gap)
+        ref_lbl = T("reference", size=28, color=REF_IVORY, weight=BOLD).next_to(
+            ref_strip, LEFT, buff=0.32
+        )
 
-        # Cue: one letter differs -> amber outline on mismatch, DO NOT replace letter
-        self.at("one letter differs")
-        mis_strip = dna_strip("ATGCTTG", center=[ref_strip.tiles[3].get_center()[0], 0.45, 0],
-                              tile_w=0.52, tile_h=0.46, color=READ_GOLD, font_size=24,
-                              highlight_idx=5, highlight_color=UNCERTAIN_AMBER)
-        note = caption("Mismatch kept visible (not replaced with reference)", size=26,
-                       color=UNCERTAIN_AMBER, y=-2.95)
-        self.play(ReplacementTransform(merged, mis_strip), FadeIn(note), run_time=0.9)
+        # Helper to add subtle pointed right directional end showing independent molecules
+        def add_direction_tip(strip, col=READ_GOLD):
+            last = strip.tiles[-1]
+            rx = last.get_right()[0] + 0.02
+            cy = last.get_center()[1]
+            tip = Polygon(
+                [rx, cy + th * 0.44, 0],
+                [rx + 0.16, cy, 0],
+                [rx, cy - th * 0.44, 0],
+                stroke_color=col, stroke_width=2.2,
+                fill_color=col, fill_opacity=0.26,
+            )
+            tip.layout_ok = True
+            return VGroup(strip, tip)
+
+        def read_cx(start_idx, n_len):
+            return (ref_strip.tiles[start_idx].get_center()[0]
+                    + ref_strip.tiles[start_idx + n_len - 1].get_center()[0]) / 2
+
+        # 3 staggered 7-letter reads aligned tile-for-tile under ref_seq:
+        # Read 1 (0..6): ATGCTAG
+        r1_strip = dna_strip("ATGCTAG", center=[read_cx(0, 7), -0.05, 0],
+                             tile_w=tw, tile_h=th * 0.92, color=READ_GOLD, font_size=27, gap=gap)
+        # Read 2 (2..8): GCTGGCA -> G at local idx 3 sits under ref[5] == 'A' (amber outline)
+        r2_strip = dna_strip("GCTGGCA", center=[read_cx(2, 7), -0.92, 0],
+                             tile_w=tw, tile_h=th * 0.92, color=READ_GOLD, font_size=27, gap=gap,
+                             highlight_idx=3, highlight_color=UNCERTAIN_AMBER)
+        # Read 3 (5..11): AGCATGC
+        r3_strip = dna_strip("AGCATGC", center=[read_cx(5, 7), -1.79, 0],
+                             tile_w=tw, tile_h=th * 0.92, color=READ_GOLD, font_size=27, gap=gap)
+
+        r1 = add_direction_tip(r1_strip)
+        r2 = add_direction_tip(r2_strip)
+        r3 = add_direction_tip(r3_strip)
+
+        # Slide each read in from left/right until letters match the column above
+        r1_dest, r2_dest, r3_dest = r1.get_center().copy(), r2.get_center().copy(), r3.get_center().copy()
+        r1.shift(LEFT * 1.4)
+        r2.shift(RIGHT * 1.4)
+        r3.shift(RIGHT * 1.1)
+
+        self.play(FadeIn(ref_strip), FadeIn(ref_lbl), run_time=0.55)
+        self.play(
+            FadeIn(r1), r1.animate.move_to(r1_dest),
+            run_time=0.55,
+        )
+        self.play(
+            FadeIn(r2), r2.animate.move_to(r2_dest),
+            FadeIn(r3), r3.animate.move_to(r3_dest),
+            run_time=0.65,
+        )
+
+        # Cue: where surrounding letters match -> highlight matching flanking letters around mismatch
+        self.at("where surrounding letters match")
+        flank_left = SurroundingRectangle(r2_strip.tiles[:3], color=REF_IVORY,
+                                          stroke_width=3.2, buff=0.05)
+        flank_right = SurroundingRectangle(r2_strip.tiles[4:], color=REF_IVORY,
+                                           stroke_width=3.2, buff=0.05)
+        self.play(Create(flank_left), Create(flank_right), run_time=0.55)
+
+        # Cue: when one differs -> pulse amber outline once; keep G unchanged, no production note!
+        self.at("when one differs")
+        mis_group = VGroup(r2_strip.tiles[3], r2_strip.letters[3])
+        self.play(
+            mis_group.animate.scale(1.22),
+            r2_strip.tiles[3].animate.set_fill(UNCERTAIN_AMBER, opacity=0.48).set_stroke(
+                UNCERTAIN_AMBER, width=5.2
+            ),
+            rate_func=there_and_back,
+            run_time=0.95,
+        )
         self.finish()
 
 
@@ -1137,16 +1155,41 @@ class S08ColPredict(SpokenScene):
             run_time=2.6,
         )
 
-        # Cue: at the first -> highlight the single G in Site 1
+        # Cue: at the first -> comparison-column guide + pulse the single G row & tile in Site 1
         self.at("at the first")
-        self.play(stacks.s1_site_tiles[1].animate.scale(1.16),
-                  rate_func=there_and_back, run_time=1.2)
+        col1_guide = SurroundingRectangle(
+            VGroup(stacks.ref_s1.tiles[3], stacks.s1_site_tiles),
+            color=REF_IVORY, stroke_width=2.8, buff=0.07,
+        )
+        col1_guide.layout_ok = True
+        self.play(Create(col1_guide), run_time=0.45)
+        self.play(
+            stacks.s1_rows[1].animate.scale(1.05),
+            stacks.s1_site_tiles[1].animate.scale(1.14),
+            rate_func=there_and_back,
+            run_time=1.05,
+        )
 
-        # Cue: at the second -> highlight the 4 G tiles in Site 2
+        # Cue: at the second -> comparison-column guide + pulse the 4 G rows & tiles in Site 2
         self.at("at the second")
+        col2_guide = SurroundingRectangle(
+            VGroup(stacks.ref_s2.tiles[3], stacks.s2_site_tiles),
+            color=REF_IVORY, stroke_width=2.8, buff=0.07,
+        )
+        col2_guide.layout_ok = True
+        self.play(Create(col2_guide), run_time=0.45)
         for i in (0, 1, 3, 4):
-            self.play(stacks.s2_site_tiles[i].animate.scale(1.14),
-                      rate_func=there_and_back, run_time=0.42)
+            self.play(
+                stacks.s2_rows[i].animate.scale(1.04),
+                stacks.s2_site_tiles[i].animate.scale(1.10),
+                rate_func=there_and_back,
+                run_time=0.40,
+            )
+        self.play(
+            *[stacks.s2_site_tiles[i].animate.scale(1.12) for i in (0, 1, 3, 4)],
+            rate_func=there_and_back,
+            run_time=0.55,
+        )
 
         # Cue: which site -> show question card
         self.at("which site")
@@ -1198,12 +1241,17 @@ class S10ColAnswer(SpokenScene):
             self.play(stacks.s2_site_tiles[i].animate.scale(1.14),
                       rate_func=there_and_back, run_time=0.45)
 
-        # Cue: called a variant -> bracket agreement labeled "variant?"
+        # Cue: called a variant -> label 'variant?' next to the reference A in Site 2
         self.at("called a variant")
-        var_lbl = T("variant?", size=28, color=READ_GOLD, weight=BOLD).move_to([5.65, -0.3, 0])
-        var_arr = Arrow(var_lbl.get_left() + LEFT * 0.08, s2_box.get_right() + RIGHT * 0.08,
-                        color=READ_GOLD, stroke_width=3.2, buff=0)
-        self.play(FadeIn(var_lbl), GrowArrow(var_arr), run_time=0.7)
+        ref_a_box = SurroundingRectangle(stacks.ref_s2.tiles[3], color=READ_GOLD,
+                                         stroke_width=3.6, buff=0.05)
+        ref_a_box.layout_ok = True
+        var_lbl = T("variant?", size=28, color=READ_GOLD, weight=BOLD).next_to(
+            stacks.ref_s2, RIGHT, buff=0.22
+        )
+        if var_lbl.get_right()[0] > 6.22:
+            var_lbl.shift(LEFT * (var_lbl.get_right()[0] - 6.22))
+        self.play(Create(ref_a_box), FadeIn(var_lbl, shift=LEFT * 0.10), run_time=0.7)
         self.finish()
 
 
@@ -1216,92 +1264,108 @@ class S11GradControls(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Brief schematic miniature stacks (colored bars only, no tiny text below 22 pt!)
-        mini_s = VGroup()
-        for sx in (3.3, 4.9):
-            mini_s.add(Rectangle(width=1.2, height=0.14, stroke_width=0, fill_color=REF_IVORY,
-                                 fill_opacity=0.65).move_to([sx, 2.55, 0]))
-            for r in range(5):
-                col = UNCERTAIN_AMBER if (sx == 3.3 and r == 1) or (sx == 4.9 and r != 2) else READ_GOLD
-                mini_s.add(Rectangle(width=1.05, height=0.10, stroke_width=0, fill_color=col,
-                                     fill_opacity=0.65).move_to([sx + (r % 2) * 0.08, 2.30 - r * 0.16, 0]))
-        self.add(mini_s)
+        # Subtle vertical divider separating the two spacious control panels
+        divider = Line([0.0, 2.25, 0], [0.0, -2.95, 0], color=GLASS_COL, stroke_width=2.2)
 
-        # Cue: what could fool -> Hex hops to Graduate!
-        self.at("what could fool")
+        # Cue: two controls check -> Hex hops to Graduate, clear screen into two side-by-side panels
+        self.at("two controls check")
         hop_badge(self, badge, 3)
 
-        # Cue: a known dna -> Known DNA tube + expected ivory strip + matching gold reads
-        self.at("a known dna")
-        self.play(FadeOut(mini_s, run_time=0.35))
-        known_tube = sample_tube(center=(-4.2, -0.2, 0), height=2.8, width=1.1,
-                                 liquid_color=DNA_BLUE, label="Known DNA")
-        exp_strip = dna_strip("ATGCTA", center=(0.45, 0.95, 0), tile_w=0.56, tile_h=0.48,
-                              color=REF_IVORY, fill_opacity=0.28, font_size=26)
-        exp_lbl = T("expected", size=24, color=REF_IVORY, weight=BOLD).next_to(exp_strip, LEFT, buff=0.26)
-        ok_read1 = dna_strip("ATGCTA", center=(0.45, 0.18, 0), tile_w=0.56, tile_h=0.44,
-                             color=READ_GOLD, font_size=24)
-        ok_read2 = dna_strip("ATGCTA", center=(0.45, -0.48, 0), tile_w=0.56, tile_h=0.44,
-                             color=READ_GOLD, font_size=24)
-        arr1 = Arrow(known_tube.get_right() + RIGHT * 0.14,
-                     [ok_read1.get_left()[0] - 0.18, known_tube.get_center()[1], 0],
-                     color=DNA_BLUE, stroke_width=3.2, buff=0)
-        self.play(FadeIn(known_tube), GrowArrow(arr1), FadeIn(exp_strip), FadeIn(exp_lbl), run_time=0.9)
-        self.play(FadeIn(ok_read1, shift=RIGHT * 0.35), FadeIn(ok_read2, shift=RIGHT * 0.35), run_time=1.3)
+        # Left half header + tube
+        left_hdr = T("Known DNA", size=30, color=TEXT, weight=BOLD).move_to([-2.95, 1.32, 0])
+        known_tube = sample_tube(center=(-2.95, 0.22, 0), height=1.55, width=0.72,
+                                 liquid_color=DNA_BLUE, label=None)
 
-        # Cue: unexpected letters -> amber unexpected G flags error
-        self.at("unexpected letters")
-        err_read = dna_strip("GTGCTA", center=(0.45, -1.16, 0), tile_w=0.56, tile_h=0.44,
-                             color=READ_GOLD, font_size=24, highlight_idx=0,
-                             highlight_color=UNCERTAIN_AMBER)
-        err_lbl = T("error?", size=26, color=UNCERTAIN_AMBER, weight=BOLD).next_to(err_read, RIGHT, buff=0.26)
-        self.play(FadeIn(err_read, shift=RIGHT * 0.25), FadeIn(err_lbl), run_time=1.0)
+        # Right half header + empty tube (starts dimmed with overlay, preserving tile opacities)
+        right_hdr = T("Blank", size=30, color=TEXT, weight=BOLD).move_to([2.95, 1.32, 0])
+        blank_tube = sample_tube(center=(2.95, 0.22, 0), height=1.55, width=0.72,
+                                 empty=True, label=None)
+        right_top = VGroup(right_hdr, blank_tube)
+        dim_right = Rectangle(width=5.6, height=4.4, stroke_width=0,
+                              fill_color=BG, fill_opacity=0.64).move_to([2.95, -0.55, 0])
+        dim_left = Rectangle(width=5.8, height=5.0, stroke_width=0,
+                             fill_color=BG, fill_opacity=0.58).move_to([-3.0, -0.80, 0])
+        dim_right.layout_ok = True
+        dim_left.layout_ok = True
 
-        # Cue: a blank -> clear Known DNA first, then bring in Blank tube + mini glass + empty panel
-        self.at("a blank")
-        known_grp = VGroup(known_tube, arr1, exp_strip, exp_lbl, ok_read1, ok_read2, err_read, err_lbl)
-        blank_tube = sample_tube(center=(-4.2, -0.2, 0), height=2.8, width=1.1,
-                                 empty=True, label="Blank")
-        mini_glass = glass_plate(center=(-1.75, -0.1, 0), width=1.45, height=1.1, label="glass")
-        mini_glass.label.next_to(mini_glass.rect, DOWN, buff=0.14)
-        panel = RoundedRectangle(corner_radius=0.14, width=4.4, height=2.3,
-                                 stroke_color=GREY, stroke_width=2.8,
-                                 fill_color=BG, fill_opacity=0.6).move_to([2.05, -0.1, 0])
+        self.play(Create(divider), FadeIn(left_hdr), FadeIn(known_tube),
+                  FadeIn(right_top), FadeIn(dim_right),
+                  run_time=0.75)
+
+        # Cue: a known dna sample -> neat mini read-pileup panel in left half
+        self.at("a known dna sample")
+        tw, th, gap = 0.62, 0.46, 0.05
+        exp_lbl = T("expected", size=24, color=REF_IVORY, weight=BOLD).move_to([-2.95, -0.78, 0])
+        exp_strip = dna_strip("CTAGC", center=(-2.95, -1.26, 0), tile_w=tw, tile_h=th,
+                              color=REF_IVORY, fill_opacity=0.28, font_size=26, gap=gap)
+        exp_strip.tiles[2].set_stroke(TEXT, width=3.8).set_fill(REF_IVORY, opacity=0.40)
+
+        r1 = dna_strip("CTAGC", center=(-2.95, -1.84, 0), tile_w=tw, tile_h=th * 0.90,
+                       color=READ_GOLD, font_size=25, gap=gap)
+        r2 = dna_strip("CTAGC", center=(-2.95, -2.36, 0), tile_w=tw, tile_h=th * 0.90,
+                       color=READ_GOLD, font_size=25, gap=gap)
+        r3 = dna_strip("CTAGC", center=(-2.95, -2.88, 0), tile_w=tw, tile_h=th * 0.90,
+                       color=READ_GOLD, font_size=25, gap=gap)
+
+        self.play(FadeIn(exp_lbl), FadeIn(exp_strip), run_time=0.55)
+        self.play(
+            LaggedStart(FadeIn(r1, shift=UP * 0.10), FadeIn(r2, shift=UP * 0.10),
+                        FadeIn(r3, shift=UP * 0.10), lag_ratio=0.16),
+            run_time=0.95,
+        )
+
+        # Cue: unexpected letters flag errors -> switch A->G in r3, amber outline + "Error?" tag
+        self.at("unexpected letters flag errors")
+        err_r3 = dna_strip("CTGGC", center=(-2.95, -2.88, 0), tile_w=tw, tile_h=th * 0.90,
+                           color=READ_GOLD, font_size=25, gap=gap,
+                           highlight_idx=2, highlight_color=UNCERTAIN_AMBER)
+        err_lbl = T("Error?", size=25, color=UNCERTAIN_AMBER, weight=BOLD).next_to(
+            err_r3, RIGHT, buff=0.18
+        )
+        self.play(ReplacementTransform(r3, err_r3), FadeIn(err_lbl), run_time=0.70)
+
+        # Dim left panel slightly (via overlay so tile opacities stay exact), bring right half full bright
+        self.at("a blank with no dna")
+        panel = RoundedRectangle(corner_radius=0.14, width=4.35, height=1.65,
+                                 stroke_color=GREY, stroke_width=2.6,
+                                 fill_color=BG, fill_opacity=0.65).move_to([2.95, -1.78, 0])
         panel_lbl = T("no sample reads", size=26, color=GREY).move_to(panel)
-        arr2a = Arrow(blank_tube.get_right() + RIGHT * 0.12, mini_glass.rect.get_left() + LEFT * 0.10,
-                      color=GREY, stroke_width=3.2, buff=0)
-        arr2b = Arrow(mini_glass.rect.get_right() + RIGHT * 0.10, panel.get_left() + LEFT * 0.10,
-                      color=GREY, stroke_width=3.2, buff=0)
-        self.play(FadeOut(known_grp), run_time=0.45)
-        self.play(FadeIn(blank_tube), GrowArrow(arr2a), FadeIn(mini_glass), GrowArrow(arr2b),
-                  FadeIn(panel), FadeIn(panel_lbl), run_time=0.65)
+        self.play(
+            FadeIn(dim_left),
+            FadeOut(dim_right),
+            FadeIn(panel), FadeIn(panel_lbl),
+            run_time=0.75,
+        )
 
-        # Cue: sample reads their -> stray blue piece enters open top, passes through glass, reads amber
-        self.at("sample reads their")
+        # Cue: any reads there suggest contamination -> stray blue piece drifts into empty tube,
+        # transforms into lone gold read strip outlined brightly in amber labeled "Contamination?"
+        self.at("any reads there suggest contamination")
         tube_x = blank_tube[0].get_center()[0]
         tube_top_y = blank_tube[1].get_top()[1]
-        tube_mid_y = blank_tube[0].get_center()[1] + 0.05
-        stray = dna_strip("CTGAT", center=(tube_x, tube_top_y + 0.55, 0), tile_w=0.15, tile_h=0.16,
-                          color=DNA_BLUE, show_letters=False, gap=0.015)
+        tube_mid_y = blank_tube[0].get_center()[1]
+        stray = dna_strip("CTGAT", center=(tube_x + 1.35, tube_top_y + 0.15, 0),
+                          tile_w=0.14, tile_h=0.14, color=DNA_BLUE, show_letters=False, gap=0.015)
         self.play(FadeIn(stray), run_time=0.20)
-        self.play(stray.animate.move_to([tube_x, tube_mid_y, 0]), run_time=0.50)
-        self.play(FadeOut(stray), run_time=0.22)
+        self.play(stray.animate(path_arc=-0.6).move_to([tube_x, tube_mid_y, 0]), run_time=0.60)
+        self.play(FadeOut(stray), FadeOut(panel_lbl), run_time=0.22)
+        self.remove(panel_lbl)
 
-        stray_g = dna_strip("CTGAT", center=mini_glass.rect.get_center(), tile_w=0.15, tile_h=0.16,
-                            color=DNA_BLUE, show_letters=False, gap=0.015)
-        glass_flash = mini_glass.rect.copy().set_stroke(UNCERTAIN_AMBER, width=4.0).set_fill(
-            UNCERTAIN_AMBER, opacity=0.25
-        )
-        self.play(FadeIn(stray_g), run_time=0.20)
-        self.play(FadeIn(glass_flash), run_time=0.25)
-        self.play(FadeOut(glass_flash), FadeOut(stray_g), FadeOut(panel_lbl), run_time=0.30)
-
-        contam_read = dna_strip("CTGAT", center=panel.get_center(), tile_w=0.54, tile_h=0.48,
-                                color=UNCERTAIN_AMBER, font_size=26)
+        contam_read = dna_strip("CTGAT", center=panel.get_center(), tile_w=0.62, tile_h=0.50,
+                                color=READ_GOLD, font_size=26, gap=0.05)
+        contam_box = SurroundingRectangle(contam_read, color=UNCERTAIN_AMBER,
+                                          stroke_width=3.8, buff=0.07)
         contam_lbl = T("Contamination?", size=26, color=UNCERTAIN_AMBER, weight=BOLD).next_to(
             panel, DOWN, buff=0.22
         )
-        self.play(FadeIn(contam_read, shift=RIGHT * 0.15), FadeIn(contam_lbl), run_time=0.50)
+        self.play(
+            FadeIn(contam_read),
+            Create(contam_box),
+            FadeIn(contam_lbl),
+            run_time=0.55,
+        )
+
+        # End with both completed control panels clearly visible side by side
+        self.play(FadeOut(dim_left), run_time=0.55)
         self.finish()
 
 
@@ -1314,73 +1378,76 @@ class S12GradLimits(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Beat 1: One early copying error spreads to separate clusters
-        self.at("one early copying")
-        src = dna_strip("ATGCA", center=(-2.4, 0.3, 0), tile_w=0.46, tile_h=0.42,
-                        color=DNA_BLUE, font_size=22)
-        src_lbl = T("1 piece", size=24, color=DNA_BLUE, weight=BOLD).next_to(src, UP, buff=0.14)
-        self.play(FadeIn(src), FadeIn(src_lbl), run_time=0.6)
+        # Single continuous 14-letter IVORY reference bar:
+        # 2 flank (CG) + 4 repeat (ATGC) + 2 middle (TA) + 4 repeat (ATGC) + 2 flank (GT)
+        tw, th, gap = 0.72, 0.62, 0.06
+        ref_seq = "CGATGCTAATGCGT"
+        ref = dna_strip(ref_seq, center=(0.0, -0.35, 0), tile_w=tw, tile_h=th,
+                        color=REF_IVORY, fill_opacity=0.22, font_size=30, gap=gap)
 
-        copies = VGroup(
-            dna_strip("ATGGA", center=(1.1, 1.35, 0), tile_w=0.48, tile_h=0.42,
-                      color=READ_GOLD, font_size=22, highlight_idx=3, highlight_color=UNCERTAIN_AMBER),
-            dna_strip("ATGGA", center=(1.1, 0.60, 0), tile_w=0.48, tile_h=0.42,
-                      color=READ_GOLD, font_size=22, highlight_idx=3, highlight_color=UNCERTAIN_AMBER),
-            dna_strip("ATGGA", center=(1.1, -0.15, 0), tile_w=0.48, tile_h=0.42,
-                      color=READ_GOLD, font_size=22, highlight_idx=3, highlight_color=UNCERTAIN_AMBER),
+        # Tint both 4-letter repeat blocks slightly warmer ivory
+        for idx in (2, 3, 4, 5, 8, 9, 10, 11):
+            ref.tiles[idx].set_fill("#F5E2B8", opacity=0.36).set_stroke("#F5E2B8", width=3.2)
+
+        rep1_tiles = ref.tiles[2:6]
+        rep2_tiles = ref.tiles[8:12]
+        br1 = Brace(rep1_tiles, UP, buff=0.14, color=REF_IVORY)
+        br2 = Brace(rep2_tiles, UP, buff=0.14, color=REF_IVORY)
+        lbl1 = T("repeat", size=26, color=REF_IVORY, weight=BOLD).next_to(br1, UP, buff=0.10)
+        lbl2 = T("repeat", size=26, color=REF_IVORY, weight=BOLD).next_to(br2, UP, buff=0.10)
+
+        self.play(FadeIn(ref), run_time=0.65)
+        self.play(Create(br1), Create(br2), FadeIn(lbl1), FadeIn(lbl2), run_time=0.55)
+
+        rep1_cx = rep1_tiles.get_center()[0]
+        rep2_cx = rep2_tiles.get_center()[0]
+        dock_y = -1.18
+
+        # Cue: a short read wholly inside -> bring one 4-letter GOLD read down from above
+        self.at("a short read wholly inside")
+        short_r = dna_strip("ATGC", center=(rep1_cx, 1.85, 0), tile_w=tw, tile_h=th * 0.90,
+                            color=READ_GOLD, font_size=28, gap=gap)
+        self.play(FadeIn(short_r, shift=DOWN * 0.25), run_time=0.45)
+        self.play(short_r.animate.move_to([rep1_cx, dock_y, 0]), run_time=0.75)
+
+        # Cue: fits every copy equally -> slide back and forth between both repeat blocks,
+        # outlining BOTH repeat sites in AMBER with small amber '?' above each
+        self.at("fits every copy equally")
+        amb1 = SurroundingRectangle(rep1_tiles, color=UNCERTAIN_AMBER, stroke_width=4.0, buff=0.06)
+        amb2 = SurroundingRectangle(rep2_tiles, color=UNCERTAIN_AMBER, stroke_width=4.0, buff=0.06)
+        q1 = T("?", size=30, color=UNCERTAIN_AMBER, weight=BOLD).next_to(lbl1, RIGHT, buff=0.12)
+        q2 = T("?", size=30, color=UNCERTAIN_AMBER, weight=BOLD).next_to(lbl2, RIGHT, buff=0.12)
+        self.play(Create(amb1), Create(amb2), FadeIn(q1), FadeIn(q2), run_time=0.40)
+        self.play(short_r.animate.move_to([rep2_cx, dock_y, 0]), run_time=0.68)
+        self.play(short_r.animate.move_to([rep1_cx, dock_y, 0]), run_time=0.62)
+
+        # Cue: so more such reads -> drop 3 identical short GOLD reads hovering uncertainly
+        self.at("so more such reads")
+        hover_reads = VGroup(
+            dna_strip("ATGC", center=(-0.4, 2.55, 0), tile_w=tw * 0.88, tile_h=th * 0.72,
+                      color=READ_GOLD, font_size=24, gap=gap * 0.88),
+            dna_strip("ATGC", center=(0.45, 1.98, 0), tile_w=tw * 0.88, tile_h=th * 0.72,
+                      color=READ_GOLD, font_size=24, gap=gap * 0.88),
+            dna_strip("ATGC", center=(-0.1, 1.40, 0), tile_w=tw * 0.88, tile_h=th * 0.72,
+                      color=READ_GOLD, font_size=24, gap=gap * 0.88),
         )
-        arrows = VGroup(*[
-            Arrow(src.get_right() + RIGHT * 0.1, c.get_left() + LEFT * 0.1,
-                  color=UNCERTAIN_AMBER, stroke_width=2.8, buff=0)
-            for c in copies
-        ])
-        br = Brace(copies, RIGHT, buff=0.16, color=UNCERTAIN_AMBER)
-        br_lbl = T("1 fragment", size=24, color=UNCERTAIN_AMBER, weight=BOLD).next_to(br, RIGHT, buff=0.14)
-
-        other = dna_strip("ATGCA", center=(1.1, -1.55, 0), tile_w=0.48, tile_h=0.42,
-                          color=READ_GOLD, font_size=22)
-        other_lbl = T("distinct fragment", size=22, color=READ_GOLD).next_to(other, RIGHT, buff=0.22)
-
-        self.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.14),
-                  LaggedStart(*[FadeIn(c, shift=RIGHT * 0.25) for c in copies], lag_ratio=0.14),
-                  run_time=1.3)
-        self.play(Create(br), FadeIn(br_lbl), FadeIn(other), FadeIn(other_lbl), run_time=1.0)
-
-        # Beat 2: Uncovered stretch stays Unknown
-        self.at("no read cover")
-        beat1 = VGroup(src, src_lbl, copies, arrows, br, br_lbl, other, other_lbl)
-        ref = dna_strip("ATGCTAGCATGC", center=(0.5, 0.9, 0), tile_w=0.54, tile_h=0.52,
-                        color=REF_IVORY, fill_opacity=0.28, font_size=26)
-        r_left = dna_strip("ATGC", center=[ref.tiles[1].get_center()[0] + 0.29, -0.05, 0],
-                           tile_w=0.54, tile_h=0.46, color=READ_GOLD, font_size=24)
-        r_right = dna_strip("ATGC", center=[ref.tiles[9].get_center()[0] + 0.29, -0.05, 0],
-                            tile_w=0.54, tile_h=0.46, color=READ_GOLD, font_size=24)
-        gap_box = SurroundingRectangle(ref.tiles[4:8], color=UNCERTAIN_AMBER, stroke_width=3.5, buff=0.07)
-        unk_lbl = T("Unknown", size=28, color=UNCERTAIN_AMBER, weight=BOLD).move_to(
-            [ref.tiles[5].get_center()[0] + 0.29, -0.80, 0]
+        hover_start = [h.get_center() + UP * 0.75 for h in hover_reads]
+        for h, st in zip(hover_reads, hover_start):
+            h.move_to(st)
+        self.play(
+            LaggedStart(*[
+                AnimationGroup(FadeIn(h), h.animate.shift(DOWN * 0.75))
+                for h in hover_reads
+            ], lag_ratio=0.16),
+            run_time=0.85,
         )
-        self.play(FadeOut(beat1, run_time=0.30))
-        self.play(FadeIn(ref), FadeIn(r_left), FadeIn(r_right), run_time=0.75)
-        self.play(Create(gap_box), FadeIn(unk_lbl), run_time=0.75)
-
-        # Beat 3: Repeat ambiguity — short read fits both identical stretches equally
-        self.at("wholly inside a repeated")
-        beat2 = VGroup(ref, r_left, r_right, gap_box, unk_lbl)
-        rep1 = dna_strip("CCATGCAAT", center=(0.5, 1.35, 0), tile_w=0.52, tile_h=0.48,
-                         color=REF_IVORY, fill_opacity=0.24, font_size=24,
-                         highlight_idx=(2, 3, 4, 5, 6), highlight_color=UNCERTAIN_AMBER)
-        rep2 = dna_strip("GGATGCATT", center=(0.5, -0.85, 0), tile_w=0.52, tile_h=0.48,
-                         color=REF_IVORY, fill_opacity=0.24, font_size=24,
-                         highlight_idx=(2, 3, 4, 5, 6), highlight_color=UNCERTAIN_AMBER)
-        short_r = dna_strip("ATGCA", center=[rep1.tiles[4].get_center()[0], 0.25, 0],
-                            tile_w=0.52, tile_h=0.46, color=READ_GOLD, font_size=24)
-        self.play(FadeOut(beat2, run_time=0.30))
-        self.play(FadeIn(rep1), FadeIn(rep2), FadeIn(short_r), run_time=0.75)
-        self.play(short_r.animate.move_to([rep1.tiles[4].get_center()[0], 0.72, 0]), run_time=0.8)
-        self.play(short_r.animate.move_to([rep2.tiles[4].get_center()[0], -0.22, 0]), run_time=0.9)
-        rep_note = T("Fits both copies equally", size=26, color=UNCERTAIN_AMBER).move_to([0.5, -2.55, 0])
-        self.play(short_r.animate.move_to([rep1.tiles[4].get_center()[0], 0.25, 0]),
-                  FadeIn(rep_note), run_time=0.7)
+        self.play(
+            hover_reads[0].animate.shift(LEFT * 0.75),
+            hover_reads[1].animate.shift(RIGHT * 0.75),
+            hover_reads[2].animate.shift(LEFT * 0.35),
+            rate_func=there_and_back,
+            run_time=0.95,
+        )
         self.finish()
 
 
@@ -1393,47 +1460,70 @@ class S13GradEnabled(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        ref = dna_strip("ATGCTAGCAT", center=(0.0, 1.05, 0), tile_w=0.52, tile_h=0.48,
-                        color=REF_IVORY, fill_opacity=0.28, font_size=26)
-        r1 = dna_strip("ATGCTA", center=[ref.tiles[2].get_center()[0] + 0.28, 0.30, 0],
-                       tile_w=0.52, tile_h=0.44, color=READ_GOLD, font_size=24)
-        r2 = dna_strip("TAGCAT", center=[ref.tiles[6].get_center()[0] + 0.28, -0.30, 0],
-                       tile_w=0.52, tile_h=0.44, color=READ_GOLD, font_size=24)
-        self.add(ref, r1, r2)
+        # Zoomed-out horizontal IVORY whole-genome reference ribbon spanning left to right
+        ref_ribbon = RoundedRectangle(corner_radius=0.06, width=11.4, height=0.28,
+                                      stroke_color=REF_IVORY, stroke_width=2.0,
+                                      fill_color=REF_IVORY, fill_opacity=0.72).move_to([0.0, 1.15, 0])
+        rng = np.random.default_rng(7)
+        pileup = VGroup()
+        for row in range(6):
+            y = 0.78 - row * 0.14
+            x = -5.65 + rng.uniform(0.0, 0.25)
+            while x < 5.35:
+                w = float(rng.uniform(0.45, 0.95))
+                if x + w > 5.65:
+                    w = 5.65 - x
+                if w > 0.22:
+                    bar = Rectangle(width=w, height=0.09, stroke_width=0,
+                                    fill_color=READ_GOLD, fill_opacity=float(rng.uniform(0.50, 0.80)))
+                    bar.move_to([x + w / 2, y, 0])
+                    pileup.add(bar)
+                x += w + float(rng.uniform(0.08, 0.22))
 
-        self.at("genome surveys")
-        bars = VGroup(*[
-            Line([-0.80, 0.30 - i * 0.20, 0], [0.80, 0.30 - i * 0.20, 0],
-                 color=DNA_BLUE if i % 2 == 0 else READ_GOLD, stroke_width=6.5)
-            for i in range(4)
-        ])
-        lbl1 = T("Genome surveys", size=26, color=TEXT, weight=BOLD).next_to(bars, DOWN, buff=0.22)
-        obj1 = VGroup(bars, lbl1).move_to([-4.0, -2.05, 0])
-        self.play(FadeIn(obj1, shift=UP * 0.18), run_time=0.75)
+        genome_grp = VGroup(ref_ribbon, pileup)
+        self.play(FadeIn(genome_grp), run_time=0.70)
 
-        self.at("ancient dna")
-        vbody = RoundedRectangle(corner_radius=0.10, width=0.84, height=1.02,
-                                 stroke_color=TEXT, stroke_width=2.6,
-                                 fill_color=UNCERTAIN_AMBER, fill_opacity=0.32)
-        vcap = Rectangle(width=0.54, height=0.18, stroke_color=TEXT, stroke_width=2.4,
-                         fill_color=GREY, fill_opacity=0.55).next_to(vbody, UP, buff=0)
-        lbl2 = T("Ancient DNA", size=26, color=TEXT, weight=BOLD).next_to(vbody, DOWN, buff=0.18)
-        obj2 = VGroup(vbody, vcap, lbl2).move_to([0.0, -2.0, 0])
-        self.play(FadeIn(obj2, shift=UP * 0.18), run_time=0.75)
+        # Cue: find DNA variants -> highlight narrow column near center with zoom lines
+        # opening into clean mini stack of plain GOLD bars with 4 staggered reads sharing amber G
+        self.at("find dna variants")
+        col_hi = Rectangle(width=0.34, height=1.22, stroke_color=UNCERTAIN_AMBER,
+                           stroke_width=3.2, fill_color=UNCERTAIN_AMBER,
+                           fill_opacity=0.18).move_to([0.0, 0.65, 0])
+        z_left = Line(col_hi.get_corner(DL), [-2.55, -0.58, 0],
+                      color=UNCERTAIN_AMBER, stroke_width=2.4)
+        z_right = Line(col_hi.get_corner(DR), [2.55, -0.58, 0],
+                       color=UNCERTAIN_AMBER, stroke_width=2.4)
 
-        self.at("rare dna variants")
-        stk = VGroup(
-            dna_strip("ATG", center=(0, 0.44, 0), tile_w=0.46, tile_h=0.38, color=READ_GOLD, font_size=22),
-            dna_strip("ATG", center=(0, 0.0, 0), tile_w=0.46, tile_h=0.38, color=READ_GOLD, font_size=22),
-            dna_strip("ACG", center=(0, -0.44, 0), tile_w=0.46, tile_h=0.38, color=READ_GOLD, font_size=22,
-                      highlight_idx=1, highlight_color=UNCERTAIN_AMBER),
+        # Clean zoomed mini stack: plain gold bars + 1 large amber-outlined G on 4 staggered reads
+        stack_box = RoundedRectangle(corner_radius=0.14, width=5.1, height=2.55,
+                                     stroke_color=GLASS_COL, stroke_width=2.4,
+                                     fill_color=BG, fill_opacity=0.92).move_to([0.0, -1.85, 0])
+        offsets = [-0.55, 0.35, -0.20, 0.50]
+        mini_rows = VGroup()
+        for i, dx in enumerate(offsets):
+            ry = -0.98 - i * 0.56
+            bar = RoundedRectangle(corner_radius=0.06, width=3.2, height=0.36,
+                                   stroke_color=READ_GOLD, stroke_width=2.2,
+                                   fill_color=READ_GOLD, fill_opacity=0.28).move_to([dx, ry, 0])
+            bar.layout_ok = True
+            g_bg = RoundedRectangle(corner_radius=0.05, width=0.46, height=0.40,
+                                    stroke_width=0, fill_color=BG, fill_opacity=1.0).move_to([0.0, ry, 0])
+            g_tile = RoundedRectangle(corner_radius=0.05, width=0.46, height=0.40,
+                                      stroke_color=UNCERTAIN_AMBER, stroke_width=3.6,
+                                      fill_color=UNCERTAIN_AMBER, fill_opacity=0.38).move_to([0.0, ry, 0])
+            g_lbl = M("G", size=26, color=UNCERTAIN_AMBER).move_to(g_tile)
+            mini_rows.add(VGroup(bar, g_bg, g_tile, g_lbl))
+
+        zoom_grp = VGroup(col_hi, z_left, z_right, stack_box, mini_rows)
+        self.play(Create(col_hi), Create(z_left), Create(z_right), FadeIn(stack_box), run_time=0.55)
+        self.play(
+            LaggedStart(*[FadeIn(r, shift=DOWN * 0.08) for r in mini_rows], lag_ratio=0.12),
+            run_time=0.90,
         )
-        lbl3 = T("Rare variants", size=26, color=TEXT, weight=BOLD).next_to(stk, DOWN, buff=0.18)
-        obj3 = VGroup(stk, lbl3).move_to([4.0, -2.0, 0])
-        self.play(FadeIn(obj3, shift=UP * 0.18), run_time=0.75)
 
-        self.wait(max(0.2, self.narration_s - 0.55 - self.elapsed()))
-        self.play(FadeOut(obj1), FadeOut(obj2), FadeOut(obj3), run_time=0.45)
+        # Gentle clear at end of sentence into closing route
+        self.wait(max(0.15, self.narration_s - 0.55 - self.elapsed()))
+        self.play(FadeOut(zoom_grp), FadeOut(genome_grp), run_time=0.45)
         self.finish()
 
 
@@ -1475,9 +1565,8 @@ class S14Close(SpokenScene):
         reads = VGroup(
             dna_strip("ATGCT", center=[ref.tiles[2].get_center()[0], -1.90, 0],
                       tile_w=0.44, tile_h=0.38, color=READ_GOLD, font_size=22),
-            dna_strip("AGCA", center=[ref.tiles[6].get_center()[0] + 0.24, -2.42, 0],
-                      tile_w=0.44, tile_h=0.38, color=READ_GOLD, font_size=22,
-                      highlight_idx=2, highlight_color=UNCERTAIN_AMBER),
+            dna_strip("AGCA", center=[(ref.tiles[5].get_center()[0] + ref.tiles[8].get_center()[0]) / 2, -2.42, 0],
+                      tile_w=0.44, tile_h=0.38, color=READ_GOLD, font_size=22),
         )
 
         self.at("short")

@@ -186,7 +186,7 @@ def make_dna_coil(center=ORIGIN, width=0.52, height=0.24, color=DNA_COL, stroke_
 
 
 def make_organoid(center=ORIGIN, outer_r=1.55, seed=7, n_prog=12, n_spec=20,
-                  prog_color=PROG, spec_color=SPEC, cavity_fill="#101824"):
+                  prog_color=PROG, spec_color=SPEC, cavity_fill="#101824", cell_ref_r=None):
     """Schematic brain organoid cross-section: fluid-filled cavity, inner TEAL
     progenitor ring, outer ORANGE specialized cell layer.
     """
@@ -201,7 +201,8 @@ def make_organoid(center=ORIGIN, outer_r=1.55, seed=7, n_prog=12, n_spec=20,
                     stroke_opacity=0.75, fill_color=cavity_fill, fill_opacity=0.95).move_to(center)
 
     progs = VGroup()
-    p_rad = max(0.08, outer_r * 0.115)
+    ref = outer_r if cell_ref_r is None else cell_ref_r  # cell size from reference radius
+    p_rad = max(0.08, ref * 0.115)
     for i in range(n_prog):
         a = TAU * i / n_prog + rng.uniform(-0.07, 0.07)
         rr = prog_r + rng.uniform(-0.03, 0.03) * outer_r
@@ -211,7 +212,7 @@ def make_organoid(center=ORIGIN, outer_r=1.55, seed=7, n_prog=12, n_spec=20,
         progs.add(c)
 
     specs = VGroup()
-    s_rad = max(0.07, outer_r * 0.105)
+    s_rad = max(0.07, ref * 0.105)
     for i in range(n_spec):
         a = TAU * i / n_spec + rng.uniform(-0.06, 0.06)
         rr = spec_r + rng.uniform(-0.04, 0.04) * outer_r
@@ -271,7 +272,7 @@ def make_predict_backdrop():
 
     # Right: treated
     dish_t = make_dish(radius=1.34, center=[3.15, 0.88, 0])
-    org_t = make_organoid(center=[3.15, 0.88, 0], outer_r=0.68, seed=12, n_prog=8, n_spec=12)
+    org_t = make_organoid(center=[3.15, 0.88, 0], outer_r=0.86, seed=12, n_prog=8, n_spec=12, cell_ref_r=1.02)
     lab_t = T("treated", size=28, color=DRUG, weight=BOLD).move_to([3.15, 2.52, 0])
 
     # Drug dots settled in treated dish
@@ -291,16 +292,24 @@ def make_predict_backdrop():
                              stroke_color=PROG, stroke_width=2.6, fill_color="#121822", fill_opacity=0.92).move_to([-2.65, -1.42, 0])
     clk_u = make_clock(center=[-4.40, -1.42, 0], radius=0.28)
     cnt_u = T("3 divisions", size=26, color=PROG, weight=BOLD).move_to([-1.40, -0.99, 0])
+    u_quad = VGroup(
+        Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+        Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+        Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+        Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+    ).arrange_in_grid(rows=2, cols=2, buff=0.06)
     u_row = VGroup(
         Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
-        Arrow(LEFT * 0.16, RIGHT * 0.16, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+        Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
         VGroup(
             Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
             Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
-        ).arrange(RIGHT, buff=0.07),
-        Arrow(LEFT * 0.16, RIGHT * 0.16, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
-        T("...", size=28, color=PROG, weight=BOLD),
-    ).arrange(RIGHT, buff=0.14).move_to([-2.00, -1.69, 0])
+        ).arrange(RIGHT, buff=0.06),
+        Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+        u_quad,
+        Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+        T("?", size=32, color=TEXT, weight=BOLD),
+    ).arrange(RIGHT, buff=0.13).move_to([-2.22, -1.72, 0])
 
     win_t = RoundedRectangle(corner_radius=0.14, width=4.6, height=1.55,
                              stroke_color=DRUG, stroke_width=2.6, fill_color="#121822", fill_opacity=0.92).move_to([3.15, -1.42, 0])
@@ -325,75 +334,101 @@ def make_predict_backdrop():
 
 
 # =============================================================================
-# S00: Hook (no level badge, per TASK.md override)
+# S00: Hook — Grade 7 badge, method chip, dish, skin cells, living tissue, '?'
 # =============================================================================
 class S00G7Hook(SpokenScene):
     def construct(self):
         rng = np.random.default_rng(7)
+        badge = level_badge(0)
         stag = scope_tag("schematic")
 
-        # Upper-left tissue patch behind dashed outline
-        patch = VGroup(
-            RoundedRectangle(corner_radius=0.25, width=1.45, height=1.05,
-                             stroke_color=SPEC, stroke_width=2.2, fill_color=SPEC, fill_opacity=0.22),
-            Circle(radius=0.14, color=PROG, fill_color=PROG, fill_opacity=0.4, stroke_width=1.2).shift(LEFT * 0.3 + UP * 0.15),
-            Circle(radius=0.13, color=SPEC, fill_color=SPEC, fill_opacity=0.45, stroke_width=1.2).shift(RIGHT * 0.25 + DOWN * 0.12),
-            Circle(radius=0.12, color=PROG, fill_color=PROG, fill_opacity=0.4, stroke_width=1.2).shift(RIGHT * 0.18 + UP * 0.22),
-        ).move_to([-4.2, 1.9, 0])
-        dash_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.3, width=1.8, height=1.4, stroke_color=GREY, stroke_width=2.5).move_to([-4.2, 1.9, 0]),
-            num_dashes=20,
+        # Crisp WHITE method chip above the dish (names the method right away)
+        method_chip = boxed_label(
+            "iPS cells → organoids",
+            color=WHITE,
+            size=30,
+            pad=0.22,
+            stroke=2.8,
+            fill_opacity=0.14,
+        ).move_to([0.35, 2.38, 0])
+
+        # ONE faint tissue-patch icon at upper left BELOW the level badge (y <= 1.7)
+        patch_box = RoundedRectangle(
+            corner_radius=0.26,
+            width=1.60,
+            height=1.08,
+            stroke_color=GREY,
+            stroke_width=2.4,
+            fill_color=SPEC,
+            fill_opacity=0.08,
+        ).move_to([-4.65, 0.45, 0])
+        patch_cells = VGroup(
+            Circle(radius=0.15, color=PROG, fill_color=PROG, fill_opacity=0.25, stroke_width=1.3).move_to([-5.02, 0.62, 0]),
+            Circle(radius=0.14, color=SPEC, fill_color=SPEC, fill_opacity=0.28, stroke_width=1.3).move_to([-4.35, 0.30, 0]),
+            Circle(radius=0.13, color=PROG, fill_color=PROG, fill_opacity=0.24, stroke_width=1.3).move_to([-4.42, 0.68, 0]),
+            Circle(radius=0.13, color=SPEC, fill_color=SPEC, fill_opacity=0.24, stroke_width=1.3).move_to([-4.95, 0.25, 0]),
         )
-        tissue_lab = T("living tissue", size=26, color=TEXT).next_to(dash_box, DOWN, buff=0.18)
+        patch = VGroup(patch_box, patch_cells)
+        tissue_lab = T("living tissue", size=28, color=TEXT).next_to(patch_box, DOWN, buff=0.20)
 
-        # Central glass culture dish (large, fills frame)
-        dish = make_dish(radius=2.25, center=[0.1, -0.35, 0], stroke_w=4.5, fill_opacity=0.14)
+        # Circular glass culture dish filling the lower center
+        dish = make_dish(radius=2.12, center=[0.35, -0.45, 0], stroke_w=4.5, fill_opacity=0.14)
 
-        # 6 flat GRAY skin cells starting outside and gliding in
+        # Flat GRAY skin cells gliding in from right/lower-right
         offsets = [
-            [-0.75, 0.55], [0.65, 0.65], [-0.95, -0.35],
-            [0.85, -0.45], [-0.15, -0.95], [0.05, 0.12],
+            [-0.78, 0.56], [0.68, 0.62], [-0.95, -0.32],
+            [0.85, -0.42], [-0.14, -0.92], [0.06, 0.14],
         ]
-        angles = [0.22, -0.35, 0.55, -0.18, 0.10, -0.42]
+        angles = [0.22, -0.35, 0.52, -0.18, 0.10, -0.40]
         cells = VGroup()
         targets = []
         for (dx, dy), ang in zip(offsets, angles):
-            tgt = np.array([0.1 + dx, -0.35 + dy, 0.0])
-            start = tgt + np.array([rng.uniform(4.2, 5.4), rng.uniform(-0.8, 0.8), 0.0])
-            c = make_skin_cell(width=0.95, height=0.40, angle=ang, pos=start, color=SKIN)
+            tgt = np.array([0.35 + dx, -0.45 + dy, 0.0])
+            start = tgt + np.array([rng.uniform(4.2, 5.2), rng.uniform(-0.7, 0.7), 0.0])
+            c = make_skin_cell(width=1.02, height=0.42, angle=ang, pos=start, color=SKIN)
             cells.add(c)
             targets.append(tgt)
+        skin_lab = T("skin cells", size=30, color=SKIN, weight=BOLD).move_to([0.35, -3.02, 0])
 
         self.add(stag)
-        self.play(FadeIn(patch), Create(dish), run_time=0.8)
-
-        self.at("hard to sample")
-        self.play(Create(dash_box), FadeIn(tissue_lab, shift=UP * 0.1), patch.animate.set_opacity(0.45), run_time=0.9)
-
-        self.at("skin cells")
-        skin_lab = T("skin cells", size=28, color=SKIN, weight=BOLD).move_to([0.1, 2.30, 0])
         self.play(
-            dish.outer.animate.set_fill(opacity=0.28),
+            FadeIn(badge),
+            FadeIn(method_chip, shift=DOWN * 0.1),
+            Create(dish),
+            FadeIn(patch),
+            run_time=0.85,
+        )
+
+        self.at("human tissue")
+        self.play(
+            patch_box.animate.set_stroke(color=SPEC, width=2.8).set_fill(opacity=0.26),
+            patch_cells.animate.set_opacity(0.85),
+            FadeIn(tissue_lab, shift=UP * 0.1),
+            run_time=0.85,
+        )
+
+        self.at("a skin sample")
+        self.play(
+            dish.outer.animate.set_fill(opacity=0.34),
             *[c.animate.move_to(t) for c, t in zip(cells, targets)],
-            FadeIn(skin_lab, shift=DOWN * 0.1),
-            run_time=1.8,
+            FadeIn(skin_lab, shift=UP * 0.1),
+            run_time=1.45,
             rate_func=smooth,
         )
 
-        # Gentle settling glide in dish
-        self.play(
-            *[c.animate.shift(RIGHT * (0.08 if i % 2 == 0 else -0.08) + UP * 0.06) for i, c in enumerate(cells)],
-            run_time=0.9,
-            rate_func=there_and_back,
-        )
-
-        self.at("how can scientists")
-        q_circle = Circle(radius=0.58, stroke_color=GOLD, stroke_width=4.0,
-                          fill_color=GOLD, fill_opacity=0.18).move_to([3.55, 0.6, 0])
-        q_mark = T("?", size=52, color=GOLD, weight=BOLD).move_to(q_circle)
+        self.at("how can a skin cell")
+        q_circle = Circle(
+            radius=0.66,
+            stroke_color=GOLD,
+            stroke_width=4.2,
+            fill_color=GOLD,
+            fill_opacity=0.18,
+        ).move_to([4.15, -0.15, 0])
+        q_mark = T("?", size=56, color=GOLD, weight=BOLD).move_to(q_circle)
         q_chip = VGroup(q_circle, q_mark)
-        self.play(FadeIn(q_chip, scale=0.6), run_time=0.6)
-        self.play(q_chip.animate.scale(1.12), rate_func=there_and_back, run_time=0.7)
+        self.play(FadeIn(q_chip, shift=UP * 0.35, scale=0.72), run_time=0.65)
+        self.play(q_chip.animate.scale(1.13), rate_func=there_and_back, run_time=0.75)
+        self.play(q_chip.animate.scale(1.10), rate_func=there_and_back, run_time=0.75)
         self.finish()
 
 
@@ -544,7 +579,7 @@ class S02G7Analogy(SpokenScene):
 
 
 # =============================================================================
-# S03: High school — Transcription factors reset gene switches (hop G7 -> HS)
+# S03: High school — Gene switches reset gene program (hop G7 -> HS)
 # =============================================================================
 class S03HsReprogram(SpokenScene):
     def construct(self):
@@ -552,348 +587,629 @@ class S03HsReprogram(SpokenScene):
         badge = level_badge(0)
         stag = scope_tag("schematic")
 
-        # Zoomed nucleus frame filling center
-        nuc_ring = RoundedRectangle(corner_radius=0.85, width=9.6, height=3.8,
-                                    stroke_color=SKIN, stroke_width=4.0,
-                                    fill_color="#141923", fill_opacity=0.92).move_to([0.3, -0.25, 0])
-        # Single long DNA track (never cut, never missing segments)
-        dna_track = Line([-3.85, -0.25, 0], [4.45, -0.25, 0], stroke_color=DNA_COL, stroke_width=7.0)
+        # Flat GRAY skin cell shell (rounds into GOLD iPS cell on 'keeping the donor's genome')
+        cell_shell = RoundedRectangle(
+            corner_radius=1.25,
+            width=10.6,
+            height=4.20,
+            stroke_color=SKIN,
+            stroke_width=4.5,
+            fill_color="#141923",
+            fill_opacity=0.92,
+        ).move_to([0.3, -0.25, 0])
+
+        # Inner zoomed nucleus boundary holding the single whole DNA track
+        nuc_outline = RoundedRectangle(
+            corner_radius=0.95,
+            width=9.3,
+            height=3.40,
+            stroke_color=GREY,
+            stroke_width=2.0,
+            stroke_opacity=0.55,
+            fill_color="#10151F",
+            fill_opacity=0.65,
+        ).move_to([0.3, -0.25, 0])
+        nuc_outline.layout_ok = True
+
+        # Single long off-white DNA track (whole throughout: never cut or broken)
+        dna_track = Line([-3.75, -0.35, 0], [4.35, -0.35, 0], stroke_color=DNA_COL, stroke_width=7.5)
         dna_track.set_cap_style(CapStyleType.ROUND)
 
-        # 12 gene bars along the track: left 5 = skin program, right 5 = stem-cell program
+        # 12 gene bars along the track
         n_bars = 12
-        xs = np.linspace(-3.35, 3.95, n_bars)
+        xs = np.linspace(-3.25, 3.85, n_bars)
         bars = VGroup()
         for x in xs:
-            b = RoundedRectangle(corner_radius=0.06, width=0.34, height=0.82,
-                                 stroke_color=GREY, stroke_width=1.8,
-                                 fill_color=GREY, fill_opacity=0.22).move_to([x, 0.25, 0])
+            b = RoundedRectangle(
+                corner_radius=0.07,
+                width=0.36,
+                height=0.88,
+                stroke_color=GREY,
+                stroke_width=1.8,
+                fill_color=GREY,
+                fill_opacity=0.22,
+            ).move_to([x, 0.14, 0])
             bars.add(b)
         skin_idx = [0, 1, 2, 3, 4]
         stem_idx = [7, 8, 9, 10, 11]
 
-        self.add(badge, stag, nuc_ring, dna_track, bars)
+        self.add(badge, stag, cell_shell, nuc_outline, dna_track, bars)
 
         self.at("how are skin")
         hop_badge(self, badge, 1)
 
         self.at("use different genes")
-        skin_prog_lab = T("skin program", size=28, color=SKIN, weight=BOLD).move_to([-2.05, 1.15, 0])
+        skin_prog_lab = T("skin program", size=28, color=SKIN, weight=BOLD).move_to([-1.95, 1.00, 0])
         self.play(
-            *[bars[i].animate.set_fill(SKIN, opacity=0.92).set_stroke(WHITE, width=2.4) for i in skin_idx],
+            *[bars[i].animate.set_fill(SKIN, opacity=0.94).set_stroke(WHITE, width=2.4) for i in skin_idx],
             FadeIn(skin_prog_lab, shift=DOWN * 0.1),
-            run_time=1.2,
+            run_time=1.3,
         )
 
-        self.at("transcription factors")
-        # 4 BLUE dots landing on the track
-        tf_targets = [
-            np.array([xs[1], -0.25, 0.0]),
-            np.array([xs[3], -0.25, 0.0]),
-            np.array([xs[8], -0.25, 0.0]),
-            np.array([xs[10], -0.25, 0.0]),
+        self.at("added gene switches")
+        # Few small BLUE dots tagged 'gene switches' land on the track
+        sw_targets = [
+            np.array([xs[1], -0.35, 0.0]),
+            np.array([xs[3], -0.35, 0.0]),
+            np.array([xs[8], -0.35, 0.0]),
+            np.array([xs[10], -0.35, 0.0]),
         ]
-        tf_dots = VGroup(*[
-            Dot(point=t + UP * 2.15, radius=0.14, color=TF, stroke_color=WHITE, stroke_width=1.6)
-            for t in tf_targets
+        sw_dots = VGroup(*[
+            Dot(point=t + UP * 2.45, radius=0.14, color=TF, stroke_color=WHITE, stroke_width=1.6)
+            for t in sw_targets
         ])
-        tf_lab = T("transcription factors", size=28, color=TF, weight=BOLD).move_to([2.3, 2.35, 0])
+        sw_lab = T("gene switches", size=28, color=TF, weight=BOLD).move_to([2.45, 2.42, 0])
         self.play(
-            FadeIn(tf_lab, shift=DOWN * 0.1),
-            FadeIn(tf_dots),
-            run_time=0.6,
+            FadeOut(skin_prog_lab, run_time=0.4),
+            FadeIn(sw_lab, shift=DOWN * 0.1),
+            FadeIn(sw_dots),
+            run_time=0.55,
         )
         self.play(
-            *[d.animate.move_to(t + UP * 0.16) for d, t in zip(tf_dots, tf_targets)],
-            run_time=1.5,
+            *[d.animate.move_to(t + UP * 0.15) for d, t in zip(sw_dots, sw_targets)],
+            run_time=1.25,
             rate_func=smooth,
         )
 
-        self.at("restore the stem")
-        stem_prog_lab = T("stem-cell program", size=28, color=IPS, weight=BOLD).move_to([2.55, 1.15, 0])
+        # Over several seconds, skin-program bars dim and stem-cell-program bars brighten
+        stem_prog_lab = T("stem-cell program", size=28, color=IPS, weight=BOLD).move_to([2.45, 1.00, 0])
         self.play(
-            *[bars[i].animate.set_fill(GREY, opacity=0.18).set_stroke(GREY, width=1.5) for i in skin_idx],
-            *[bars[i].animate.set_fill(IPS, opacity=0.92).set_stroke(WHITE, width=2.4) for i in stem_idx],
-            FadeOut(skin_prog_lab),
-            FadeIn(stem_prog_lab, shift=DOWN * 0.1),
-            run_time=1.8,
+            *[bars[i].animate.set_fill(GREY, opacity=0.18).set_stroke(GREY, width=1.4) for i in skin_idx],
+            *[bars[i].animate.set_fill(IPS, opacity=0.94).set_stroke(WHITE, width=2.4) for i in stem_idx],
+            FadeIn(stem_prog_lab, shift=DOWN * 0.1, run_time=0.65),
+            run_time=2.2,
+            rate_func=smooth,
         )
 
-        self.at("keep the donor's genome")
-        brace = BraceBetweenPoints([-3.85, -0.58, 0], [4.45, -0.58, 0], direction=DOWN, color=DNA_COL)
-        genome_lab = T("donor genome kept", size=28, color=DNA_COL, weight=BOLD).next_to(brace, DOWN, buff=0.14)
+        self.at("keeping the donor's genome")
+        brace = BraceBetweenPoints([-3.75, -0.62, 0], [4.35, -0.62, 0], direction=DOWN, color=WHITE)
+        genome_lab = T("donor genome kept", size=28, color=WHITE, weight=BOLD).next_to(brace, DOWN, buff=0.14)
+        round_shell = RoundedRectangle(
+            corner_radius=2.20,
+            width=10.2,
+            height=4.40,
+            stroke_color=IPS,
+            stroke_width=5.2,
+            fill_color="#1A1914",
+            fill_opacity=0.92,
+        ).move_to([0.3, -0.25, 0])
         self.play(
             Create(brace),
             FadeIn(genome_lab, shift=UP * 0.1),
-            nuc_ring.animate.set_stroke(color=IPS, width=5.0),
-            run_time=1.1,
+            Transform(cell_shell, round_shell),
+            nuc_outline.animate.set_stroke(color=IPS, opacity=0.45),
+            run_time=1.35,
+        )
+        self.play(
+            brace.animate.set_stroke(width=5.0),
+            genome_lab.animate.scale(1.06),
+            rate_func=there_and_back,
+            run_time=0.85,
         )
 
         self.at("that person's disease")
-        pat_chip = chip("patient's cells", color=IPS, size=26).move_to([4.0, -2.75, 0])
-        self.play(FadeIn(pat_chip, shift=UP * 0.1), run_time=0.65)
-        self.play(brace.animate.shift(DOWN * 0.06), rate_func=there_and_back, run_time=0.8)
+        pat_chip = boxed_label("patient's cells", color=IPS, size=26, pad=0.18).move_to([0.3, -2.96, 0])
+        self.play(FadeIn(pat_chip, shift=UP * 0.12), run_time=0.65)
+        self.play(
+            cell_shell.animate.scale(1.02),
+            brace.animate.shift(DOWN * 0.06),
+            rate_func=there_and_back,
+            run_time=0.8,
+        )
         self.finish()
 
 
 # =============================================================================
-# S04: High school — Clumping, signaling, self-organization -> Brain organoid
+# S04: High school — Zoomed-in clumping, signaling, self-organization -> ring
 # =============================================================================
 class S04HsSelforg(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        stag = scope_tag("schematic")
-        dish = make_dish(radius=2.35, center=[0.35, -0.25, 0])
+        ex_tag = T("brain organoid example (schematic)", size=22, color=GREY).move_to([3.9, -3.38, 0])
 
+        # Zoomed-in stage centered slightly left so right-side labels have room
+        cx, cy = -0.35, -0.15
         rng = np.random.default_rng(23)
+
+        # 14 large GOLD iPS cells drifting inward from the edges into a tight clump
         n_cells = 14
         cells = VGroup()
+        start_pts = []
         clump_pts = []
+        # Tight packed clump (2 concentric organic rings + 2 center cells)
+        clump_offsets = [
+            (0.0, 0.34), (0.0, -0.34),
+            (0.68, 0.0), (-0.68, 0.0),
+            (0.55, 0.62), (-0.55, 0.62),
+            (0.55, -0.62), (-0.55, -0.62),
+            (1.22, 0.42), (-1.22, 0.42),
+            (1.22, -0.42), (-1.22, -0.42),
+            (0.0, 1.05), (0.0, -1.05),
+        ]
         for i in range(n_cells):
-            a = rng.uniform(0, TAU)
-            rr = rng.uniform(0.18, 0.92)
-            clump_pts.append(np.array([0.35 + rr * np.cos(a), -0.25 + rr * np.sin(a), 0.0]))
-            c = Circle(radius=0.18, stroke_color=IPS, stroke_width=1.8,
-                       fill_color=IPS, fill_opacity=0.82).move_to([0.35, -0.25, 0])
+            ang = TAU * i / n_cells + rng.uniform(-0.18, 0.18)
+            sr = rng.uniform(3.4, 4.3)
+            sp = np.array([cx + sr * np.cos(ang), cy + min(2.4, max(-2.5, sr * np.sin(ang) * 0.72)), 0.0])
+            ox, oy = clump_offsets[i]
+            cp = np.array([cx + ox, cy + oy, 0.0])
+            start_pts.append(sp)
+            clump_pts.append(cp)
+            c = Circle(
+                radius=0.33,
+                stroke_color=WHITE,
+                stroke_width=1.8,
+                fill_color=IPS,
+                fill_opacity=0.88,
+            ).move_to(sp)
             cells.add(c)
 
-        self.add(badge, stag, dish, cells)
+        # Additional 12 cells fade in subtly as the bold ring expands (total 26 cells: 10 inner + 16 outer)
+        self.add(badge, ex_tag, cells)
 
         self.at("clump together")
-        self.play(*[c.animate.move_to(p) for c, p in zip(cells, clump_pts)], run_time=1.4, rate_func=smooth)
+        self.play(
+            *[c.animate.move_to(p) for c, p in zip(cells, clump_pts)],
+            run_time=1.45,
+            rate_func=smooth,
+        )
 
         self.at("signal to each other")
-        links = VGroup()
+        # Short faint WHITE signal arcs flickering between neighboring borders
+        signal_arcs = VGroup()
         for i in range(n_cells):
             for j in range(i + 1, n_cells):
-                if np.linalg.norm(clump_pts[i] - clump_pts[j]) < 0.72:
-                    ln = Line(clump_pts[i], clump_pts[j], stroke_color=TEXT, stroke_width=1.6, stroke_opacity=0.55)
-                    ln.layout_ok = True
-                    links.add(ln)
-        self.play(FadeIn(links), run_time=0.4)
-        self.play(FadeOut(links), run_time=0.4)
-        self.play(FadeIn(links), run_time=0.35)
-        self.play(FadeOut(links), run_time=0.4)
+                d = np.linalg.norm(clump_pts[i] - clump_pts[j])
+                if 0.55 < d < 0.92:
+                    mid = (clump_pts[i] + clump_pts[j]) / 2
+                    vec = clump_pts[j] - clump_pts[i]
+                    perp = np.array([-vec[1], vec[0], 0.0])
+                    perp = perp / (np.linalg.norm(perp) + 1e-6)
+                    arc = ArcBetweenPoints(
+                        mid + perp * 0.12 - (vec / d) * 0.12,
+                        mid + perp * 0.12 + (vec / d) * 0.12,
+                        angle=0.85,
+                        stroke_color=WHITE,
+                        stroke_width=2.6,
+                        stroke_opacity=0.72,
+                    )
+                    arc.layout_ok = True
+                    signal_arcs.add(arc)
+        self.play(FadeIn(signal_arcs), run_time=0.35)
+        self.play(FadeOut(signal_arcs), run_time=0.35)
+        self.play(FadeIn(signal_arcs), run_time=0.35)
+        self.play(FadeOut(signal_arcs), run_time=0.35)
 
         self.at("added signals")
-        sig_wave = Circle(radius=0.85, stroke_color=SIGNAL, stroke_width=5.5,
-                          fill_color=SIGNAL, fill_opacity=0.18).move_to([0.35, -0.25, 0])
-        sig_lab = T("added signals", size=28, color=SIGNAL, weight=BOLD).move_to([4.15, 0.85, 0])
-        self.play(FadeIn(sig_wave), FadeIn(sig_lab, shift=LEFT * 0.1), run_time=0.5)
-        self.play(sig_wave.animate.scale(2.3).set_stroke(opacity=0.0).set_fill(opacity=0.0), run_time=1.2)
-        self.remove(sig_wave)
+        # Soft PURPLE pulses washing across the clump from the outside
+        pulse1 = Circle(radius=2.95, stroke_color=SIGNAL, stroke_width=8.0, stroke_opacity=0.75,
+                        fill_color=SIGNAL, fill_opacity=0.10).move_to([cx, cy, 0])
+        pulse2 = Circle(radius=2.95, stroke_color=SIGNAL, stroke_width=6.0, stroke_opacity=0.65,
+                        fill_color=SIGNAL, fill_opacity=0.06).move_to([cx, cy, 0])
+        self.play(FadeIn(pulse1, run_time=0.25))
+        self.play(pulse1.animate.scale(0.32).set_stroke(opacity=0.0).set_fill(opacity=0.0), run_time=1.05)
+        self.play(FadeIn(pulse2, run_time=0.20))
+        self.play(pulse2.animate.scale(0.32).set_stroke(opacity=0.0).set_fill(opacity=0.0), run_time=0.95)
+        self.remove(pulse1, pulse2)
 
-        self.at("self organize")
-        # Compute hollow layered positions: inner ring (6 PROG), outer ring (8 SPEC)
-        inner_r = 0.88
-        outer_r = 1.48
-        final_pts = []
-        for i in range(6):
-            a = TAU * i / 6
-            final_pts.append(np.array([0.35 + inner_r * np.cos(a), -0.25 + inner_r * np.sin(a), 0.0]))
-        for i in range(8):
-            a = TAU * i / 8 + 0.2
-            final_pts.append(np.array([0.35 + outer_r * np.cos(a), -0.25 + outer_r * np.sin(a), 0.0]))
-
-        self_lab = T("self-organization", size=28, color=TEXT, weight=BOLD).move_to([0.35, 2.55, 0])
+        self.at("no one places")
+        self_lab = T("self-organization", size=30, color=TEXT, weight=BOLD).move_to([cx, 2.86, 0])
+        # Rearrange cells smoothly with NO pointer or arrow pushing any cell
+        swapped_pts = [
+            clump_pts[(i + 5) % n_cells] * 0.92 + np.array([cx, cy, 0.0]) * 0.08
+            for i in range(n_cells)
+        ]
         self.play(
-            FadeOut(sig_lab),
             FadeIn(self_lab, shift=DOWN * 0.1),
-            *[c.animate.move_to(p) for c, p in zip(cells, final_pts)],
+            *[c.animate.move_to(p) for c, p in zip(cells, swapped_pts)],
             run_time=1.6,
             rate_func=smooth,
         )
 
-        self.at("in brain organoids")
-        ex_lab = T("brain organoid (schematic)", size=26, color=GREY, weight=BOLD).move_to([0.35, -3.05, 0])
-        cavity = Circle(radius=0.56, stroke_color=PROG, stroke_width=2.2,
-                        fill_color="#101824", fill_opacity=0.95).move_to([0.35, -0.25, 0])
-        self.play(FadeOut(self_lab), FadeIn(ex_lab), FadeIn(cavity, scale=0.4), run_time=0.8)
+        self.at("a ring forms")
+        # Expand into a bold, frame-filling cross-section ring (~64% of frame height)
+        inner_r = 1.28
+        outer_r = 2.08
+        n_inner = 10
+        n_outer = 16
 
-        self.at("progenitors")
-        prog_lab = T("progenitors", size=28, color=PROG, weight=BOLD).move_to([4.25, 0.35, 0])
+        hollow_center = Circle(
+            radius=0.94,
+            stroke_color=PROG,
+            stroke_width=2.0,
+            stroke_opacity=0.65,
+            fill_color="#0D131D",
+            fill_opacity=0.98,
+        ).move_to([cx, cy, 0])
+        outer_halo = Circle(
+            radius=2.45,
+            stroke_color=SPEC,
+            stroke_width=2.2,
+            stroke_opacity=0.45,
+            fill_color=SPEC,
+            fill_opacity=0.06,
+        ).move_to([cx, cy, 0])
+
+        inner_pts = [
+            np.array([cx + inner_r * np.cos(TAU * i / n_inner), cy + inner_r * np.sin(TAU * i / n_inner), 0.0])
+            for i in range(n_inner)
+        ]
+        outer_pts = [
+            np.array([cx + outer_r * np.cos(TAU * i / n_outer + 0.12), cy + outer_r * np.sin(TAU * i / n_outer + 0.12), 0.0])
+            for i in range(n_outer)
+        ]
+
+        # Repurpose the 14 existing cells into 10 inner + 4 outer, and fade in 12 more outer cells
+        extra_outer = VGroup(*[
+            Circle(radius=0.32, stroke_color=WHITE, stroke_width=1.6, fill_color=IPS, fill_opacity=0.82).move_to(outer_pts[i])
+            for i in range(4, n_outer)
+        ])
+        inner_cells = VGroup(*[cells[i] for i in range(n_inner)])
+        outer_cells = VGroup(*[cells[i] for i in range(n_inner, n_cells)], *extra_outer)
+
         self.play(
-            *[cells[i].animate.set_fill(PROG, opacity=0.88).set_stroke(PROG, width=2.2) for i in range(6)],
+            FadeOut(self_lab, run_time=0.4),
+            FadeIn(outer_halo, run_time=0.6),
+            FadeIn(hollow_center, scale=0.3, run_time=0.9),
+            *[cells[i].animate.move_to(inner_pts[i]) for i in range(n_inner)],
+            *[cells[n_inner + j].animate.move_to(outer_pts[j]) for j in range(4)],
+            FadeIn(extra_outer, scale=0.5, run_time=0.9),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+
+        self.at("progenitors inside")
+        prog_lab = T("progenitors", size=30, color=PROG, weight=BOLD).move_to([4.55, 0.95, 0])
+        prog_lead = Line(
+            [cx + inner_r * np.cos(0.45) + 0.25, cy + inner_r * np.sin(0.45) + 0.10, 0],
+            [prog_lab.get_left()[0] - 0.12, 0.95, 0],
+            stroke_color=PROG,
+            stroke_width=2.6,
+        )
+        prog_lead.layout_ok = True
+        self.play(
+            *[c.animate.set_fill(PROG, opacity=0.92).set_stroke(PROG, width=2.2) for c in inner_cells],
+            Create(prog_lead),
             FadeIn(prog_lab, shift=LEFT * 0.1),
             run_time=0.85,
         )
-
-        self.at("specialized cells")
-        spec_lab = T("specialized cells", size=28, color=SPEC, weight=BOLD).move_to([4.45, -0.55, 0])
         self.play(
-            *[cells[i].animate.set_fill(SPEC, opacity=0.82).set_stroke(SPEC, width=2.2) for i in range(6, 14)],
+            *[c.animate.scale(1.14) for c in inner_cells],
+            rate_func=there_and_back,
+            run_time=0.65,
+        )
+
+        self.at("specialized cells outside")
+        spec_lab = T("specialized cells", size=30, color=SPEC, weight=BOLD).move_to([4.55, -0.75, 0])
+        spec_lead = Line(
+            [cx + outer_r * np.cos(-0.28) + 0.28, cy + outer_r * np.sin(-0.28), 0],
+            [spec_lab.get_left()[0] - 0.12, -0.75, 0],
+            stroke_color=SPEC,
+            stroke_width=2.6,
+        )
+        spec_lead.layout_ok = True
+        self.play(
+            *[c.animate.set_fill(SPEC, opacity=0.86).set_stroke(SPEC, width=2.2) for c in outer_cells],
+            Create(spec_lead),
             FadeIn(spec_lab, shift=LEFT * 0.1),
             run_time=0.85,
         )
-        # Subtle division pulse on inner progenitors
-        self.play(*[cells[i].animate.scale(1.18) for i in range(6)], rate_func=there_and_back, run_time=0.7)
-        self.finish()
-
-
-# =============================================================================
-# S05: High school — Uses (objects only, one per clause, replacing previous)
-# =============================================================================
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        stag = scope_tag("schematic")
-        dish = make_dish(radius=2.15, center=[-2.85, -0.35, 0])
-        org = make_organoid(center=[-2.85, -0.35, 0], outer_r=1.62, seed=23, n_prog=12, n_spec=20)
-        self.add(badge, stag, dish, org)
-
-        rx, ry = 2.85, -0.25
-
-        # Object 1: multi-well plate + tiny dropper (pharmacologist)
-        plate = RoundedRectangle(corner_radius=0.14, width=2.8, height=1.8,
-                                 stroke_color=TEXT, stroke_width=3.0, fill_color="#1A2230", fill_opacity=0.85).move_to([rx, ry, 0])
-        wells = VGroup(*[
-            Circle(radius=0.22, stroke_color=GREY, stroke_width=2.0, fill_color=TEAL, fill_opacity=0.25)
-            .move_to([rx - 0.8 + c * 0.8, ry + 0.42 - r * 0.84, 0])
-            for r in range(2) for c in range(3)
-        ])
-        dropper = VGroup(
-            Line([rx + 0.55, ry + 1.65, 0], [rx + 0.55, ry + 0.85, 0], stroke_color=TEXT, stroke_width=4.0),
-            Dot([rx + 0.55, ry + 0.62, 0], radius=0.07, color=DRUG),
-        )
-        obj1_lab = T("pharmacologist", size=30, color=TEXT, weight=BOLD).move_to([rx, ry - 1.45, 0])
-        obj1 = VGroup(plate, wells, dropper, obj1_lab)
-
-        # Object 2: dish with dark virus dots near a tissue ring (virologist)
-        v_dish = make_dish(radius=1.25, center=[rx, ry, 0], stroke_w=3.0)
-        v_ring = Circle(radius=0.62, stroke_color=SPEC, stroke_width=10.0, fill_opacity=0).move_to([rx, ry, 0])
-        v_dots = VGroup(*[
-            Dot([rx + 0.96 * np.cos(a), ry + 0.96 * np.sin(a), 0], radius=0.11,
-                color="#4A4E5A", stroke_color=TEXT, stroke_width=1.8)
-            for a in [0.4, 1.5, 2.7, 4.0, 5.2]
-        ])
-        obj2_lab = T("virologist", size=30, color=TEXT, weight=BOLD).move_to([rx, ry - 1.72, 0])
-        obj2 = VGroup(v_dish, v_ring, v_dots, obj2_lab)
-
-        # Object 3: small cell ball folding into layers (developmental biologist)
-        fold_outer = Arc(radius=1.05, start_angle=0.25, angle=TAU - 0.5,
-                         arc_center=[rx, ry, 0], stroke_color=SPEC, stroke_width=12.0)
-        fold_inner = Arc(radius=0.62, start_angle=0.45, angle=TAU - 0.9,
-                         arc_center=[rx, ry, 0], stroke_color=PROG, stroke_width=10.0)
-        obj3_lab = T("developmental biologist", size=30, color=TEXT, weight=BOLD).move_to([rx, ry - 1.65, 0])
-        obj3 = VGroup(fold_outer, fold_inner, obj3_lab)
-
-        self.at("pharmacologists")
-        self.play(FadeIn(obj1, scale=0.88), run_time=0.55)
-        self.play(dropper[1].animate.shift(DOWN * 0.22), run_time=0.5)
-
-        self.at("virologists")
-        self.play(FadeOut(obj1, run_time=0.25), FadeIn(obj2, scale=0.88, run_time=0.45))
-
-        self.at("developmental biologists")
-        self.play(FadeOut(obj2, run_time=0.25), FadeIn(obj3, scale=0.88, run_time=0.45))
-        self.play(fold_inner.animate.scale(0.84), run_time=0.6)
-
         self.play(
-            FadeOut(obj3, run_time=0.35),
-            dish.animate.move_to([0.0, -0.35, 0]),
-            org.animate.move_to([0.0, -0.35, 0]),
-            run_time=0.85,
+            *[c.animate.scale(1.10) for c in inner_cells],
+            rate_func=there_and_back,
+            run_time=0.7,
         )
         self.finish()
 
 
 # =============================================================================
-# S06: College — Glowing labels & filming progenitors (hop HS -> College)
+# S06: College — Microscope field stained-section readout & division bar chart
 # =============================================================================
+def make_plate_bg():
+    """Load media/plate_microscope_field.png stretched to cover the full frame."""
+    plate_path = Path(__file__).resolve().parent / "media" / "plate_microscope_field.png"
+    img = ImageMobject(str(plate_path))
+    img.set_width(config.frame_width)
+    if img.height < config.frame_height:
+        img.set_height(config.frame_height)
+    img.move_to(ORIGIN)
+    img.set_z_index(-5)
+    return img
+
+
+def _hex_to_rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float32)
+
+
+def make_rosette_layers(
+    size_px=560,
+    seed=101,
+    n_inner=72,
+    n_outer=78,
+    cav_r=0.22,
+    inner_r_span=(0.24, 0.48),
+    outer_r_span=(0.51, 0.86),
+    aspect_y=0.90,
+    prog_color=PROG,
+    spec_color=SPEC,
+    display_height=3.6,
+    center=ORIGIN,
+):
+    """Code-drawn realistic fluorescence stained-section rosette.
+    Returns (backing_img, prog_img, spec_img) ImageMobjects stacked at `center`
+    so the TEAL progenitor ring and ORANGE outer layer can brighten separately.
+    """
+    from PIL import Image, ImageFilter
+
+    rng = np.random.default_rng(seed)
+    c = size_px / 2.0
+    yy, xx = np.mgrid[0:size_px, 0:size_px]
+    dx = (xx - c) / (size_px * 0.46)
+    dy = (yy - c) / (size_px * 0.46 * aspect_y)
+    rr = np.sqrt(dx * dx + dy * dy)
+    theta = np.arctan2(dy, dx)
+
+    p1 = rng.uniform(0, TAU)
+    p2 = rng.uniform(0, TAU)
+    mod = 1.0 + 0.045 * np.sin(2 * theta + p1) + 0.030 * np.cos(3 * theta + p2)
+    rn = rr / mod
+
+    # 1. Faint dark translucent tissue backing + hollow dark center
+    back = np.zeros((size_px, size_px, 4), dtype=np.float32)
+    outer_edge = np.clip((0.98 - rn) / 0.10, 0.0, 1.0)
+    cav_edge = np.clip((rn - cav_r) / 0.06, 0.0, 1.0)
+    tissue_mask = outer_edge * cav_edge
+    back[..., 0] = 18.0
+    back[..., 1] = 28.0
+    back[..., 2] = 42.0
+    back[..., 3] = tissue_mask * 195.0
+    # Subtle soft tissue silhouette rim
+    rim = np.exp(-((rn - 0.90) / 0.045) ** 2) * 0.28
+    back[..., 0] += rim * 120.0
+    back[..., 1] += rim * 135.0
+    back[..., 2] += rim * 150.0
+    back[..., 3] = np.clip(back[..., 3] + rim * 110.0, 0, 255)
+    # Very faint dark inner cavity floor
+    cav_floor = (1.0 - cav_edge) * 0.72
+    back[..., 0] += cav_floor * 8.0
+    back[..., 1] += cav_floor * 12.0
+    back[..., 2] += cav_floor * 18.0
+    back[..., 3] = np.clip(back[..., 3] + cav_floor * 210.0, 0, 255)
+    backing_arr = np.clip(back, 0, 255).astype(np.uint8)
+
+    def _render_band(n_nuclei, r_span, col_hex, len_range, wid_range, bright_range):
+        field = np.zeros((size_px, size_px), dtype=np.float32)
+        for i in range(n_nuclei):
+            ang = TAU * i / n_nuclei + rng.uniform(-0.07, 0.07)
+            m = 1.0 + 0.045 * np.sin(2 * ang + p1) + 0.030 * np.cos(3 * ang + p2)
+            rad = rng.uniform(r_span[0], r_span[1]) * m
+            cx_px = c + rad * np.cos(ang) * (size_px * 0.46)
+            cy_px = c + rad * np.sin(ang) * (size_px * 0.46 * aspect_y)
+
+            nlen = rng.uniform(*len_range) * size_px
+            nwid = rng.uniform(*wid_range) * size_px
+            jitter = ang + rng.uniform(-0.14, 0.14)
+            ca, sa = np.cos(jitter), np.sin(jitter)
+            bright = rng.uniform(*bright_range)
+
+            pad = int(max(nlen, nwid) * 1.9) + 2
+            x0 = max(0, int(cx_px) - pad)
+            x1 = min(size_px, int(cx_px) + pad + 1)
+            y0 = max(0, int(cy_px) - pad)
+            y1 = min(size_px, int(cy_px) + pad + 1)
+            ly = yy[y0:y1, x0:x1] - cy_px
+            lx = xx[y0:y1, x0:x1] - cx_px
+            u = lx * ca + ly * sa
+            v = -lx * sa + ly * ca
+            dist2 = (u / nlen) ** 2 + (v / nwid) ** 2
+            nuc = np.exp(-2.4 * dist2) * bright
+            field[y0:y1, x0:x1] = np.maximum(field[y0:y1, x0:x1], nuc)
+
+        # Mask out hollow center softly
+        field *= np.clip((rn - cav_r * 0.92) / 0.05, 0.0, 1.0)
+
+        # Two-pass fluorescence halo bloom using PIL GaussianBlur
+        im_f = Image.fromarray(np.clip(field * 255.0, 0, 255).astype(np.uint8), mode="L")
+        bloom1 = np.asarray(im_f.filter(ImageFilter.GaussianBlur(radius=4.5)), dtype=np.float32) / 255.0
+        bloom2 = np.asarray(im_f.filter(ImageFilter.GaussianBlur(radius=12.0)), dtype=np.float32) / 255.0
+        intensity = np.clip(field * 1.15 + bloom1 * 0.55 + bloom2 * 0.35, 0.0, 1.25)
+
+        rgb = _hex_to_rgb(col_hex)
+        # Hot cores lift slightly toward white like real fluorescence microscopy
+        hot = np.clip((field - 0.55) / 0.45, 0.0, 1.0)[..., None] * 0.45
+        layer = np.zeros((size_px, size_px, 4), dtype=np.float32)
+        layer[..., :3] = np.clip(rgb[None, None, :] * intensity[..., None] + 255.0 * hot, 0, 255)
+        layer[..., 3] = np.clip(intensity * 235.0, 0, 255)
+        return layer.astype(np.uint8)
+
+    prog_arr = _render_band(
+        n_inner, inner_r_span, prog_color,
+        len_range=(0.036, 0.052), wid_range=(0.014, 0.020), bright_range=(0.62, 1.05),
+    )
+    spec_arr = _render_band(
+        n_outer, outer_r_span, spec_color,
+        len_range=(0.026, 0.042), wid_range=(0.017, 0.024), bright_range=(0.56, 1.00),
+    )
+
+    objs = []
+    for arr in (backing_arr, prog_arr, spec_arr):
+        im = ImageMobject(arr)
+        im.set_height(display_height)
+        im.move_to(center)
+        objs.append(im)
+    return objs  # (backing, prog, spec)
+
+
 class S06ColReadout(SpokenScene):
     def construct(self):
         # Start on High school so hop is seen!
         badge = level_badge(1)
-        stag = scope_tag("schematic")
-        dish = make_dish(radius=2.25, center=[-0.1, -0.35, 0])
-        org = make_organoid(center=[-0.1, -0.35, 0], outer_r=1.72, seed=23, n_prog=12, n_spec=20)
-        # Start slightly muted before glowing labels turn on
-        org.progs.set_opacity(0.42)
-        org.specs.set_opacity(0.42)
-        self.add(badge, stag, dish, org)
+        plate = make_plate_bg()
+        plate.set_opacity(0.0)
+        tag = T("illustrative readout", size=22, color=GREY).move_to([4.95, -3.38, 0])
+
+        # BEAT 1: Full-width side-by-side stained-section rosettes
+        left_center = np.array([-3.05, -0.35, 0.0])
+        l_back, l_prog, l_spec = make_rosette_layers(
+            size_px=560, seed=101, n_inner=72, n_outer=78,
+            cav_r=0.22, inner_r_span=(0.24, 0.48), outer_r_span=(0.51, 0.86),
+            display_height=3.65, center=left_center,
+        )
+        l_prog.set_opacity(0.32)
+        l_spec.set_opacity(0.32)
+        left_lab = T("stained section", size=28, color=TEXT, weight=BOLD).move_to([-3.05, -2.55, 0])
+
+        # Right half (dashed neutral box, smaller intact rosette)
+        right_center = np.array([3.35, -0.25, 0.0])
+        r_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.18, width=4.55, height=4.45,
+                             stroke_color=GREY, stroke_width=2.6).move_to([3.35, -0.25, 0]),
+            num_dashes=36,
+        )
+        r_back, r_prog, r_spec = make_rosette_layers(
+            size_px=420, seed=104, n_inner=56, n_outer=62,
+            cav_r=0.22, inner_r_span=(0.24, 0.48), outer_r_span=(0.51, 0.86),
+            display_height=2.25, center=right_center,
+        )
+        right_lab = T("untreated, stayed small", size=26, color=TEXT, weight=BOLD).move_to([3.35, -2.10, 0])
+        right_group = Group(r_box, r_back, r_prog, r_spec, right_lab)
+
+        # Start with stained section visible and cross-fade background to microscope plate
+        self.add(plate, badge, tag, l_back, l_prog, l_spec, left_lab)
 
         self.at("how do scientists")
         hop_badge(self, badge, 2)
+        self.play(plate.animate.set_opacity(1.0), run_time=0.9)
 
-        self.at("glowing labels")
-        prog_lab = T("progenitors", size=28, color=PROG, weight=BOLD).move_to([3.75, 1.35, 0])
-        spec_lab = T("specialized cells", size=28, color=SPEC, weight=BOLD).move_to([3.95, 0.55, 0])
-        self.play(
-            org.progs.animate.set_opacity(1.0),
-            org.specs.animate.set_opacity(1.0),
-            FadeIn(prog_lab, shift=LEFT * 0.1),
-            FadeIn(spec_lab, shift=LEFT * 0.1),
-            run_time=1.0,
+        self.at("the progenitor ring")
+        prog_lab = T("progenitors", size=26, color=PROG, weight=BOLD).move_to([-0.20, 1.38, 0])
+        prog_lead = Line(
+            left_center + np.array([0.72, 0.56, 0.0]),
+            [prog_lab.get_left()[0] - 0.10, 1.38, 0.0],
+            stroke_color=PROG,
+            stroke_width=2.4,
         )
-
-        self.at("filming")
-        # Shift organoid slightly left to open zoom window at right
+        prog_lead.layout_ok = True
         self.play(
-            dish.animate.scale(0.88).move_to([-2.3, -0.35, 0]),
-            org.animate.scale(0.88).move_to([-2.3, -0.35, 0]),
-            FadeOut(prog_lab), FadeOut(spec_lab),
+            l_prog.animate.set_opacity(1.0),
+            Create(prog_lead),
+            FadeIn(prog_lab, shift=LEFT * 0.1),
             run_time=0.85,
         )
 
-        # Zoom window on right
-        win = RoundedRectangle(corner_radius=0.16, width=5.1, height=3.8,
-                               stroke_color=PROG, stroke_width=3.2,
-                               fill_color="#121822", fill_opacity=0.95).move_to([3.25, -0.25, 0])
-        angle_tr = ValueTracker(0.0)
-        clk = make_clock(center=[1.3, 1.05, 0], radius=0.32, hand_angle_tracker=angle_tr)
-        count_tr = ValueTracker(1.0)
-        cnt = counter("cells: {:.0f}", count_tr, at=[3.8, 1.05, 0], size=30, color=PROG)
-        win_box = DashedVMobject(Square(side_length=0.68, stroke_color=TEXT, stroke_width=2.5).move_to([-1.45, -0.15, 0]), num_dashes=16)
-        zoom_line = DashedLine([-1.11, -0.15, 0], [0.70, 0.35, 0], stroke_color=GREY, stroke_width=2.2)
-        zoom_line.layout_ok = True
-
-        # Initial progenitor cell inside window
-        c0 = Circle(radius=0.26, stroke_color=WHITE, stroke_width=2.0,
-                    fill_color=PROG, fill_opacity=0.90).move_to([3.25, -0.55, 0])
-        self.play(Create(win_box), Create(zoom_line), FadeIn(win), FadeIn(clk), FadeIn(cnt), FadeIn(c0), run_time=0.85)
-
-        # 1 -> 2 (step discretely so counter never shows intermediate decimals)
-        c1a = Circle(radius=0.24, stroke_color=WHITE, stroke_width=1.8, fill_color=PROG, fill_opacity=0.90).move_to([2.45, -0.55, 0])
-        c1b = Circle(radius=0.24, stroke_color=WHITE, stroke_width=1.8, fill_color=PROG, fill_opacity=0.90).move_to([4.05, -0.55, 0])
+        self.at("outer specialized layer")
+        spec_lab = T("specialized cells", size=26, color=SPEC, weight=BOLD).move_to([0.05, 0.45, 0])
+        spec_lead = Line(
+            left_center + np.array([1.28, 0.16, 0.0]),
+            [spec_lab.get_left()[0] - 0.10, 0.45, 0.0],
+            stroke_color=SPEC,
+            stroke_width=2.4,
+        )
+        spec_lead.layout_ok = True
         self.play(
-            angle_tr.animate.set_value(TAU * 0.6),
-            TransformFromCopy(c0, c1a),
-            Transform(c0, c1b),
-            count_tr.animate(rate_func=lambda t: 1.0 if t >= 0.5 else 0.0).set_value(2.0),
-            run_time=1.3,
+            l_spec.animate.set_opacity(1.0),
+            Create(spec_lead),
+            FadeIn(spec_lab, shift=LEFT * 0.1),
+            run_time=0.85,
         )
 
-        # 2 -> 4 (step discretely from 2 to 4 so counter NEVER shows 3)
-        c2 = VGroup(*[
-            Circle(radius=0.22, stroke_color=WHITE, stroke_width=1.6, fill_color=PROG, fill_opacity=0.90)
-            .move_to([x, -0.55, 0])
-            for x in [1.75, 2.75, 3.75, 4.75]
-        ])
+        self.at("an untreated one")
         self.play(
-            angle_tr.animate.set_value(TAU * 1.4),
-            ReplacementTransform(VGroup(c1a, c0), c2),
-            count_tr.animate(rate_func=lambda t: 1.0 if t >= 0.5 else 0.0).set_value(4.0),
-            run_time=1.5,
-        )
-
-        # Some daughters specialize (turn ORANGE and stop)
-        spec_note = T("specialized: stops", size=24, color=SPEC, weight=BOLD).move_to([3.25, -1.55, 0])
-        self.play(
-            c2[0].animate.set_fill(SPEC, opacity=0.92).set_stroke(SPEC, width=2.0),
-            c2[3].animate.set_fill(SPEC, opacity=0.92).set_stroke(SPEC, width=2.0),
-            FadeIn(spec_note, shift=UP * 0.1),
-            angle_tr.animate.set_value(TAU * 1.9),
-            run_time=1.1,
-        )
-
-        self.at("more divisions")
-        self.play(
-            c2[1].animate.scale(1.18),
-            c2[2].animate.scale(1.18),
-            angle_tr.animate.set_value(TAU * 2.5),
-            rate_func=there_and_back,
+            FadeOut(prog_lab, run_time=0.3),
+            FadeOut(prog_lead, run_time=0.3),
+            FadeOut(spec_lab, run_time=0.3),
+            FadeOut(spec_lead, run_time=0.3),
+            FadeIn(right_group, shift=LEFT * 0.2),
             run_time=0.9,
         )
+
+        # BEAT 2: Cross-fade to large centered code-drawn bar chart
+        self.at("filming")
+        chart_title = T("divisions before specializing", size=32, color=TEXT, weight=BOLD).move_to([0.55, 2.55, 0])
+        title_clock = make_clock(center=[-3.02, 2.55, 0], radius=0.26)
+        chart_sub = T("example model", size=22, color=GREY).move_to([0.55, 2.02, 0])
+
+        # Axes geometry
+        ox, oy = -3.05, -1.95
+        ax_w, ax_h = 7.20, 3.45
+        y_axis = Line([ox, oy, 0], [ox, oy + ax_h, 0], stroke_color=WHITE, stroke_width=3.0)
+        x_axis = Line([ox, oy, 0], [ox + ax_w, oy, 0], stroke_color=WHITE, stroke_width=3.0)
+
+        grid_lines = VGroup()
+        y_ticks = VGroup()
+        for val in (0, 1, 2, 3):
+            y_pos = oy + (val / 3.0) * (ax_h - 0.35)
+            tick_lab = T(str(val), size=24, color=TEXT).move_to([ox - 0.42, y_pos, 0])
+            y_ticks.add(tick_lab)
+            if val > 0:
+                gl = Line([ox, y_pos, 0], [ox + ax_w, y_pos, 0],
+                          stroke_color=GREY, stroke_width=1.4, stroke_opacity=0.40)
+                gl.layout_ok = True
+                grid_lines.add(gl)
+
+        bar_w = 1.65
+        h_unit = (ax_h - 0.35) / 3.0
+        u_x = ox + 1.95
+        t_x = ox + 5.20
+
+        u_bar = Rectangle(width=bar_w, height=3.0 * h_unit, stroke_color=PROG, stroke_width=2.4,
+                          fill_color=PROG, fill_opacity=0.88).move_to([u_x, oy + 1.5 * h_unit, 0])
+        u_val = T("3", size=34, color=PROG, weight=BOLD).move_to([u_x, oy + 3.0 * h_unit + 0.36, 0])
+        u_lab = T("untreated", size=28, color=TEXT, weight=BOLD).move_to([u_x, oy - 0.48, 0])
+
+        t_bar = Rectangle(width=bar_w, height=1.0 * h_unit, stroke_color=PROG, stroke_width=2.4,
+                          fill_color=PROG, fill_opacity=0.88).move_to([t_x, oy + 0.5 * h_unit, 0])
+        t_val = T("1", size=34, color=PROG, weight=BOLD).move_to([t_x, oy + 1.0 * h_unit + 0.36, 0])
+        t_lab = T("drug-treated", size=28, color=TEXT, weight=BOLD).move_to([t_x, oy - 0.48, 0])
+        drug_dot = Dot(t_lab.get_left() + LEFT * 0.22, radius=0.09, color=DRUG)
+        drug_dot.layout_ok = True
+
+        beat1 = Group(l_back, l_prog, l_spec, left_lab, right_group)
+        axes_g = VGroup(grid_lines, y_axis, x_axis, y_ticks, chart_title, title_clock, chart_sub, u_lab, t_lab, drug_dot)
+
+        self.play(
+            FadeOut(beat1, run_time=0.55),
+            FadeIn(axes_g, shift=UP * 0.12, run_time=0.65),
+        )
+
+        self.at("untreated")
+        self.play(
+            GrowFromEdge(u_bar, DOWN),
+            FadeIn(u_val, shift=UP * 0.15),
+            run_time=0.7,
+            rate_func=smooth,
+        )
+
+        self.at("drug")
+        self.play(
+            GrowFromEdge(t_bar, DOWN),
+            FadeIn(t_val, shift=UP * 0.15),
+            drug_dot.animate.scale(1.35),
+            run_time=0.6,
+            rate_func=smooth,
+        )
+        self.play(drug_dot.animate.scale(1.0 / 1.35), run_time=0.25)
+        # Hold Beat 2 steady until scene ends (~1.0-1.5 s)
         self.finish()
 
 
@@ -911,7 +1227,8 @@ class S07ColPredict(SpokenScene):
         lab_u = T("untreated", size=28, color=TEXT, weight=BOLD).move_to([-2.65, 2.52, 0])
 
         dish_t = make_dish(radius=1.34, center=[3.15, 0.88, 0])
-        org_t = make_organoid(center=[3.15, 0.88, 0], outer_r=1.02, seed=12, n_prog=8, n_spec=12)
+        org_t = make_organoid(center=[3.15, 0.88, 0], outer_r=1.02, seed=11, n_prog=10, n_spec=16)
+        org_t_small = make_organoid(center=[3.15, 0.88, 0], outer_r=0.86, seed=12, n_prog=8, n_spec=12, cell_ref_r=1.02)
         lab_t = T("treated", size=28, color=DRUG, weight=BOLD).move_to([3.15, 2.52, 0])
 
         self.add(badge, stag, dish_u, org_u, lab_u, dish_t, org_t, lab_t)
@@ -931,7 +1248,7 @@ class S07ColPredict(SpokenScene):
         self.play(
             FadeIn(drug_dots),
             *[d.animate.move_to(p) for d, p in zip(drug_dots, final_pts)],
-            org_t.animate.scale(0.67),
+            FadeOut(org_t), FadeIn(org_t_small),  # fewer cells, same cell diameter
             run_time=1.35,
         )
 
@@ -951,17 +1268,25 @@ class S07ColPredict(SpokenScene):
         cnt_t = T("0 divisions", size=26, color=SPEC, weight=BOLD).move_to([4.40, -0.99, 0])
 
         # Build final positions matching make_predict_backdrop() for seamless S08Pause handoff
+        u_quad_final = VGroup(
+            Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+            Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+            Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+            Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
+        ).arrange_in_grid(rows=2, cols=2, buff=0.06)
         u_row_final = VGroup(
             Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
-            Arrow(LEFT * 0.16, RIGHT * 0.16, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+            Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
             VGroup(
                 Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
                 Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
-            ).arrange(RIGHT, buff=0.07),
-            Arrow(LEFT * 0.16, RIGHT * 0.16, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
-            T("...", size=28, color=PROG, weight=BOLD),
-        ).arrange(RIGHT, buff=0.14).move_to([-2.00, -1.69, 0])
-        u_start, u_arr1, u_pair1, u_arr2, u_dots = u_row_final
+            ).arrange(RIGHT, buff=0.06),
+            Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+            u_quad_final,
+            Arrow(LEFT * 0.14, RIGHT * 0.14, stroke_width=2.2, color=GREY, buff=0, max_tip_length_to_length_ratio=0.45),
+            T("?", size=32, color=TEXT, weight=BOLD),
+        ).arrange(RIGHT, buff=0.13).move_to([-2.22, -1.72, 0])
+        u_start, u_arr1, u_pair1, u_arr2, u_quad, u_arr3, u_qmark = u_row_final
 
         t_row_final = VGroup(
             Circle(radius=0.11, color=PROG, fill_color=PROG, fill_opacity=0.85, stroke_width=1.5),
@@ -994,22 +1319,22 @@ class S07ColPredict(SpokenScene):
             rate_func=smooth,
         )
 
-        # Round 2: untreated divides a second time (counter 1 -> 2 divisions; treated stays at 1 division)
+        # Round 2: untreated divides a second time (2 -> 4 equal-diameter cells; treated stays at 1 division)
         cnt_u_2 = T("2 divisions", size=26, color=PROG, weight=BOLD).move_to([-1.40, -0.99, 0])
         self.play(
             ang_u.animate.set_value(TAU * 1.0),
-            FadeIn(u_arr2), FadeIn(u_dots[0:2]),
-            u_pair1.animate(rate_func=there_and_back).scale(1.22),
+            FadeIn(u_arr2), FadeIn(u_quad, scale=0.6),
             Transform(cnt_u, cnt_u_2),
             run_time=0.85,
+            rate_func=smooth,
         )
 
-        # Round 3: untreated divides a third time (counter 2 -> 3 divisions; no final cell total shown)
+        # Round 3: untreated divides a third time (held as '?' so no final total is shown before the pause)
         cnt_u_3 = T("3 divisions", size=26, color=PROG, weight=BOLD).move_to([-1.40, -0.99, 0])
         self.play(
             ang_u.animate.set_value(TAU * 1.5),
-            FadeIn(u_dots[2:]),
-            u_pair1.animate(rate_func=there_and_back).scale(1.22),
+            FadeIn(u_arr3), FadeIn(u_qmark, scale=0.7),
+            u_quad.animate(rate_func=there_and_back).scale(1.12),
             Transform(cnt_u, cnt_u_3),
             run_time=0.85,
         )
@@ -1048,7 +1373,7 @@ class S09ColAnswer(SpokenScene):
         ).move_to([-3.0, 2.55, 0])
         lbl_u = T("untreated", size=26, color=TEXT, weight=BOLD).next_to(icon_u, RIGHT, buff=0.18)
 
-        icon_t_org = make_organoid(center=ORIGIN, outer_r=0.27, seed=12, n_prog=6, n_spec=10)
+        icon_t_org = make_organoid(center=ORIGIN, outer_r=0.27, seed=12, n_prog=4, n_spec=6, cell_ref_r=0.28)
         icon_t = VGroup(
             Circle(radius=0.38, stroke_color=DRUG, stroke_width=2.2, fill_color="#233046", fill_opacity=0.85),
             icon_t_org,
@@ -1122,12 +1447,11 @@ class S09ColAnswer(SpokenScene):
         q_lab = T("1/4 as many cells", size=32, color=GOLD, weight=BOLD).move_to([3.3, -1.65, 0])
         self.play(
             FadeIn(q_lab, shift=UP * 0.1),
-            icon_t_org.animate.scale(0.66),
             rate_func=smooth,
             run_time=0.9,
         )
         self.play(
-            icon_t_org.animate.scale(0.84),
+            icon_t[0].animate.set_stroke(width=6.5),
             rate_func=there_and_back,
             run_time=0.6,
         )
@@ -1135,89 +1459,103 @@ class S09ColAnswer(SpokenScene):
 
 
 # =============================================================================
-# S10: Graduate Controls — Same donor/batch, batch suspect, Donor A vs Donor B
+# S10: Graduate Controls — Same donor & batch vs failed control (hop Col -> Grad)
 # =============================================================================
 class S10GradControls(SpokenScene):
     def construct(self):
         # Start on College so hop to Graduate is seen!
         badge = level_badge(2)
         stag = scope_tag("schematic")
+        self.add(badge, stag)
 
-        # Main matched pair
-        d_u = make_dish(radius=1.45, center=[-2.2, 0.15, 0])
-        o_u = make_organoid(center=[-2.2, 0.15, 0], outer_r=0.65, seed=31, n_prog=10, n_spec=16)
-        l_u = T("untreated", size=28, color=TEXT, weight=BOLD).move_to([-2.2, 1.92, 0])
+        # LEFT HALF: matched pair from same donor, same batch
+        lu_x, lt_x, row_y = -4.50, -1.80, -0.05
+        d_u = make_dish(radius=1.16, center=[lu_x, row_y, 0], stroke_w=3.2)
+        o_u = make_organoid(center=[lu_x, row_y, 0], outer_r=0.46, seed=31, n_prog=10, n_spec=16)
+        l_u = T("untreated", size=26, color=TEXT, weight=BOLD).move_to([lu_x, row_y + 1.44, 0])
 
-        d_t = make_dish(radius=1.45, center=[2.4, 0.15, 0])
-        o_t = make_organoid(center=[2.4, 0.15, 0], outer_r=0.65, seed=32, n_prog=8, n_spec=12)
-        l_t = T("treated", size=28, color=DRUG, weight=BOLD).move_to([2.4, 1.92, 0])
+        d_t = make_dish(radius=1.16, center=[lt_x, row_y, 0], stroke_w=3.2)
+        o_t = make_organoid(center=[lt_x, row_y, 0], outer_r=0.46, seed=32, n_prog=8, n_spec=12)
+        l_t = T("treated", size=26, color=TEXT, weight=BOLD).move_to([lt_x, row_y + 1.44, 0])
 
         rng = np.random.default_rng(91)
+        dot_targets = [
+            np.array([lt_x + rng.uniform(-0.82, 0.82), row_y + rng.uniform(-0.82, 0.82), 0.0])
+            for _ in range(7)
+        ]
         drug_dots = VGroup(*[
-            Dot([2.4 + rng.uniform(-1.05, 1.05), 0.15 + rng.uniform(-1.05, 1.05), 0], radius=0.055, color=DRUG)
-            for _ in range(6)
+            Dot(p + UP * 1.1, radius=0.055, color=DRUG)
+            for p in dot_targets
         ])
         for d in drug_dots:
             d.layout_ok = True
 
-        self.add(badge, stag, d_u, o_u, l_u, d_t, o_t, l_t, drug_dots)
+        left_brace = BraceBetweenPoints([lu_x - 0.85, -1.35, 0], [lt_x + 0.85, -1.35, 0], direction=DOWN, color=WHITE)
+        left_tag = T("same donor, same batch", size=24, color=WHITE, weight=BOLD).next_to(left_brace, DOWN, buff=0.14)
 
         self.at("what could fool")
         hop_badge(self, badge, 3)
 
-        self.at("same donor")
-        same_tag = T("same donor, same batch", size=28, color=TEXT, weight=BOLD).move_to([0.1, -1.95, 0])
-        self.play(FadeIn(same_tag, shift=UP * 0.1), run_time=0.6)
-
-        self.at("grow normally")
+        self.at("always compare")
         self.play(
-            o_u.animate.scale(1.66),  # 0.65 -> 1.08 (normal size)
-            o_t.animate.scale(0.95),  # 0.65 -> 0.62 (smaller with drug)
-            run_time=1.2,
+            FadeIn(d_u), FadeIn(o_u), FadeIn(l_u),
+            FadeIn(d_t), FadeIn(o_t), FadeIn(l_t),
+            FadeIn(drug_dots),
+            *[d.animate.move_to(p) for d, p in zip(drug_dots, dot_targets)],
+            run_time=1.25,
+        )
+
+        self.at("same donor")
+        self.play(Create(left_brace), FadeIn(left_tag, shift=UP * 0.1), run_time=0.7)
+
+        self.at("untreated ones")
+        self.play(
+            o_u.animate.scale(1.92),  # healthy thick TEAL-and-ORANGE ring (0.46 -> 0.88)
+            o_t.animate.scale(1.12),  # smaller treated ring (0.46 -> 0.52)
+            run_time=1.25,
             rate_func=smooth,
         )
 
-        self.at("if they shrink too")
-        ref_u = DashedVMobject(Circle(radius=1.08, stroke_color=GREY, stroke_width=2.0).move_to([-2.2, 0.15, 0]), num_dashes=24)
-        ref_t = DashedVMobject(Circle(radius=1.08, stroke_color=GREY, stroke_width=2.0).move_to([2.4, 0.15, 0]), num_dashes=24)
-        ref_u.layout_ok = True
-        ref_t.layout_ok = True
-        suspect_tag = T("batch suspect: drug effect unclear", size=28, color=GOLD, weight=BOLD).move_to([0.1, -1.95, 0])
-        self.play(
-            FadeIn(ref_u), FadeIn(ref_t),
-            o_u.animate.scale(0.41),  # 1.08 -> 0.44 (visibly shrunken inside normal outline)
-            o_t.animate.scale(0.71),  # 0.62 -> 0.44 (also visibly shrunken inside normal outline)
-            swap(same_tag, suspect_tag, run_time=0.65),
-            run_time=1.1,
+        # RIGHT HALF: failed control (another batch where BOTH stay small, intact rings)
+        ru_x, rt_x = 1.80, 4.50
+        r_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.18, width=5.65, height=3.80,
+                             stroke_color=WHITE, stroke_width=2.6).move_to([3.15, 0.15, 0]),
+            num_dashes=42,
         )
+        r_head = T("failed control", size=26, color=WHITE, weight=BOLD).move_to([3.15, 2.36, 0])
 
-        self.at("only one donor's")
-        pair_g = VGroup(d_u, o_u, l_u, ref_u, d_t, o_t, l_t, ref_t, drug_dots, suspect_tag)
-        # Donor A (left): treated shrinks
-        box_a = RoundedRectangle(corner_radius=0.16, width=5.4, height=3.1,
-                                 stroke_color=GREY, stroke_width=2.5, fill_color="#121822", fill_opacity=0.88).move_to([-3.1, 0.05, 0])
-        head_a = T("Donor A", size=28, color=TEXT, weight=BOLD).move_to([-3.1, 1.22, 0])
-        au = make_organoid(center=[-4.3, -0.15, 0], outer_r=0.85, seed=41, n_prog=8, n_spec=12)
-        at = make_organoid(center=[-1.9, -0.15, 0], outer_r=0.48, seed=42, n_prog=6, n_spec=10)
-        au_l = T("untreated", size=22, color=TEXT).move_to([-4.3, -1.2, 0])
-        at_l = T("treated", size=22, color=DRUG).move_to([-1.9, -1.2, 0])
-        donor_a = VGroup(box_a, head_a, au, at, au_l, at_l)
+        rd_u = make_dish(radius=1.12, center=[ru_x, row_y, 0], stroke_w=3.0)
+        ro_u = make_organoid(center=[ru_x, row_y, 0], outer_r=0.46, seed=41, n_prog=10, n_spec=16)
+        rl_u = T("untreated", size=26, color=TEXT, weight=BOLD).move_to([ru_x, row_y + 1.40, 0])
 
-        # Donor B (right): treated does NOT shrink
-        box_b = RoundedRectangle(corner_radius=0.16, width=5.4, height=3.1,
-                                 stroke_color=GREY, stroke_width=2.5, fill_color="#121822", fill_opacity=0.88).move_to([3.1, 0.05, 0])
-        head_b = T("Donor B", size=28, color=TEXT, weight=BOLD).move_to([3.1, 1.22, 0])
-        bu = make_organoid(center=[1.9, -0.15, 0], outer_r=0.85, seed=43, n_prog=8, n_spec=12)
-        bt = make_organoid(center=[4.3, -0.15, 0], outer_r=0.83, seed=44, n_prog=8, n_spec=12)
-        bu_l = T("untreated", size=22, color=TEXT).move_to([1.9, -1.2, 0])
-        bt_l = T("treated", size=22, color=DRUG).move_to([4.3, -1.2, 0])
-        donor_b = VGroup(box_b, head_b, bu, bt, bu_l, bt_l)
+        rd_t = make_dish(radius=1.12, center=[rt_x, row_y, 0], stroke_w=3.0)
+        ro_t = make_organoid(center=[rt_x, row_y, 0], outer_r=0.46, seed=42, n_prog=10, n_spec=16)
+        rl_t = T("treated", size=26, color=TEXT, weight=BOLD).move_to([rt_x, row_y + 1.40, 0])
 
-        may_tag = T("may depend on donor", size=28, color=GOLD, weight=BOLD).move_to([0.0, -2.35, 0])
-        self.play(FadeOut(pair_g), run_time=0.4)
-        self.play(FadeIn(donor_a, shift=UP * 0.15), run_time=0.75)
-        self.play(FadeIn(donor_b, shift=UP * 0.15), FadeIn(may_tag, shift=UP * 0.1), run_time=0.85)
-        self.play(at.animate.scale(0.88), rate_func=there_and_back, run_time=0.7)
+        r_dots = VGroup(*[
+            Dot([rt_x + rng.uniform(-0.78, 0.78), row_y + rng.uniform(-0.78, 0.78), 0.0], radius=0.055, color=DRUG)
+            for _ in range(7)
+        ])
+        for d in r_dots:
+            d.layout_ok = True
+
+        right_panel = VGroup(r_box, r_head, rd_u, ro_u, rl_u, rd_t, ro_t, rl_t, r_dots)
+
+        self.at("if they shrink too")
+        self.play(FadeIn(right_panel, shift=LEFT * 0.35), run_time=0.95)
+
+        self.at("the batch is suspect")
+        banner = boxed_label(
+            "batch suspect: drug effect unclear",
+            color=WHITE,
+            size=24,
+            pad=0.18,
+            stroke=2.6,
+            fill_opacity=0.14,
+        ).move_to([3.15, -2.35, 0])
+        self.play(FadeIn(banner, shift=UP * 0.12), run_time=0.75)
+        self.play(ro_u.animate.scale(0.92), ro_t.animate.scale(0.92), rate_func=there_and_back, run_time=0.75)
         self.finish()
 
 
@@ -1310,52 +1648,85 @@ class S11GradLimits(SpokenScene):
 
 
 # =============================================================================
-# S12: Graduate Enabled — 3 quick schematic examples (no people, no animals)
+# S12: Graduate Enabled — Uninfected vs Zika-exposed fluorescence rosettes
 # =============================================================================
+def make_caliper_bracket(x_inner, x_outer, y, color=WHITE, tick_h=0.22):
+    """Horizontal neutral caliper bracket (no numbers) highlighting layer thickness."""
+    bar = Line([x_inner, y, 0], [x_outer, y, 0], stroke_color=color, stroke_width=3.0)
+    t_l = Line([x_inner, y - tick_h / 2, 0], [x_inner, y + tick_h / 2, 0], stroke_color=color, stroke_width=3.0)
+    t_r = Line([x_outer, y - tick_h / 2, 0], [x_outer, y + tick_h / 2, 0], stroke_color=color, stroke_width=3.0)
+    g = VGroup(bar, t_l, t_r)
+    for m in g:
+        m.layout_ok = True
+    return g
+
+
 class S12GradEnabled(SpokenScene):
     def construct(self):
+        plate = make_plate_bg()
         badge = level_badge(3)
-        stag = scope_tag("schematic")
-        self.add(badge, stag)
+        tag = T("one example (schematic)", size=22, color=GREY).move_to([4.65, -3.38, 0])
 
-        cx, cy = 0.2, -0.25
-
-        # Example 1: Zika stunts growth (smaller brain organoid vs normal outline)
-        ref_outline = DashedVMobject(
-            Circle(radius=1.55, stroke_color=GREY, stroke_width=2.8).move_to([cx, cy, 0]),
-            num_dashes=32,
+        # LEFT HALF: healthy full-size rosette ('uninfected')
+        lx, ly = -2.85, -0.15
+        lh = 3.85
+        l_back, l_prog, l_spec = make_rosette_layers(
+            size_px=560, seed=201, n_inner=74, n_outer=80,
+            cav_r=0.22, inner_r_span=(0.24, 0.48), outer_r_span=(0.51, 0.87),
+            display_height=lh, center=[lx, ly, 0],
         )
-        small_org = make_organoid(center=[cx, cy, 0], outer_r=0.92, seed=51, n_prog=10, n_spec=12)
-        ex1_lab = T("Zika stunts growth", size=32, color=TEXT, weight=BOLD).move_to([cx, -2.55, 0])
-        ex1 = VGroup(ref_outline, small_org, ex1_lab)
+        l_lab = T("uninfected", size=30, color=TEXT, weight=BOLD).move_to([lx, 2.02, 0])
 
-        # Example 2: rare gut sensors (looped ring with 1 ORANGE cell in WHITE outline)
-        gut_ring = Circle(radius=1.35, stroke_color=TEXT, stroke_width=14.0,
-                          stroke_opacity=0.25, fill_opacity=0).move_to([cx, cy, 0])
-        gut_rim = Circle(radius=1.35, stroke_color=SKIN, stroke_width=3.0, fill_opacity=0).move_to([cx, cy, 0])
-        sensor = Circle(radius=0.20, stroke_color=WHITE, stroke_width=3.5,
-                        fill_color=SPEC, fill_opacity=0.95).move_to([cx + 1.35, cy, 0])
-        ex2_lab = T("rare gut sensors", size=32, color=TEXT, weight=BOLD).move_to([cx, -2.55, 0])
-        ex2 = VGroup(gut_ring, gut_rim, sensor, ex2_lab)
+        # RIGHT HALF: smaller Zika-exposed rosette with sparser inner ring & thinner outer layer
+        rx, ry = 3.15, -0.15
+        rh = 2.55
+        r_back, r_prog, r_spec = make_rosette_layers(
+            size_px=460, seed=202, n_inner=44, n_outer=36,
+            cav_r=0.26, inner_r_span=(0.28, 0.50), outer_r_span=(0.54, 0.72),
+            display_height=rh, center=[rx, ry, 0],
+        )
+        r_lab = T("Zika-exposed", size=30, color=TEXT, weight=BOLD).move_to([rx, 2.02, 0])
 
-        # Example 3: human vs other ape layered spheres
-        hum = make_organoid(center=[cx - 1.95, cy, 0], outer_r=1.18, seed=61, n_prog=10, n_spec=16)
-        hum_l = T("human", size=28, color=TEXT, weight=BOLD).move_to([cx - 1.95, -2.15, 0])
-        ape = make_organoid(center=[cx + 1.95, cy, 0], outer_r=1.02, seed=62, n_prog=9, n_spec=14)
-        ape_l = T("other ape", size=28, color=TEXT, weight=BOLD).move_to([cx + 1.95, -2.15, 0])
-        ex3 = VGroup(hum, hum_l, ape, ape_l)
+        # Few small dark neutral virus dots scattering faintly outside the outer rim
+        rng = np.random.default_rng(305)
+        virus_dots = VGroup()
+        for a in [0.35, 1.15, 2.10, 3.05, 4.15, 5.25]:
+            dist = rh * 0.50 + rng.uniform(0.10, 0.34)
+            pos = np.array([rx + dist * np.cos(a), ry + dist * np.sin(a) * 0.90, 0.0])
+            vd = Dot(pos, radius=0.085, color="#3A3F4B", stroke_color=GREY, stroke_width=1.4)
+            vd.set_opacity(0.82)
+            vd.layout_ok = True
+            virus_dots.add(vd)
 
-        self.add(ex1)
+        # Caliper brackets highlighting the outer ORANGE layer thickness on both sections
+        l_cal = make_caliper_bracket(lx + lh * 0.46 * 0.51, lx + lh * 0.46 * 0.87, ly)
+        r_cal = make_caliper_bracket(rx + rh * 0.46 * 0.54, rx + rh * 0.46 * 0.72, ry)
+
+        bottom_lab = T("Zika stunts growth: thinner outer layer", size=30, color=WHITE, weight=BOLD).move_to([0.15, -2.62, 0])
+
+        self.add(plate, badge, tag, l_back, l_prog, l_spec, l_lab)
+
         self.at("zika")
-        self.play(small_org.animate.scale(0.86), rate_func=there_and_back, run_time=0.9)
+        self.play(
+            FadeIn(Group(r_back, r_prog, r_spec), scale=0.88),
+            FadeIn(r_lab, shift=DOWN * 0.1),
+            FadeIn(virus_dots),
+            run_time=1.05,
+        )
 
-        self.at("gut sensor")
-        self.play(FadeOut(ex1, run_time=0.25), FadeIn(ex2, scale=0.88, run_time=0.45))
-        self.play(sensor.animate.scale(1.22), rate_func=there_and_back, run_time=0.7)
-
-        self.at("human")
-        self.play(FadeOut(ex2, run_time=0.25), FadeIn(ex3, scale=0.88, run_time=0.45))
-        self.play(hum.animate.scale(1.06), ape.animate.scale(1.06), rate_func=there_and_back, run_time=0.8)
+        self.at("leaving a thinner outer layer")
+        self.play(
+            Create(l_cal),
+            Create(r_cal),
+            FadeIn(bottom_lab, shift=UP * 0.1),
+            run_time=0.9,
+        )
+        self.play(
+            l_cal.animate.shift(UP * 0.05),
+            r_cal.animate.shift(UP * 0.05),
+            rate_func=there_and_back,
+            run_time=0.65,
+        )
         self.finish()
 
 

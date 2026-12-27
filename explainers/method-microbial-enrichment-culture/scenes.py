@@ -1,37 +1,32 @@
 # COLOUR MAP (one colour per concept for the entire film):
 #   TEAL_CELL (#3FB8C0)      -> microbes with the chosen ability (teaching key, schematic)
-#   AMBER_CELL (#E59A38)     -> other microbe kind (and partner cell in s12/s13)
-#   GRAY_CELL (#B8C0C8)      -> third microbe kind (and stray contaminant in s11)
+#   AMBER_CELL (#E59A38)     -> other microbe kind (and neighbor cell in s12)
+#   GRAY_CELL (#B8C0C8)      -> third microbe kind (and identical-looking cells in s11)
 #   NUTRIENT (#A974E8)       -> chosen nutrient (only food)
-#   OXYGEN (#F2D14B)         -> oxygen level / dial
 #   UNCHECKED (WHITE)        -> unfilled white-outline cells (identity unchecked candidate)
-#   WASTE (#4A90E2)          -> metabolic waste squares in s12
-#   AMMONIA_ARCHAEA (#5CD07A)-> ammonia-oxidizing archaea cell in s13
-#   ASGARD_ARCHAEA (#E87BB0) -> Asgard archaeon cell in s13
+#   PINK_CELL (#E87BB0)      -> slow-growing / neighbor-dependent microbe in s12
 #   GOLD (#D4A843)           -> active HopLadder rung, level label, question card, countdown
 #   TEXT (#F0F4F8)           -> rails, rungs, vessels, plot axes, labels
 #
 # VISUAL SPINE (carried across the whole film):
 #   A magnified pond-water sample drop that transforms into a glass culture vessel,
-#   is enriched through serial transfers, plated onto a solid surface to pick a colony,
+#   is enriched through serial transfers, plated onto a painted agar dish to pick a colony,
 #   split into matched comparison vessels over a shared schematic growth plot,
-#   checked for purity/sterility and limits, and returned to at the close.
+#   checked for purity and limits, and returned to at the close.
 #
 # SCENE MOTION PLAN (what changes on screen and what it is computed from):
-#   s00_g7_hook       : Drifting cells in a large pond-water drop (seeded motion); teal cells outlined on cue.
+#   s00_g7_hook       : Luminous drop with identical drifting oval cells (seeded); title reveals; TEAL cells outlined and drift gently right.
 #   s01_title         : Standard TitleCard ("Methods Library" / "Microbial Enrichment and Isolation").
-#   s02_g7_analogy    : Drop shifts beside a shady garden; seeded TEAL/AMBER seeds settle and TEAL seedlings outgrow AMBER.
-#   s03_hs_conditions : Hex hops Grade 7->High school; drop becomes vessel; PURPLE nutrient dots enter and are consumed; YELLOW oxygen dial turns.
+#   s02_g7_analogy    : Drop shifts beside a shady garden; seeded TEAL/AMBER seeds settle and TEAL seedlings outgrow AMBER, then dissolve back into drop.
+#   s03_hs_conditions : Hex hops Grade 7->High school; drop becomes large centered vessel; PURPLE nutrient dots enter and are absorbed as TEAL multiplies.
 #   s04_hs_enrichment : Cells divide (TEAL faster); stacked bar width recomputed from exact visible cell counts across two serial transfer vessels.
-#   s05_hs_isolate    : Transfer loop spreads cells far apart on solid surface; compatible cells divide into colonies; candidate patch moves to fresh vessel as WHITE outlines.
-#   s06_hs_uses       : Live culture vessel held at center while starter jar, wastewater tank, and clinical dish pop in per clause then clear.
-#   s07_col_comparison: Hex hops High school->College; two matched vessels (6 WHITE outlines each), tally inset counts cells 1..6, shared Plot begins advancing.
-#   s08_col_predict   : Shared schematic Plot traces computed logistic curves (solid rises, dashed barely rises) synced to vessel cell counts; question appears.
+#   s05_hs_isolate    : Loop traces 3-zone streak pattern on painted agar plate; lone cells form colonies; picked colony transfers as WHITE outlines.
+#   s07_col_comparison: Hex hops High school->College; two matched vessels (6 WHITE outlines each, no O2 label), tally inset 1..6, shared Plot with gridlines/markers begins.
+#   s08_col_predict   : Shared schematic Plot traces computed logistic curves (filled vs hollow markers) synced to vessel counts; question appears.
 #   s09_pause         : PredictPause holding both traces, vessels, and question for 4.5 s with countdown ring.
-#   s10_col_answer    : Equal starting points pulsed, PURPLE nutrient dots highlighted, rise brackets drawn, magnified WHITE-outline cells with '?', faint '?' over nutrient.
-#   s11_grad_purity   : Hex hops College->Graduate; mixed TEAL+AMBER pair divides into one patch, turns identical gray, DNA strips match kind A/B; cleared to two no-sample controls (count 0) and hypothetical contamination (count rises).
-#   s12_grad_limits   : Unnumbered calendar flips while TEAL divides slowly; TEAL releases BLUE waste removed by AMBER partner before dividing; failed vessel beside low-abundance drop with '?'.
-#   s13_grad_enabled  : Live vessel beside GREEN ammonia-oxidizing archaea tube and PINK branching Asgard archaea + AMBER partner + relationship fork; both clear together.
+#   s10_col_answer    : Equal starting dots pulsed, PURPLE dots highlighted with 'only difference', bracket 'difference caused / by the nutrient', 'one kind?', 'how?'.
+#   s11_grad_purity   : Hex hops College->Graduate; split left cells / right DNA sequence readout card ('if pure' match vs 'if mixed' mismatch + spread).
+#   s12_grad_limits   : Original drop (with quiet PINK cells) beside empty vessel; stacked 'very slow growth' clock + 'needs neighbor' link + dashed return arc.
 #   s14_close         : Drop -> enriched vessel -> isolated WHITE-outline candidate vessel while corner badge grows into full HopLadder filling 4 rungs on cues.
 #   s15_end           : Standard EndCard with exact take-home line.
 
@@ -48,6 +43,7 @@ UNCHECKED = WHITE
 WASTE = "#4A90E2"
 AMMONIA_ARCHAEA = "#5CD07A"
 ASGARD_ARCHAEA = "#E87BB0"
+PINK_CELL = "#E87BB0"
 
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
@@ -145,7 +141,7 @@ def make_drop(height=5.2, center=(0.0, -0.15, 0.0), stroke_width=4.5, fill_opaci
 
 
 def make_cell(color=TEAL_CELL, radius=0.13, unchecked=False, stroke_width=3.0):
-    """Simple schematic microbe cell (oval/circle)."""
+    """Simple schematic microbe cell (circle)."""
     if unchecked:
         c = Circle(radius=radius, stroke_color=UNCHECKED, stroke_width=stroke_width,
                    fill_color=BG, fill_opacity=0.05)
@@ -153,6 +149,35 @@ def make_cell(color=TEAL_CELL, radius=0.13, unchecked=False, stroke_width=3.0):
         c = Circle(radius=radius, stroke_color=color, stroke_width=1.8,
                    fill_color=color, fill_opacity=0.92)
     return c
+
+
+def make_oval_cell(color=TEAL_CELL, width=0.34, height=0.20, angle=0.0):
+    """Identical simple oval schematic cell so color acts purely as a teaching key."""
+    c = Ellipse(width=width, height=height, stroke_color=color, stroke_width=1.6,
+                fill_color=color, fill_opacity=0.92)
+    c.rotate(angle)
+    return c
+
+
+def load_agar_plate(target_height=5.15, center=(-0.15, -0.15, 0.0)):
+    """Load media/plate_agar_plate.png, crop to the round petri dish, and apply a circular alpha mask."""
+    from PIL import Image
+    img_path = Path(__file__).resolve().parent / "media" / "plate_agar_plate.png"
+    img = Image.open(img_path).convert("RGBA")
+    arr = np.array(img)
+    cx, cy, rad = 452.0, 464.5, 456.0
+    pad = 12
+    x0, x1 = max(0, int(cx - rad - pad)), min(arr.shape[1], int(cx + rad + pad))
+    y0, y1 = max(0, int(cy - rad - pad)), min(arr.shape[0], int(cy + rad + pad))
+    crop = arr[y0:y1, x0:x1].copy()
+    yy, xx = np.ogrid[:crop.shape[0], :crop.shape[1]]
+    dist = np.sqrt((xx - (cx - x0)) ** 2 + (yy - (cy - y0)) ** 2)
+    alpha = np.clip((rad + 2.0 - dist) / 5.0, 0.0, 1.0)
+    crop[:, :, 3] = (alpha * 255).astype(np.uint8)
+    m = ImageMobject(crop)
+    m.set_height(target_height)
+    m.move_to(center)
+    return m
 
 
 def make_vessel(width=2.6, height=3.2, center=(0.0, -0.25, 0.0), fill_ratio=0.72, stroke_width=3.5):
@@ -238,23 +263,29 @@ def attach_drift(cells, bounds, rng, speed=0.22):
         m.add_updater(updater)
 
 
-def populate_drop_cells(center, scale=1.0, seed=7, teal_n=7, amber_n=7, gray_n=6, radius=0.14):
+def populate_drop_cells(center, scale=1.0, seed=7, teal_n=7, amber_n=7, gray_n=6, pink_n=0, radius=0.14, oval=False):
     """Place cells inside the bulbous lower portion of a drop."""
     rng = np.random.default_rng(seed)
     c = np.array(center, dtype=float)
     cells = VGroup()
-    specs = (
-        [(TEAL_CELL, teal_n), (AMBER_CELL, amber_n), (GRAY_CELL, gray_n)]
-    )
+    specs = [
+        (TEAL_CELL, teal_n),
+        (AMBER_CELL, amber_n),
+        (GRAY_CELL, gray_n),
+        (PINK_CELL, pink_n),
+    ]
     for color, n in specs:
         for _ in range(n):
             rx = rng.uniform(-1.08, 1.08) * scale
             ry = rng.uniform(-1.45, 0.55) * scale
-            # Keep roughly inside ellipse
             while (rx / (1.22 * scale)) ** 2 + ((ry + 0.45 * scale) / (1.25 * scale)) ** 2 > 0.85:
                 rx = rng.uniform(-1.08, 1.08) * scale
                 ry = rng.uniform(-1.45, 0.55) * scale
-            m = make_cell(color=color, radius=radius * scale)
+            if oval:
+                m = make_oval_cell(color=color, width=radius * 2.25 * scale, height=radius * 1.35 * scale,
+                                   angle=rng.uniform(0, PI))
+            else:
+                m = make_cell(color=color, radius=radius * scale)
             m.move_to(c + np.array([rx, ry, 0.0]))
             m._kind = color
             cells.add(m)
@@ -323,7 +354,10 @@ def curve_without_nutrient(t):
 
 
 def build_comparison_world(t_val=0.0, left_cells=6, right_cells=6, show_plot=True, with_labels=True):
-    """Shared two-vessel + Plot builder used identically across s07, s08, s09, s10."""
+    """Shared two-vessel + Plot builder used identically across s07, s08, s09, s10.
+    No oxygen indicators. Plot has faint gridlines, tick marks (no numeric scale),
+    and filled/hollow plotted point markers.
+    """
     v_left = make_vessel(width=2.3, height=2.5, center=(-2.35, 1.55, 0.0))
     v_right = make_vessel(width=2.3, height=2.5, center=(2.35, 1.55, 0.0))
     c_left = populate_vessel_cells(v_left, unchecked_n=left_cells, radius=0.10, seed=71)
@@ -333,11 +367,9 @@ def build_comparison_world(t_val=0.0, left_cells=6, right_cells=6, show_plot=Tru
     lab_left = T("with nutrient", size=26, color=NUTRIENT, weight=BOLD).next_to(v_left, UP, buff=0.16)
     lab_right = T("without nutrient", size=26, color=TEXT, weight=BOLD).next_to(v_right, UP, buff=0.16)
 
-    ox_left = make_oxy_indicator(v_left.get_left() + LEFT * 0.95 + UP * 0.15, "O₂")
-    ox_right = make_oxy_indicator(v_right.get_right() + RIGHT * 0.95 + UP * 0.15, "O₂")
-
+    plot_box = (-4.5, 3.05, -2.35, -0.35)
     P = Plot(
-        box=(-4.2, 4.2, -2.25, -0.35),
+        box=plot_box,
         xr=(0, 10),
         yr=(0, 10),
         xticks=(),
@@ -347,20 +379,49 @@ def build_comparison_world(t_val=0.0, left_cells=6, right_cells=6, show_plot=Tru
         color=TEXT,
         label_size=26,
     )
+    # Faint gridlines and unnumbered tick marks
+    grid = VGroup()
+    tick_xs = [2, 4, 6, 8, 10]
+    tick_ys = [2.5, 5.0, 7.5, 10.0]
+    for xv in tick_xs:
+        p0, p1 = P.pt(xv, 0), P.pt(xv, 10)
+        grid.add(Line(p0, p1, color=GREY, stroke_width=1.0, stroke_opacity=0.22))
+        grid.add(Line(p0, p0 + DOWN * 0.10, color=TEXT, stroke_width=2.4))
+    for yv in tick_ys:
+        p0, p1 = P.pt(0, yv), P.pt(10, yv)
+        grid.add(Line(p0, p1, color=GREY, stroke_width=1.0, stroke_opacity=0.22))
+        grid.add(Line(p0, p0 + LEFT * 0.10, color=TEXT, stroke_width=2.4))
+
+    sample_ts = [0.0, 2.0, 4.0, 6.0, 8.0, 9.7]
+
+    def make_markers(fn, max_t, filled=True, color=NUTRIENT):
+        ms = VGroup()
+        for xv in sample_ts:
+            if xv <= max_t + 1e-6:
+                p = P.pt(xv, fn(xv))
+                if filled:
+                    ms.add(Dot(p, radius=0.075, color=color, fill_opacity=1.0))
+                else:
+                    ms.add(Circle(radius=0.075, stroke_color=TEXT, stroke_width=2.4,
+                                  fill_color=BG, fill_opacity=1.0).move_to(p))
+        return ms
+
     solid_line = P.curve(curve_with_nutrient, x0=0, x1=max(0.05, t_val), color=NUTRIENT, width=6)
     dashed_src = P.curve(curve_without_nutrient, x0=0, x1=max(0.05, t_val), color=TEXT, width=4.5)
     dashed_line = DashedVMobject(dashed_src, num_dashes=max(4, int(2.6 * max(1, t_val))))
+    solid_markers = make_markers(curve_with_nutrient, t_val, filled=True, color=NUTRIENT)
+    dashed_markers = make_markers(curve_without_nutrient, t_val, filled=False, color=TEXT)
 
     end_l_lab = T("with nutrient", size=24, color=NUTRIENT, weight=BOLD)
     end_r_lab = T("without nutrient", size=24, color=TEXT, weight=BOLD)
-    end_l_lab.move_to(P.pt(9.7, curve_with_nutrient(9.7)) + UP * 0.34, aligned_edge=RIGHT)
-    end_r_lab.move_to(P.pt(9.7, curve_without_nutrient(9.7)) + UP * 0.34, aligned_edge=RIGHT)
+    end_l_lab.move_to(P.pt(9.6, curve_with_nutrient(9.6)) + UP * 0.34, aligned_edge=RIGHT)
+    end_r_lab.move_to(P.pt(9.6, curve_without_nutrient(9.6)) + UP * 0.30, aligned_edge=RIGHT)
 
-    world = VGroup(v_left, v_right, c_left, c_right, nut_left, ox_left, ox_right)
+    world = VGroup(v_left, v_right, c_left, c_right, nut_left)
     if with_labels:
         world.add(lab_left, lab_right)
     if show_plot:
-        world.add(P)
+        world.add(grid, P)
     world.v_left = v_left
     world.v_right = v_right
     world.c_left = c_left
@@ -368,11 +429,14 @@ def build_comparison_world(t_val=0.0, left_cells=6, right_cells=6, show_plot=Tru
     world.nut_left = nut_left
     world.lab_left = lab_left
     world.lab_right = lab_right
-    world.ox_left = ox_left
-    world.ox_right = ox_right
     world.P = P
+    world.grid = grid
     world.solid_line = solid_line
     world.dashed_line = dashed_line
+    world.solid_markers = solid_markers
+    world.dashed_markers = dashed_markers
+    world.make_markers = make_markers
+    world.sample_ts = sample_ts
     world.end_l_lab = end_l_lab
     world.end_r_lab = end_r_lab
     return world
@@ -401,26 +465,90 @@ def make_stacked_bar(width=4.2, height=0.58, center=(0.0, -2.55, 0.0), teal_n=1,
 # ================================================================== SCENES
 class S00G7Hook(SpokenScene):
     def construct(self):
-        drop = make_drop(height=5.4, center=(0.0, -0.1, 0.0))
-        cells = populate_drop_cells((0.0, -0.1, 0.0), scale=1.10, seed=7, teal_n=7, amber_n=7, gray_n=6, radius=0.15)
-        lab = T("pond water drop", size=32, color=TEXT, weight=BOLD).next_to(drop, UP, buff=0.24)
+        badge = level_badge(0)
+        drop_c = np.array([0.0, -0.45, 0.0])
+        # Luminous pond-water drop drawn in code (~70% of frame height)
+        drop_glow = make_drop(height=5.75, center=drop_c, stroke_width=10.0, fill_opacity=0.07)
+        drop_glow.set_stroke(TEAL_CELL, opacity=0.22)
+        drop = make_drop(height=5.50, center=drop_c, stroke_width=4.5, fill_opacity=0.22)
+        drop_sheen = Arc(radius=1.15, start_angle=PI * 0.62, angle=PI * 0.38,
+                         arc_center=drop_c + np.array([0.08, -0.42, 0.0]),
+                         stroke_color=WHITE, stroke_width=3.5, stroke_opacity=0.24)
+        cells = populate_drop_cells(drop_c, scale=1.12, seed=7, teal_n=7, amber_n=7, gray_n=6, radius=0.14, oval=True)
+        # Ensure clean non-overlapping spacing among cells so the teal color key reads clearly
+        rng_sep = np.random.default_rng(702)
+        min_dist = 0.44
+        for _ in range(18):
+            for i in range(len(cells)):
+                pi = cells[i].get_center()
+                for j in range(i + 1, len(cells)):
+                    pj = cells[j].get_center()
+                    diff = pi - pj
+                    d = float(np.linalg.norm(diff[:2]))
+                    if d < min_dist:
+                        if d < 1e-4:
+                            ang = rng_sep.uniform(0, TAU)
+                            direction = np.array([np.cos(ang), np.sin(ang), 0.0])
+                        else:
+                            direction = np.array([diff[0] / d, diff[1] / d, 0.0])
+                        push = (min_dist - d) * 0.52
+                        pi = pi + direction * push
+                        pj = pj - direction * push
+                        # Keep inside the bulbous drop interior
+                        for p_ref in (pi, pj):
+                            rx = p_ref[0] - drop_c[0]
+                            ry = p_ref[1] - (drop_c[1] - 0.45 * 1.12)
+                            ell = (rx / 1.15) ** 2 + (ry / 1.18) ** 2
+                            if ell > 0.88:
+                                s_back = np.sqrt(0.88 / ell)
+                                p_ref[0] = drop_c[0] + rx * s_back
+                                p_ref[1] = (drop_c[1] - 0.45 * 1.12) + ry * s_back
+                        cells[i].move_to(pi)
+                        cells[j].move_to(pj)
         sc = scope_tag("schematic")
-        self.add(drop, cells, sc)
-        self.play(FadeIn(lab), run_time=0.6)
+        self.add(badge, drop_glow, drop, drop_sheen, cells, sc)
 
-        self.at("many kinds")
-        # Gentle emphasis ripple on the drop outline as the narration highlights diversity
-        self.play(drop.animate.set_stroke(width=5.5), run_time=0.5)
-        self.play(drop.animate.set_stroke(width=4.0), run_time=0.5)
+        self.at("microbial enrichment")
+        title = T("Microbial Enrichment and Isolation", size=34, color=TEXT, weight=BOLD)
+        title.move_to((1.2, 2.95, 0.0))
+        if title.get_left()[0] < -3.35:
+            title.scale_to_fit_width(6.25 - (-3.35))
+            title.move_to((1.35, 2.95, 0.0))
+        self.play(FadeIn(title, shift=DOWN * 0.12), run_time=0.65)
 
-        self.at("an ability they want")
-        rings = VGroup(*[
-            always_redraw(lambda m=m: Circle(
-                radius=0.24, stroke_color=WHITE, stroke_width=3.0, fill_opacity=0
-            ).move_to(m.get_center()))
-            for m in cells if m._kind == TEAL_CELL
-        ])
-        self.play(FadeIn(rings), run_time=0.4)
+        self.at("pull a useful microbe out")
+        teal_cells = [m for m in cells if m._kind == TEAL_CELL]
+        teal_cells.sort(key=lambda m: m.get_center()[0], reverse=True)
+        selected = teal_cells[:4]
+        for m in selected:
+            m.clear_updaters()
+            m.set_z_index(10)
+        # Highlight only the selected TEAL ovals using their own crisp white border (zero lag, no wrong cells ringed)
+        self.play(
+            *[m.animate.set_stroke(WHITE, width=3.8) for m in selected],
+            run_time=0.45,
+        )
+        # Gently nudge selected TEAL cells toward the right edge of the drop (staying inside)
+        self.play(
+            *[m.animate.move_to([
+                min(drop_c[0] + 0.92, m.get_center()[0] + 0.48),
+                m.get_center()[1] + 0.05,
+                0.0,
+            ]) for m in selected],
+            run_time=1.4,
+            rate_func=smooth,
+        )
+        # Re-attach gentle drift in the right half of the drop
+        attach_drift(
+            VGroup(*selected),
+            (drop_c[0] + 0.15, drop_c[0] + 0.98, drop_c[1] - 1.15, drop_c[1] + 0.25),
+            np.random.default_rng(701),
+            speed=0.18,
+        )
+        self.play(
+            *[m.animate.set_stroke(TEAL_CELL, width=1.6) for m in selected],
+            run_time=0.6,
+        )
         self.finish()
 
 
@@ -438,7 +566,7 @@ class S02G7Analogy(SpokenScene):
         sc = scope_tag("schematic")
         self.add(badge, drop_group, sc)
 
-        self.at("easier to separate")
+        self.at("growth")
         self.play(drop.animate.set_stroke(width=5.2), run_time=0.45)
         self.play(drop.animate.set_stroke(width=4.0), run_time=0.45)
 
@@ -485,7 +613,7 @@ class S02G7Analogy(SpokenScene):
         self.play(*[s.animate.move_to([s.get_center()[0], soil.get_top()[1] + 0.06, 0]) for s in seeds],
                   run_time=0.85, rate_func=smooth)
 
-        self.at("shade")
+        self.at("plants outgrow")
         # TEAL shade-loving seedlings grow lush with paired pointed leaves; AMBER stay small sprouts
         def make_leaf(pos, angle, length, width, color):
             leaf = VMobject(fill_color=color, fill_opacity=0.95, stroke_color=BG, stroke_width=0.8)
@@ -569,73 +697,74 @@ class S03HsConditions(SpokenScene):
         self.at("grow the drop")
         badge.hop_to(self, 1, run_time=0.6)
 
-        vessel = make_vessel(width=3.6, height=4.2, center=(-0.6, -0.35, 0.0))
+        vessel = make_vessel(width=3.9, height=4.9, center=(0.0, -0.25, 0.0))
+        vessel.liq.set_z_index(0)
+        vessel.meniscus.set_z_index(1)
+        cells.set_z_index(5)
+        vessel.glass.set_z_index(8)
+        vessel[3].set_z_index(8)
         for m in cells:
             m.clear_updaters()
+        # Clean upright crossfade/draw from drop into vessel (avoids multi-part ReplacementTransform twisting & onion-skinning)
         self.play(
-            ReplacementTransform(drop, vessel),
-            cells.animate.shift(LEFT * 0.6 + DOWN * 0.18),
-            run_time=1.0,
+            FadeOut(drop, scale=1.04),
+            FadeIn(vessel.liq),
+            FadeIn(vessel.meniscus),
+            Create(vessel.glass),
+            FadeIn(vessel[3]),
+            cells.animate.shift(DOWN * 0.05),
+            run_time=0.95,
+            rate_func=smooth,
         )
         attach_drift(cells, vessel.inner_bounds, np.random.default_rng(13), speed=0.20)
 
-        self.at("chosen nutrient")
-        nut_lab = T("chosen nutrient (only food)", size=28, color=NUTRIENT, weight=BOLD).next_to(vessel, UP, buff=0.25)
+        self.at("only food is a chosen nutrient")
+        nut_swatch = Dot(radius=0.10, color=NUTRIENT, fill_opacity=0.95)
+        nut_txt = T("chosen nutrient\n(only food)", size=28, color=NUTRIENT, weight=BOLD, line_spacing=0.88)
+        nut_lab = VGroup(nut_swatch, nut_txt).arrange(RIGHT, buff=0.16)
+        nut_lab.move_to((4.15, 0.35, 0.0))
+        tick_line = Line(vessel.get_right() + RIGHT * 0.10 + UP * 0.35,
+                         nut_lab.get_left() + LEFT * 0.10,
+                         color=NUTRIENT, stroke_width=2.8)
         nut_dots = add_nutrient_dots(vessel, n=16, radius=0.075, seed=31)
+        nut_dots.set_z_index(4)
         start_dots = nut_dots.copy()
+        start_dots.set_z_index(4)
         for d in start_dots:
             d.clear_updaters()
-            d.shift(UP * 2.2)
-        self.play(FadeIn(nut_lab), run_time=0.4)
+            d.shift(UP * 2.4)
+        self.play(FadeIn(nut_lab), Create(tick_line), run_time=0.45)
         self.play(
             *[ReplacementTransform(sd, nd) for sd, nd in zip(start_dots, nut_dots)],
             run_time=1.1,
         )
 
         self.at("gain an edge")
-        # TEAL cells multiply as purple nutrient dots are consumed
-        new_teal = VGroup()
+        # TEAL cells absorb nearby purple nutrient dots and begin multiplying
         rng = np.random.default_rng(32)
         x0, x1, y0, y1 = vessel.inner_bounds
-        for _ in range(2):
-            nc = make_cell(TEAL_CELL, radius=0.13).move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
+        teal_cells = [m for m in cells if m._kind == TEAL_CELL]
+        consumed = VGroup(*list(nut_dots)[:4])
+        for d in consumed:
+            d.clear_updaters()
+        new_teal = VGroup()
+        for _ in range(3):
+            nc = make_cell(TEAL_CELL, radius=0.135).move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
             nc._kind = TEAL_CELL
             new_teal.add(nc)
-        consumed = VGroup(*list(nut_dots)[:4])
-        self.play(FadeOut(consumed, scale=0.3), FadeIn(new_teal, scale=0.4), run_time=1.3)
+        new_teal.set_z_index(5)
+        self.play(
+            *[d.animate.move_to(teal_cells[i % len(teal_cells)].get_center()).scale(0.2).set_opacity(0)
+              for i, d in enumerate(consumed)],
+            FadeIn(new_teal, scale=0.4),
+            run_time=1.35,
+        )
+        self.remove(consumed)
         attach_drift(new_teal, vessel.inner_bounds, rng, speed=0.20)
 
         self.at("called a culture")
-        cult_lab = T("culture", size=32, color=TEXT, weight=BOLD).next_to(vessel, DOWN, buff=0.24)
+        cult_lab = T("culture", size=34, color=TEXT, weight=BOLD).next_to(vessel, DOWN, buff=0.22)
         self.play(FadeIn(cult_lab), run_time=0.5)
-
-        self.at("oxygen level")
-        o2_val = ValueTracker(0.18)
-        o2_c = np.array([3.95, 0.05, 0.0])
-        track = Arc(radius=1.25, start_angle=PI, angle=-PI, arc_center=o2_c, stroke_color=GREY, stroke_width=10)
-        val_arc = always_redraw(lambda: Arc(
-            radius=1.25, start_angle=PI, angle=-PI * float(np.clip(o2_val.get_value(), 0.01, 1.0)),
-            arc_center=o2_c, stroke_color=OXYGEN, stroke_width=10
-        ))
-        needle = always_redraw(lambda: Line(
-            o2_c,
-            o2_c + 1.02 * np.array([np.cos(PI - PI * o2_val.get_value()), np.sin(PI - PI * o2_val.get_value()), 0]),
-            color=TEXT, stroke_width=5
-        ))
-        o2_title = T("oxygen", size=30, color=OXYGEN, weight=BOLD).move_to(o2_c + DOWN * 0.55)
-        dial_group = VGroup(track, val_arc, needle, o2_title)
-        self.play(FadeIn(dial_group), run_time=0.5)
-        more_teal = VGroup()
-        for _ in range(2):
-            nc = make_cell(TEAL_CELL, radius=0.13).move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
-            nc._kind = TEAL_CELL
-            more_teal.add(nc)
-        self.play(
-            o2_val.animate.set_value(0.68),
-            FadeIn(more_teal, scale=0.4),
-            run_time=2.2,
-        )
-        attach_drift(more_teal, vessel.inner_bounds, rng, speed=0.20)
         self.finish()
 
 
@@ -644,57 +773,52 @@ class S04HsEnrichment(SpokenScene):
         badge = level_badge(1)
         sc = scope_tag("schematic")
 
-        # Carry the ending state of S03HsConditions so there is no jump cut
-        v_start = make_vessel(width=3.6, height=4.2, center=(-0.6, -0.35, 0.0))
-        c_start = populate_vessel_cells(v_start, teal_n=8, amber_n=4, gray_n=4, radius=0.13, seed=41)
+        # Carry S03's centered vessel (no oxygen gauge or yellow label)
+        v_start = make_vessel(width=3.9, height=4.9, center=(0.0, -0.25, 0.0))
+        c_start = populate_vessel_cells(v_start, teal_n=6, amber_n=4, gray_n=4, radius=0.13, seed=41)
         nut_start = add_nutrient_dots(v_start, n=12, radius=0.075, seed=31)
-        nut_start_lab = T("chosen nutrient (only food)", size=28, color=NUTRIENT, weight=BOLD).next_to(v_start, UP, buff=0.25)
-        cult_start_lab = T("culture", size=32, color=TEXT, weight=BOLD).next_to(v_start, DOWN, buff=0.24)
-        o2_c = np.array([3.95, 0.05, 0.0])
-        dial_start = VGroup(
-            Arc(radius=1.25, start_angle=PI, angle=-PI, arc_center=o2_c, stroke_color=GREY, stroke_width=10),
-            Arc(radius=1.25, start_angle=PI, angle=-PI * 0.68, arc_center=o2_c, stroke_color=OXYGEN, stroke_width=10),
-            Line(o2_c, o2_c + 1.02 * np.array([np.cos(PI - PI * 0.68), np.sin(PI - PI * 0.68), 0]), color=TEXT, stroke_width=5),
-            T("oxygen", size=30, color=OXYGEN, weight=BOLD).move_to(o2_c + DOWN * 0.55),
-        )
+        nut_start_lab = VGroup(
+            Dot(radius=0.10, color=NUTRIENT),
+            T("chosen nutrient\n(only food)", size=28, color=NUTRIENT, weight=BOLD, line_spacing=0.88),
+        ).arrange(RIGHT, buff=0.16).move_to((4.15, 0.35, 0.0))
+        cult_start_lab = T("culture", size=34, color=TEXT, weight=BOLD).next_to(v_start, DOWN, buff=0.22)
 
         # Target serial-transfer layout: three vessels left to right
-        v1 = make_vessel(width=2.7, height=3.1, center=(-3.85, -0.05, 0.0))
-        v2 = make_vessel(width=2.7, height=3.1, center=(0.0, -0.05, 0.0))
-        v3 = make_vessel(width=2.7, height=3.1, center=(3.85, -0.05, 0.0))
-        c1_init = populate_vessel_cells(v1, teal_n=8, amber_n=4, gray_n=4, radius=0.105, seed=41)
+        v1 = make_vessel(width=2.7, height=3.1, center=(-3.85, 0.05, 0.0))
+        v2 = make_vessel(width=2.7, height=3.1, center=(0.0, 0.05, 0.0))
+        v3 = make_vessel(width=2.7, height=3.1, center=(3.85, 0.05, 0.0))
+        c1_init = populate_vessel_cells(v1, teal_n=6, amber_n=4, gray_n=4, radius=0.105, seed=41)
         nut1 = add_nutrient_dots(v1, n=8, radius=0.055, seed=45)
 
-        # Condition legend anchored directly beneath vessel 1 (never floating in empty space)
-        nut_tag = make_nutrient_indicator((0, 0, 0), "nutrient")
-        ox_tag = make_oxy_indicator((0, 0, 0), "O₂")
-        cond_tag = VGroup(nut_tag, ox_tag).arrange(RIGHT, buff=0.28).move_to((-3.85, -1.92, 0.0))
+        # Small nutrient tag on vessel 1
+        nut_tag = make_nutrient_indicator((-3.85, -1.78, 0.0), "nutrient")
 
         bar_lab = T("share of culture", size=26, color=TEXT, weight=BOLD).move_to((-3.6, -2.68, 0.0))
-        bar = make_stacked_bar(width=4.4, height=0.52, center=(0.6, -2.68, 0.0), teal_n=8, amber_n=4, gray_n=4)
+        bar = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=6, amber_n=4, gray_n=4)
 
-        self.add(badge, sc, v_start, c_start, nut_start, nut_start_lab, cult_start_lab, dial_start)
+        self.add(badge, sc, v_start, c_start, nut_start, nut_start_lab, cult_start_lab)
 
-        # Smooth transition from S03's single large culture + dial into v1 + anchored legend + bar
         for m in list(c_start) + list(nut_start):
             m.clear_updaters()
+        # Clear outgoing s03 labels cleanly before shifting the vessel left and showing the stacked bar
+        self.play(
+            FadeOut(nut_start_lab),
+            FadeOut(cult_start_lab),
+            run_time=0.25,
+        )
         self.play(
             ReplacementTransform(v_start, v1),
             ReplacementTransform(c_start, c1_init),
             ReplacementTransform(nut_start, nut1),
-            FadeOut(nut_start_lab),
-            FadeOut(cult_start_lab),
-            ReplacementTransform(dial_start, ox_tag),
             FadeIn(nut_tag),
             FadeIn(bar_lab),
             FadeIn(bar),
-            run_time=1.0,
+            run_time=0.85,
         )
         attach_drift(c1_init, v1.inner_bounds, np.random.default_rng(41), speed=0.18)
         attach_drift(nut1, v1.inner_bounds, np.random.default_rng(45), speed=0.15)
 
         def make_sample_droplet(teal_n, amber_n, gray_n):
-            """Small translucent sample droplet showing the mixed cells being transferred."""
             outer = Circle(radius=0.28, fill_color="#1E4657", fill_opacity=0.88, stroke_color=TEXT, stroke_width=2.0)
             dots = VGroup()
             colors = [TEAL_CELL] * teal_n + [AMBER_CELL] * amber_n + [GRAY_CELL] * gray_n
@@ -705,7 +829,7 @@ class S04HsEnrichment(SpokenScene):
             return VGroup(outer, dots)
 
         self.at("multiply faster")
-        # Vessel 1 grows: TEAL +4, AMBER +1, GRAY +1 -> 12 teal, 5 amber, 5 gray
+        # Vessel 1 grows: 6/4/4 -> 10/5/5 (bar exact)
         rng = np.random.default_rng(42)
         x0, x1, y0, y1 = v1.inner_bounds
         extra1 = VGroup()
@@ -713,12 +837,12 @@ class S04HsEnrichment(SpokenScene):
             for _ in range(n):
                 m = make_cell(col, radius=0.105).move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
                 extra1.add(m)
-        bar2 = make_stacked_bar(width=4.4, height=0.52, center=(0.6, -2.68, 0.0), teal_n=12, amber_n=5, gray_n=5)
+        bar2 = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=10, amber_n=5, gray_n=5)
         self.play(FadeIn(extra1, scale=0.4), Transform(bar, bar2), run_time=1.4)
         attach_drift(extra1, v1.inner_bounds, rng, speed=0.18)
 
         self.at("moving a little")
-        # Transfer hop 1: v1 -> v2 with mixed sample droplet (3 teal, 1 amber, 1 gray)
+        # Transfer hop 1: v1 -> v2 (seed 3/1/1, grows to 10/2/2)
         nut2 = add_nutrient_dots(v2, n=8, radius=0.055, seed=46)
         arrow1 = CurvedArrow(v1.get_top() + RIGHT * 0.25 + UP * 0.05,
                              v2.get_top() + LEFT * 0.25 + UP * 0.05,
@@ -726,14 +850,15 @@ class S04HsEnrichment(SpokenScene):
         drop1 = make_sample_droplet(teal_n=3, amber_n=1, gray_n=1)
         drop1.move_to(v1.get_top() + RIGHT * 0.25 + UP * 0.05)
         c2_seed = populate_vessel_cells(v2, teal_n=3, amber_n=1, gray_n=1, radius=0.105, seed=43)
-        c2_more = populate_vessel_cells(v2, teal_n=9, amber_n=2, gray_n=2, radius=0.105, seed=143)
-        bar3 = make_stacked_bar(width=4.4, height=0.52, center=(0.6, -2.68, 0.0), teal_n=12, amber_n=3, gray_n=3)
+        c2_more = populate_vessel_cells(v2, teal_n=7, amber_n=1, gray_n=1, radius=0.105, seed=143)
+        bar3_seed = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=3, amber_n=1, gray_n=1)
+        bar3 = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=10, amber_n=2, gray_n=2)
         self.play(FadeIn(v2), FadeIn(nut2), Create(arrow1), MoveAlongPath(drop1, arrow1), run_time=0.95)
-        self.play(FadeOut(drop1, scale=0.5), FadeIn(c2_seed, scale=0.6), run_time=0.35)
+        self.play(FadeOut(drop1, scale=0.5), FadeIn(c2_seed, scale=0.6), Transform(bar, bar3_seed), run_time=0.35)
         self.play(LaggedStart(*[FadeIn(m, scale=0.35) for m in c2_more], lag_ratio=0.06), Transform(bar, bar3), run_time=0.8)
 
         self.at("again and again")
-        # Transfer hop 2: v2 -> v3 with mixed sample droplet (4 teal, 1 amber, 1 gray)
+        # Transfer hop 2: v2 -> v3 (seed 4/1/1, grows to 14/1/1)
         nut3 = add_nutrient_dots(v3, n=8, radius=0.055, seed=47)
         arrow2 = CurvedArrow(v2.get_top() + RIGHT * 0.25 + UP * 0.05,
                              v3.get_top() + LEFT * 0.25 + UP * 0.05,
@@ -741,10 +866,11 @@ class S04HsEnrichment(SpokenScene):
         drop2 = make_sample_droplet(teal_n=4, amber_n=1, gray_n=1)
         drop2.move_to(v2.get_top() + RIGHT * 0.25 + UP * 0.05)
         c3_seed = populate_vessel_cells(v3, teal_n=4, amber_n=1, gray_n=1, radius=0.105, seed=44)
-        c3_more = populate_vessel_cells(v3, teal_n=12, amber_n=1, gray_n=1, radius=0.105, seed=144)
-        bar4 = make_stacked_bar(width=4.4, height=0.52, center=(0.6, -2.68, 0.0), teal_n=16, amber_n=2, gray_n=2)
+        c3_more = populate_vessel_cells(v3, teal_n=10, amber_n=0, gray_n=0, radius=0.105, seed=144)
+        bar4_seed = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=4, amber_n=1, gray_n=1)
+        bar4 = make_stacked_bar(width=4.6, height=0.52, center=(0.55, -2.68, 0.0), teal_n=14, amber_n=1, gray_n=1)
         self.play(FadeIn(v3), FadeIn(nut3), Create(arrow2), MoveAlongPath(drop2, arrow2), run_time=0.95)
-        self.play(FadeOut(drop2, scale=0.5), FadeIn(c3_seed, scale=0.6), run_time=0.35)
+        self.play(FadeOut(drop2, scale=0.5), FadeIn(c3_seed, scale=0.6), Transform(bar, bar4_seed), run_time=0.35)
         self.play(LaggedStart(*[FadeIn(m, scale=0.35) for m in c3_more], lag_ratio=0.05), Transform(bar, bar4), run_time=0.95)
 
         self.at("enrichment")
@@ -758,134 +884,183 @@ class S05HsIsolate(SpokenScene):
         badge = level_badge(1)
         sc = scope_tag("schematic")
 
-        # Enriched vessel at left
-        v_left = make_vessel(width=2.3, height=2.9, center=(-4.55, -0.35, 0.0))
-        c_left = populate_vessel_cells(v_left, teal_n=10, amber_n=2, gray_n=2, radius=0.095, seed=51)
+        # Left third: enriched culture vessel carried from s04
+        v_left = make_vessel(width=2.15, height=2.95, center=(-4.75, -0.35, 0.0))
+        c_left = populate_vessel_cells(v_left, teal_n=12, amber_n=2, gray_n=2, radius=0.09, seed=51)
         v_left_lab = T("enriched", size=26, color=TEAL_CELL, weight=BOLD).next_to(v_left, DOWN, buff=0.18)
 
-        # Solid growth surface (agar dish) at center
-        plate_c = np.array([-0.15, -0.35, 0.0])
-        plate = Ellipse(width=4.8, height=3.4, stroke_color=TEXT, stroke_width=3.5,
-                        fill_color="#2A2630", fill_opacity=0.90).move_to(plate_c)
-        plate_lab = T("solid surface", size=26, color=TEXT).next_to(plate, DOWN, buff=0.18)
+        # Center (~65% frame height): painted agar plate cropped circularly
+        plate_c = np.array([-0.10, -0.15, 0.0])
+        plate = load_agar_plate(target_height=5.20, center=plate_c)
+        plate_lab = T("solid plate", size=26, color=TEXT, weight=BOLD).next_to(plate, DOWN, buff=0.16)
 
-        # Fresh liquid vessel at right
-        v_right = make_vessel(width=2.3, height=2.9, center=(4.55, -0.35, 0.0))
-        v_right_lab = T("fresh liquid", size=26, color=TEXT).next_to(v_right, DOWN, buff=0.18)
+        # Right third: stays clear until the final sentence
+        v_right = make_vessel(width=2.15, height=2.95, center=(4.70, -0.35, 0.0))
+        v_right_lab = T("candidate culture", size=26, color=UNCHECKED, weight=BOLD).next_to(v_right, DOWN, buff=0.18)
 
         self.add(badge, sc, v_left, c_left, v_left_lab, plate, plate_lab)
 
-        self.at("spread cells")
-        # Positions far apart, comfortably inside the ellipse
-        spots = [
-            (plate_c + np.array([-1.05, 0.35, 0.0]), TEAL_CELL, True),
-            (plate_c + np.array([0.85, 0.35, 0.0]), TEAL_CELL, True),
-            (plate_c + np.array([-0.15, -0.78, 0.0]), TEAL_CELL, True),
-            (plate_c + np.array([1.25, -0.45, 0.0]), AMBER_CELL, False),
-            (plate_c + np.array([-1.25, -0.58, 0.0]), GRAY_CELL, False),
+        self.at("spread a tiny drop")
+        # Thin schematic metal loop
+        loop_handle = Line(ORIGIN, UP * 1.1, color="#E2E8F0", stroke_width=4.0)
+        loop_tip = Circle(radius=0.12, stroke_color="#E2E8F0", stroke_width=3.0, fill_opacity=0).next_to(loop_handle, DOWN, buff=0)
+        tool = VGroup(loop_handle, loop_tip)
+        tool.move_to(v_left.get_top() + DOWN * 0.25)
+
+        # Three-zone streak pattern in code over the plate surface
+        # Zone 1: dense overlapping smear near top edge
+        z1_pts = [
+            plate_c + np.array([-1.05, 1.35, 0.0]),
+            plate_c + np.array([-0.35, 1.65, 0.0]),
+            plate_c + np.array([0.45, 1.55, 0.0]),
+            plate_c + np.array([-0.75, 1.22, 0.0]),
+            plate_c + np.array([0.65, 1.25, 0.0]),
+            plate_c + np.array([1.05, 1.05, 0.0]),
         ]
-        # Schematic transfer loop
-        loop_handle = Line(ORIGIN, UP * 0.9, color=TEXT, stroke_width=3.5)
-        loop_tip = Circle(radius=0.12, stroke_color=TEXT, stroke_width=2.8, fill_opacity=0).next_to(loop_handle, DOWN, buff=0)
-        tool = VGroup(loop_handle, loop_tip).move_to(v_left.get_top() + UP * 0.45)
+        z1_path = VMobject(stroke_color=TEAL_CELL, stroke_width=8.0, stroke_opacity=0.35, fill_opacity=0)
+        z1_path.set_points_smoothly(z1_pts)
 
-        singles = VGroup(*[
-            make_cell(col, radius=0.095).move_to(pos)
-            for pos, col, _ in spots
-        ])
-        self.play(FadeIn(tool), run_time=0.3)
-        self.play(tool.animate.move_to(plate_c + UP * 0.7), run_time=0.9)
-        self.play(FadeIn(singles, scale=0.4), run_time=0.8)
-        self.play(FadeOut(tool), run_time=0.3)
+        # Zone 2: fewer parallel lines across upper-middle
+        z2_lines = VGroup(
+            Line(plate_c + np.array([-1.25, 0.80, 0.0]), plate_c + np.array([1.15, 0.55, 0.0]),
+                 color=TEAL_CELL, stroke_width=3.5, stroke_opacity=0.32),
+            Line(plate_c + np.array([-1.35, 0.45, 0.0]), plate_c + np.array([1.05, 0.22, 0.0]),
+                 color=TEAL_CELL, stroke_width=3.0, stroke_opacity=0.28),
+            Line(plate_c + np.array([-1.10, 0.12, 0.0]), plate_c + np.array([0.90, -0.05, 0.0]),
+                 color=TEAL_CELL, stroke_width=2.5, stroke_opacity=0.24),
+        )
 
-        self.at("multiply in place")
-        rng = np.random.default_rng(52)
+        # Zone 3: wide spaced zigzags across lower half (kept below 'colony' label band)
+        z3_pts = [
+            plate_c + np.array([-1.30, -0.82, 0.0]),
+            plate_c + np.array([1.15, -0.95, 0.0]),
+            plate_c + np.array([-1.15, -1.25, 0.0]),
+            plate_c + np.array([0.95, -1.48, 0.0]),
+            plate_c + np.array([-0.65, -1.68, 0.0]),
+            plate_c + np.array([0.55, -1.82, 0.0]),
+        ]
+        z3_path = VMobject(stroke_color=TEAL_CELL, stroke_width=2.2, stroke_opacity=0.24, fill_opacity=0)
+        z3_path.set_points_as_corners(z3_pts)
+        z3_path.layout_ok = True
+
+        # Dense overlapping cells in zone 1
+        rng = np.random.default_rng(54)
+        z1_cells = VGroup()
+        for i in range(28):
+            col = TEAL_CELL if i % 6 != 0 else (AMBER_CELL if i % 12 == 0 else GRAY_CELL)
+            px = plate_c[0] + rng.uniform(-0.95, 0.95)
+            py = plate_c[1] + rng.uniform(1.02, 1.62)
+            z1_cells.add(make_cell(col, radius=0.068).move_to([px, py, 0.0]))
+
+        # Medium-spaced cells in zone 2
+        z2_cells = VGroup()
+        for px, py, col in [
+            (-0.95, 0.72, TEAL_CELL), (-0.30, 0.65, TEAL_CELL), (0.45, 0.58, TEAL_CELL),
+            (-0.75, 0.36, TEAL_CELL), (0.05, 0.30, AMBER_CELL), (0.72, 0.25, TEAL_CELL),
+            (-0.42, 0.05, GRAY_CELL), (0.38, -0.02, TEAL_CELL),
+        ]:
+            z2_cells.add(make_cell(col, radius=0.072).move_to(plate_c + np.array([px, py, 0.0])))
+
+        # Isolated single cells in zone 3 (mostly TEAL, 1 AMBER, 1 GRAY)
+        z3_spots = [
+            (plate_c + np.array([-0.95, -0.96, 0.0]), TEAL_CELL, True),
+            (plate_c + np.array([0.85, -0.96, 0.0]), TEAL_CELL, True),
+            (plate_c + np.array([-0.05, -1.42, 0.0]), TEAL_CELL, True),
+            (plate_c + np.array([0.82, -1.62, 0.0]), AMBER_CELL, False),
+            (plate_c + np.array([-0.82, -1.68, 0.0]), GRAY_CELL, False),
+        ]
+        z3_cells = VGroup(*[make_cell(col, radius=0.078).move_to(pos) for pos, col, _ in z3_spots])
+
+        self.play(FadeIn(tool), run_time=0.25)
+        self.play(tool.animate.move_to(z1_pts[0] + UP * 0.55), run_time=0.5)
+        self.play(
+            Create(z1_path),
+            FadeIn(z1_cells, lag_ratio=0.02),
+            run_time=0.85,
+        )
+        self.play(
+            Create(z2_lines),
+            FadeIn(z2_cells, lag_ratio=0.05),
+            tool.animate.move_to(z3_pts[0] + UP * 0.55),
+            run_time=0.8,
+        )
+        self.play(
+            Create(z3_path),
+            FadeIn(z3_cells, lag_ratio=0.10),
+            tool.animate.move_to(z3_pts[-1] + UP * 0.55),
+            run_time=0.95,
+        )
+        self.play(FadeOut(tool), run_time=0.25)
+
+        self.at("a lone cell")
+        # Pulse one isolated TEAL cell in zone 3
+        focus_cell = z3_cells[0]
+        focus_ring = Circle(radius=0.26, stroke_color=WHITE, stroke_width=3.5, fill_opacity=0).move_to(focus_cell.get_center())
+        self.play(FadeIn(focus_ring, scale=1.3), run_time=0.35)
+        self.play(FadeOut(focus_ring, scale=0.8), run_time=0.35)
+
+        self.at("multiplies in place")
+        # Zone 1 stays a fused smear; compatible isolated cells in zone 3 grow into crisp round raised colonies
+        def make_colony(pos, color, r=0.27):
+            shadow = Circle(radius=r * 1.08, fill_color="#000000", fill_opacity=0.26, stroke_width=0).move_to(pos + DOWN * 0.03 + RIGHT * 0.02)
+            body = Circle(radius=r, fill_color=color, fill_opacity=0.96, stroke_color=WHITE, stroke_width=1.4).move_to(pos)
+            hi = Circle(radius=r * 0.34, fill_color=WHITE, fill_opacity=0.36, stroke_width=0).move_to(pos + UP * r * 0.28 + LEFT * r * 0.26)
+            return VGroup(shadow, body, hi)
+
         colonies = VGroup()
-        for idx, (pos, col, grows) in enumerate(spots):
-            if not grows:
-                continue
-            cluster = VGroup()
-            for j in range(10):
-                ang = j * TAU / 10.0 + rng.uniform(-0.15, 0.15)
-                rad = rng.uniform(0.14, 0.34)
-                d = make_cell(col, radius=0.085).move_to(pos + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0]))
-                cluster.add(d)
-            colonies.add(cluster)
-        self.play(FadeIn(colonies, scale=0.4), run_time=1.8)
+        for pos, col, grows in z3_spots:
+            if grows:
+                colonies.add(make_colony(pos, col, r=0.26))
+        smear = Ellipse(width=2.05, height=0.68, fill_color=TEAL_CELL, fill_opacity=0.55,
+                        stroke_color=TEAL_CELL, stroke_width=1.5).move_to(plate_c + np.array([0.0, 1.32, 0.0]))
+        self.play(
+            FadeIn(smear),
+            *[GrowFromCenter(col) for col in colonies],
+            run_time=1.3,
+        )
 
-        self.at("called colonies")
-        col_lab = T("colony", size=26, color=TEAL_CELL, weight=BOLD).move_to(plate_c + np.array([-1.05, 0.96, 0.0]))
-        self.play(FadeIn(col_lab), run_time=0.5)
+        # Label one separated TEAL spot 'colony' in large high-contrast white (clear of colony & streak lines)
+        col_lab = T("colony", size=28, color=TEXT, weight=BOLD).move_to(z3_spots[0][0] + np.array([-0.05, 0.56, 0.0]))
+        col_pill = RoundedRectangle(corner_radius=0.10, width=col_lab.width + 0.22, height=col_lab.height + 0.14,
+                                    fill_color=BG, fill_opacity=0.72, stroke_width=0).move_to(col_lab)
+        col_pill.layout_ok = True
+        col_tick = Line(col_pill.get_bottom() + DOWN * 0.02,
+                        z3_spots[0][0] + UP * 0.29,
+                        color=TEXT, stroke_width=2.4)
+        self.play(FadeIn(col_pill), FadeIn(col_lab), Create(col_tick), run_time=0.45)
 
-        self.at("transfer cells")
-        cand_pos = spots[1][0]
-        cand_ring = Circle(radius=0.48, stroke_color=GOLD, stroke_width=4, fill_opacity=0).move_to(cand_pos)
-        cand_lab = T("candidate", size=26, color=GOLD, weight=BOLD).move_to(plate_c + np.array([0.85, 1.04, 0.0]))
-        self.play(FadeIn(cand_ring), FadeIn(cand_lab), FadeIn(v_right), FadeIn(v_right_lab), run_time=0.6)
+        self.at("pick one colony")
+        # Pick the right-side isolated TEAL colony; label 'candidate' below-right (clear of middle colony & upward arc)
+        cand_pos = z3_spots[1][0]
+        cand_ring = Circle(radius=0.36, stroke_color=GOLD, stroke_width=4.0, fill_opacity=0).move_to(cand_pos)
+        cand_lab = T("candidate", size=24, color=GOLD, weight=BOLD).move_to(plate_c + np.array([1.15, -1.62, 0.0]))
+        cand_pill = RoundedRectangle(corner_radius=0.10, width=cand_lab.width + 0.22, height=cand_lab.height + 0.14,
+                                     fill_color=BG, fill_opacity=0.80, stroke_color=GOLD, stroke_width=1.4).move_to(cand_lab)
+        cand_pill.layout_ok = True
+        # Nudge AMBER cell slightly lower-left so it stays clear of 'candidate'
+        z3_cells[3].move_to(plate_c + np.array([0.42, -1.96, 0.0]))
+        self.play(FadeIn(cand_ring), FadeIn(cand_pill), FadeIn(cand_lab), FadeIn(v_right), run_time=0.6)
 
-        pick_dot = Circle(radius=0.14, fill_color=TEAL_CELL, fill_opacity=0.9, stroke_color=WHITE, stroke_width=2).move_to(cand_pos)
-        hop_arc = CurvedArrow(cand_pos, v_right.get_top() + DOWN * 0.15, angle=-0.55, color=GOLD, stroke_width=3.5)
-        self.play(Create(hop_arc), MoveAlongPath(pick_dot, hop_arc), run_time=1.2)
-
-        self.at("fresh suitable liquid")
+        # Animate the loop lifting cells from that single colony into the right vessel
+        tool.move_to(cand_pos + UP * 0.62)
+        pick_dot = Circle(radius=0.11, fill_color=TEAL_CELL, fill_opacity=0.95, stroke_color=WHITE, stroke_width=2).move_to(cand_pos)
+        hop_arc = CurvedArrow(cand_pos, v_right.get_top() + DOWN * 0.12, angle=-0.55, color=GOLD, stroke_width=3.5)
+        self.play(FadeIn(tool), run_time=0.25)
+        self.play(
+            Create(hop_arc),
+            MoveAlongPath(pick_dot, hop_arc),
+            tool.animate.move_to(v_right.get_top() + UP * 0.45),
+            run_time=1.15,
+        )
+        # At transfer, switch to unfilled WHITE outlines (identity unchecked)
         unchecked_cells = populate_vessel_cells(v_right, unchecked_n=8, radius=0.105, seed=53)
-        cand_cult_lab = T("candidate culture", size=26, color=UNCHECKED, weight=BOLD).next_to(v_right, DOWN, buff=0.18)
         self.play(
             FadeOut(pick_dot),
+            FadeOut(tool),
             FadeIn(unchecked_cells, scale=0.4),
-            swap(v_right_lab, cand_cult_lab, run_time=0.6),
-            run_time=1.0,
+            FadeIn(v_right_lab),
+            run_time=0.95,
         )
-        self.finish()
-
-
-class S06HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        sc = scope_tag("schematic")
-
-        v_mid = make_vessel(width=2.8, height=3.3, center=(0.0, 0.0, 0.0))
-        cells = populate_vessel_cells(v_mid, unchecked_n=10, radius=0.105, seed=61)
-        cand_lab = T("candidate culture", size=26, color=UNCHECKED, weight=BOLD).next_to(v_mid, DOWN, buff=0.18)
-        self.add(badge, sc, v_mid, cells, cand_lab)
-
-        # Three small schematic objects (no people, no bodies, no faces)
-        # 1. Starter-culture jar
-        jar_body = RoundedRectangle(corner_radius=0.14, width=1.1, height=1.25, stroke_color=TEXT,
-                                    stroke_width=2.8, fill_color=TEAL_CELL, fill_opacity=0.22)
-        jar_lid = Rectangle(width=1.2, height=0.24, fill_color=GOLD, fill_opacity=0.85,
-                            stroke_color=TEXT, stroke_width=2).next_to(jar_body, UP, buff=0.0)
-        jar_lab = T("food microbiologist", size=24, color=TEXT, weight=BOLD)
-        jar = VGroup(VGroup(jar_body, jar_lid), jar_lab).arrange(DOWN, buff=0.14).move_to((-4.3, -0.35, 0.0))
-
-        # 2. Wastewater treatment tank
-        tank_body = Rectangle(width=1.55, height=1.05, stroke_color=TEXT, stroke_width=2.8,
-                              fill_color=WASTE, fill_opacity=0.28)
-        pipe_in = Line(tank_body.get_left() + LEFT * 0.35 + UP * 0.25, tank_body.get_left() + UP * 0.25,
-                       color=TEXT, stroke_width=3)
-        pipe_out = Line(tank_body.get_right() + DOWN * 0.25, tank_body.get_right() + RIGHT * 0.35 + DOWN * 0.25,
-                        color=TEXT, stroke_width=3)
-        tank_lab = T("wastewater engineer", size=24, color=TEXT, weight=BOLD)
-        tank = VGroup(VGroup(tank_body, pipe_in, pipe_out), tank_lab).arrange(DOWN, buff=0.14).move_to((4.3, 0.85, 0.0))
-
-        # 3. Clinical culture dish
-        dish = Circle(radius=0.62, stroke_color=TEXT, stroke_width=2.8, fill_color="#3A252C", fill_opacity=0.55)
-        dots = VGroup(*[Dot(dish.get_center() + np.array([dx, dy, 0]), radius=0.075, color=AMBER_CELL)
-                        for dx, dy in ((-0.22, 0.16), (0.20, -0.10), (-0.06, -0.25))])
-        dish_lab = T("clinical microbiologist", size=24, color=TEXT, weight=BOLD)
-        clinical = VGroup(VGroup(dish, dots), dish_lab).arrange(DOWN, buff=0.14).move_to((4.3, -1.65, 0.0))
-
-        self.at("food microbiologists")
-        self.play(FadeIn(jar, scale=0.85), run_time=0.55)
-
-        self.at("wastewater engineers")
-        self.play(FadeIn(tank, scale=0.85), run_time=0.55)
-
-        self.at("clinical microbiologists")
-        self.play(FadeIn(clinical, scale=0.85), run_time=0.55)
-
-        self.wait(1.9)
-        self.play(FadeOut(jar), FadeOut(tank), FadeOut(clinical), run_time=0.5)
         self.finish()
 
 
@@ -894,16 +1069,13 @@ class S07ColComparison(SpokenScene):
         badge = level_badge(1)
         sc = scope_tag("schematic")
         w = build_comparison_world(t_val=0.0, left_cells=6, right_cells=6, show_plot=True, with_labels=False)
-        self.add(badge, sc, w.v_left, w.c_left, w.P)
+        self.add(badge, sc, w.v_left, w.c_left, w.grid, w.P)
 
         self.at("does the chosen")
         badge.hop_to(self, 2, run_time=0.6)
 
         self.at("start two cultures")
         self.play(FadeIn(w.v_right), FadeIn(w.c_right), run_time=0.8)
-
-        self.at("match their conditions")
-        self.play(FadeIn(w.ox_left), FadeIn(w.ox_right), run_time=0.7)
 
         self.at("adding the chosen nutrient")
         self.play(FadeIn(w.nut_left), FadeIn(w.lab_left), FadeIn(w.lab_right), run_time=0.9)
@@ -925,7 +1097,10 @@ class S07ColComparison(SpokenScene):
             w.P.curve(curve_without_nutrient, x0=0, x1=max(0.06, t.get_value()), color=TEXT, width=4.5),
             num_dashes=max(4, int(2.6 * max(1.0, t.get_value())))
         ))
-        self.add(live_solid, live_dash)
+        start_filled = Dot(w.P.pt(0, curve_with_nutrient(0)), radius=0.075, color=NUTRIENT)
+        start_hollow = Circle(radius=0.075, stroke_color=TEXT, stroke_width=2.4,
+                              fill_color=BG, fill_opacity=1.0).move_to(w.P.pt(0, curve_without_nutrient(0)))
+        self.add(live_solid, live_dash, start_filled, start_hollow)
         self.play(t.animate.set_value(1.8), run_time=0.75, rate_func=linear)
         self.finish()
 
@@ -943,7 +1118,9 @@ class S08ColPredict(SpokenScene):
             w.P.curve(curve_without_nutrient, x0=0, x1=max(0.06, t.get_value()), color=TEXT, width=4.5),
             num_dashes=max(4, int(2.6 * max(1.0, t.get_value())))
         ))
-        self.add(live_solid, live_dash)
+        live_sm = always_redraw(lambda: w.make_markers(curve_with_nutrient, t.get_value(), filled=True, color=NUTRIENT))
+        live_dm = always_redraw(lambda: w.make_markers(curve_without_nutrient, t.get_value(), filled=False, color=TEXT))
+        self.add(live_solid, live_dash, live_sm, live_dm)
 
         self.at("multiply with the nutrient")
         rng = np.random.default_rng(81)
@@ -982,7 +1159,8 @@ class S09Pause(PredictPause):
 
     def backdrop(self):
         w = build_comparison_world(t_val=9.7, left_cells=16, right_cells=8, show_plot=True, with_labels=True)
-        return VGroup(w, w.solid_line, w.dashed_line, w.end_l_lab, w.end_r_lab, scope_tag("schematic"))
+        return VGroup(w, w.solid_line, w.dashed_line, w.solid_markers, w.dashed_markers,
+                      w.end_l_lab, w.end_r_lab, scope_tag("schematic"))
 
 
 class S10ColAnswer(SpokenScene):
@@ -990,252 +1168,264 @@ class S10ColAnswer(SpokenScene):
         badge = level_badge(2)
         sc = scope_tag("schematic")
         w = build_comparison_world(t_val=9.7, left_cells=16, right_cells=8, show_plot=True, with_labels=True)
-        self.add(badge, sc, w, w.solid_line, w.dashed_line, w.end_l_lab, w.end_r_lab)
+        self.add(badge, sc, w, w.solid_line, w.dashed_line, w.solid_markers, w.dashed_markers, w.end_l_lab, w.end_r_lab)
 
-        self.at("only difference")
-        start_pt = Dot(w.P.pt(0, curve_with_nutrient(0)), radius=0.16, stroke_color=GOLD,
-                       stroke_width=4, fill_color=GOLD, fill_opacity=0.25)
+        self.at("the nutrient was the only difference")
+        start_pt_a = Dot(w.P.pt(0, curve_with_nutrient(0)), radius=0.16, stroke_color=GOLD,
+                         stroke_width=4, fill_color=GOLD, fill_opacity=0.25)
+        start_pt_b = Circle(radius=0.22, stroke_color=GOLD, stroke_width=3.0, fill_opacity=0).move_to(w.P.pt(0, curve_without_nutrient(0)))
         nut_ring = SurroundingRectangle(w.v_left.liq, color=NUTRIENT, stroke_width=4.5, buff=0.06, corner_radius=0.14)
-        self.play(FadeIn(start_pt, scale=1.4), Create(nut_ring), run_time=0.9)
+        od_lab = T("only\ndifference", size=24, color=GOLD, weight=BOLD, line_spacing=0.88).move_to((0.0, 1.45, 0.0))
+        od_l = Line(od_lab.get_left() + LEFT * 0.10, w.v_left.get_right() + RIGHT * 0.10 + DOWN * 0.1,
+                    color=GOLD, stroke_width=3.0)
+        od_r = Line(od_lab.get_right() + RIGHT * 0.10, w.v_right.get_left() + LEFT * 0.10 + DOWN * 0.1,
+                    color=GOLD, stroke_width=3.0)
+        self.play(
+            FadeIn(start_pt_a, scale=1.4),
+            FadeIn(start_pt_b, scale=1.4),
+            Create(nut_ring),
+            FadeIn(od_lab), Create(od_l), Create(od_r),
+            run_time=0.9,
+        )
 
-        self.at("increased growth")
-        # Vertical start-to-end brackets on right edge of plot
-        p_s0 = w.P.pt(9.85, curve_with_nutrient(0))
-        p_s1 = w.P.pt(9.85, curve_with_nutrient(9.7))
-        br_solid = Line(p_s0, p_s1, color=NUTRIENT, stroke_width=7)
-        br_solid_caps = VGroup(
-            Line(p_s0 + LEFT * 0.14, p_s0 + RIGHT * 0.14, color=NUTRIENT, stroke_width=5),
+        self.at("adding it increased growth")
+        # ONE bold vertical bracket on the right edge of the plot spanning from dashed end up to solid end
+        p_d1 = w.P.pt(10.0, curve_without_nutrient(9.7)) + RIGHT * 0.22
+        p_s1 = w.P.pt(10.0, curve_with_nutrient(9.7)) + RIGHT * 0.22
+        br_bar = Line(p_d1, p_s1, color=NUTRIENT, stroke_width=7)
+        br_caps = VGroup(
+            Line(p_d1 + LEFT * 0.14, p_d1 + RIGHT * 0.14, color=NUTRIENT, stroke_width=5),
             Line(p_s1 + LEFT * 0.14, p_s1 + RIGHT * 0.14, color=NUTRIENT, stroke_width=5),
         )
-        p_d0 = w.P.pt(10.15, curve_without_nutrient(0))
-        p_d1 = w.P.pt(10.15, curve_without_nutrient(9.7))
-        br_dash = Line(p_d0, p_d1, color=TEXT, stroke_width=5)
-        self.play(FadeOut(nut_ring), Create(br_solid), Create(br_solid_caps), Create(br_dash), run_time=0.9)
-        pulse(br_solid, base=7.0, amp=2.8, speed=4.5)
+        br_lab = T("difference caused\nby the nutrient", size=25, color=NUTRIENT, weight=BOLD, line_spacing=0.88)
+        br_lab.next_to(br_bar, RIGHT, buff=0.22)
+        self.play(
+            FadeOut(nut_ring),
+            Create(br_bar), Create(br_caps), FadeIn(br_lab),
+            run_time=0.9,
+        )
+        pulse(br_bar, base=7.0, amp=2.8, speed=4.2)
 
         self.at("if just one kind")
-        mag_c = np.array([-5.35, 1.05, 0.0])
-        mag = Circle(radius=0.68, stroke_color=GOLD, stroke_width=3.5, fill_color=BG, fill_opacity=0.94).move_to(mag_c)
+        # Fade out 'only difference' before showing next callouts
+        self.play(FadeOut(od_lab), FadeOut(od_l), FadeOut(od_r), run_time=0.35)
+        mag_c = np.array([-5.30, 1.12, 0.0])
+        mag = Circle(radius=0.48, stroke_color=GOLD, stroke_width=3.5, fill_color=BG, fill_opacity=0.94).move_to(mag_c)
         mag_cells = VGroup(
-            make_cell(UNCHECKED, radius=0.14, unchecked=True).move_to(mag_c + np.array([-0.19, -0.09, 0])),
-            make_cell(UNCHECKED, radius=0.14, unchecked=True).move_to(mag_c + np.array([0.18, 0.12, 0])),
+            make_cell(UNCHECKED, radius=0.12, unchecked=True).move_to(mag_c + np.array([-0.15, -0.07, 0])),
+            make_cell(UNCHECKED, radius=0.12, unchecked=True).move_to(mag_c + np.array([0.15, 0.09, 0])),
         )
-        q_cell = T("?", size=30, color=GOLD, weight=BOLD).move_to(mag_c + np.array([0.26, -0.32, 0]))
-        self.play(FadeIn(mag), FadeIn(mag_cells), FadeIn(q_cell), run_time=0.65)
+        one_kind_lab = T("one kind?", size=23, color=GOLD, weight=BOLD).next_to(mag, DOWN, buff=0.16)
+        self.play(FadeIn(mag), FadeIn(mag_cells), FadeIn(one_kind_lab), run_time=0.65)
 
         self.at("cannot reveal how")
-        # Place '?' cleanly in empty upper glass neck space above liquid meniscus
-        q_nut = T("?", size=34, color=NUTRIENT, weight=BOLD).move_to(w.v_left.center_pt + UP * 0.72)
-        q_bg = Circle(radius=0.28, fill_color=BG, fill_opacity=0.90, stroke_color=NUTRIENT, stroke_width=2.5).move_to(q_nut)
-        self.play(FadeIn(q_bg), FadeIn(q_nut), run_time=0.6)
+        # Subtle '?' tag over the PURPLE dots labeled 'how?'
+        how_bg = RoundedRectangle(corner_radius=0.14, width=1.25, height=0.52,
+                                  fill_color=BG, fill_opacity=0.92, stroke_color=NUTRIENT, stroke_width=2.5)
+        how_bg.move_to(w.v_left.center_pt + UP * 0.72)
+        how_lab = T("how?", size=24, color=NUTRIENT, weight=BOLD).move_to(how_bg)
+        self.play(FadeIn(how_bg), FadeIn(how_lab), run_time=0.6)
         self.finish()
 
 
 class S11GradPurity(SpokenScene):
+    """REBUILT: Clean left/right split with EXACTLY 9 text labels total:
+    'DNA sequences', 'cell 1', 'cell 2', 'looks identical',
+    'if pure', 'match: one kind', 'if mixed', 'mismatch: separate again', 'schematic'.
+    """
     def construct(self):
         badge = level_badge(2)
         sc = scope_tag("schematic")
+        self.add(badge, sc)
 
-        # Part A: possible mixed colony inset
-        inset_c = np.array([0.0, -0.2, 0.0])
-        inset_box = RoundedRectangle(corner_radius=0.18, width=8.6, height=4.4,
-                                     stroke_color=TEXT, stroke_width=2.8, fill_opacity=0.06, fill_color=TEXT).move_to(inset_c)
-        inset_head = T("possible mixed colony", size=30, color=GOLD, weight=BOLD).next_to(inset_box, UP, buff=0.18)
-
-        teal_pair = make_cell(TEAL_CELL, radius=0.22).move_to(inset_c + np.array([-0.22, 0.0, 0]))
-        amber_pair = make_cell(AMBER_CELL, radius=0.22).move_to(inset_c + np.array([0.22, 0.0, 0]))
+        # Left third center (below badge)
+        left_c = np.array([-4.35, -0.45, 0.0])
+        teal_pair = make_cell(TEAL_CELL, radius=0.22).move_to(left_c + np.array([-0.22, 0.0, 0]))
+        amber_pair = make_cell(AMBER_CELL, radius=0.22).move_to(left_c + np.array([0.22, 0.0, 0]))
         pair = VGroup(teal_pair, amber_pair)
 
-        self.add(badge, sc, inset_box, inset_head, pair)
+        # Right two-thirds: dark sequence-comparison readout panel (>= 65% of frame height)
+        card = RoundedRectangle(corner_radius=0.20, width=8.2, height=5.55,
+                                stroke_color=TEXT, stroke_width=2.6,
+                                fill_color="#161C24", fill_opacity=0.96).move_to((1.95, -0.15, 0.0))
+        header = T("DNA sequences", size=32, color=TEXT, weight=BOLD).move_to((1.95, 2.08, 0.0))
+        divider = Line((-1.80, 1.68, 0.0), (5.70, 1.68, 0.0), color=GREY, stroke_width=1.6, stroke_opacity=0.5)
 
-        self.at("a colony can")
+        def make_track_row(y_center, tick_colors_1, tick_colors_2):
+            x_start, x_end = -0.30, 5.20
+            xs = np.linspace(x_start + 0.16, x_end - 0.16, 16)
+            base1 = Line([x_start, y_center + 0.28, 0], [x_end, y_center + 0.28, 0], color=GREY, stroke_width=2.0, stroke_opacity=0.5)
+            base2 = Line([x_start, y_center - 0.28, 0], [x_end, y_center - 0.28, 0], color=GREY, stroke_width=2.0, stroke_opacity=0.5)
+            ticks1 = VGroup(*[
+                Line([xv, y_center + 0.10, 0], [xv, y_center + 0.46, 0], color=c, stroke_width=4.5)
+                for xv, c in zip(xs, tick_colors_1)
+            ])
+            ticks2 = VGroup(*[
+                Line([xv, y_center - 0.46, 0], [xv, y_center - 0.10, 0], color=c, stroke_width=4.5)
+                for xv, c in zip(xs, tick_colors_2)
+            ])
+            c1_lab = T("cell 1", size=24, color=TEXT).move_to((-1.15, y_center + 0.28, 0.0))
+            c2_lab = T("cell 2", size=24, color=TEXT).move_to((-1.15, y_center - 0.28, 0.0))
+            return VGroup(base1, base2, ticks1, ticks2, c1_lab, c2_lab), ticks1, ticks2
+
+        self.at("one colony can")
         badge.hop_to(self, 3, run_time=0.6)
+        self.play(FadeIn(pair, scale=0.6), run_time=0.45)
 
-        # Divide together into one mixed patch
+        # Divide together into one mixed colony patch
         rng = np.random.default_rng(111)
         patch = VGroup()
-        for i in range(14):
+        for i in range(12):
             col = TEAL_CELL if i % 2 == 0 else AMBER_CELL
-            ang = i * TAU / 14.0
-            rad = rng.uniform(0.25, 0.85)
-            patch.add(make_cell(col, radius=0.18).move_to(inset_c + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0])))
-        self.play(FadeIn(patch, scale=0.4), run_time=1.3)
+            ang = i * TAU / 12.0
+            rad = rng.uniform(0.24, 0.72)
+            patch.add(make_cell(col, radius=0.15).move_to(left_c + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0])))
+        self.play(FadeIn(patch, scale=0.4), run_time=1.0)
 
-        self.at("looks cannot")
+        self.at("look identical")
+        scope_ring = Circle(radius=1.05, stroke_color=TEXT, stroke_width=3.5,
+                            fill_color="#161C24", fill_opacity=0.18).move_to(left_c)
+        scope_ring.set_z_index(-1)
         gray_pair = VGroup(
-            make_cell(GRAY_CELL, radius=0.26).move_to(inset_c + LEFT * 0.55),
-            make_cell(GRAY_CELL, radius=0.26).move_to(inset_c + RIGHT * 0.55),
+            make_cell(GRAY_CELL, radius=0.26).move_to(left_c + LEFT * 0.42),
+            make_cell(GRAY_CELL, radius=0.26).move_to(left_c + RIGHT * 0.42),
         )
-        self.play(FadeOut(patch), ReplacementTransform(pair, gray_pair), run_time=0.8)
-
-        self.at("compare dna")
-        seq1 = M("ATGCTAGCTA", size=30, color=TEAL_CELL).move_to(inset_c + np.array([-1.65, 0.65, 0]))
-        tag1 = chip("kind A", color=TEAL_CELL, size=26).next_to(seq1, RIGHT, buff=0.55)
-        seq2 = M("CGATAGCGTT", size=30, color=AMBER_CELL).move_to(inset_c + np.array([-1.65, -0.55, 0]))
-        tag2 = chip("kind B", color=AMBER_CELL, size=26).next_to(seq2, RIGHT, buff=0.55)
-        arr1 = Arrow(seq1.get_right() + RIGHT * 0.08, tag1.get_left() + LEFT * 0.08, buff=0, color=TEAL_CELL, stroke_width=3.5)
-        arr2 = Arrow(seq2.get_right() + RIGHT * 0.08, tag2.get_left() + LEFT * 0.08, buff=0, color=AMBER_CELL, stroke_width=3.5)
+        gray_pair.set_z_index(2)
+        ident_lab = T("looks identical", size=26, color=TEXT, weight=BOLD).next_to(scope_ring, DOWN, buff=0.22)
         self.play(
-            gray_pair.animate.shift(LEFT * 3.1),
-            FadeIn(seq1), FadeIn(arr1), FadeIn(tag1),
-            FadeIn(seq2), FadeIn(arr2), FadeIn(tag2),
-            run_time=1.0,
+            FadeOut(patch),
+            FadeIn(scope_ring),
+            ReplacementTransform(pair, gray_pair),
+            FadeIn(ident_lab),
+            run_time=0.8,
         )
 
-        self.at("for each recipe")
-        # Clear inset completely, show two no-sample control vessels
-        part_a = VGroup(inset_box, inset_head, gray_pair, seq1, arr1, tag1, seq2, arr2, tag2)
-        v_ctrl_l = make_vessel(width=2.6, height=3.1, center=(-2.65, -0.35, 0.0))
-        v_ctrl_r = make_vessel(width=2.6, height=3.1, center=(2.65, -0.35, 0.0))
-        nut_ctrl = add_nutrient_dots(v_ctrl_l, n=12, radius=0.06, seed=112)
-        lab_cl = T("with nutrient", size=26, color=NUTRIENT, weight=BOLD).next_to(v_ctrl_l, UP, buff=0.18)
-        lab_cr = T("without nutrient", size=26, color=TEXT, weight=BOLD).next_to(v_ctrl_r, UP, buff=0.18)
-        ns_l = T("no sample", size=24, color=GOLD, weight=BOLD).next_to(v_ctrl_l, DOWN, buff=0.16)
-        ns_r = T("no sample", size=24, color=GOLD, weight=BOLD).next_to(v_ctrl_r, DOWN, buff=0.16)
+        self.at("compare identifying sequences")
+        pure_row, p_t1, p_t2 = make_track_row(0.55, [GREY] * 16, [GREY] * 16)
+        mix_row, m_t1, m_t2 = make_track_row(-1.55, [GREY] * 16, [GREY] * 16)
         self.play(
-            FadeOut(part_a),
-            FadeIn(v_ctrl_l), FadeIn(v_ctrl_r), FadeIn(nut_ctrl),
-            FadeIn(lab_cl), FadeIn(lab_cr), FadeIn(ns_l), FadeIn(ns_r),
+            FadeIn(card), FadeIn(header), Create(divider),
+            FadeIn(pure_row), FadeIn(mix_row),
             run_time=0.9,
         )
 
-        self.at("neither should")
-        cnt_l = M("count: 0", size=26, color=TEXT).next_to(ns_l, DOWN, buff=0.18)
-        cnt_r_val = ValueTracker(0.0)
-        cnt_r = always_redraw(lambda: M(f"count: {int(cnt_r_val.get_value())}", size=26,
-                                        color=RED if cnt_r_val.get_value() >= 1 else TEXT).next_to(ns_r, DOWN, buff=0.18))
-        self.play(FadeIn(cnt_l), FadeIn(cnt_r), run_time=0.5)
-
-        self.at("growth warns")
-        stray = populate_vessel_cells(v_ctrl_r, gray_n=8, radius=0.105, seed=113)
-        warn_lab = T("hypothetical: contamination", size=26, color=RED, weight=BOLD).move_to((2.65, 2.25, 0.0))
+        self.at("when the sequences match")
+        pure_lab = T("if pure", size=26, color=TEAL_CELL, weight=BOLD).move_to((0.25, 1.32, 0.0), aligned_edge=LEFT)
+        scan = Line([-0.30, -0.02, 0], [-0.30, 1.12, 0], color=TEAL_CELL, stroke_width=4.0)
+        self.play(FadeIn(pure_lab), FadeIn(scan), run_time=0.35)
         self.play(
-            FadeIn(warn_lab),
-            FadeIn(stray, scale=0.4),
-            cnt_r_val.animate.set_value(8.0),
-            run_time=1.3,
+            scan.animate.move_to([5.20, 0.55, 0]),
+            *[t.animate.set_color(TEAL_CELL) for t in p_t1],
+            *[t.animate.set_color(TEAL_CELL) for t in p_t2],
+            run_time=1.35,
+            rate_func=linear,
         )
+        self.play(FadeOut(scan), run_time=0.2)
+        match_badge = boxed_label("match: one kind", color=TEAL_CELL, size=24, pad=0.14)
+        match_badge.move_to((4.25, 1.32, 0.0))
+        self.play(FadeIn(match_badge, scale=0.88), run_time=0.45)
+
+        self.at("where they differ")
+        diff_idxs = {2, 5, 6, 9, 12, 14}
+        mix_lab = T("if mixed", size=26, color=AMBER_CELL, weight=BOLD).move_to((0.25, -0.78, 0.0), aligned_edge=LEFT)
+        scan2 = Line([-0.30, -2.12, 0], [-0.30, -0.98, 0], color=AMBER_CELL, stroke_width=4.0)
+        self.play(FadeIn(mix_lab), FadeIn(scan2), run_time=0.35)
+        self.play(
+            scan2.animate.move_to([5.20, -1.55, 0]),
+            *[t.animate.set_color(TEAL_CELL) for t in m_t1],
+            *[t.animate.set_color(AMBER_CELL if i in diff_idxs else TEAL_CELL) for i, t in enumerate(m_t2)],
+            run_time=1.35,
+            rate_func=linear,
+        )
+        self.play(FadeOut(scan2), run_time=0.2)
+        mismatch_badge = boxed_label("mismatch: separate again", color=AMBER_CELL, size=24, pad=0.14)
+        mismatch_badge.move_to((3.85, -0.78, 0.0))
+        self.play(FadeIn(mismatch_badge, scale=0.88), run_time=0.45)
+
+        self.at("so separate it again")
+        # Short spread line ending in two well-separated colony dots (TEAL and AMBER), no new text
+        sp_origin = np.array([2.55, -2.28, 0.0])
+        sp_line = Line(sp_origin + LEFT * 0.9, sp_origin + RIGHT * 0.9, color=TEXT, stroke_width=2.6)
+        dot_t = make_cell(TEAL_CELL, radius=0.19).move_to(sp_origin + LEFT * 1.15)
+        dot_a = make_cell(AMBER_CELL, radius=0.19).move_to(sp_origin + RIGHT * 1.15)
+        self.play(Create(sp_line), FadeIn(dot_t, scale=0.4), FadeIn(dot_a, scale=0.4), run_time=0.7)
         self.finish()
 
 
 class S12GradLimits(SpokenScene):
+    """REBUILT: Original pond drop (with quiet PINK cells) on left third,
+    empty-looking vessel on right labeled 'no visible growth',
+    two vertically stacked icons in center third ('very slow growth' + 'needs neighbor'),
+    and a dashed arc curving beneath both back to the drop with '?'.
+    """
     def construct(self):
         badge = level_badge(3)
         sc = scope_tag("schematic")
 
-        # Beat 1: return to original drop beside slow-growing culture vessel
-        drop = make_drop(height=3.6, center=(-3.85, -0.35, 0.0))
-        d_cells = populate_drop_cells((-3.85, -0.35, 0.0), scale=0.72, seed=121, teal_n=5, amber_n=4, gray_n=4, radius=0.12)
-        v_slow = make_vessel(width=2.8, height=3.4, center=(0.45, -0.35, 0.0))
-        slow_cells = populate_vessel_cells(v_slow, teal_n=2, radius=0.12, seed=122)
+        # Left third: original pond drop with quiet PINK cells at low abundance
+        drop_c = np.array([-4.45, -0.35, 0.0])
+        drop = make_drop(height=3.65, center=drop_c)
+        d_cells = populate_drop_cells(drop_c, scale=0.72, seed=121,
+                                      teal_n=5, amber_n=4, gray_n=4, pink_n=2, radius=0.12)
 
-        # Unnumbered calendar icon on right
-        cal_body = RoundedRectangle(corner_radius=0.14, width=1.9, height=2.0, stroke_color=TEXT,
-                                    stroke_width=3, fill_color=BG, fill_opacity=0.95).move_to((4.35, -0.35, 0.0))
-        cal_top = Rectangle(width=1.9, height=0.45, fill_color=GOLD, fill_opacity=0.9,
-                            stroke_color=TEXT, stroke_width=2).align_to(cal_body, UP).set_x(4.35)
-        cal_lab = T("weeks", size=26, color=TEXT, weight=BOLD).next_to(cal_body, DOWN, buff=0.16)
-        cal_page = Rectangle(width=1.55, height=1.1, fill_color="#2A323D", fill_opacity=0.9,
-                             stroke_color=GREY, stroke_width=1.8).move_to((4.35, -0.58, 0.0))
-        cal = VGroup(cal_body, cal_top, cal_page, cal_lab)
+        # Right third: calm, empty-looking schematic vessel labeled 'no visible growth'
+        v_empty = make_vessel(width=2.6, height=3.3, center=(4.45, -0.35, 0.0))
+        empty_lab = T("no visible growth", size=26, color=GOLD, weight=BOLD).next_to(v_empty, UP, buff=0.22)
 
-        self.add(badge, sc, drop, d_cells, v_slow, slow_cells, cal)
+        self.add(badge, sc, drop, d_cells, v_empty, empty_lab)
 
-        self.at("grow so slowly")
-        # Flip unnumbered calendar pages steadily while TEAL divides very slowly (just +1 cell)
-        rng = np.random.default_rng(123)
-        x0, x1, y0, y1 = v_slow.inner_bounds
-        extra_slow = VGroup()
-        for step in range(3):
-            flip = cal_page.copy().set_stroke(color=GOLD)
-            self.play(flip.animate.shift(DOWN * 0.6 + RIGHT * 0.3).set_opacity(0), run_time=0.65)
-            self.remove(flip)
-            if step == 1:
-                nc = make_cell(TEAL_CELL, radius=0.12).move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
-                self.play(FadeIn(nc, scale=0.5), run_time=0.4)
-                attach_drift(VGroup(nc), v_slow.inner_bounds, rng, speed=0.14)
-                extra_slow.add(nc)
-
-        self.at("need neighbors")
-        # Beat 2: clear all updaters and remove both slow_cells and extra_slow cleanly
-        for m in list(slow_cells) + list(extra_slow):
-            m.clear_updaters()
-        self.play(FadeOut(cal), FadeOut(v_slow), FadeOut(slow_cells), FadeOut(extra_slow), run_time=0.5)
-        self.remove(slow_cells, extra_slow)
-        teal_m = make_cell(TEAL_CELL, radius=0.38).move_to((0.15, -0.25, 0.0))
-        amber_m = make_cell(AMBER_CELL, radius=0.38).move_to((3.65, -0.25, 0.0))
-        t_lab = T("neighbor needed", size=24, color=TEAL_CELL, weight=BOLD).next_to(teal_m, DOWN, buff=0.28)
-        a_lab = T("partner", size=24, color=AMBER_CELL, weight=BOLD).next_to(amber_m, DOWN, buff=0.28)
-        waste_sqs = VGroup(*[
-            Square(side_length=0.22, fill_color=WASTE, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.5)
-            .move_to(teal_m.get_right() + RIGHT * (0.42 + i * 0.34) + UP * ((i % 2) * 0.25 - 0.12))
-            for i in range(4)
-        ])
-        w_lab = T("waste", size=24, color=WASTE, weight=BOLD).next_to(waste_sqs, UP, buff=0.18)
-        self.play(FadeIn(teal_m), FadeIn(amber_m), FadeIn(t_lab), FadeIn(a_lab), FadeIn(waste_sqs), FadeIn(w_lab), run_time=0.7)
-
-        self.at("remove waste")
-        self.play(*[sq.animate.move_to(amber_m.get_center()).scale(0.15).set_opacity(0) for sq in waste_sqs],
-                  run_time=1.0)
-        teal_div = make_cell(TEAL_CELL, radius=0.36).move_to(teal_m.get_center() + UP * 0.92)
-        self.play(FadeOut(w_lab), FadeIn(teal_div, scale=0.4), run_time=0.65)
-
-        self.at("when growth fails")
-        # Beat 3: separate hypothetical vessel labeled 'no detectable growth' beside drop with '?'
-        self.play(FadeOut(teal_m), FadeOut(teal_div), FadeOut(amber_m), FadeOut(t_lab), FadeOut(a_lab), run_time=0.45)
-        v_fail = make_vessel(width=2.8, height=3.4, center=(2.85, -0.35, 0.0))
-        fail_lab = T("no detectable growth", size=26, color=GOLD, weight=BOLD).next_to(v_fail, UP, buff=0.2)
-        q_between = T("?", size=64, color=GOLD, weight=BOLD).move_to((-0.55, -0.35, 0.0))
-        self.play(FadeIn(v_fail), FadeIn(fail_lab), FadeIn(q_between), run_time=0.8)
-        self.finish()
-
-
-class S13GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        sc = scope_tag("schematic")
-
-        # Carried culture vessel on left
-        v_main = make_vessel(width=2.5, height=3.1, center=(-4.25, -0.35, 0.0))
-        cells = populate_vessel_cells(v_main, teal_n=8, amber_n=3, gray_n=2, radius=0.10, seed=131)
-        self.add(badge, sc, v_main, cells)
-
-        # Object 1: Ammonia-oxidizing archaea tube (GREEN cell)
-        tube = RoundedRectangle(corner_radius=0.32, width=1.1, height=2.2, stroke_color=TEXT,
-                                stroke_width=3, fill_color="#1D3E4C", fill_opacity=0.65)
-        g_cell = make_cell(AMMONIA_ARCHAEA, radius=0.24).move_to(tube.get_center() + DOWN * 0.2)
-        obj1_lab = T("ammonia-oxidizing\narchaea", size=24, color=AMMONIA_ARCHAEA, weight=BOLD)
-        obj1 = VGroup(VGroup(tube, g_cell), obj1_lab).arrange(DOWN, buff=0.18).move_to((-0.1, -0.35, 0.0))
-
-        # Object 2: Asgard archaeon (PINK with branching protrusions) + AMBER partner + tiny fork tree (no arrow!)
-        as_frame = RoundedRectangle(corner_radius=0.16, width=3.1, height=2.2, stroke_color=TEXT,
-                                    stroke_width=2.6, fill_color="#1D3E4C", fill_opacity=0.45)
-        p_c = as_frame.get_center() + LEFT * 0.55 + DOWN * 0.1
-        p_core = make_cell(ASGARD_ARCHAEA, radius=0.24).move_to(p_c)
-        arms = VGroup(*[
-            Line(p_c, p_c + np.array([np.cos(a) * 0.52, np.sin(a) * 0.52, 0]),
-                 color=ASGARD_ARCHAEA, stroke_width=4)
-            for a in (0.4, 1.5, 2.7, 3.9, 5.1)
-        ])
-        partner = make_cell(AMBER_CELL, radius=0.20).move_to(as_frame.get_center() + RIGHT * 0.62 + DOWN * 0.1)
-        # Tiny relationship fork (lines only, NO arrow)
-        tree_base = as_frame.get_top() + DOWN * 0.35 + RIGHT * 0.95
-        fork = VGroup(
-            Line(tree_base + LEFT * 0.35 + DOWN * 0.16, tree_base, color=TEXT, stroke_width=2.5),
-            Line(tree_base, tree_base + RIGHT * 0.28 + UP * 0.16, color=ASGARD_ARCHAEA, stroke_width=2.5),
-            Line(tree_base, tree_base + RIGHT * 0.28 + DOWN * 0.16, color=TEXT, stroke_width=2.5),
+        self.at("grow very slowly")
+        # Upper center third: simple unnumbered clock icon above a PINK cell barely beginning to divide
+        clk_c = np.array([0.0, 1.55, 0.0])
+        clk_face = Circle(radius=0.52, stroke_color=TEXT, stroke_width=3.0, fill_color=BG, fill_opacity=0.9)
+        clk_face.move_to(clk_c)
+        clk_hand_hr = Line(clk_c, clk_c + np.array([0.0, 0.28, 0.0]), color=GOLD, stroke_width=3.8)
+        clk_hand_min = Line(clk_c, clk_c + np.array([0.32, 0.08, 0.0]), color=TEXT, stroke_width=2.8)
+        slow_cell_a = make_cell(PINK_CELL, radius=0.22).move_to((0.0, 0.58, 0.0))
+        slow_cell_b = make_cell(PINK_CELL, radius=0.12).move_to((0.20, 0.58, 0.0))
+        slow_lab = T("very slow growth", size=26, color=PINK_CELL, weight=BOLD).move_to((0.0, 0.02, 0.0))
+        self.play(
+            FadeIn(clk_face), FadeIn(clk_hand_hr), FadeIn(clk_hand_min),
+            FadeIn(slow_cell_a), FadeIn(slow_lab),
+            run_time=0.65,
         )
-        obj2_lab = T("Asgard archaea", size=24, color=ASGARD_ARCHAEA, weight=BOLD)
-        obj2 = VGroup(VGroup(as_frame, arms, p_core, partner, fork), obj2_lab).arrange(DOWN, buff=0.18).move_to((4.15, -0.35, 0.0))
+        # Slow hand rotation and barely budding division
+        self.play(
+            Rotate(clk_hand_min, angle=-PI * 0.45, about_point=clk_c),
+            Rotate(clk_hand_hr, angle=-PI * 0.08, about_point=clk_c),
+            FadeIn(slow_cell_b, scale=0.4),
+            run_time=1.35,
+            rate_func=linear,
+        )
 
-        self.at("oxidize ammonia")
-        self.play(FadeIn(obj1, scale=0.88), run_time=0.65)
+        self.at("depend on neighbors")
+        # Lower center third: PINK cell linked by short dashed arrow to AMBER neighbor cell
+        p_cell = make_cell(PINK_CELL, radius=0.24).move_to((-0.78, -1.05, 0.0))
+        a_cell = make_cell(AMBER_CELL, radius=0.24).move_to((0.78, -1.05, 0.0))
+        link = DashedLine(p_cell.get_right() + RIGHT * 0.08, a_cell.get_left() + LEFT * 0.08,
+                          color=TEXT, stroke_width=2.8, dash_length=0.12)
+        tip = Triangle(fill_color=TEXT, fill_opacity=1.0, stroke_width=0).scale(0.11).rotate(-PI / 2).move_to(p_cell.get_right() + RIGHT * 0.16)
+        neigh_lab = T("needs neighbor", size=26, color=AMBER_CELL, weight=BOLD).move_to((0.0, -1.68, 0.0))
+        self.play(
+            FadeIn(p_cell), FadeIn(a_cell), Create(link), FadeIn(tip), FadeIn(neigh_lab),
+            run_time=0.85,
+        )
 
-        self.at("asgard")
-        self.play(FadeIn(obj2, scale=0.88), run_time=0.65)
-
-        self.wait(1.6)
-        self.play(FadeOut(obj1), FadeOut(obj2), run_time=0.6)
+        self.at("though they lived in the drop")
+        # Soft dashed arc curving cleanly beneath both stacked icons from empty vessel back to drop
+        arc_pts = [
+            v_empty.get_bottom() + DOWN * 0.12,
+            np.array([2.0, -2.92, 0.0]),
+            np.array([0.0, -3.05, 0.0]),
+            np.array([-2.0, -2.92, 0.0]),
+            drop.get_bottom() + DOWN * 0.12,
+        ]
+        arc_curve = VMobject(stroke_color=GOLD, stroke_width=3.0, stroke_opacity=0.80, fill_opacity=0)
+        arc_curve.set_points_smoothly(arc_pts)
+        dashed_arc = DashedVMobject(arc_curve, num_dashes=28)
+        q_bg = Circle(radius=0.26, fill_color=BG, fill_opacity=0.95, stroke_color=GOLD, stroke_width=2.4).move_to((0.0, -3.05, 0.0))
+        q_arc = T("?", size=28, color=GOLD, weight=BOLD).move_to(q_bg)
+        self.play(Create(dashed_arc), FadeIn(q_bg), FadeIn(q_arc), run_time=1.0)
         self.finish()
 
 
@@ -1322,7 +1512,7 @@ class S14Close(SpokenScene):
         )
 
         self.at("microbes")
-        g3 = lad.fill(3, "Check purity, sterility and limits")
+        g3 = lad.fill(3, "Check purity and limits")
         pick_arc = CurvedArrow(cand_spot, v_cand.get_top() + DOWN * 0.08, angle=-0.55, color=GOLD, stroke_width=3.0)
         pick_dot = Circle(radius=0.10, fill_color=TEAL_CELL, fill_opacity=0.95, stroke_color=WHITE, stroke_width=1.8).move_to(cand_spot)
         self.play(

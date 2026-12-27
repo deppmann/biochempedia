@@ -1,0 +1,2576 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img, clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+export const PAL = {
+  terracotta: "#B85A3A",
+  terracottaDark: "#8A3E24",
+  terracottaSoft: "#E8C6B8",
+  teal: "#2B7A78",
+  tealDark: "#1B5351",
+  tealSoft: "#C5DFDD",
+  ink: "#3B2F27",
+  inkText: "#2B211A",
+  inkMuted: "#6E5E52",
+  inkSoft: "#B9AA9B",
+  cream: "#F5EFE4",
+  paper: "#FBF7EE",
+  gold: "#C89B3C",
+  goldDark: "#8F6A1E",
+  warmShadow: "rgba(42, 28, 18, 0.25)",
+  doorDark: "#211710",
+  doorInteriorGlow: "#3A281A",
+  windowSlate: "#343E47",
+};
+
+export const UI_FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const SERIF_FONT = "Georgia, 'Iowan Old Style', serif";
+
+/** Deterministic 0..1 pseudo-random helper (never Math.random). */
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+/** Smooth enter/exit window opacity (defaults to 10-frame eased fades). */
+export function win(
+  frame: number,
+  enterFrame: number,
+  exitFrame = 999999,
+  enterDur = 10,
+  exitDur = 10
+): number {
+  const a =
+    enterDur <= 0
+      ? frame >= enterFrame
+        ? 1
+        : 0
+      : easeOutCubic(clamp((frame - enterFrame) / enterDur));
+  const b =
+    exitDur <= 0
+      ? frame < exitFrame
+        ? 1
+        : 0
+      : 1 - easeInOutCubic(clamp((frame - exitFrame) / exitDur));
+  return clamp(a * b);
+}
+
+/** Smooth eased ramp 0..1 over [startFrame, startFrame + durFrames]. */
+export function ramp(frame: number, startFrame: number, durFrames: number): number {
+  if (durFrames <= 0) return frame >= startFrame ? 1 : 0;
+  return easeInOutCubic(clamp((frame - startFrame) / durFrames));
+}
+
+/** Quiet matte cream paper ground with subtle deterministic grain. */
+export const PaperGround: React.FC = () => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      inset: 0,
+      backgroundColor: PAL.cream,
+      backgroundImage:
+        "radial-gradient(ellipse at 48% 42%, rgba(255,252,245,0.6) 0%, rgba(226,214,194,0.3) 100%)",
+      pointerEvents: "none",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity: 0.045 }}
+    >
+      <defs>
+        <filter id="pf-paper-grain-v2" x="0%" y="0%" width="100%" height="100%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.65"
+            numOctaves="2"
+            seed="17"
+            stitchTiles="stitch"
+          />
+          <feColorMatrix type="saturate" values="0" />
+        </filter>
+      </defs>
+      <rect width={1920} height={1080} filter="url(#pf-paper-grain-v2)" />
+    </svg>
+  </div>
+);
+
+/** Full-frame painted background plate inside camera transform (always scale >= 1.06). */
+export const PlateBackdrop: React.FC<{
+  src: string | null;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  originX?: number;
+  originY?: number;
+  opacity?: number;
+  children?: React.ReactNode;
+}> = ({
+  src,
+  scale = 1.06,
+  tx = 0,
+  ty = 0,
+  originX = 960,
+  originY = 540,
+  opacity = 1,
+  children,
+}) => {
+  if (!src) return null;
+  const safeScale = Math.max(1.06, scale);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: `${originX}px ${originY}px`,
+          transform: `translate(${tx}px, ${ty}px) scale(${safeScale})`,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            display: "block",
+            objectFit: "cover",
+          }}
+        />
+        {children}
+      </div>
+    </div>
+  );
+};
+
+/** Grounded cutout person rendered via Remotion <Img> with soft warm contact shadow beneath shoes. */
+export const CutoutPerson: React.FC<{
+  src: string | null;
+  feetX: number;
+  feetY: number;
+  height: number;
+  aspect: number; // width / height
+  opacity?: number;
+  offsetY?: number;
+  flipX?: boolean;
+  shadowScale?: number;
+}> = ({
+  src,
+  feetX,
+  feetY,
+  height,
+  aspect,
+  opacity = 1,
+  offsetY = 0,
+  flipX = false,
+  shadowScale = 1,
+}) => {
+  if (!src || opacity <= 0.002) return null;
+  const width = height * aspect;
+  const shadowW = width * 0.92 * shadowScale;
+  const shadowH = Math.max(18, width * 0.17);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: feetX - width / 2,
+        top: feetY - height + offsetY,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: (width - shadowW) / 2,
+          top: height - shadowH * 0.62,
+          width: shadowW,
+          height: shadowH,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(42,28,18,0.34) 0%, rgba(42,28,18,0.14) 52%, rgba(42,28,18,0) 78%)",
+          pointerEvents: "none",
+        }}
+      />
+      <Img
+        src={src}
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "contain",
+          transform: flipX ? "scaleX(-1)" : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Cream paper tag label with crisp colored border, dark ink, >= 38px (default 46px). */
+export const PaperTag: React.FC<{
+  text: string;
+  x?: number;
+  y?: number;
+  centerX?: number;
+  centerY?: number;
+  borderColor?: string;
+  textColor?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  opacity?: number;
+  translateY?: number;
+  padX?: number;
+  padY?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  borderWidth?: number;
+  shadow?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  centerX,
+  centerY,
+  borderColor = PAL.ink,
+  textColor = PAL.inkText,
+  fontSize = 46,
+  fontWeight = 600,
+  opacity = 1,
+  translateY = 0,
+  padX = 24,
+  padY = 12,
+  maxWidth,
+  align = "center",
+  fixedNumberReason,
+  borderWidth = 2.5,
+  shadow = true,
+}) => {
+  if (opacity <= 0.002) return null;
+  const lines = text.split("\n");
+  const posStyle: React.CSSProperties =
+    centerX !== undefined
+      ? {
+          left: centerX,
+          top: centerY ?? y ?? 0,
+          transform: `translate(${centerX !== undefined ? "-50%" : "0"}, ${centerY !== undefined ? "-50%" : "0"}) translateY(${translateY}px)`,
+        }
+      : {
+          left: x ?? 0,
+          top: y ?? 0,
+          transform: `translateY(${translateY}px)`,
+        };
+
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        ...posStyle,
+        opacity,
+        backgroundColor: PAL.paper,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 10,
+        padding: `${padY}px ${padX}px`,
+        boxShadow: shadow ? "0 4px 12px rgba(42,28,18,0.16)" : undefined,
+        maxWidth,
+        pointerEvents: "none",
+        zIndex: 40,
+      }}
+    >
+      <div
+        style={{
+          fontFamily: UI_FONT,
+          fontSize,
+          fontWeight,
+          lineHeight: 1.14,
+          color: textColor,
+          textAlign: align,
+          whiteSpace: lines.length > 1 ? "pre-line" : "nowrap",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Plain question-mark tag (no text words, no digits). */
+export const QuestionBadge: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  borderColor?: string;
+  inkColor?: string;
+  opacity?: number;
+  scale?: number;
+  translateY?: number;
+}> = ({
+  cx,
+  cy,
+  size = 66,
+  borderColor = PAL.ink,
+  inkColor = PAL.ink,
+  opacity = 1,
+  scale = 1,
+  translateY = 0,
+}) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        transform: `translateY(${translateY}px) scale(${scale})`,
+        backgroundColor: PAL.paper,
+        border: `3px solid ${borderColor}`,
+        borderRadius: size * 0.24,
+        boxShadow: "0 4px 12px rgba(42,28,18,0.18)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+        zIndex: 42,
+      }}
+    >
+      <span
+        style={{
+          fontFamily: SERIF_FONT,
+          fontSize: Math.round(size * 0.72),
+          fontWeight: 700,
+          lineHeight: 1,
+          color: inkColor,
+          marginTop: -2,
+        }}
+      >
+        ?
+      </span>
+    </div>
+  );
+};
+
+export interface WeekBarSpec {
+  col: number; // 0..6
+  row: number; // 0..rows-1 (0 = earliest top row)
+  rowSpan?: number;
+  progress: number; // 0..1 drop/reveal
+  color?: string;
+  strokeColor?: string;
+  dashed?: boolean;
+  highlight?: number; // 0..1 terracotta adjustment highlight
+  xOffset?: number;
+  yOffset?: number;
+}
+
+/** 7-column weekly schedule grid with NO day names and NO clock times. */
+export const WeekPlanGrid: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rows?: number;
+  bars: WeekBarSpec[];
+  borderColor?: string;
+  borderWidth?: number;
+  bgColor?: string;
+  bgOpacity?: number;
+  headerColor?: string;
+  headerHeight?: number;
+  opacity?: number;
+  showFrame?: boolean;
+  showPins?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  rows = 6,
+  bars,
+  borderColor = PAL.ink,
+  borderWidth = 3,
+  bgColor = PAL.paper,
+  bgOpacity = 0.96,
+  headerColor = PAL.inkSoft,
+  headerHeight = 20,
+  opacity = 1,
+  showFrame = true,
+  showPins = false,
+}) => {
+  if (opacity <= 0.002) return null;
+  const padX = 12;
+  const padTop = headerHeight + 10;
+  const padBot = 12;
+  const innerW = width - padX * 2;
+  const innerH = height - padTop - padBot;
+  const colW = innerW / 7;
+  const rowH = innerH / rows;
+
+  return (
+    <svg
+      width={width + 12}
+      height={height + 18}
+      viewBox={`-6 -10 ${width + 12} ${height + 18}`}
+      style={{
+        position: "absolute",
+        left: x - 6,
+        top: y - 10,
+        opacity,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      {showFrame && (
+        <g>
+          <rect
+            x={3}
+            y={5}
+            width={width}
+            height={height}
+            rx={10}
+            fill="rgba(42,28,18,0.12)"
+          />
+          <rect
+            x={0}
+            y={0}
+            width={width}
+            height={height}
+            rx={10}
+            fill={bgColor}
+            fillOpacity={bgOpacity}
+            stroke={borderColor}
+            strokeWidth={borderWidth}
+          />
+          <rect
+            x={1.5}
+            y={1.5}
+            width={width - 3}
+            height={headerHeight}
+            rx={8}
+            fill={headerColor}
+            fillOpacity={0.34}
+          />
+          {showPins && (
+            <>
+              <circle cx={28} cy={10} r={4.5} fill={PAL.ink} opacity={0.75} />
+              <circle cx={width - 28} cy={10} r={4.5} fill={PAL.ink} opacity={0.75} />
+            </>
+          )}
+        </g>
+      )}
+      {/* 7 equal blank column rules */}
+      {Array.from({ length: 6 }, (_, i) => {
+        const lx = padX + colW * (i + 1);
+        return (
+          <line
+            key={`vc-${i}`}
+            x1={lx}
+            y1={padTop}
+            x2={lx}
+            y2={height - padBot}
+            stroke={PAL.inkSoft}
+            strokeWidth={1.6}
+            strokeOpacity={0.75}
+          />
+        );
+      })}
+      {/* subtle horizontal row guides */}
+      {Array.from({ length: rows - 1 }, (_, i) => {
+        const ly = padTop + rowH * (i + 1);
+        return (
+          <line
+            key={`hr-${i}`}
+            x1={padX}
+            y1={ly}
+            x2={width - padX}
+            y2={ly}
+            stroke={PAL.inkSoft}
+            strokeWidth={1.2}
+            strokeOpacity={0.45}
+            strokeDasharray="4 6"
+          />
+        );
+      })}
+      {/* outer grid line */}
+      <rect
+        x={padX}
+        y={padTop}
+        width={innerW}
+        height={innerH}
+        rx={4}
+        fill="none"
+        stroke={PAL.inkSoft}
+        strokeWidth={1.6}
+      />
+      {/* bars */}
+      {bars.map((b, idx) => {
+        if (b.progress <= 0.01) return null;
+        const p = easeOutCubic(clamp(b.progress));
+        const span = b.rowSpan ?? 1;
+        const bx = padX + b.col * colW + 5 + (b.xOffset ?? 0);
+        const bw = colW - 10;
+        const fullH = span * rowH - 8;
+        const bh = Math.max(4, fullH);
+        const targetY = padTop + b.row * rowH + 4 + (b.yOffset ?? 0);
+        const dropY = targetY - (1 - p) * 18;
+        const fillCol = b.dashed ? "transparent" : b.color ?? PAL.teal;
+        const strokeCol = b.strokeColor ?? (b.highlight && b.highlight > 0.05 ? PAL.terracotta : "none");
+        return (
+          <g key={idx} opacity={p}>
+            <rect
+              x={bx}
+              y={dropY}
+              width={bw}
+              height={bh}
+              rx={5}
+              fill={fillCol}
+              fillOpacity={b.dashed ? 0 : 0.94}
+              stroke={b.dashed ? b.strokeColor ?? PAL.teal : strokeCol}
+              strokeWidth={b.dashed ? 2.8 : b.highlight && b.highlight > 0.05 ? 3.5 : 0}
+              strokeDasharray={b.dashed ? "7 5" : undefined}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Compact 4-bar terracotta sales forecast drawn on the desk paper (no numbers, no axes labels). */
+export const ForecastMiniBars: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  progress: number;
+  opacity?: number;
+}> = ({ x, y, width, height, progress, opacity = 1 }) => {
+  if (opacity <= 0.002 || progress <= 0.002) return null;
+  const heights = [0.42, 0.72, 0.56, 0.9];
+  const gap = 8;
+  const barW = (width - gap * 3 - 14) / 4;
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        transform: "rotate(-4deg)",
+        pointerEvents: "none",
+      }}
+    >
+      <rect
+        x={1}
+        y={1}
+        width={width - 2}
+        height={height - 2}
+        rx={4}
+        fill={PAL.paper}
+        fillOpacity={0.94}
+        stroke={PAL.terracotta}
+        strokeWidth={2}
+      />
+      <line
+        x1={7}
+        y1={height - 10}
+        x2={width - 7}
+        y2={height - 10}
+        stroke={PAL.ink}
+        strokeWidth={2}
+      />
+      {heights.map((h, i) => {
+        const bp = easeOutCubic(clamp((progress - i * 0.14) / 0.52));
+        const bh = Math.max(0, (height - 22) * h * bp);
+        return (
+          <rect
+            key={i}
+            x={7 + i * (barW + gap)}
+            y={height - 10 - bh}
+            width={barW}
+            height={bh}
+            rx={2.5}
+            fill={PAL.terracotta}
+            fillOpacity={0.9}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Stylized storefront icon for Gap 28-store grid (no digits, no counters). */
+export const StoreIcon: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  appear: number; // 0..1
+  fillTeal: number; // 0..1
+  ringDash: number; // 0..1 for the 9 comparison stores
+  badge?: "star" | "die" | null;
+  badgeProgress?: number;
+}> = ({ x, y, w, h, appear, fillTeal, ringDash, badge = null, badgeProgress = 0 }) => {
+  if (appear <= 0.002) return null;
+  const a = easeOutCubic(clamp(appear));
+  const f = clamp(fillTeal);
+  const bodyTop = h * 0.34;
+  const bodyH = h * 0.6;
+  const bodyLeft = w * 0.09;
+  const bodyW = w * 0.82;
+  const awnY = h * 0.12;
+  const awnH = h * 0.24;
+
+  const isTeal = f > 0.02;
+  const stroke = isTeal ? PAL.tealDark : PAL.ink;
+  const bodyFill = PAL.paper;
+
+  return (
+    <svg
+      width={w + 26}
+      height={h + 26}
+      viewBox={`-13 -13 ${w + 26} ${h + 26}`}
+      style={{
+        position: "absolute",
+        left: x - 13,
+        top: y - 13,
+        opacity: a,
+        transform: `scale(${lerp(0.84, 1, a)})`,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      {/* Comparison dashed outline ring for the 9 non-trial stores */}
+      {ringDash > 0.01 && (
+        <rect
+          x={-4}
+          y={2}
+          width={w + 8}
+          height={h - 2}
+          rx={10}
+          fill="none"
+          stroke={PAL.ink}
+          strokeWidth={2.4}
+          strokeDasharray="7 5"
+          strokeOpacity={ringDash * 0.78}
+        />
+      )}
+      {/* Storefront body */}
+      <rect
+        x={bodyLeft}
+        y={bodyTop}
+        width={bodyW}
+        height={bodyH}
+        rx={4}
+        fill={bodyFill}
+        stroke={stroke}
+        strokeWidth={2.6}
+      />
+      {/* Teal fill wash */}
+      {isTeal && (
+        <rect
+          x={bodyLeft + 1.3}
+          y={bodyTop + 1.3}
+          width={bodyW - 2.6}
+          height={bodyH - 2.6}
+          rx={3}
+          fill={PAL.teal}
+          fillOpacity={0.88 * f}
+        />
+      )}
+      {/* Store door */}
+      <rect
+        x={w * 0.22}
+        y={bodyTop + bodyH * 0.36}
+        width={w * 0.2}
+        height={bodyH * 0.64}
+        rx={2}
+        fill={isTeal ? PAL.paper : PAL.cream}
+        fillOpacity={isTeal ? 0.92 * f + 0.08 : 1}
+        stroke={stroke}
+        strokeWidth={2}
+      />
+      {/* Store window */}
+      <rect
+        x={w * 0.49}
+        y={bodyTop + bodyH * 0.26}
+        width={w * 0.3}
+        height={bodyH * 0.42}
+        rx={2}
+        fill={isTeal ? PAL.paper : PAL.cream}
+        fillOpacity={isTeal ? 0.92 * f + 0.08 : 1}
+        stroke={stroke}
+        strokeWidth={2}
+      />
+      {/* Pitched striped awning */}
+      <path
+        d={`M ${w * 0.04} ${awnY + awnH} L ${w * 0.14} ${awnY} L ${w * 0.86} ${awnY} L ${w * 0.96} ${awnY + awnH} Z`}
+        fill={isTeal ? PAL.tealDark : PAL.paper}
+        stroke={stroke}
+        strokeWidth={2.6}
+        strokeLinejoin="round"
+      />
+      {/* Awning stripes */}
+      {[0.28, 0.44, 0.6, 0.76].map((t, i) => (
+        <line
+          key={i}
+          x1={w * lerp(0.14, 0.86, (t - 0.12) / 0.76)}
+          y1={awnY + 1}
+          x2={w * t}
+          y2={awnY + awnH - 1}
+          stroke={isTeal ? PAL.paper : PAL.inkSoft}
+          strokeWidth={isTeal ? 2.8 : 2}
+          strokeOpacity={isTeal ? 0.72 * f + 0.2 : 0.8}
+        />
+      ))}
+      {/* Pilot star mark (3 stores) */}
+      {badge === "star" && badgeProgress > 0.01 && (
+        <g
+          transform={`translate(${w * 0.93}, ${h * 0.12}) scale(${easeOutCubic(clamp(badgeProgress))})`}
+        >
+          <circle cx={0} cy={0} r={14} fill={PAL.paper} stroke={PAL.goldDark} strokeWidth={2} />
+          <polygon
+            points="0,-9.5 2.7,-3.1 9.5,-2.6 4.3,1.8 5.9,8.5 0,4.8 -5.9,8.5 -4.3,1.8 -9.5,-2.6 -2.7,-3.1"
+            fill={PAL.gold}
+            stroke={PAL.goldDark}
+            strokeWidth={1}
+          />
+        </g>
+      )}
+      {/* Chance die pip mark (25 stores) */}
+      {badge === "die" && badgeProgress > 0.01 && (
+        <g
+          transform={`translate(${w * 0.92}, ${h * 0.14}) scale(${easeOutCubic(clamp(badgeProgress))})`}
+        >
+          <rect
+            x={-11}
+            y={-11}
+            width={22}
+            height={22}
+            rx={4.5}
+            fill={PAL.paper}
+            stroke={PAL.ink}
+            strokeWidth={2}
+          />
+          <circle cx={-4.8} cy={-4.8} r={2} fill={PAL.ink} />
+          <circle cx={0} cy={0} r={2} fill={PAL.ink} />
+          <circle cx={4.8} cy={4.8} r={2} fill={PAL.ink} />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+// -------------------- SplitBakeries pixel-exact layout --------------------
+export const SPLIT_X = 1220;
+const LEFT_SCALE = 1.06;
+const LEFT_SRC_X0 = 200;
+const LEFT_SRC_Y0 = 32;
+
+const RIGHT_SCALE = 1.06;
+const RIGHT_SRC_X0 = 600;
+const RIGHT_SRC_Y0 = 32;
+
+/** Convert source pixel coords in bakery_inside.jpg to 1920x1080 screen coords inside SplitBakeries. */
+export function leftPlateToScreen(sx: number, sy: number): [number, number] {
+  return [(sx - LEFT_SRC_X0) * LEFT_SCALE, (sy - LEFT_SRC_Y0) * LEFT_SCALE];
+}
+
+/** Convert source pixel coords in rival.jpg to 1920x1080 screen coords inside SplitBakeries. */
+export function rightPlateToScreen(sx: number, sy: number): [number, number] {
+  return [SPLIT_X + (sx - RIGHT_SRC_X0) * RIGHT_SCALE, (sy - RIGHT_SRC_Y0) * RIGHT_SCALE];
+}
+
+/**
+ * Side-by-side bakery split: bakery_inside.jpg (x 0..1220) | rival.jpg (x 1220..1920).
+ * Both plates always stay >= 1.06 scale with zero exposed edges.
+ * doorOpen (0..1) swings the rival's front door leaf inward on its left hinge.
+ */
+export const SplitBakeries: React.FC<{
+  bakerySrc: string | null;
+  rivalSrc: string | null;
+  splitProgress?: number; // 0 = full rival.jpg, 1 = locked split
+  doorOpen?: number; // 0 = shut, 1 = open inward
+  opacity?: number;
+}> = ({ bakerySrc, rivalSrc, splitProgress = 1, doorOpen = 0, opacity = 1 }) => {
+  const sp = clamp(splitProgress);
+  const dividerX = lerp(0, SPLIT_X, sp);
+
+  // Right panel interpolates smoothly from full rival.jpg (scale 1.06, centered) -> right split crop
+  const rightContainerX = dividerX;
+  const rightContainerW = 1920 - dividerX;
+  const rightFullLeft = -(1920 * RIGHT_SCALE - 1920) / 2; // -57.6
+  const rightSplitLeft = -RIGHT_SRC_X0 * RIGHT_SCALE; // -636
+  const rightImgLeft = lerp(rightFullLeft, rightSplitLeft, sp);
+  const rightImgTop = lerp(-(1080 * RIGHT_SCALE - 1080) / 2, -RIGHT_SRC_Y0 * RIGHT_SCALE, sp);
+
+  // Rival door leaf in source pixels (measured from rival.jpg)
+  const dL = 626;
+  const dR = 766;
+  const dT = 414;
+  const dB = 796;
+  const dW = dR - dL;
+  const dH = dB - dT;
+  const doorProgress = easeInOutCubic(clamp(doorOpen));
+  // Hinged door leaf narrows smoothly inward to reveal warm dark interior shop doorway
+  const leafScaleX = lerp(1, 0.16, doorProgress);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Left panel: bakery_inside.jpg */}
+      {dividerX > 1 && bakerySrc && (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: dividerX,
+            height: 1080,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={bakerySrc}
+            style={{
+              position: "absolute",
+              left: lerp(-(1920 * LEFT_SCALE - 1920) / 2, -LEFT_SRC_X0 * LEFT_SCALE, sp) + (dividerX - SPLIT_X) * 0.25,
+              top: -LEFT_SRC_Y0 * LEFT_SCALE,
+              width: 1920 * LEFT_SCALE,
+              height: 1080 * LEFT_SCALE,
+              display: "block",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Right panel: rival.jpg */}
+      {rivalSrc && (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: rightContainerX,
+            top: 0,
+            width: rightContainerW,
+            height: 1080,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: rightImgLeft,
+              top: rightImgTop,
+              width: 1920 * RIGHT_SCALE,
+              height: 1080 * RIGHT_SCALE,
+            }}
+          >
+            <Img
+              src={rivalSrc}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 1920 * RIGHT_SCALE,
+                height: 1080 * RIGHT_SCALE,
+                display: "block",
+              }}
+            />
+
+            {/* Rival door opening overlay (in scaled plate coordinates) */}
+            {doorProgress > 0.005 && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: dL * RIGHT_SCALE,
+                  top: dT * RIGHT_SCALE,
+                  width: dW * RIGHT_SCALE,
+                  height: dH * RIGHT_SCALE,
+                  overflow: "hidden",
+                  opacity: clamp(doorProgress * 3),
+                }}
+              >
+                {/* Warm dark inviting interior doorway */}
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background:
+                      "linear-gradient(105deg, #1E140E 0%, #2C1E14 50%, #4A3320 100%)",
+                  }}
+                />
+                {/* Warm interior bakery glow illuminating the open doorway as it swings wide */}
+                {doorProgress > 0.36 && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      opacity: clamp((doorProgress - 0.36) / 0.64),
+                      background:
+                        "linear-gradient(105deg, #3A2516 0%, #6A4424 58%, #B8874A 100%)",
+                    }}
+                  />
+                )}
+                {/* Soft warm floor threshold light strip inside doorway */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: lerp(36, 92, clamp((doorProgress - 0.36) / 0.64)),
+                    background:
+                      "linear-gradient(0deg, rgba(226,184,116,0.52) 0%, rgba(44,30,20,0) 100%)",
+                  }}
+                />
+                {/* Wood doorframe inner reveal on right */}
+                <div
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 6,
+                    backgroundColor: "#4A4331",
+                  }}
+                />
+                {/* Hinged door leaf painted tone swinging inward on left hinge */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: "100%",
+                    height: "100%",
+                    transformOrigin: "left center",
+                    transform: `scaleX(${leafScaleX}) skewY(${lerp(0, 3.5, doorProgress)}deg)`,
+                    background:
+                      "linear-gradient(180deg, #988A65 0%, #867754 68%, #736545 100%)",
+                    borderRight: "3px solid #3D3525",
+                    borderLeft: "2px solid #594F39",
+                    boxShadow: "4px 0 14px rgba(15,10,6,0.45)",
+                  }}
+                >
+                  {/* Door window pane suggestion */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: "16%",
+                      top: "10%",
+                      width: "68%",
+                      height: "46%",
+                      backgroundColor: "rgba(218,192,132,0.42)",
+                      border: "3px solid #5D533C",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                  {/* Brass handle */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      right: "10%",
+                      top: "58%",
+                      width: 10,
+                      height: 22,
+                      borderRadius: 3,
+                      backgroundColor: "#B7914A",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Vertical street seam divider */}
+      {sp > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: dividerX - 4,
+            top: 0,
+            width: 8,
+            height: 1080,
+            backgroundColor: PAL.ink,
+            boxShadow: "0 0 12px rgba(42,28,18,0.28)",
+            opacity: clamp(sp * 2.5),
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Neutral ink-brown report/clipboard icon with zero text or digits. */
+export const ReportIcon: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  appear: number; // 0..1
+  linesProgress: number; // 0..1
+  checkProgress: number; // 0..1
+}> = ({
+  x,
+  y,
+  width = 158,
+  height = 192,
+  appear,
+  linesProgress,
+  checkProgress,
+}) => {
+  if (appear <= 0.002) return null;
+  const a = easeOutCubic(clamp(appear));
+  const lp = clamp(linesProgress);
+  const cp = easeOutCubic(clamp(checkProgress));
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox="0 0 158 192"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity: a,
+        transform: `translateY(${lerp(16, 0, a)}px) scale(${lerp(0.92, 1, a)})`,
+        transformOrigin: "center bottom",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle grounded shadow */}
+      <rect x={12} y={24} width={140} height={162} rx={12} fill="rgba(42,28,18,0.14)" />
+      {/* Clipboard backing */}
+      <rect
+        x={8}
+        y={18}
+        width={140}
+        height={162}
+        rx={12}
+        fill={PAL.inkSoft}
+        stroke={PAL.ink}
+        strokeWidth={3.5}
+      />
+      {/* Cream report sheet */}
+      <rect
+        x={20}
+        y={32}
+        width={116}
+        height={136}
+        rx={6}
+        fill={PAL.paper}
+        stroke={PAL.ink}
+        strokeWidth={2.5}
+      />
+      {/* Brass top clip */}
+      <rect
+        x={48}
+        y={6}
+        width={60}
+        height={24}
+        rx={6}
+        fill={PAL.gold}
+        stroke={PAL.ink}
+        strokeWidth={3}
+      />
+      <circle cx={78} cy={18} r={4.5} fill={PAL.paper} stroke={PAL.ink} strokeWidth={2} />
+      {/* Sequential ink lines (abstract, zero text) */}
+      {[0, 1, 2, 3].map((i) => {
+        const seg = easeOutCubic(clamp((lp - i * 0.2) / 0.35));
+        const maxW = i === 3 ? 46 : i === 0 ? 78 : 84;
+        const ly = 58 + i * 24;
+        return (
+          <line
+            key={i}
+            x1={36}
+            y1={ly}
+            x2={36 + maxW * seg}
+            y2={ly}
+            stroke={i === 0 ? PAL.ink : PAL.inkMuted}
+            strokeWidth={i === 0 ? 7 : 5}
+            strokeLinecap="round"
+            opacity={seg > 0.01 ? 1 : 0}
+          />
+        );
+      })}
+      {/* Small teal check dot on bottom right */}
+      {cp > 0.01 && (
+        <g transform={`translate(106, 138) scale(${cp})`}>
+          <circle cx={0} cy={0} r={18} fill={PAL.teal} stroke={PAL.tealDark} strokeWidth={2.5} />
+          <path
+            d="M -7 0 L -2 5 L 8 -6"
+            fill="none"
+            stroke={PAL.paper}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+/** Shared teal directional marker badge for outside-option routes (s05 open, s09 blocked). */
+export const RouteMarkerBadge: React.FC<{
+  cx: number;
+  cy: number;
+  radius?: number;
+  direction?: "right" | "left";
+  fill?: string;
+  opacity?: number;
+  scale?: number;
+}> = ({
+  cx,
+  cy,
+  radius = 24,
+  direction = "right",
+  fill = PAL.teal,
+  opacity = 1,
+  scale = 1,
+}) => {
+  if (opacity <= 0.002) return null;
+  const flip = direction === "left" ? -1 : 1;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${scale})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={radius + 5} fill={PAL.paper} opacity={0.95} />
+      <circle cx={0} cy={0} r={radius} fill={fill} stroke={PAL.ink} strokeWidth={2.5} />
+      <path
+        d={`M ${-6 * flip} ${-9} L ${6 * flip} 0 L ${-6 * flip} 9`}
+        fill="none"
+        stroke={PAL.paper}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CutoutPerson,
+  ForecastMiniBars,
+  PAL,
+  PaperGround,
+  PaperTag,
+  PlateBackdrop,
+  SplitBakeries,
+  WeekPlanGrid,
+  ramp,
+  win,
+  type WeekBarSpec,
+} from "./helpers";
+
+/**
+ * Single shared upright gauge for bargaining power (s03, s05, s07, s08, s09).
+ * Tall rounded bar (~1/3 of frame height = 360 px) with a teal fill and one small middle marker line.
+ */
+const BargainingGauge: React.FC<{
+  x: number;
+  y: number;
+  level: number; // 0..1 (0.5 = middle)
+  height?: number;
+  width?: number;
+  opacity?: number;
+}> = ({ x, y, level, height = 360, width = 64, opacity = 1 }) => {
+  if (opacity <= 0.002) return null;
+  const clampedLevel = clamp(level);
+  const pad = 7;
+  const innerW = width - pad * 2;
+  const innerMaxH = height - pad * 2;
+  const fillH = Math.max(0, innerMaxH * clampedLevel);
+  const fillY = pad + innerMaxH - fillH;
+  const markerY = height / 2;
+
+  return (
+    <svg
+      width={width + 24}
+      height={height + 16}
+      viewBox={`-12 -8 ${width + 24} ${height + 16}`}
+      style={{
+        position: "absolute",
+        left: x - 12,
+        top: y - 8,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 38,
+        overflow: "visible",
+      }}
+    >
+      {/* Subtle grounded shadow */}
+      <rect
+        x={2}
+        y={5}
+        width={width}
+        height={height}
+        rx={width / 2}
+        fill="rgba(42,28,18,0.22)"
+      />
+      {/* Crisp paper bar housing */}
+      <rect
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        rx={width / 2}
+        fill={PAL.paper}
+        stroke={PAL.ink}
+        strokeWidth={4}
+      />
+      {/* Filled rounded bar rising from bottom */}
+      <clipPath id="bargaining-gauge-clip">
+        <rect x={pad} y={pad} width={innerW} height={innerMaxH} rx={innerW / 2} />
+      </clipPath>
+      <g clipPath="url(#bargaining-gauge-clip)">
+        <rect
+          x={pad}
+          y={fillY}
+          width={innerW}
+          height={fillH}
+          rx={innerW / 2}
+          fill={PAL.teal}
+        />
+        {fillH > 6 && (
+          <line
+            x1={pad}
+            y1={fillY + 2}
+            x2={pad + innerW}
+            y2={fillY + 2}
+            stroke={PAL.tealDark}
+            strokeWidth={4}
+          />
+        )}
+      </g>
+      {/* Single small horizontal middle marker line */}
+      <line
+        x1={-7}
+        y1={markerY}
+        x2={width + 7}
+        y2={markerY}
+        stroke={PAL.ink}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+// Cutout aspect ratios measured from input PNGs
+const ASPECT_WORKERS = 202 / 676; // woman, dark-blue polo
+const ASPECT_WORKERS_B = 228 / 702; // man, gray polo
+const ASPECT_FACTORY_WORKER_A = 266 / 592; // woman, denim jacket & lunch bag
+const ASPECT_FACTORY_WORKER_B = 252 / 624; // man, tan jacket & yellow hard hat
+
+// ==================== s01: Clothing stockroom & two schedules ====================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fCompany = at("same clothing company");
+  const fFourWeeks = at("four weeks");
+  const fAlways = at("always started");
+  const fOther = at("The other started");
+  const fAnywhere = at("anywhere from");
+  const fAfternoon = at("afternoon");
+  const fWho = at("Who decides");
+  void fWho;
+
+  // One slow continuous linear camera drift over the second half of s01 until its end (no cut)
+  const driftStart = Math.floor((durationInFrames - 1) / 2);
+  const driftT = clamp((frame - driftStart) / Math.max(1, durationInFrames - 1 - driftStart));
+  const camScale = 1.06 * lerp(1, 1.052, driftT);
+  const driftTx = lerp(0, -40, driftT);
+  const driftTy = lerp(0, -15, driftT);
+  const workerSettle = lerp(18, 0, easeOutCubic(clamp(frame / 18)));
+  const gridAppear = win(frame, 0, 999999, 14, 1);
+
+  // Left plan: 2 shifts a week, both starting at row 1 (6 a.m.; row 0 reserved for 5 a.m.)
+  const leftShiftCols = [1, 4];
+  const leftStart = fFourWeeks + 6;
+  const leftStep = Math.max(12, Math.round((fAlways - leftStart + 24) / 2));
+  const leftBars: WeekBarSpec[] = leftShiftCols.map((col, i) => ({
+    col,
+    row: 1,
+    rowSpan: 1,
+    progress: clamp((frame - (leftStart + i * leftStep)) / 12),
+    color: PAL.teal,
+  }));
+
+  // Right plan: 4 shifts a week at scattered start times (from row 0 = 5 a.m. to row 5 = 3:30 p.m.)
+  const rightShiftSpecs: Array<{ col: number; row: number }> = [
+    { col: 0, row: 0 },
+    { col: 2, row: 3 },
+    { col: 4, row: 1 },
+    { col: 6, row: 5 },
+  ];
+  const rightStart = fOther + 4;
+  const rightSpan = Math.max(40, fAfternoon - rightStart + 4);
+  const rightBars: WeekBarSpec[] = rightShiftSpecs.map((s, i) => ({
+    col: s.col,
+    row: s.row,
+    rowSpan: 1,
+    progress: clamp((frame - (rightStart + (i * rightSpan) / rightShiftSpecs.length)) / 12),
+    color: PAL.teal,
+  }));
+
+  const leftBorder = frame >= fAlways - 12 ? PAL.teal : PAL.ink;
+  const rightBorder = frame >= fOther ? PAL.teal : PAL.ink;
+
+  const pCompany = win(frame, fCompany - 4, 999999, 12, 1);
+  const pSixLabel = win(frame, fAlways - 4, 999999, 12, 1);
+  const pChangingLabel = win(frame, fAnywhere - 2, 999999, 12, 1);
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      <PlateBackdrop
+        src={mediaSrc("stockroom.jpg")}
+        scale={camScale}
+        tx={driftTx}
+        ty={driftTy}
+        originX={960}
+        originY={360}
+      >
+        {/* Two week-plan grids mounted on bare cream center wall (no connecting line, no empty box) */}
+        <WeekPlanGrid
+          x={405}
+          y={190}
+          width={500}
+          height={305}
+          rows={6}
+          bars={leftBars}
+          borderColor={leftBorder}
+          borderWidth={frame >= fAlways - 12 ? 3.5 : 2.8}
+          headerColor={frame >= fAlways - 12 ? PAL.teal : PAL.inkSoft}
+          opacity={gridAppear}
+          showPins
+        />
+        <WeekPlanGrid
+          x={1015}
+          y={190}
+          width={500}
+          height={305}
+          rows={6}
+          bars={rightBars}
+          borderColor={rightBorder}
+          borderWidth={frame >= fOther ? 3.5 : 2.8}
+          headerColor={frame >= fOther ? PAL.teal : PAL.inkSoft}
+          opacity={gridAppear}
+          showPins
+        />
+
+        {/* Two workers standing LARGE in foreground on concrete floor */}
+        <CutoutPerson
+          src={mediaSrc("workers.png")}
+          feetX={465}
+          feetY={1016}
+          height={528}
+          aspect={ASPECT_WORKERS}
+          opacity={win(frame, 0, 999999, 12, 1)}
+          offsetY={workerSettle}
+        />
+        <CutoutPerson
+          src={mediaSrc("workers_b.png")}
+          feetX={1455}
+          feetY={1016}
+          height={528}
+          aspect={ASPECT_WORKERS_B}
+          opacity={win(frame, 0, 999999, 12, 1)}
+          offsetY={workerSettle}
+        />
+      </PlateBackdrop>
+
+      {/* Screen-space labels on bare cream wall (clear of workers & grids) */}
+      <PaperTag
+        text="Same company, part-time"
+        centerX={960}
+        y={70}
+        borderColor={PAL.ink}
+        fontSize={44}
+        opacity={pCompany}
+        translateY={lerp(-10, 0, pCompany)}
+      />
+      <PaperTag
+        text="Always 6 a.m."
+        centerX={742}
+        y={548}
+        borderColor={PAL.teal}
+        fontSize={44}
+        opacity={pSixLabel}
+        translateY={lerp(8, 0, pSixLabel)}
+        fixedNumberReason="spoken shift time"
+      />
+      <PaperTag
+        text={"Changing\nstart times"}
+        centerX={1175}
+        y={530}
+        borderColor={PAL.teal}
+        fontSize={44}
+        opacity={pChangingLabel}
+        translateY={lerp(8, 0, pChangingLabel)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== title_card ====================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ==================== s02: Back office & scheduling software ====================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fPredicts = at("predicts sales");
+  const fHours = at("sets how many hours");
+  const fPayFor = at("each store may pay for");
+  const fDrafts = at("Software drafts");
+  const fAdjusts = at("manager adjusts");
+  const fAsk = at("Workers can ask");
+  const fSomeone = at("manager has to say yes");
+
+  // Camera: slow push-in toward desk papers, then eases back/up to center the whiteboard,
+  // followed by a slow continuous linear drift over the last 5 seconds so the ending never stalls
+  const pushDesk = ramp(frame, 0, Math.max(20, fHours + 24));
+  const liftBoard = ramp(frame, fDrafts - 18, 34);
+  const driftStart = Math.max(0, durationInFrames - 1 - 150);
+  const driftT = clamp((frame - driftStart) / Math.max(1, durationInFrames - 1 - driftStart));
+  const camScale = lerp(lerp(1.06, 1.14, pushDesk), 1.1, liftBoard) * lerp(1, 1.06, driftT);
+  const driftTx = lerp(0, -40, driftT);
+  const driftTy = lerp(0, -26, driftT);
+  const originX = lerp(890, 920, liftBoard);
+  const originY = lerp(460, 410, liftBoard);
+
+  const forecastProg = ramp(frame, fPredicts - 4, 28);
+  const budgetCapProg = ramp(frame, fPayFor - 10, 26);
+
+  // Whiteboard draft schedule (strictly above manager head y <= 490)
+  const boardGridAlpha = win(frame, fDrafts - 6, 999999, 12, 1);
+  const adjProg = ramp(frame, fAdjusts - 4, 26);
+  const adjHi = win(frame, fAdjusts - 6, fAdjusts + 36, 8, 12);
+
+  const draftDefs: Array<{ col: number; row: number; delay: number }> = [
+    { col: 0, row: 0, delay: 0 },
+    { col: 1, row: 2, delay: 5 },
+    { col: 2, row: 1, delay: 10 },
+    { col: 3, row: 3, delay: 15 },
+    { col: 4, row: 0, delay: 20 },
+    { col: 5, row: 2, delay: 25 },
+    { col: 6, row: 1, delay: 30 },
+  ];
+
+  const rowH = (204 - 22) / 4;
+
+  const boardBars: WeekBarSpec[] = draftDefs.map((d, i) => {
+    const isAdjusted = i === 3;
+    return {
+      col: d.col,
+      row: d.row,
+      rowSpan: 1,
+      progress: clamp((frame - (fDrafts + d.delay)) / 10),
+      color: PAL.teal,
+      highlight: isAdjusted ? adjHi : 0,
+      xOffset: 0,
+      yOffset: isAdjusted ? lerp(0, -rowH * 2, adjProg) : 0,
+    };
+  });
+
+  // One clear paper slip laid on the manager's desk on "Workers can ask", with "?" on "Someone else has to say yes"
+  const askAlpha = win(frame, fAsk - 4, 999999, 10, 1);
+  const pSomeoneQ = win(frame, fSomeone - 4, 999999, 10, 1);
+
+  const pCompanyTag = win(frame, fHours - 4, 999999, 12, 1);
+  const pSoftwareTag = win(frame, fDrafts - 2, 999999, 12, 1);
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      <PlateBackdrop
+        src={mediaSrc("office.jpg")}
+        scale={camScale}
+        tx={driftTx}
+        ty={driftTy}
+        originX={originX}
+        originY={originY}
+      >
+        {/* Terracotta forecast mini bars on left desk papers (clear of manager's arm) */}
+        <ForecastMiniBars
+          x={348}
+          y={802}
+          width={154}
+          height={90}
+          progress={forecastProg}
+          opacity={win(frame, fPredicts - 4, 999999, 10, 1)}
+        />
+
+        {/* Terracotta hours budget cap line across top of whiteboard */}
+        <svg
+          width={640}
+          height={56}
+          viewBox="0 0 640 56"
+          style={{
+            position: "absolute",
+            left: 605,
+            top: 204,
+            opacity: win(frame, fPayFor - 10, 999999, 10, 1),
+            pointerEvents: "none",
+          }}
+        >
+          <rect
+            x={0}
+            y={8}
+            width={620 * budgetCapProg}
+            height={36}
+            rx={6}
+            fill={PAL.terracottaSoft}
+            fillOpacity={0.7}
+            stroke={PAL.terracotta}
+            strokeWidth={3}
+          />
+          <line
+            x1={0}
+            y1={48}
+            x2={620 * budgetCapProg}
+            y2={48}
+            stroke={PAL.terracotta}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        </svg>
+
+        {/* Draft schedule grid strictly inside upper whiteboard (clear of manager's head y >= 505) */}
+        <WeekPlanGrid
+          x={615}
+          y={272}
+          width={580}
+          height={204}
+          rows={4}
+          bars={boardBars}
+          bgColor="#FFFFFF"
+          bgOpacity={0.08}
+          showFrame={false}
+          borderColor={PAL.teal}
+          opacity={boardGridAlpha}
+        />
+
+        {/* ONE clear paper slip laid flat on the manager's desk (foreground right of mug) */}
+        {askAlpha > 0.01 && (
+          <svg
+            width={190}
+            height={118}
+            viewBox="0 0 190 118"
+            style={{
+              position: "absolute",
+              left: 1094,
+              top: 866,
+              opacity: askAlpha,
+              transform: `translateY(${lerp(-14, 0, easeOutCubic(askAlpha))}px)`,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Soft contact shadow beneath paper slip on wood desk */}
+            <polygon
+              points="18,16 178,24 166,108 6,100"
+              fill="rgba(42,28,18,0.22)"
+            />
+            {/* Cream paper slip in gentle desk perspective */}
+            <polygon
+              points="14,10 174,18 162,102 2,94"
+              fill={PAL.paper}
+              stroke={PAL.ink}
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            />
+            {/* Subtle top accent rule indicating a request note */}
+            <line
+              x1={24}
+              y1={26}
+              x2={86}
+              y2={29}
+              stroke={PAL.teal}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {/* Bold terracotta question mark on the slip on "Someone else has to say yes" */}
+            {pSomeoneQ > 0.01 && (
+              <text
+                x={92}
+                y={78}
+                textAnchor="middle"
+                fontFamily="Georgia, 'Iowan Old Style', serif"
+                fontSize={62}
+                fontWeight={700}
+                fill={PAL.terracotta}
+                opacity={pSomeoneQ}
+              >
+                ?
+              </text>
+            )}
+          </svg>
+        )}
+      </PlateBackdrop>
+
+      {/* Screen-space labels (max 2) — single line above whiteboard clears the red budget bar */}
+      <PaperTag
+        text="Company forecasts sales, sets hours budget"
+        centerX={910}
+        y={64}
+        borderColor={PAL.terracotta}
+        fontSize={38}
+        padX={22}
+        padY={10}
+        opacity={pCompanyTag}
+        translateY={lerp(-8, 0, pCompanyTag)}
+      />
+      <PaperTag
+        text={"Software drafts\nthe schedule"}
+        x={1370}
+        y={210}
+        borderColor={PAL.teal}
+        fontSize={42}
+        align="left"
+        opacity={pSoftwareTag}
+        translateY={lerp(8, 0, pSoftwareTag)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s03: Authority vs Bargaining power ====================
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fRight = at("right to say yes");
+  const fAuth = at("authority");
+  const fBargain = at("bargaining power");
+  const fUp = at("go up");
+  const fDown = at("or down");
+
+  // Smooth dissolve in from s02 office.jpg on first 14 frames
+  const introBlend = easeOutCubic(clamp(frame / 14));
+  const camScale = lerp(1.06, 1.13, frame / Math.max(1, durationInFrames - 1));
+
+  // Terracotta vertical framing tick along left doorway edge (clear of owner)
+  const tickProg = ramp(frame, fRight - 2, 18);
+  const pAuth = win(frame, fAuth - 4, 999999, 12, 1);
+
+  const pBargain = win(frame, fBargain - 4, 999999, 12, 1);
+
+  // Shared bargaining-power meter starts at middle (0.5), moves once a little on "up or down"
+  const upAmt = ramp(frame, fUp - 2, 14);
+  const downAmt = ramp(frame, fDown - 2, 18);
+  const gaugeLevel = 0.5 + 0.16 * upAmt - 0.28 * downAmt;
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      {/* Carry-over office plate fading smoothly underneath */}
+      {introBlend < 0.99 && (
+        <PlateBackdrop src={mediaSrc("office.jpg")} scale={1.1} originX={920} originY={410} opacity={1 - introBlend} />
+      )}
+
+      <PlateBackdrop
+        src={mediaSrc("bakery_inside.jpg")}
+        scale={camScale}
+        originX={860}
+        originY={480}
+        opacity={introBlend}
+      >
+        {/* Terracotta vertical tick on left doorway frame (strictly clear of owner x >= 215) */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {tickProg > 0.01 && (
+            <g opacity={tickProg}>
+              <line
+                x1={146}
+                y1={170}
+                x2={146}
+                y2={lerp(170, 770, tickProg)}
+                stroke={PAL.terracotta}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <line x1={134} y1={170} x2={158} y2={170} stroke={PAL.terracotta} strokeWidth={5} strokeLinecap="round" />
+              <line x1={134} y1={770} x2={158} y2={770} stroke={PAL.terracotta} strokeWidth={5} strokeLinecap="round" opacity={clamp((tickProg - 0.85) / 0.15)} />
+            </g>
+          )}
+        </svg>
+      </PlateBackdrop>
+
+      {/* Screen-space tags (max 2, clear of both heads and Hex mark) */}
+      <PaperTag
+        text={"Authority:\nthe right to decide"}
+        x={108}
+        y={82}
+        borderColor={PAL.terracotta}
+        fontSize={42}
+        align="left"
+        opacity={pAuth}
+        translateY={lerp(-8, 0, pAuth)}
+      />
+      <PaperTag
+        text={"Bargaining power:\nhow much you can\ninfluence terms"}
+        x={1336}
+        y={132}
+        borderColor={PAL.teal}
+        fontSize={40}
+        align="left"
+        opacity={pBargain}
+        translateY={lerp(8, 0, pBargain)}
+      />
+      {/* Single shared upright bargaining-power gauge beside the decorator */}
+      <BargainingGauge
+        x={1524}
+        y={356}
+        level={gaugeLevel}
+        opacity={pBargain}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s04: Bakery decorator + rival opens -> split ====================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fFixed = at("wants fixed days");
+  const fOwnerNo = at("owner says no");
+  const fAnother = at("another bakery");
+  const fHiring = at("hiring");
+  const fWhat = at("What has changed");
+  const fOpt1 = at("owner's right");
+  const fOpt2 = at("decorator's bargaining power");
+  const fOpt3 = at("or nothing");
+
+  // Phase A: bakery_inside.jpg (0 .. fAnother)
+  const inRival = frame >= fAnother;
+  const rivalFade = win(frame, fAnother - 6, 999999, 12, 1);
+
+  // Camera inside bakery_inside
+  const bakeryPush = ramp(frame, 0, Math.max(20, fOwnerNo));
+  const bakeryPanLeft = ramp(frame, fOwnerNo - 6, 22);
+  const bakeryScale = lerp(1.06, 1.13, bakeryPush);
+  const bakeryOriginX = lerp(1020, 480, bakeryPanLeft);
+
+  // Request slip (3 compact teal day-bars, no text, no times)
+  const reqAlpha = win(frame, fFixed - 4, fAnother - 4, 10, 10);
+  const noXProg = ramp(frame, fOwnerNo + 2, 16);
+
+  // Phase B: rival.jpg full -> split side-by-side starting around fWhat + 14
+  const splitStart = fWhat + 16;
+  const splitProg = ramp(frame, splitStart, 26);
+
+  // Gentle single rock of blank sign on "it's hiring"
+  const signAge = Math.max(0, frame - (fHiring - 2));
+  const signRock =
+    frame >= fHiring - 2 && signAge < 42
+      ? Math.sin((signAge / 42) * Math.PI * 2.5) * Math.exp(-signAge / 16) * 5.5
+      : 0;
+
+  // Labels
+  const pExample = win(frame, 0, 999999, 12, 1);
+  const pOwnerNo = win(frame, fOwnerNo - 4, fAnother - 4, 10, 10);
+  const pHiring = win(frame, fHiring - 4, splitStart - 4, 10, 10);
+
+  const pChoice1 = win(frame, fOpt1 - 2, 999999, 10, 1);
+  const pChoice2 = win(frame, fOpt2 - 2, 999999, 10, 1);
+  const pChoice3 = win(frame, fOpt3 - 2, 999999, 10, 1);
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      {/* Phase A: bakery_inside.jpg */}
+      {(!inRival || rivalFade < 0.999) && (
+        <PlateBackdrop
+          src={mediaSrc("bakery_inside.jpg")}
+          scale={bakeryScale}
+          originX={bakeryOriginX}
+          originY={520}
+        >
+          {/* Small slip with 3 teal day bars near lower-left of worktable */}
+          {reqAlpha > 0.01 && (
+            <svg
+              width={210}
+              height={84}
+              viewBox="0 0 210 84"
+              style={{
+                position: "absolute",
+                left: 615,
+                top: 868,
+                opacity: reqAlpha,
+                pointerEvents: "none",
+              }}
+            >
+              <rect
+                x={3}
+                y={3}
+                width={204}
+                height={78}
+                rx={9}
+                fill={PAL.paper}
+                stroke={PAL.ink}
+                strokeWidth={2.8}
+              />
+              {[0, 1, 2].map((i) => (
+                <rect
+                  key={i}
+                  x={22 + i * 58}
+                  y={22}
+                  width={46}
+                  height={40}
+                  rx={5}
+                  fill={PAL.teal}
+                  opacity={clamp((frame - (fFixed + i * 5)) / 8)}
+                />
+              ))}
+              {/* Terracotta diagonal X on "owner says no" */}
+              {noXProg > 0.01 && (
+                <g opacity={clamp(noXProg * 1.5)}>
+                  <line
+                    x1={26}
+                    y1={14}
+                    x2={lerp(26, 184, clamp(noXProg * 2))}
+                    y2={lerp(14, 70, clamp(noXProg * 2))}
+                    stroke={PAL.terracotta}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={184}
+                    y1={14}
+                    x2={lerp(184, 26, clamp((noXProg - 0.5) * 2))}
+                    y2={lerp(14, 70, clamp((noXProg - 0.5) * 2))}
+                    stroke={PAL.terracotta}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                    opacity={noXProg > 0.5 ? 1 : 0}
+                  />
+                </g>
+              )}
+            </svg>
+          )}
+        </PlateBackdrop>
+      )}
+
+      {/* Phase B: rival.jpg fading in, then gliding smoothly into SplitBakeries */}
+      {rivalFade > 0.002 && (
+        <div style={{ position: "absolute", inset: 0, opacity: rivalFade }}>
+          <SplitBakeries
+            bakerySrc={mediaSrc("bakery_inside.jpg")}
+            rivalSrc={mediaSrc("rival.jpg")}
+            splitProgress={splitProg}
+            doorOpen={0}
+          />
+          {/* Teal tack dot on top edge of blank sign during full-screen rival view */}
+          {splitProg < 0.1 && frame >= fHiring - 4 && (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: (1 - splitProg * 10) * win(frame, fHiring - 4, splitStart, 8, 8),
+                pointerEvents: "none",
+              }}
+            >
+              <g transform={`translate(1090, 492) rotate(${signRock})`}>
+                <circle cx={0} cy={0} r={10} fill={PAL.teal} stroke={PAL.paper} strokeWidth={3} />
+              </g>
+            </svg>
+          )}
+        </div>
+      )}
+
+      {/* Top-left context tag */}
+      <PaperTag
+        text="A made-up example"
+        x={106}
+        y={62}
+        borderColor={PAL.ink}
+        fontSize={38}
+        opacity={pExample}
+      />
+
+      {/* Owner says no (leaves before rival arrives) */}
+      <PaperTag
+        text="Owner says no"
+        x={124}
+        y={162}
+        borderColor={PAL.terracotta}
+        fontSize={44}
+        opacity={pOwnerNo}
+        translateY={lerp(-8, 0, pOwnerNo)}
+      />
+
+      {/* A rival bakery is hiring (leaves before split) */}
+      <PaperTag
+        text="A rival bakery is hiring"
+        centerX={960}
+        y={82}
+        borderColor={PAL.teal}
+        fontSize={46}
+        opacity={pHiring}
+        translateY={lerp(-8, 0, pHiring)}
+      />
+
+      {/* Equal, unhighlighted choice tags during question */}
+      <PaperTag
+        text="Owner's right"
+        centerX={330}
+        y={920}
+        borderColor={PAL.ink}
+        fontSize={42}
+        opacity={pChoice1}
+      />
+      <PaperTag
+        text="Decorator's bargaining power"
+        centerX={955}
+        y={920}
+        borderColor={PAL.ink}
+        fontSize={42}
+        opacity={pChoice2}
+      />
+      <PaperTag
+        text="Nothing"
+        centerX={1585}
+        y={920}
+        borderColor={PAL.ink}
+        fontSize={42}
+        opacity={pChoice3}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s04_hold: Silent 5s hold (completely STILL) ====================
+const s04_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <SceneFrame background={PAL.cream}>
+      <SplitBakeries
+        bakerySrc={mediaSrc("bakery_inside.jpg")}
+        rivalSrc={mediaSrc("rival.jpg")}
+        splitProgress={1}
+        doorOpen={0}
+      />
+      <PaperTag
+        text="A made-up example"
+        x={106}
+        y={62}
+        borderColor={PAL.ink}
+        fontSize={38}
+      />
+      <PaperTag text="Owner's right" centerX={330} y={920} borderColor={PAL.ink} fontSize={42} />
+      <PaperTag
+        text="Decorator's bargaining power"
+        centerX={955}
+        y={920}
+        borderColor={PAL.ink}
+        fontSize={42}
+      />
+      <PaperTag text="Nothing" centerX={1585} y={920} borderColor={PAL.ink} fontSize={42} />
+      <div
+        style={{
+          position: "absolute",
+          left: 1700,
+          top: 138,
+          width: 102,
+          height: 102,
+          borderRadius: "50%",
+          backgroundColor: "rgba(251,247,238,0.88)",
+          boxShadow: "0 3px 10px rgba(42,28,18,0.18)",
+          pointerEvents: "none",
+        }}
+      />
+      <CountdownRing
+        durationSec={5}
+        x={1710}
+        y={148}
+        size={82}
+        strokeWidth={7}
+        color={PAL.ink}
+        trackColor="rgba(59,47,39,0.22)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s05: THE SHOT THAT CARRIES THE IDEA ====================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fPower = at("power.");
+  const fGoesUp = at("goes up");
+  const fButNow = at("But now");
+  const fHard = at("hard to replace");
+
+  // Choices & example fade cleanly out over first 14 frames
+  const choicesOut = win(frame, 0, 14, 0, 14);
+
+  // Rival door swings open in three motivated beats aligned to the spoken words:
+  // 1) cracks ajar on the reveal ("bargaining power.")
+  // 2) opens halfway with warm interior light starting on "It goes up."
+  // 3) swings wide open with full warm interior light on "But now the decorator could leave"
+  const doorCrack = ramp(frame, 14, 32) * 0.34;
+  const doorOpenMore = ramp(frame, fGoesUp - 10, 34) * 0.2;
+  const doorSwingWide = ramp(frame, fButNow - 4, 36) * 0.46;
+  const doorOpen = doorCrack + doorOpenMore + doorSwingWide;
+
+  // Same bargaining-power gauge beside decorator climbs in step with the opening rival door
+  const gaugeStep1 = lerp(0.5, 0.58, ramp(frame, 14, 32));
+  const gaugeStep2 = lerp(gaugeStep1, 0.82, ramp(frame, fGoesUp - 8, 30));
+  const gaugeStep3 = lerp(gaugeStep2, 0.88, ramp(frame, fButNow - 2, 24));
+  const gaugeLevel = lerp(gaugeStep3, 0.94, ramp(frame, fHard - 4, 22));
+  const pReveal = win(frame, fPower - 6, 999999, 12, 1);
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      {/* LOCKED SplitBakeries — the open rival bakery door + climbing gauge carry the whole idea */}
+      <SplitBakeries
+        bakerySrc={mediaSrc("bakery_inside.jpg")}
+        rivalSrc={mediaSrc("rival.jpg")}
+        splitProgress={1}
+        doorOpen={doorOpen}
+      />
+
+      {/* Same upright bargaining-power gauge beside the decorator (clear of her face & piping hand) */}
+      <BargainingGauge
+        x={798}
+        y={236}
+        level={gaugeLevel}
+        opacity={1}
+      />
+
+      {/* Previous choices fading out */}
+      {choicesOut > 0.01 && (
+        <div style={{ opacity: choicesOut }}>
+          <PaperTag text="A made-up example" x={106} y={62} borderColor={PAL.ink} fontSize={38} />
+          <PaperTag text="Owner's right" centerX={330} y={920} borderColor={PAL.ink} fontSize={42} />
+          <PaperTag
+            text="Decorator's bargaining power"
+            centerX={955}
+            y={920}
+            borderColor={PAL.ink}
+            fontSize={42}
+          />
+          <PaperTag text="Nothing" centerX={1585} y={920} borderColor={PAL.ink} fontSize={42} />
+        </div>
+      )}
+
+      {/* Reveal label (1 max) on quiet upper area inside left panel, clear of owner & decorator */}
+      <PaperTag
+        text="Bargaining power goes up"
+        centerX={605}
+        y={132}
+        borderColor={PAL.teal}
+        fontSize={46}
+        opacity={pReveal}
+        translateY={lerp(-8, 0, pReveal)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s07: Manager & worker face each other, gauge climbs slowly ====================
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fGivesSay = at("gives workers a say");
+  const fExpensive = at("losing you is expensive");
+  const fListen = at("reason to listen");
+  const fLaws = at("Laws and unions");
+
+  // Smooth dissolve in from s05 split screen
+  const introBlend = easeOutCubic(clamp(frame / 14));
+  // Slow gentle push-in keeping both the manager and worker prominent in frame
+  const camScale = lerp(1.06, 1.14, clamp(frame / Math.max(1, durationInFrames - 1)));
+
+  // Shared bargaining-power gauge beside the worker climbs slowly across the scene
+  // (no board, no schedule, no label, no arrow, no chips)
+  const gaugeClimb1 = ramp(frame, fGivesSay - 4, 40) * 0.14;
+  const gaugeClimb2 = ramp(frame, fExpensive - 4, Math.max(36, fListen - fExpensive + 18)) * 0.24;
+  const gaugeClimb3 = ramp(frame, fLaws - 10, 40) * 0.1;
+  const gaugeLevel = 0.4 + gaugeClimb1 + gaugeClimb2 + gaugeClimb3;
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      <PaperGround />
+
+      {/* Carry-over split bakery fading smoothly into office.jpg */}
+      {introBlend < 0.99 && (
+        <SplitBakeries
+          bakerySrc={mediaSrc("bakery_inside.jpg")}
+          rivalSrc={mediaSrc("rival.jpg")}
+          splitProgress={1}
+          doorOpen={1}
+          opacity={1 - introBlend}
+        />
+      )}
+
+      <PlateBackdrop
+        src={mediaSrc("office.jpg")}
+        scale={camScale}
+        originX={1160}
+        originY={820}
+        opacity={introBlend}
+      >
+        {/* Large foreground woman worker grounded on open floor right of the desk */}
+        <CutoutPerson
+          src={mediaSrc("workers.png")}
+          feetX={1515}
+          feetY={1028}
+          height={594}
+          aspect={ASPECT_WORKERS}
+          opacity={introBlend}
+        />
+      </PlateBackdrop>
+
+      {/* Single shared bargaining-power gauge beside the worker climbing slowly */}
+      <BargainingGauge
+        x={1720}
+        y={318}
+        level={gaugeLevel}
+        height={360}
+        opacity={introBlend}
+      />
+    </SceneFrame>
+  );
+};
+
+/** Shared closed brick factory overlay: lights out, shut metal gate/shutters, larger red sign. */
+const ClosedFactoryOverlay: React.FC<{
+  progress: number;
+  tagAngle?: number;
+  tagScale?: number;
+  closeFullDoor?: boolean;
+}> = ({ progress, tagAngle = 0, tagScale = 1, closeFullDoor = false }) => {
+  if (progress <= 0.002) return null;
+  const shutterProg = clamp(progress);
+  const doorBotL = closeFullDoor ? 734 : 548;
+  const doorBotR = closeFullDoor ? 716 : 548;
+  // Pixel-exact window polygons measured from factories_empty.jpg (Window 1 clips around concrete canopy)
+  const doorPts = `181,482 304,495 304,${doorBotR} 181,${doorBotL}`;
+  const win1Pts = "335,422 423,450 423,602 335,602 335,498 407,504 407,460 335,442";
+  const windowQuads = [
+    { id: "w1", pts: win1Pts, x1: 335, x2: 423, y1t: 422, y2t: 450, y1b: 602, y2b: 602 },
+    { id: "w2", pts: "441,455 517,479 517,602 441,602", x1: 441, x2: 517, y1t: 455, y2t: 479, y1b: 602, y2b: 602 },
+    { id: "w3", pts: "532,484 591,503 591,598 532,600", x1: 532, x2: 591, y1t: 484, y2t: 503, y1b: 598, y2b: 600 },
+    { id: "w4", pts: "602,506 652,522 652,596 602,598", x1: 602, x2: 652, y1t: 506, y2t: 522, y1b: 596, y2b: 598 },
+  ];
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <clipPath id="cf-door-clip">
+          <polygon points={doorPts} />
+        </clipPath>
+        {windowQuads.map((w) => (
+          <clipPath key={`clip-${w.id}`} id={`cf-${w.id}-clip`}>
+            <polygon points={w.pts} />
+          </clipPath>
+        ))}
+      </defs>
+
+      {/* Lights out + clipped roll-down metal gate slats over glass entrance door */}
+      <g opacity={shutterProg * 0.96} clipPath="url(#cf-door-clip)">
+        <polygon points={doorPts} fill="#182028" />
+        {(closeFullDoor ? [0.14, 0.28, 0.42, 0.56, 0.7, 0.84] : [0.28, 0.54, 0.8]).map((t, j) => (
+          <line
+            key={`es-${j}`}
+            x1={180}
+            y1={lerp(482, doorBotL, t * shutterProg)}
+            x2={305}
+            y2={lerp(495, doorBotR, t * shutterProg)}
+            stroke="#535D68"
+            strokeWidth={4}
+          />
+        ))}
+        {/* Top shutter roller bar */}
+        <polygon points="178,476 308,488 308,504 178,492" fill="#323B44" />
+      </g>
+
+      {/* Lights out + clipped roll-down metal gate slats over all four brick-wall windows */}
+      {windowQuads.map((w) => (
+        <g key={`win-${w.id}`} opacity={shutterProg * 0.96} clipPath={`url(#cf-${w.id}-clip)`}>
+          <polygon points={w.pts} fill="#182028" />
+          {[0.2, 0.36, 0.52, 0.68, 0.84].map((t, j) => {
+            const ft = t * shutterProg;
+            return (
+              <line
+                key={`ws-${w.id}-${j}`}
+                x1={w.x1 - 2}
+                y1={lerp(w.y1t, w.y1b, ft)}
+                x2={w.x2 + 2}
+                y2={lerp(w.y2t, w.y2b, ft)}
+                stroke="#4D5762"
+                strokeWidth={4}
+              />
+            );
+          })}
+          {/* Top shutter roller bar aligned with brick header slope */}
+          <polygon
+            points={`${w.x1 - 2},${w.y1t - 4} ${w.x2 + 2},${w.y2t - 4} ${w.x2 + 2},${w.y2t + 12} ${w.x1 - 2},${w.y1t + 12}`}
+            fill="#323B44"
+          />
+        </g>
+      ))}
+
+      {/* Larger red hanging closed sign (clear of walking workers, SUV roof & top label) */}
+      <g transform={`translate(520, 412) rotate(${tagAngle})`} opacity={shutterProg}>
+        <line x1={0} y1={0} x2={0} y2={Math.max(18, 93 - 53 * tagScale)} stroke={PAL.ink} strokeWidth={4.5} />
+        <circle cx={0} cy={0} r={5.5} fill={PAL.ink} />
+        <g transform={`translate(0, 93) scale(${tagScale})`}>
+          <rect
+            x={-88}
+            y={-53}
+            width={176}
+            height={106}
+            rx={10}
+            fill="#B83E2A"
+            stroke={PAL.ink}
+            strokeWidth={4}
+          />
+          <line
+            x1={-56}
+            y1={25}
+            x2={56}
+            y2={-25}
+            stroke={PAL.paper}
+            strokeWidth={11}
+            strokeLinecap="round"
+          />
+        </g>
+      </g>
+    </svg>
+  );
+};
+
+// ==================== s08: Two factories, one closes ====================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fCloses = at("One of them closes");
+  const fPower = at("bargaining power");
+  const fUp = at("go up");
+  const fDown = at("go down");
+  const fSame = at("stay the same");
+
+  // Smooth dissolve in from s07 office.jpg
+  const introBlend = easeOutCubic(clamp(frame / 14));
+
+  // Continuous slow push-in until fPower - 10, then continuous slow pull-back to 1.07 at scene end (matches s08_hold)
+  const pivot = Math.max(20, fPower - 10);
+  const pushIn = clamp(frame / pivot);
+  const easeBack = clamp((frame - pivot) / Math.max(1, durationInFrames - 1 - pivot));
+  const camScale = frame <= pivot ? lerp(1.06, 1.13, pushIn) : lerp(1.13, 1.07, easeBack);
+
+  // 0.5s (15 frame) dissolve from factories.jpg into factories_empty.jpg together with dark windows & red sign
+  const emptyDissolve = ramp(frame, fCloses - 2, 15);
+  const closeProg = ramp(frame, fCloses - 2, 24);
+
+  // Subtle swing of larger red closed sign (NO text!)
+  const swingAge = Math.max(0, frame - fCloses);
+  const tagAngle =
+    frame >= fCloses && swingAge < 38
+      ? Math.sin((swingAge / 38) * Math.PI * 2.5) * Math.exp(-swingAge / 14) * 11
+      : 0;
+
+  const pExample = win(frame, 0, 999999, 12, 1);
+  const pTwoCloses = win(frame, fCloses - 4, 999999, 12, 1);
+  const pGauge = win(frame, fPower - 4, 999999, 12, 1);
+  const pUp = win(frame, fUp - 2, 999999, 10, 1);
+  const pDown = win(frame, fDown - 2, 999999, 10, 1);
+  const pSame = win(frame, fSame - 2, 999999, 10, 1);
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      {introBlend < 0.99 && (
+        <PlateBackdrop src={mediaSrc("office.jpg")} scale={1.14} originX={1160} originY={820} opacity={1 - introBlend} />
+      )}
+
+      {/* factories.jpg with two workers before closing */}
+      {emptyDissolve < 0.999 && (
+        <PlateBackdrop
+          src={mediaSrc("factories.jpg")}
+          scale={camScale}
+          originX={960}
+          originY={520}
+          opacity={introBlend * (1 - emptyDissolve)}
+        />
+      )}
+
+      {/* factories_empty.jpg dissolves in over 0.5s together with closed factory overlay */}
+      <PlateBackdrop
+        src={mediaSrc("factories_empty.jpg")}
+        scale={camScale}
+        originX={960}
+        originY={520}
+        opacity={introBlend * emptyDissolve}
+      >
+        <ClosedFactoryOverlay progress={closeProg} tagAngle={tagAngle} closeFullDoor />
+      </PlateBackdrop>
+
+      {/* Shared bargaining-power gauge beside the workers of the OPEN factory, still at middle */}
+      <BargainingGauge x={1498} y={248} level={0.5} opacity={pGauge} />
+
+      {/* Screen-space labels (EXACTLY 5 max) */}
+      <PaperTag text="A made-up example" x={108} y={62} borderColor={PAL.ink} fontSize={38} opacity={pExample} />
+      <PaperTag
+        text="Two factories, one closes"
+        x={445}
+        y={142}
+        borderColor={PAL.terracotta}
+        fontSize={44}
+        opacity={pTwoCloses}
+        translateY={lerp(-8, 0, pTwoCloses)}
+      />
+      <PaperTag text="Up" centerX={640} y={916} borderColor={PAL.ink} fontSize={44} opacity={pUp} />
+      <PaperTag text="Down" centerX={960} y={916} borderColor={PAL.ink} fontSize={44} opacity={pDown} />
+      <PaperTag text="The same" centerX={1325} y={916} borderColor={PAL.ink} fontSize={44} opacity={pSame} />
+    </SceneFrame>
+  );
+};
+
+// ==================== s08_hold: Silent 5s hold (completely STILL, left factory empty) ====================
+const s08_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <SceneFrame background={PAL.cream}>
+      <PlateBackdrop src={mediaSrc("factories_empty.jpg")} scale={1.07} originX={960} originY={520}>
+        <ClosedFactoryOverlay progress={1} closeFullDoor />
+      </PlateBackdrop>
+
+      <BargainingGauge x={1498} y={248} level={0.5} opacity={1} />
+
+      <PaperTag text="A made-up example" x={108} y={62} borderColor={PAL.ink} fontSize={38} />
+      <PaperTag text="Two factories, one closes" x={445} y={142} borderColor={PAL.terracotta} fontSize={44} />
+      <PaperTag text="Up" centerX={640} y={916} borderColor={PAL.ink} fontSize={44} />
+      <PaperTag text="Down" centerX={960} y={916} borderColor={PAL.ink} fontSize={44} />
+      <PaperTag text="The same" centerX={1325} y={916} borderColor={PAL.ink} fontSize={44} />
+      <div
+        style={{
+          position: "absolute",
+          left: 1700,
+          top: 138,
+          width: 102,
+          height: 102,
+          borderRadius: "50%",
+          backgroundColor: "rgba(251,247,238,0.88)",
+          boxShadow: "0 3px 10px rgba(42,28,18,0.18)",
+          pointerEvents: "none",
+        }}
+      />
+      <CountdownRing
+        durationSec={5}
+        x={1710}
+        y={148}
+        size={82}
+        strokeWidth={7}
+        color={PAL.ink}
+        trackColor="rgba(59,47,39,0.22)"
+      />
+    </SceneFrame>
+  );
+};
+
+/** Helper returning smooth ground-plane position, perspective height, and subtle walk bob. */
+function walkPose(
+  progress: number,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  startH: number,
+  endH: number,
+  stepPhaseOffset: number,
+  stepsTotal = 14
+): { x: number; y: number; h: number; bobY: number } {
+  const t = easeInOutCubic(clamp(progress));
+  const x = lerp(startX, endX, t);
+  const y = lerp(startY, endY, t);
+  const h = lerp(startH, endH, t);
+  // Light up-and-down bounce proportional to perspective height while walking; settles cleanly to 0 at start/end
+  const envelope = Math.sin(clamp(progress) * Math.PI);
+  const strideEnvelope = clamp(envelope * 4);
+  const rawBob = Math.abs(Math.sin(progress * Math.PI * stepsTotal + stepPhaseOffset));
+  const bobY = -rawBob * (h * 0.032) * strideEnvelope;
+  return { x, y, h, bobY };
+}
+
+// ==================== s09: Bargaining power goes down (workers walk across road) ====================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fDown = at("goes down");
+  const fMore = at("more people");
+  const fJob = at("want your job");
+
+  const choicesOut = win(frame, 0, 16, 0, 16);
+  const pReveal = win(frame, fDown - 4, 999999, 12, 1);
+
+  // Two cut-out workers emerge from closed factory's door area onto path, walk across the road
+  // shrinking in perspective (~305 px down to ~118 px matching the three workers), and stop beside them.
+  const workerBAppear = win(frame, 0, 999999, 10, 1);
+  const workerAAppear = win(frame, 4, 999999, 10, 1);
+
+  const workerBWalkEnd = Math.max(150, fMore + 4);
+  const workerAWalkEnd = Math.max(185, fJob + 8);
+
+  const progB = clamp((frame - 2) / Math.max(1, workerBWalkEnd - 2));
+  const progA = clamp((frame - 8) / Math.max(1, workerAWalkEnd - 8));
+
+  // Man (yellow hard hat) leads slightly ahead, woman (lunch bag) walks just behind him
+  const poseB = walkPose(progB, 285, 855, 1548, 722, 305, 120, 0.0, 14);
+  const poseA = walkPose(progA, 205, 842, 1496, 728, 288, 116, 1.6, 14);
+
+  // Bargaining-power gauge sinks step by step as they leave & arrive beside the open factory's workers
+  const step1 = lerp(0.5, 0.36, ramp(frame, fDown - 2, 26));
+  const step2 = lerp(step1, 0.22, ramp(frame, workerBWalkEnd - 22, 24));
+  const gaugeLevel = lerp(step2, 0.1, ramp(frame, workerAWalkEnd - 22, 24));
+
+  return (
+    <SceneFrame background={PAL.cream}>
+      {/* Camera & plate completely STILL (exact continuity with s08_hold) */}
+      <PlateBackdrop src={mediaSrc("factories_empty.jpg")} scale={1.07} originX={960} originY={520}>
+        <ClosedFactoryOverlay progress={1} closeFullDoor />
+
+        {/* Walking workers rendered inside plate coordinates so perspective & ground align exactly */}
+        <CutoutPerson
+          src={mediaSrc("factory_worker_a.png")}
+          feetX={poseA.x}
+          feetY={poseA.y}
+          height={poseA.h}
+          aspect={ASPECT_FACTORY_WORKER_A}
+          opacity={workerAAppear}
+          offsetY={poseA.bobY}
+          shadowScale={lerp(1, 0.85, progA)}
+        />
+        <CutoutPerson
+          src={mediaSrc("factory_worker_b.png")}
+          feetX={poseB.x}
+          feetY={poseB.y}
+          height={poseB.h}
+          aspect={ASPECT_FACTORY_WORKER_B}
+          opacity={workerBAppear}
+          offsetY={poseB.bobY}
+          shadowScale={lerp(1, 0.85, progB)}
+        />
+      </PlateBackdrop>
+
+      <BargainingGauge x={1498} y={248} level={gaugeLevel} opacity={1} />
+
+      {/* Previous labels fading out smoothly */}
+      {choicesOut > 0.01 && (
+        <div style={{ opacity: choicesOut }}>
+          <PaperTag text="A made-up example" x={108} y={62} borderColor={PAL.ink} fontSize={38} />
+          <PaperTag text="Two factories, one closes" x={445} y={142} borderColor={PAL.terracotta} fontSize={44} />
+          <PaperTag text="Up" centerX={640} y={916} borderColor={PAL.ink} fontSize={44} />
+          <PaperTag text="Down" centerX={960} y={916} borderColor={PAL.ink} fontSize={44} />
+          <PaperTag text="The same" centerX={1325} y={916} borderColor={PAL.ink} fontSize={44} />
+        </div>
+      )}
+
+      {/* Reveal label (1 max) in open sky clear of Hex mark */}
+      <PaperTag
+        text="Bargaining power goes down"
+        centerX={1380}
+        y={144}
+        borderColor={PAL.terracotta}
+        fontSize={46}
+        opacity={pReveal}
+        translateY={lerp(-8, 0, pReveal)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================== s12_end_card ====================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};

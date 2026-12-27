@@ -20,18 +20,17 @@
 # SCENE-BY-SCENE MOTION (what changes & what computes it):
 #   s00_hook:          GRAY streams & one ORANGE stream flow along curved paths into the TEAL strip; ORANGE pulses on question.
 #   s01_title:         Standard TitleCard.
-#   s02_g7_isolate:    GRAY streams slide away; strip morphs to spinning bicycle wheel with rim arrow; returns in BLUE bath with poised ORANGE dropper.
+#   s02_g7_isolate:    GRAY streams slide off-screen left/right while TEAL strip pulses faintly; glass BLUE bath encloses strip; poised ORANGE dropper fades in.
 #   s03_hs_bath:       Hex hops Grade 7->High school; bubbles rise, dissolved O2 & YELLOW nutrient squares drift; thermometer settles to steady mark.
 #   s04_hs_force:      Fixed anchor & force sensor attach with live needle/bar; steady tension arrows; ORANGE dots drop in and diffuse.
-#   s05_hs_uses:       Bath shrinks slightly left; medicine vial, live beating heart trace, and squeezing intestine ring animate in turn on right.
-#   s06_col_readout:   Hex hops High school->College; live TEAL trace draws example rise synced to sensor & arrows; clears; splits into 2 matched baths + coincident traces.
-#   s07_col_predict:   Equal BLUE fluid enters both baths, ORANGE dots in test bath only; addition mark; both traces, arrows & sensors rise identically by computed curve.
-#   s08_pause:         PredictPause holds exact two baths, equal-rise plot, key, and question card with countdown ring.
-#   s09_col_compare:   Question clears; PURPLE then TEAL traces pulse; matched vertical rise brackets align at baseline & plateau; BLUE fluid pulses.
-#   s10_grad_check:    Hex hops College->Graduate; GREEN known signal enters both baths & both traces rise; replaces with 'possible failed check' flat trace.
-#   s11_grad_limits:   Disconnected blood vessel & GRAY nerve ending appear outside bath; then tissue, species, temperature, concentration pulse in turn.
-#   s12_grad_unlocked: Plot retires briefly; vessel wall ring relaxes, kidney tubule transports salt between pipettes, nerve ending releases dots to muscle.
-#   s13_close:         Plot retires as corner badge expands into full HopLadder (here=3); each rung's title reveals on cue beside two bubbling baths.
+#   s06_col_readout:   Hex hops High school->College; realistic noisy 0-1-2 force trace sweeps baseline->addition->rise=1 synced to sensor & arrows; clears to 2 light matched baths + coincident noisy baselines.
+#   s07_col_predict:   Equal BLUE carrier fluid enters both bubbling baths (ORANGE dots in test bath only); both realistic noisy traces rise together from 1 to 2; question appears.
+#   s08_pause:         PredictPause (3.0 s) holds exact final frame of s07_col_predict with thin bottom countdown progress bar.
+#   s09_col_compare:   'No.' badge immediately; PURPLE then TEAL traces pulse; side-by-side 'equal rises = 1' brackets; synchronized BLUE fluid wave in both baths labeled 'shared cause: added fluid?'.
+#   s10_grad_check:    Hex hops College->Graduate; axis break '//' on 0-1-2 plot; GREEN signal enters both baths & both noisy traces rise ('still responding'); replaces with 'possible failed check' flat line on 1 bath.
+#   s11_grad_limits:   Plot retires; centered bubbling bath with disconnected blood vessel (left) and GRAY nerve ending (right) outside clear dashed gaps; both gently dim.
+#   s12_grad_unlocked: Two compact baths hold rabbit aortic rings (intact cyan rim vs removed); realistic noisy unnumbered force plot drops below baseline for intact only, radial rim arrows & 'NO' label.
+#   s13_close:         Two bubbling matched baths on right (ORANGE dots in one) as full HopLadder expands on left; lower rungs reveal on keep/alive, upper on test/signal.
 #   s14_end:           Standard EndCard.
 
 from bp_parts import *
@@ -537,6 +536,241 @@ def _two_baths_group(force_t, force_c, center_x=-3.25, y=-0.38, show_ctrl_label=
     return b_test, b_ctrl
 
 
+CYAN_LINING = "#4DF3FF"
+PALE_RED = "#E87A7A"
+
+
+def _realistic_force_fn(seed=101, base=1.0, peak=2.0, t_add=3.0, lag=0.45, rise_dur=1.55,
+                        drift=0.055, mode="rise", n=360, jitter_amp=0.028, ylim=(0.05, 2.36)):
+    """Deterministic realistic force trace with jitter, spontaneous twitches, drift, lag, and slight shoulder."""
+    rng = np.random.default_rng(seed)
+    xs = np.linspace(0.0, 10.0, n)
+    ys = np.zeros_like(xs)
+
+    if mode == "rise":
+        for i, x in enumerate(xs):
+            if x <= t_add:
+                u = x / max(t_add, 0.1)
+                ys[i] = base - drift * (1.0 - u)
+            elif x <= t_add + lag:
+                ys[i] = base
+            elif x <= t_add + lag + rise_dur:
+                u = (x - (t_add + lag)) / rise_dur
+                # Raised cosine + slight shoulder around u=0.55
+                smooth_u = 0.5 * (1.0 - np.cos(PI * u))
+                shoulder = -0.055 * np.exp(-((u - 0.55) / 0.14) ** 2)
+                ys[i] = base + (peak - base) * np.clip(smooth_u + shoulder, 0.0, 1.08)
+            else:
+                ys[i] = peak + 0.03 * np.sin(2.1 * (x - (t_add + lag + rise_dur)))
+    elif mode == "flat":
+        ys[:] = base - 0.02 + 0.02 * np.sin(0.9 * xs) + 0.015 * np.sin(2.3 * xs)
+    elif mode == "relax":
+        for i, x in enumerate(xs):
+            if x <= t_add:
+                ys[i] = base - 0.015 * (1.0 - x / max(t_add, 0.1))
+            elif x <= t_add + lag:
+                ys[i] = base
+            elif x <= t_add + lag + rise_dur:
+                u = (x - (t_add + lag)) / rise_dur
+                smooth_u = 0.5 * (1.0 - np.cos(PI * u))
+                shoulder = 0.035 * np.exp(-((u - 0.45) / 0.16) ** 2)
+                ys[i] = base + (peak - base) * np.clip(smooth_u + shoulder, 0.0, 1.05)
+            else:
+                ys[i] = peak + 0.012 * np.sin(1.7 * (x - (t_add + lag + rise_dur)))
+
+    # Add fine high-frequency jitter
+    ys += rng.normal(0.0, jitter_amp, size=n)
+
+    # Add small spontaneous upward twitches (sharp rise, slower decay)
+    twitch_times = rng.uniform(0.35, 9.6, size=8)
+    twitch_amps = rng.uniform(0.05, 0.095, size=8) * (0.45 if mode == "relax" else 1.0)
+    for tc, amp in zip(twitch_times, twitch_amps):
+        dt = xs - tc
+        mask = dt >= 0
+        ys[mask] += amp * (dt[mask] / 0.10) * np.exp(1.0 - dt[mask] / 0.10) * (dt[mask] < 0.7)
+
+    # Pin baseline exactly right before addition for clean visual alignment
+    if mode in ("rise", "relax"):
+        idx_add = int(np.argmin(np.abs(xs - t_add)))
+        ys[idx_add] = base
+    ys = np.clip(ys, ylim[0], ylim[1])
+
+    def fn(x):
+        return float(np.interp(x, xs, ys))
+
+    return fn
+
+
+def make_relative_plot(box=(0.45, 6.20, -1.75, 1.55), ylabel="force (relative)", xlabel="time",
+                       yticks=((0, "0"), (1, "1"), (2, "2")), xr=(0, 10), yr=(0, 2.4),
+                       grid=True, axis_break=False):
+    """Bold phone-readable schematic plot with headroom above 2 up to 2.4."""
+    P = Plot(
+        box=box, xr=xr, yr=yr,
+        xticks=(), yticks=yticks, xlabel=xlabel, ylabel=ylabel,
+        color=TEXT, size=24, label_size=24, stroke=3.5,
+    )
+    # Wrap 'force (relative)' cleanly over the y-axis so it stays clear of 'addition'/'health check' and the key
+    if P.ylabel is not None:
+        P.remove(P.ylabel)
+        yl_txt = "force\n(relative)" if ylabel == "force (relative)" else ylabel
+        P.ylabel = T(yl_txt, 22, TEXT, line_spacing=0.82).next_to([P.x0, P.y1, 0], UP, buff=0.14)
+        P.ylabel.align_to([P.x0 - 0.55, 0, 0], LEFT)
+        P.add(P.ylabel)
+    # Push y-tick labels slightly left for extra breathing room from live dot at x=0
+    for tl in P.tick_labels:
+        tl.shift(LEFT * 0.08)
+    # Add unnumbered x tick marks
+    x_ticks = VGroup(*[
+        Line(P.pt(v, yr[0]), P.pt(v, yr[0]) + DOWN * 0.10, color=TEXT, stroke_width=2.8)
+        for v in (1.5, 3.0, 4.5, 6.0, 7.5, 9.0)
+    ])
+    P.add(x_ticks)
+    if grid:
+        grid_vals = [v for v, _ in yticks if v > yr[0]] if yticks else [0.25, 0.5, 0.75]
+        grid_lines = VGroup(*[
+            Line(P.pt(xr[0], gv), P.pt(xr[1], gv), color=GREY, stroke_width=1.4, stroke_opacity=0.28)
+            for gv in grid_vals
+        ])
+        grid_lines.layout_ok = True
+        P.add_to_back(grid_lines)
+    if axis_break:
+        bx = P.pt(0.65, yr[0])[0]
+        by = P.pt(0.65, yr[0])[1]
+        bg_mask = Rectangle(width=0.24, height=0.22, stroke_width=0, fill_color=BG, fill_opacity=1.0).move_to([bx, by, 0])
+        s1 = Line([bx - 0.10, by - 0.16, 0], [bx + 0.02, by + 0.16, 0], color=TEXT, stroke_width=3.2)
+        s2 = Line([bx + 0.02, by - 0.16, 0], [bx + 0.14, by + 0.16, 0], color=TEXT, stroke_width=3.2)
+        brk = VGroup(bg_mask, s1, s2)
+        brk.layout_ok = True
+        P.add(brk)
+    return P
+
+
+def make_mini_light_bath(center=ORIGIN, width=2.05, height=3.0, strip_scale=0.80,
+                         force_tracker=None, seed=7, border_color=TEXT, label_text=None):
+    """Lightweight matched miniature BLUE bath (no nutrient squares or oxygen bubbles)."""
+    b = make_organ_bath(
+        center=center, width=width, height=height, strip_scale=strip_scale,
+        with_mount=True, with_thermo=True, force_tracker=force_tracker,
+        seed=seed, border_color=border_color, label_text=label_text,
+    )
+    b.bubbles.set_opacity(0)
+    b.o2_dots.set_opacity(0)
+    b.nutrients.set_opacity(0)
+    b.inlet.set_stroke(opacity=0.35)
+    return b
+
+
+def make_ring_bath(center=ORIGIN, width=2.55, height=2.25, intact=True, border_color=TEXT,
+                   label_text=None, seed=7):
+    """Compact bubbling BLUE bath holding a schematic cross-section of a rabbit aortic ring."""
+    c = np.array(center, dtype=float)
+    hw, hh = width / 2, height / 2
+    rng = np.random.default_rng(seed)
+
+    glass = VMobject(stroke_color=border_color, stroke_width=3.2, fill_opacity=0)
+    glass.set_points_as_corners([
+        c + np.array([-hw, hh, 0]),
+        c + np.array([-hw, -hh, 0]),
+        c + np.array([hw, -hh, 0]),
+        c + np.array([hw, hh, 0]),
+    ])
+    fluid_h = height * 0.84
+    fluid = Rectangle(
+        width=width - 0.08, height=fluid_h,
+        stroke_width=0, fill_color=BATH_BLUE, fill_opacity=0.22,
+    ).move_to(c + DOWN * (hh - fluid_h / 2 - 0.03))
+    fluid_top_y = fluid.get_top()[1]
+    fluid_bot_y = fluid.get_bottom()[1]
+    surface = Line(
+        [c[0] - hw + 0.04, fluid_top_y, 0],
+        [c[0] + hw - 0.04, fluid_top_y, 0],
+        color=BATH_BLUE, stroke_width=2.5, stroke_opacity=0.85,
+    )
+    inlet_x = c[0] - hw * 0.72
+    inlet = VMobject(stroke_color=TEXT, stroke_width=2.0)
+    inlet.set_points_as_corners([
+        np.array([inlet_x - 0.16, fluid_top_y + 0.22, 0]),
+        np.array([inlet_x, fluid_top_y + 0.22, 0]),
+        np.array([inlet_x, fluid_bot_y + 0.18, 0]),
+    ])
+
+    bubbles = VGroup()
+    bubble_data = []
+    for _ in range(5):
+        r = float(rng.uniform(0.045, 0.075))
+        b = Circle(radius=r, stroke_color=WHITE, stroke_width=1.6, fill_opacity=0)
+        bx = inlet_x + float(rng.uniform(-0.10, 0.12))
+        by = float(rng.uniform(fluid_bot_y + 0.25, fluid_top_y - 0.10))
+        b.move_to([bx, by, 0])
+        bubbles.add(b)
+        bubble_data.append((bx, float(rng.uniform(0.45, 0.85)), float(rng.uniform(0, TAU))))
+
+    # Aortic ring cross-section
+    ring_c = np.array([c[0] + 0.10, (fluid_top_y + fluid_bot_y) / 2 - 0.02, 0])
+    outer_r = 0.62
+    inner_r = 0.36
+    wall = Annulus(inner_radius=inner_r, outer_radius=outer_r,
+                   fill_color=TEAL, fill_opacity=0.55, stroke_color=TEAL, stroke_width=2.5).move_to(ring_c)
+    rim = None
+    if intact:
+        rim = Circle(radius=inner_r + 0.015, stroke_color=CYAN_LINING, stroke_width=5.5, fill_opacity=0).move_to(ring_c)
+    else:
+        rim = DashedVMobject(
+            Circle(radius=inner_r + 0.015, stroke_color=GREY, stroke_width=2.2, fill_opacity=0).move_to(ring_c),
+            num_dashes=10, dashed_ratio=0.35,
+        )
+
+    g = VGroup(fluid, surface, inlet, bubbles, wall, rim, glass)
+    g.fluid = fluid
+    g.surface = surface
+    g.inlet = inlet
+    g.bubbles = bubbles
+    g.bubble_data = bubble_data
+    g.wall = wall
+    g.rim = rim
+    g.ring_c = ring_c
+    g.inner_r = inner_r
+    g.outer_r = outer_r
+    g.glass = glass
+    g.fluid_top_y = fluid_top_y
+    g.fluid_bot_y = fluid_bot_y
+    g.center_pt = c
+
+    if label_text:
+        lt = T(label_text, size=22, color=CYAN_LINING if intact else CTRL_PURPLE, weight=BOLD)
+        lt.next_to(glass, DOWN, buff=0.12)
+        g.name_label = lt
+        g.add(lt)
+
+    def _upd_ring_bubbles(mob, dt):
+        y0 = fluid.get_bottom()[1] + 0.14
+        y1 = fluid.get_top()[1] - 0.12
+        for i, b in enumerate(mob):
+            bx0, spd, ph = bubble_data[i]
+            ny = b.get_y() + spd * dt
+            if ny > y1 + 0.04:
+                ny = y0 + 0.04
+            b.move_to([inlet.get_right()[0] + 0.03 * np.sin(3.5 * ny + ph), ny, 0])
+
+    bubbles.add_updater(_upd_ring_bubbles)
+    return g
+
+
+def make_compare_key_above(pos=(4.75, 2.22, 0)):
+    """Phone-readable key above plot for 'chemical + fluid' and 'fluid alone (control)'."""
+    l1 = Line(ORIGIN, RIGHT * 0.45, color=TEAL, stroke_width=5.5)
+    t1 = T("chemical + fluid", size=22, color=TEAL, weight=BOLD)
+    r1 = VGroup(l1, t1).arrange(RIGHT, buff=0.12)
+
+    l2 = DashedLine(ORIGIN, RIGHT * 0.45, color=CTRL_PURPLE, stroke_width=5.5, dash_length=0.10)
+    t2 = T("fluid alone (control)", size=22, color=CTRL_PURPLE, weight=BOLD)
+    r2 = VGroup(l2, t2).arrange(RIGHT, buff=0.12)
+
+    g = VGroup(r1, r2).arrange(DOWN, aligned_edge=LEFT, buff=0.07).move_to(pos)
+    return g
+
+
 # ------------------------------------------------------------------ scenes
 class S00Hook(SpokenScene):
     """A piece of living tissue receives many signals inside the body.
@@ -636,91 +870,83 @@ class S01Title(TitleCard):
 
 
 class S02G7Isolate(SpokenScene):
-    """They use isolated organ and muscle preparations. Think of spinning a bicycle wheel
-    in a stand to test it on its own. Scientists keep a living part outside the body so
-    they can choose what to change around it."""
+    """They use isolated organ and muscle preparations. Scientists keep a living part
+    outside the body so they can choose what to change around it."""
 
     def construct(self):
         badge = level_badge(0)
         tag = scope_tag("schematic")
-        strip = make_muscle_strip(center=ORIGIN, width=1.45, height=3.5, color=TEAL, seed=3)
+        strip = make_muscle_strip(center=[0, -0.45, 0], width=1.45, height=2.5, color=TEAL, seed=3)
 
-        # Carry GRAY streams + ORANGE stream briefly from hook
-        gray_angles = [0.25 * PI, 0.55 * PI, 0.85 * PI, 1.25 * PI, 1.72 * PI]
-        gray_streams = VGroup(*[
-            VGroup(*[
-                Dot(radius=0.085, color=OTHER_GRAY).move_to(
-                    np.array([r * np.cos(a), r * 0.55 * np.sin(a), 0])
-                )
-                for r in (1.7, 2.7, 3.8)
-            ])
-            for a in gray_angles
+        # Carry GRAY signal streams from outside (nerves & blood-borne signals)
+        gray_left = VGroup(*[
+            Dot(radius=0.09, color=OTHER_GRAY, fill_opacity=0.9).move_to(np.array([-r, y, 0]))
+            for r in (1.55, 2.55, 3.65)
+            for y in (-0.85, 0.55)
         ])
-        self.add(badge, strip, gray_streams, tag)
+        gray_right = VGroup(*[
+            Dot(radius=0.09, color=OTHER_GRAY, fill_opacity=0.9).move_to(np.array([r, y, 0]))
+            for r in (1.55, 2.55, 3.65)
+            for y in (-0.85, 0.55)
+        ])
+        self.add(badge, strip, gray_left, gray_right, tag)
 
-        # Fiber shimmer updater so tissue visibly stays alive
+        # Faint inner pulse showing the living tissue stays alive
         t_alive = [0.0]
 
-        def shimmer(mob, dt):
+        def inner_pulse(mob, dt):
             t_alive[0] += dt
-            mob.set_stroke(opacity=0.28 + 0.52 * np.sin(5.0 * t_alive[0]))
+            mob.set_stroke(opacity=0.40 + 0.35 * np.sin(4.2 * t_alive[0]))
 
-        strip.fibers.add_updater(shimmer)
+        strip.fibers.add_updater(inner_pulse)
 
         self.at("isolated organ")
-        slide_anims = [
-            s.animate.shift(np.array([4.5 * np.cos(a), 3.0 * np.sin(a), 0])).set_opacity(0)
-            for s, a in zip(gray_streams, gray_angles)
-        ]
-        self.play(*slide_anims, run_time=1.2)
-        self.remove(gray_streams)
+        iso_lab = T("isolated living tissue", size=28, color=TEAL, weight=BOLD).next_to(strip, DOWN, buff=0.35)
+        self.play(
+            gray_left.animate.shift(LEFT * 5.2).set_opacity(0),
+            gray_right.animate.shift(RIGHT * 5.2).set_opacity(0),
+            FadeIn(iso_lab),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+        self.remove(gray_left, gray_right)
 
-        iso_lab = T("isolated living tissue", size=28, color=TEAL, weight=BOLD).next_to(strip, DOWN, buff=0.25)
-        self.play(FadeIn(iso_lab), run_time=0.45)
-
-        self.at("bicycle wheel")
-        # Schematic bicycle wheel held in a stand
-        wheel_c = np.array([0, 0.25, 0])
-        rim = Circle(radius=1.55, stroke_color=TEXT, stroke_width=8.0).move_to(wheel_c)
-        hub = Dot(radius=0.14, color=GOLD).move_to(wheel_c)
-        spokes = VGroup(*[
-            Line(wheel_c, wheel_c + 1.52 * np.array([np.cos(k * PI / 4), np.sin(k * PI / 4), 0]),
-                 color=TEXT if k == 0 else GREY, stroke_width=4.0 if k == 0 else 2.5)
-            for k in range(8)
+        self.at("outside the body")
+        # Clear glass vessel of BLUE fluid smoothly encloses the TEAL strip in the same central position
+        hw, hh = 1.75, 2.05
+        vc = np.array([0, -0.15, 0])
+        glass = VMobject(stroke_color=TEXT, stroke_width=3.6, fill_opacity=0)
+        glass.set_points_as_corners([
+            vc + np.array([-hw, hh, 0]),
+            vc + np.array([-hw, -hh, 0]),
+            vc + np.array([hw, -hh, 0]),
+            vc + np.array([hw, hh, 0]),
         ])
-        rim_marker = Dot(radius=0.14, color=GOLD).move_to(
-            wheel_c + 1.55 * np.array([np.cos(PI / 3), np.sin(PI / 3), 0])
+        fluid_h = 3.45
+        fluid = Rectangle(
+            width=hw * 2 - 0.08, height=fluid_h,
+            stroke_width=0, fill_color=BATH_BLUE, fill_opacity=0.22,
+        ).move_to(vc + DOWN * (hh - fluid_h / 2 - 0.03))
+        fluid_top_y = fluid.get_top()[1]
+        surface = Line(
+            [vc[0] - hw + 0.04, fluid_top_y, 0],
+            [vc[0] + hw - 0.04, fluid_top_y, 0],
+            color=BATH_BLUE, stroke_width=2.8, stroke_opacity=0.85,
         )
-        stand = VGroup(
-            Line(wheel_c + LEFT * 0.12, wheel_c + np.array([-0.85, -2.05, 0]), color=TEXT, stroke_width=5.0),
-            Line(wheel_c + RIGHT * 0.12, wheel_c + np.array([0.85, -2.05, 0]), color=TEXT, stroke_width=5.0),
-            Line(wheel_c + np.array([-1.2, -2.05, 0]), wheel_c + np.array([1.2, -2.05, 0]), color=TEXT, stroke_width=5.0),
+        vessel_lab = T("isolated tissue & bath", size=26, color=TEXT, weight=BOLD).next_to(glass, DOWN, buff=0.22)
+        # Strip is fully submerged; only a thin thread from its upper end crosses the surface
+        thread = Line(strip.body.get_top(), [0, vc[1] + hh + 0.4, 0], color=TEXT, stroke_width=2.5)
+        self.play(
+            FadeOut(iso_lab),
+            FadeIn(fluid), FadeIn(surface), Create(glass), Create(thread),
+            FadeIn(vessel_lab),
+            run_time=0.9,
         )
-        push_arrow = Arrow(
-            wheel_c + np.array([-0.45, 2.05, 0]),
-            wheel_c + np.array([0.85, 2.05, 0]),
-            buff=0, color=CHEM_ORANGE, stroke_width=6.0,
-        )
-        wheel_grp = VGroup(spokes, rim, hub, rim_marker)
-        wheel_lab = T("test one part on its own", size=28, color=TEXT).move_to([0, -2.55, 0])
-
-        strip.fibers.remove_updater(shimmer)
-        self.play(FadeOut(strip), FadeOut(iso_lab), FadeIn(stand), FadeIn(wheel_grp), FadeIn(push_arrow), FadeIn(wheel_lab), run_time=0.7)
-
-        spin_dur = max(0.8, self.t_of("living part") - 0.2 - self.elapsed())
-        # ~90 deg/s (~30 deg per frame at 3 fps) so spokes & GOLD rim marker visibly spin without aliasing
-        self.play(Rotate(wheel_grp, angle=-2.1 * PI, about_point=wheel_c), run_time=spin_dur, rate_func=linear)
-
-        self.at("living part")
-        bath = make_organ_bath(center=[0, -0.2, 0], width=3.4, height=4.1, strip_scale=1.0,
-                               with_mount=False, with_thermo=False, seed=7)
-        self.play(FadeOut(stand), FadeOut(wheel_grp), FadeOut(push_arrow), FadeOut(wheel_lab), FadeIn(bath), run_time=0.75)
-        attach_bath_updaters(bath)
 
         self.at("choose what to change")
-        dropper = make_dropper([0.12, bath.fluid_top_y + 0.55, 0], color=CHEM_ORANGE, scale=1.05)
-        drop_lab = T("one chosen change", size=26, color=CHEM_ORANGE).next_to(dropper, RIGHT, buff=0.25)
-        self.play(FadeIn(dropper, shift=DOWN * 0.25), FadeIn(drop_lab), run_time=0.6)
+        dropper = make_dropper([0.85, fluid_top_y + 0.48, 0], color=CHEM_ORANGE, scale=1.0)
+        drop_lab = T("one chosen change", size=26, color=CHEM_ORANGE, weight=BOLD).next_to(dropper, RIGHT, buff=0.26)
+        self.play(FadeIn(dropper, shift=DOWN * 0.2), FadeIn(drop_lab), run_time=0.65)
         self.finish()
 
 
@@ -820,119 +1046,99 @@ class S04HsForce(SpokenScene):
         self.finish()
 
 
-class S05HsUses(SpokenScene):
-    """Drug developers test medicines, heart researchers study how hearts beat,
-    and gut researchers study how intestines squeeze."""
-
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        bath = make_organ_bath(center=[0, -0.25, 0], width=3.4, height=4.0, strip_scale=0.95,
-                               with_mount=True, with_thermo=True, seed=7)
-        self.add(badge, bath, tag)
-        attach_bath_updaters(bath)
-
-        # Shift & shrink bath slightly to make room on right
-        self.play(bath.animate.scale(0.82).move_to([-3.25, -0.35, 0]), run_time=0.5)
-
-        self.at("drug developers")
-        # Schematic medicine vial
-        vial_body = RoundedRectangle(corner_radius=0.14, width=0.95, height=1.35, stroke_color=TEXT, stroke_width=3.0, fill_color=CHEM_ORANGE, fill_opacity=0.25)
-        vial_cap = Rectangle(width=0.58, height=0.28, stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.85).next_to(vial_body, UP, buff=0)
-        vial_lbl_line = Line(LEFT * 0.3, RIGHT * 0.3, color=CHEM_ORANGE, stroke_width=4.0).move_to(vial_body.get_center())
-        vial = VGroup(vial_body, vial_cap, vial_lbl_line).move_to([1.05, 0.35, 0])
-        vial_txt = T("drug developer", size=24, color=CHEM_ORANGE).next_to(vial, DOWN, buff=0.22)
-        self.play(FadeIn(vial, shift=UP * 0.2), FadeIn(vial_txt), run_time=0.45)
-
-        self.at("heart researchers")
-        # Schematic beating heart trace
-        hr_box = RoundedRectangle(corner_radius=0.14, width=2.3, height=1.35, stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.9).move_to([3.75, 0.35, 0])
-        beat_pts = [
-            [-0.95, 0.0, 0], [-0.6, 0.0, 0], [-0.45, 0.16, 0], [-0.32, 0.0, 0],
-            [-0.18, -0.18, 0], [-0.04, 0.48, 0], [0.10, -0.22, 0], [0.24, 0.0, 0],
-            [0.48, 0.18, 0], [0.68, 0.0, 0], [0.95, 0.0, 0],
-        ]
-        beat_line = VMobject(stroke_color=TEAL, stroke_width=4.0)
-        beat_line.set_points_as_corners([hr_box.get_center() + np.array(p) for p in beat_pts])
-        heart_txt = T("heart researcher", size=24, color=TEAL).next_to(hr_box, DOWN, buff=0.22)
-        self.play(FadeIn(hr_box), Create(beat_line), FadeIn(heart_txt), run_time=0.55)
-
-        self.at("gut researchers")
-        # Schematic intestine tube with traveling squeeze ring
-        gut_c = np.array([2.4, -1.65, 0])
-        gut_tube = RoundedRectangle(corner_radius=0.28, width=3.4, height=0.62, stroke_color=TEXT, stroke_width=2.8, fill_color=TEAL, fill_opacity=0.22).move_to(gut_c)
-        sq_x = ValueTracker(-1.15)
-        squeeze_ring = always_redraw(lambda: RoundedRectangle(
-            corner_radius=0.12, width=0.52, height=0.40,
-            stroke_color=GOLD, stroke_width=3.5, fill_color=GOLD, fill_opacity=0.35,
-        ).move_to(gut_c + RIGHT * sq_x.get_value()))
-        gut_txt = T("gut researcher", size=24, color=GOLD).next_to(gut_tube, DOWN, buff=0.20)
-        self.play(FadeIn(gut_tube), FadeIn(squeeze_ring), FadeIn(gut_txt), run_time=0.4)
-        self.play(sq_x.animate.set_value(1.15), run_time=1.35, rate_func=linear)
-
-        # Objects retire as bath returns to center/full size
-        self.play(
-            FadeOut(VGroup(vial, vial_txt, hr_box, beat_line, heart_txt, gut_tube, squeeze_ring, gut_txt)),
-            bath.animate.scale(1 / 0.82).move_to([0, -0.25, 0]),
-            run_time=0.6,
-        )
-        self.finish()
-
-
 class S06ColReadout(SpokenScene):
-    """We plot the force from the sensor over time. A stronger pull would make the line rise.
-    Use matching muscle strips in identical baths so we can compare them. The control gets no test chemical."""
+    """Here is a made-up force recording. At rest the line jitters near one: the baseline.
+    A chemical goes in, and the line climbs to about two, a rise of one unit.
+    Now run two matched baths; the control gets no chemical."""
 
     def construct(self):
-        badge = level_badge(1)  # starts High school, hops to College on "we plot the"
-        tag = scope_tag("schematic")
-        ft = ValueTracker(0.22)
-        bath = make_organ_bath(center=[-3.25, -0.2, 0], width=2.85, height=3.85, strip_scale=0.92,
+        badge = level_badge(1)  # starts High school, hops to College
+        tag = scope_tag("schematic example")
+        ft = ValueTracker(0.32)
+        bath = make_organ_bath(center=[-3.65, -0.35, 0], width=2.75, height=3.65, strip_scale=0.88,
                                with_mount=True, with_thermo=True, force_tracker=ft, seed=7)
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.65))
         self.add(badge, bath, tag)
         attach_bath_updaters(bath)
 
-        self.at("we plot the")
-        hop_badge(self, badge, 2, run_time=0.6)
-
-        P = make_comparison_plot(box=(0.45, 6.25, -1.6, 1.95))
-        t_ex = ValueTracker(0.0)
-        ex_curve = P.live_curve(lambda x: _force_curve(x, t0=2.5, amp=0.55, k=1.4, base=0.22), t_ex, color=TEAL, width=6.0)
-        ex_dot = P.dot(lambda: t_ex.get_value(), lambda: _force_curve(t_ex.get_value(), t0=2.5, amp=0.55, k=1.4, base=0.22), color=WHITE, ring=TEAL, radius=0.10)
+        hop_badge(self, badge, 2, run_time=0.55)
         self.play(Create(P), run_time=0.55)
-        self.add(ex_curve, ex_dot)
-        self.play(t_ex.animate.set_value(2.4), run_time=0.9, rate_func=linear)
 
-        self.at("stronger pull")
-        ex_lab = T("example force change", size=24, color=TEAL).move_to([3.35, 2.30, 0])
-        self.play(FadeIn(ex_lab), run_time=0.35)
-        # Synchronize tracker rise with sensor bar and tension arrows
+        ex_fn = _realistic_force_fn(seed=101, base=1.0, peak=2.0, t_add=3.0, lag=0.45, rise_dur=1.55, drift=0.055)
+        t_ex = ValueTracker(0.0)
+        ex_curve = P.live_curve(ex_fn, t_ex, color=TEAL, width=5.5)
+        ex_dot = P.dot(lambda: t_ex.get_value(), lambda: ex_fn(t_ex.get_value()), color=WHITE, ring=TEAL, radius=0.09)
+        self.add(ex_curve, ex_dot)
+
+        self.at("jitters near one")
+        base_line = DashedLine(P.pt(0, 1.0), P.pt(3.15, 1.0), color=GREY, stroke_width=2.6, dash_length=0.12)
+        base_lab = T("baseline", size=22, color=GREY).next_to(P.pt(0.25, 1.0), DOWN, buff=0.30).align_to(P.pt(0.25, 1.0), LEFT)
+        self.play(
+            t_ex.animate.set_value(3.0),
+            Create(base_line),
+            FadeIn(base_lab),
+            run_time=1.8,
+            rate_func=linear,
+        )
+
+        self.at("goes in")
+        add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
+        add_mark[1].shift(UP * 0.24)
+        # Small dropper tick at top of event mark
+        drop_tick = Polygon(
+            P.pt(3.0, 2.38),
+            P.pt(3.0, 2.38) + np.array([-0.08, 0.16, 0]),
+            P.pt(3.0, 2.38) + np.array([0.08, 0.16, 0]),
+            stroke_color=CHEM_ORANGE, stroke_width=2.0, fill_color=CHEM_ORANGE, fill_opacity=0.9,
+        )
+        self.play(Create(add_mark), FadeIn(drop_tick), run_time=0.35)
+
         def sync_ft(mob):
-            ft.set_value(_force_curve(t_ex.get_value(), t0=2.5, amp=0.55, k=1.4, base=0.22))
+            v = ex_fn(t_ex.get_value())
+            ft.set_value(float(np.clip(0.12 + 0.34 * v, 0.12, 0.94)))
+
         ex_curve.add_updater(sync_ft)
-        self.play(t_ex.animate.set_value(8.5), run_time=1.8, rate_func=linear)
+        self.play(t_ex.animate.set_value(9.4), run_time=2.1, rate_func=linear)
         ex_curve.remove_updater(sync_ft)
 
-        self.at("matching muscle")
-        # Clear example completely and split into two identical baths
-        self.play(FadeOut(ex_curve), FadeOut(ex_dot), FadeOut(ex_lab), FadeOut(bath), run_time=0.4)
-        ft_pair = ValueTracker(0.22)
-        fc_pair = ValueTracker(0.22)
-        b_test, b_ctrl = _two_baths_group(ft_pair, fc_pair, show_ctrl_label=False)
-        self.play(FadeIn(b_test), FadeIn(b_ctrl), run_time=0.65)
-        attach_bath_updaters(b_test)
-        attach_bath_updaters(b_ctrl)
+        peak_line = DashedLine(P.pt(5.2, 2.0), P.pt(9.6, 2.0), color=GREY, stroke_width=2.6, dash_length=0.12)
+        peak_lab = T("peak", size=22, color=GREY).next_to(P.pt(9.5, 2.0), UP, buff=0.28).align_to(P.pt(9.5, 2.0), RIGHT)
+        self.play(Create(peak_line), FadeIn(peak_lab), run_time=0.35)
 
+        self.at("a rise of one")
+        base_ext = DashedLine(P.pt(3.15, 1.0), P.pt(9.6, 1.0), color=GREY, stroke_width=2.4, dash_length=0.12)
+        bx = P.pt(7.8, 1.0)[0]
+        y1 = P.pt(7.8, 1.0)[1]
+        y2 = P.pt(7.8, 2.0)[1]
+        rise_arr = DoubleArrow([bx, y1, 0], [bx, y2, 0], buff=0, color=GOLD, stroke_width=4.5, max_tip_length_to_length_ratio=0.18)
+        rise_lab = T("rise = 1", size=24, color=GOLD, weight=BOLD).next_to(rise_arr, RIGHT, buff=0.14)
+        self.play(Create(base_ext), GrowFromCenter(rise_arr), FadeIn(rise_lab), run_time=0.55)
+
+        self.at("now run two")
+        # Clear example trace & replace left bath with two light matched mini baths (no bubbles/nutrients)
+        for sub in (bath.bubbles, bath.o2_dots, bath.nutrients, bath.arrows, bath.sensor[2]):
+            sub.clear_updaters()
+        self.play(
+            FadeOut(VGroup(ex_curve, ex_dot, base_line, base_ext, base_lab, add_mark, drop_tick, peak_line, peak_lab, rise_arr, rise_lab)),
+            FadeOut(bath),
+            run_time=0.45,
+        )
+
+        ft_p = ValueTracker(0.35)
+        fc_p = ValueTracker(0.35)
+        b_test = make_mini_light_bath(center=[-4.80, -0.38, 0], width=2.05, height=3.0, strip_scale=0.80,
+                                      force_tracker=ft_p, seed=7, border_color=TEXT, label_text="test bath")
+        b_ctrl = make_mini_light_bath(center=[-1.80, -0.38, 0], width=2.05, height=3.0, strip_scale=0.80,
+                                      force_tracker=fc_p, seed=19, border_color=CTRL_PURPLE, label_text="control")
+        self.play(FadeIn(b_test), FadeIn(b_ctrl), run_time=0.55)
+
+        base_fn_t = _realistic_force_fn(seed=201, base=1.0, peak=1.0, t_add=10.0, mode="flat", jitter_amp=0.024)
+        base_fn_c = _realistic_force_fn(seed=201, base=1.0, peak=1.0, t_add=10.0, mode="flat", jitter_amp=0.024)
         t_cmp = ValueTracker(0.0)
-        c_solid = P.live_curve(lambda x: 0.22, t_cmp, color=TEAL, width=6.0)
-        c_ctrl = _live_dashed_curve(P, lambda x: 0.22, t_cmp, color=CTRL_PURPLE, width=5.5)
-        self.add(c_solid, c_ctrl)
-        self.play(t_cmp.animate.set_value(4.5), run_time=1.2, rate_func=linear)
-
-        self.at("the control")
-        ctrl_lab = T("control", size=24, color=CTRL_PURPLE, weight=BOLD).next_to(b_ctrl.glass, DOWN, buff=0.18)
-        no_chem_lab = T("no test chemical", size=22, color=CTRL_PURPLE).next_to(ctrl_lab, DOWN, buff=0.08)
-        self.play(FadeIn(ctrl_lab), FadeIn(no_chem_lab), run_time=0.45)
+        c_teal = P.live_curve(base_fn_t, t_cmp, color=TEAL, width=5.5)
+        c_purp = _live_dashed_curve(P, base_fn_c, t_cmp, color=CTRL_PURPLE, width=4.8)
+        self.add(c_teal, c_purp)
+        self.play(t_cmp.animate.set_value(3.0), run_time=1.35, rate_func=linear)
         self.finish()
 
 
@@ -942,143 +1148,191 @@ class S07ColPredict(SpokenScene):
 
     def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("schematic")
-        ft = ValueTracker(0.22)
-        fc = ValueTracker(0.22)
-        b_test, b_ctrl = _two_baths_group(ft, fc, show_ctrl_label=True)
-        P = make_comparison_plot(box=(0.45, 6.25, -1.65, 1.50))
-        key = make_trace_key([3.35, 2.55, 0])
+        tag = scope_tag("schematic example")
+        ft = ValueTracker(0.35)
+        fc = ValueTracker(0.35)
+        b_test, b_ctrl = _two_baths_group(ft, fc, center_x=-3.25, y=-0.38, show_ctrl_label=True)
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55))
+        key = make_compare_key_above(pos=(4.75, 2.22, 0))
         self.add(badge, b_test, b_ctrl, P, key, tag)
         attach_bath_updaters(b_test)
         attach_bath_updaters(b_ctrl)
 
+        fn = _realistic_force_fn(seed=303, base=1.0, peak=2.0, t_add=3.0, lag=0.45, rise_dur=1.55, drift=0.05)
         t_val = ValueTracker(0.0)
-        fn = lambda x: _force_curve(x, t0=3.0, amp=0.52, k=1.5, base=0.22)
-        c_teal = P.live_curve(fn, t_val, color=TEAL, width=6.5)
-        c_purp = _live_dashed_curve(P, fn, t_val, color=CTRL_PURPLE, width=5.5)
+        c_teal = P.live_curve(fn, t_val, color=TEAL, width=6.2)
+        c_purp = _live_dashed_curve(P, fn, t_val, color=CTRL_PURPLE, width=4.8)
         self.add(c_teal, c_purp)
-        self.play(t_val.animate.set_value(2.95), run_time=0.65, rate_func=linear)
+        self.play(t_val.animate.set_value(2.98), run_time=0.6, rate_func=linear)
 
-        self.at("chemical mixed")
-        # Equal BLUE carrier fluid enters BOTH; ORANGE dots enter test bath ONLY
+        self.at("mixed in fluid")
+        # Angled droppers poised above the right side of each bath (clear of sensor boxes & rods)
+        def _bath_dropper(bath, color):
+            tip = np.array([bath.center_pt[0] + 0.60, bath.fluid_top_y + 0.28, 0.0])
+            dr = make_dropper(tip, color=color, scale=0.46)
+            dr.rotate(-0.58, about_point=tip)
+            return dr, tip
+
+        drop_t, tip_t = _bath_dropper(b_test, CHEM_ORANGE)
+        drop_c, tip_c = _bath_dropper(b_ctrl, BATH_BLUE)
+
+        # Equal BLUE carrier fluid drops emerge from dropper tips; ORANGE dots in test bath ONLY
         d_blue_t, tgt_bt = make_drop_stream(
-            np.array([b_test.center_pt[0] - 0.35, b_test.fluid_top_y + 0.55, 0]),
-            b_test.strip.body.get_center()[1], color=BATH_BLUE, n=5, seed=21, spread_x=0.55,
+            tip_t, b_test.strip.body.get_center()[1], color=BATH_BLUE, n=5, seed=21, spread_x=0.45,
         )
         d_org_t, tgt_ot = make_drop_stream(
-            np.array([b_test.center_pt[0] + 0.25, b_test.fluid_top_y + 0.55, 0]),
-            b_test.strip.body.get_center()[1], color=CHEM_ORANGE, n=6, seed=22, spread_x=0.55,
+            tip_t, b_test.strip.body.get_center()[1], color=CHEM_ORANGE, n=6, seed=22, spread_x=0.45,
         )
+        d_blue_c, tgt_bc = make_drop_stream(
+            tip_c, b_ctrl.strip.body.get_center()[1], color=BATH_BLUE, n=5, seed=23, spread_x=0.45,
+        )
+        # Keep every dot below its dropper tip so none spawn inside/above the dropper
+        for grp, tip in ((d_blue_t, tip_t), (d_org_t, tip_t), (d_blue_c, tip_c)):
+            for i, d in enumerate(grp):
+                d.move_to(tip + DOWN * (0.04 + i * 0.025))
+        # Shift targets slightly left into the bath interior so drops diffuse past the strip
+        tgt_bt = [np.array([p[0] - 0.35, p[1], 0.0]) for p in tgt_bt]
+        tgt_ot = [np.array([p[0] - 0.35, p[1], 0.0]) for p in tgt_ot]
+        tgt_bc = [np.array([p[0] - 0.35, p[1], 0.0]) for p in tgt_bc]
+
         add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
+        self.play(FadeIn(drop_t, shift=DOWN * 0.12), FadeIn(drop_c, shift=DOWN * 0.12), run_time=0.3)
         self.play(
             Create(add_mark),
             *[d.animate.move_to(p) for d, p in zip(d_blue_t, tgt_bt)],
             *[d.animate.move_to(p) for d, p in zip(d_org_t, tgt_ot)],
-            run_time=1.0,
+            *[d.animate.move_to(p) for d, p in zip(d_blue_c, tgt_bc)],
+            run_time=1.35,
         )
-
-        self.at("same fluid alone")
-        d_blue_c, tgt_bc = make_drop_stream(
-            np.array([b_ctrl.center_pt[0], b_ctrl.fluid_top_y + 0.55, 0]),
-            b_ctrl.strip.body.get_center()[1], color=BATH_BLUE, n=5, seed=23, spread_x=0.55,
-        )
-        self.play(*[d.animate.move_to(p) for d, p in zip(d_blue_c, tgt_bc)], run_time=0.9)
+        self.play(FadeOut(drop_t, shift=UP * 0.12), FadeOut(drop_c, shift=UP * 0.12), run_time=0.3)
 
         self.at("both muscles begin")
         def sync_both(mob):
-            v = fn(t_val.get_value())
+            v = float(np.clip(0.12 + 0.34 * fn(t_val.get_value()), 0.12, 0.94))
             ft.set_value(v)
             fc.set_value(v)
+
         c_teal.add_updater(sync_both)
         self.play(t_val.animate.set_value(9.5), run_time=2.3, rate_func=linear)
         c_teal.remove_updater(sync_both)
 
         self.at("can we credit")
-        q = question_card("Can we credit the chemical?", y=-3.05, size=30, max_w=9.8)
+        q = T("Can we credit the chemical?", size=30, color=GOLD, weight=BOLD).move_to([3.32, 2.92, 0])
         self.play(FadeIn(q), run_time=0.5)
         self.finish()
 
 
-class S08Pause(PredictPause):
-    QUESTION = "Can we credit the chemical?"
-    CARD = {"y": -3.05, "size": 30, "max_w": 9.8}
-    RING_AT = (6.0, -2.95, 0)
-    SECONDS = 4.5
-
-    def backdrop(self):
-        ft = ValueTracker(0.74)
-        fc = ValueTracker(0.74)
-        b_test, b_ctrl = _two_baths_group(ft, fc, show_ctrl_label=True)
-        P = make_comparison_plot(box=(0.45, 6.25, -1.65, 1.50))
-        fn = lambda x: _force_curve(x, t0=3.0, amp=0.52, k=1.5, base=0.22)
-        c_teal = P.curve(fn, color=TEAL, width=6.5)
-        c_purp = _dashed_curve(P, fn, color=CTRL_PURPLE, width=5.5)
-        add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
-        key = make_trace_key([3.35, 2.55, 0])
-        sc = scope_tag("schematic").move_to([4.55, -3.18, 0])
-        return VGroup(b_test, b_ctrl, P, add_mark, c_teal, c_purp, key, sc)
-
-
-class S09ColCompare(SpokenScene):
-    """The control pulled harder without the test chemical. The rises were equal,
-    so this test found no extra pull with the chemical. Something both muscles experienced
-    may explain the rise."""
+class S08Pause(SpokenScene):
+    """Silent 3.0 s predict pause holding the exact final frame of s07_col_predict with a bottom progress bar."""
 
     def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("schematic")
-        ft = ValueTracker(0.74)
-        fc = ValueTracker(0.74)
-        b_test, b_ctrl = _two_baths_group(ft, fc, show_ctrl_label=True)
-        P = make_comparison_plot(box=(0.45, 6.25, -1.65, 1.50))
-        fn = lambda x: _force_curve(x, t0=3.0, amp=0.52, k=1.5, base=0.22)
-        c_teal = P.curve(fn, color=TEAL, width=6.5)
-        c_purp = _dashed_curve(P, fn, color=CTRL_PURPLE, width=5.5)
+        tag = scope_tag("schematic example")
+        ft = ValueTracker(0.80)
+        fc = ValueTracker(0.80)
+        b_test, b_ctrl = _two_baths_group(ft, fc, center_x=-3.25, y=-0.38, show_ctrl_label=True)
+        d_org_t, tgt_ot = make_drop_stream(
+            np.array([b_test.center_pt[0] + 0.25, b_test.fluid_top_y + 0.55, 0]),
+            b_test.strip.body.get_center()[1], color=CHEM_ORANGE, n=6, seed=22, spread_x=0.52,
+        )
+        for d, p in zip(d_org_t, tgt_ot):
+            d.move_to(p)
+
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55))
+        fn = _realistic_force_fn(seed=303, base=1.0, peak=2.0, t_add=3.0, lag=0.45, rise_dur=1.55, drift=0.05)
+        c_teal = P.curve(fn, x0=0, x1=9.5, color=TEAL, width=6.2)
+        c_purp = _dashed_curve(P, fn, x0=0, x1=9.5, color=CTRL_PURPLE, width=4.8)
         add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
-        key = make_trace_key([3.35, 2.55, 0])
+        key = make_compare_key_above(pos=(4.75, 2.22, 0))
+        q = T("Can we credit the chemical?", size=30, color=GOLD, weight=BOLD).move_to([3.32, 2.92, 0])
+
+        # Quiet thin horizontal countdown progress bar along the bottom edge
+        bar_bg = Rectangle(width=12.4, height=0.09, stroke_width=0, fill_color=GREY, fill_opacity=0.30).move_to([0, -3.72, 0])
+        pr = ValueTracker(1.0)
+        bar_fill = always_redraw(lambda: Rectangle(
+            width=max(0.01, 12.4 * pr.get_value()), height=0.09, stroke_width=0, fill_color=GOLD, fill_opacity=0.85,
+        ).align_to(bar_bg, LEFT).set_y(bar_bg.get_y()))
+
+        self.add(badge, b_test, b_ctrl, d_org_t, P, add_mark, c_teal, c_purp, key, q, tag, bar_bg, bar_fill)
+        attach_bath_updaters(b_test)
+        attach_bath_updaters(b_ctrl)
+        self.play(pr.animate(run_time=3.0, rate_func=linear).set_value(0.0))
+        self.finish()
+
+
+class S09ColCompare(SpokenScene):
+    """No. The control climbed from one to two without any chemical, equal rises of one unit.
+    So this test found no extra pull. A shared cause, like the added fluid itself, could explain both."""
+
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic example")
+        ft = ValueTracker(0.80)
+        fc = ValueTracker(0.80)
+        b_test, b_ctrl = _two_baths_group(ft, fc, center_x=-3.25, y=-0.38, show_ctrl_label=True)
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55))
+        fn = _realistic_force_fn(seed=303, base=1.0, peak=2.0, t_add=3.0, lag=0.45, rise_dur=1.55, drift=0.05)
+        c_teal = P.curve(fn, x0=0, x1=9.5, color=TEAL, width=6.2)
+        c_purp = _dashed_curve(P, fn, x0=0, x1=9.5, color=CTRL_PURPLE, width=4.8)
+        add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
+        key = make_compare_key_above(pos=(4.75, 2.22, 0))
         self.add(badge, b_test, b_ctrl, P, add_mark, c_teal, c_purp, key, tag)
         attach_bath_updaters(b_test)
         attach_bath_updaters(b_ctrl)
 
-        self.at("the control pulled")
-        # Pulse PURPLE trace and control sensor, then TEAL trace
+        # On the very first word ("No." — transcribed as "Now," in words.json), show crisp 'No.' badge
+        no_badge = boxed_label("No.", color=GOLD, size=34, pad=0.18).move_to([3.32, 2.92, 0])
+        self.play(FadeIn(no_badge, scale=0.9), run_time=0.3)
+
+        self.at("the control climbed")
+        base_line = DashedLine(P.pt(0, 1.0), P.pt(9.6, 1.0), color=GREY, stroke_width=2.4, dash_length=0.12)
+        peak_line = DashedLine(P.pt(0, 2.0), P.pt(9.6, 2.0), color=GREY, stroke_width=2.4, dash_length=0.12)
+        b_lbl = T("baseline", size=22, color=GREY).next_to(P.pt(0.25, 1.0), DOWN, buff=0.30).align_to(P.pt(0.25, 1.0), LEFT)
+        p_lbl = T("plateau", size=22, color=GREY).next_to(P.pt(0.25, 2.0), UP, buff=0.22).align_to(P.pt(0.25, 2.0), LEFT)
         self.play(
-            c_purp.animate.set_stroke(width=10.5),
+            Create(base_line), Create(peak_line), FadeIn(b_lbl), FadeIn(p_lbl),
+            c_purp.animate.set_stroke(width=9.5),
             b_ctrl.sensor[0].animate.set_stroke(color=CTRL_PURPLE, width=5.0),
-            run_time=0.55,
+            run_time=0.6,
         )
         self.play(
-            c_purp.animate.set_stroke(width=5.5),
+            c_purp.animate.set_stroke(width=4.8),
             b_ctrl.sensor[0].animate.set_stroke(color=TEXT, width=2.5),
             run_time=0.45,
         )
-        self.play(c_teal.animate.set_stroke(width=10.5), run_time=0.45)
-        self.play(c_teal.animate.set_stroke(width=6.5), run_time=0.4)
 
-        self.at("rises were equal")
-        y_lo = P.pt(7.2, 0.22)[1]
-        y_hi = P.pt(7.2, 0.74)[1]
-        bx1 = P.pt(6.6, 0.22)[0]
-        bx2 = P.pt(7.4, 0.22)[0]
-        brk_teal = BraceBetweenPoints([bx1, y_lo, 0], [bx1, y_hi, 0], direction=LEFT, color=TEAL)
-        brk_purp = BraceBetweenPoints([bx2, y_lo, 0], [bx2, y_hi, 0], direction=RIGHT, color=CTRL_PURPLE)
-        eq_lab = T("equal rises", size=28, color=GOLD, weight=BOLD).move_to([(bx1 + bx2) / 2, y_hi + 0.42, 0])
-        self.play(GrowFromCenter(brk_teal), GrowFromCenter(brk_purp), FadeIn(eq_lab), run_time=0.7)
+        self.at("equal rises")
+        y_lo = P.pt(7.2, 1.0)[1]
+        y_hi = P.pt(7.2, 2.0)[1]
+        bx1 = P.pt(7.0, 1.0)[0]
+        bx2 = P.pt(8.0, 1.0)[0]
+        arr_teal = DoubleArrow([bx1, y_lo, 0], [bx1, y_hi, 0], buff=0, color=TEAL, stroke_width=4.8, max_tip_length_to_length_ratio=0.18)
+        arr_purp = DoubleArrow([bx2, y_lo, 0], [bx2, y_hi, 0], buff=0, color=CTRL_PURPLE, stroke_width=4.8, max_tip_length_to_length_ratio=0.18)
+        eq_lab = T("equal rises = 1", size=24, color=GOLD, weight=BOLD).move_to([(bx1 + bx2) / 2, y_hi + 0.56, 0])
+        self.play(c_teal.animate.set_stroke(width=9.5), run_time=0.35)
+        self.play(c_teal.animate.set_stroke(width=6.2), GrowFromCenter(arr_teal), GrowFromCenter(arr_purp), FadeIn(eq_lab), run_time=0.6)
 
-        self.at("something both muscles")
-        # Pulse BLUE fluid in both baths
+        self.at("no extra pull")
+        # Hold both matching brackets steady together
+
+        self.at("a shared cause")
+        shared_lab = T("shared cause: added fluid?", size=22, color=BATH_BLUE, weight=BOLD).move_to([-3.10, 2.15, 0])
+        # Synchronized pulsing BLUE fluid wave entering both baths
+        w_test = Rectangle(width=b_test.fluid.width, height=0.28, stroke_width=0, fill_color=BATH_BLUE, fill_opacity=0.65).move_to([b_test.fluid.get_center()[0], b_test.fluid_top_y - 0.14, 0])
+        w_ctrl = Rectangle(width=b_ctrl.fluid.width, height=0.28, stroke_width=0, fill_color=BATH_BLUE, fill_opacity=0.65).move_to([b_ctrl.fluid.get_center()[0], b_ctrl.fluid_top_y - 0.14, 0])
+        self.play(FadeIn(shared_lab), FadeIn(w_test), FadeIn(w_ctrl), run_time=0.35)
         self.play(
-            b_test.fluid.animate.set_fill(opacity=0.52),
-            b_ctrl.fluid.animate.set_fill(opacity=0.52),
-            run_time=0.55,
+            w_test.animate.move_to([b_test.fluid.get_center()[0], b_test.fluid_bot_y + 0.25, 0]).set_opacity(0.08),
+            w_ctrl.animate.move_to([b_ctrl.fluid.get_center()[0], b_ctrl.fluid_bot_y + 0.25, 0]).set_opacity(0.08),
+            b_test.fluid.animate.set_fill(opacity=0.45),
+            b_ctrl.fluid.animate.set_fill(opacity=0.45),
+            run_time=1.05,
         )
         self.play(
             b_test.fluid.animate.set_fill(opacity=0.22),
             b_ctrl.fluid.animate.set_fill(opacity=0.22),
-            run_time=0.55,
+            run_time=0.45,
         )
-        shared_lab = T("shared change in both baths?", size=26, color=BATH_BLUE).move_to([3.35, -2.55, 0])
-        self.play(FadeIn(shared_lab), run_time=0.45)
         self.finish()
 
 
@@ -1088,40 +1342,73 @@ class S10GradCheck(SpokenScene):
     tissue or equipment has failed."""
 
     def construct(self):
-        badge = level_badge(2)  # starts College, hops to Graduate on "before trusting that"
-        tag = scope_tag("schematic")
-        ft = ValueTracker(0.22)
-        fc = ValueTracker(0.22)
-        b_test, b_ctrl = _two_baths_group(ft, fc, show_ctrl_label=True)
-        P = make_comparison_plot(box=(0.45, 6.25, -1.65, 1.50))
-        panel_title = T("health check: both respond", size=26, color=CHECK_GREEN, weight=BOLD).move_to([3.45, 2.55, 0])
+        badge = level_badge(2)  # starts College, hops to Graduate
+        tag = scope_tag("schematic example")
+        ft = ValueTracker(0.35)
+        fc = ValueTracker(0.35)
+        b_test, b_ctrl = _two_baths_group(ft, fc, center_x=-3.25, y=-0.38, show_ctrl_label=True)
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55), axis_break=True)
+        panel_title = T("health check", size=28, color=CHECK_GREEN, weight=BOLD).move_to([3.32, 2.55, 0])
         self.add(badge, b_test, b_ctrl, P, panel_title, tag)
         attach_bath_updaters(b_test)
         attach_bath_updaters(b_ctrl)
 
+        fn = _realistic_force_fn(seed=404, base=1.0, peak=2.0, t_add=3.2, lag=0.42, rise_dur=1.45, drift=0.04)
         t_val = ValueTracker(0.0)
-        fn = lambda x: _force_curve(x, t0=3.2, amp=0.56, k=1.6, base=0.22)
-        c_teal = P.live_curve(fn, t_val, color=TEAL, width=6.5)
-        c_purp = _live_dashed_curve(P, fn, t_val, color=CTRL_PURPLE, width=5.5)
+        c_teal = P.live_curve(fn, t_val, color=TEAL, width=6.2)
+        c_purp = _live_dashed_curve(P, fn, t_val, color=CTRL_PURPLE, width=4.8)
         self.add(c_teal, c_purp)
 
         self.at("before trusting that")
         hop_badge(self, badge, 3, run_time=0.6)
         self.play(t_val.animate.set_value(3.15), run_time=0.7, rate_func=linear)
 
+        def _bath_dropper(bath, color=CHECK_GREEN):
+            tip = np.array([bath.center_pt[0] + 0.60, bath.fluid_top_y + 0.28, 0.0])
+            dr = make_dropper(tip, color=color, scale=0.46)
+            dr.rotate(-0.58, about_point=tip)
+            return dr, tip
+
+        def _dim_bath_anims(bath, factor=0.25):
+            """Dim a bath cleanly without filling hollow shapes (glass, inlet, bubbles)
+            and stopping always_redraw updaters on its sensor bar and tension arrows."""
+            if bath.arrows is not None:
+                bath.arrows.clear_updaters()
+            if bath.sensor is not None and len(bath.sensor) >= 3:
+                bath.sensor[2].clear_updaters()
+            anims = []
+            for m in bath.get_family():
+                if not isinstance(m, VMobject) or not m.has_points():
+                    continue
+                so = m.get_stroke_opacity()
+                fo = m.get_fill_opacity()
+                if so > 0 and fo > 0:
+                    anims.append(m.animate.set_stroke(opacity=so * factor).set_fill(opacity=fo * factor))
+                elif so > 0:
+                    anims.append(m.animate.set_stroke(opacity=so * factor))
+                elif fo > 0:
+                    anims.append(m.animate.set_fill(opacity=fo * factor))
+            return anims
+
         self.at("signal known")
+        drop_t, tip_t = _bath_dropper(b_test, CHECK_GREEN)
+        drop_c, tip_c = _bath_dropper(b_ctrl, CHECK_GREEN)
         gt_dots, gt_tgts = make_drop_stream(
-            np.array([b_test.center_pt[0], b_test.fluid_top_y + 0.55, 0]),
-            b_test.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=31, spread_x=0.55,
+            tip_t, b_test.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=31, spread_x=0.45,
         )
         gc_dots, gc_tgts = make_drop_stream(
-            np.array([b_ctrl.center_pt[0], b_ctrl.fluid_top_y + 0.55, 0]),
-            b_ctrl.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=32, spread_x=0.55,
+            tip_c, b_ctrl.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=32, spread_x=0.45,
         )
-        g_lab = T("known working signal", size=24, color=CHECK_GREEN, weight=BOLD).move_to([-3.25, -2.85, 0])
-        g_mark = P.vline(3.2, label="check signal", color=CHECK_GREEN, size=22, dashed=True)
+        for grp, tip in ((gt_dots, tip_t), (gc_dots, tip_c)):
+            for i, d in enumerate(grp):
+                d.move_to(tip + DOWN * (0.04 + i * 0.025))
+        gt_tgts = [np.array([p[0] - 0.35, p[1], 0.0]) for p in gt_tgts]
+        gc_tgts = [np.array([p[0] - 0.35, p[1], 0.0]) for p in gc_tgts]
+
+        g_lab = T("known working signal", size=24, color=CHECK_GREEN, weight=BOLD).move_to([-3.25, -2.75, 0])
+        g_mark = P.vline(3.2, label="health check", color=CHECK_GREEN, size=22, dashed=True)
+        self.play(FadeIn(drop_t, shift=DOWN * 0.12), FadeIn(drop_c, shift=DOWN * 0.12), FadeIn(g_lab), run_time=0.25)
         self.play(
-            FadeIn(g_lab),
             Create(g_mark),
             *[d.animate.move_to(p) for d, p in zip(gt_dots, gt_tgts)],
             *[d.animate.move_to(p) for d, p in zip(gc_dots, gc_tgts)],
@@ -1130,178 +1417,279 @@ class S10GradCheck(SpokenScene):
 
         self.at("both force lines")
         def sync_both(mob):
-            v = fn(t_val.get_value())
+            v = float(np.clip(0.12 + 0.34 * fn(t_val.get_value()), 0.12, 0.94))
             ft.set_value(v)
             fc.set_value(v)
+
         c_teal.add_updater(sync_both)
-        self.play(t_val.animate.set_value(9.5), run_time=2.0, rate_func=linear)
+        resp_lab = T("still responding", size=24, color=CHECK_GREEN, weight=BOLD).move_to([4.55, 1.48, 0])
+        self.play(
+            FadeOut(drop_t, shift=UP * 0.12),
+            FadeOut(drop_c, shift=UP * 0.12),
+            t_val.animate.set_value(9.5),
+            FadeIn(resp_lab),
+            run_time=2.0,
+            rate_func=linear,
+        )
         c_teal.remove_updater(sync_both)
 
         self.at("flat line could mean")
-        # Clear successful state completely (plot, dots, label, control bath) and reset test bath to baseline
-        for sub in (b_ctrl.bubbles, b_ctrl.o2_dots, b_ctrl.nutrients, b_ctrl.arrows, b_ctrl.sensor[2]):
-            sub.clear_updaters()
+        # Dim the control bath cleanly (preserving hollow shapes); replace plot with 'possible failed check'
+        dim_anims = _dim_bath_anims(b_ctrl, factor=0.25)
         self.play(
-            FadeOut(c_teal), FadeOut(c_purp), FadeOut(g_mark), FadeOut(P),
-            FadeOut(gt_dots), FadeOut(gc_dots), FadeOut(g_lab),
-            FadeOut(panel_title), FadeOut(b_ctrl),
-            ft.animate.set_value(0.22),
-            fc.animate.set_value(0.22),
-            run_time=0.32,
+            FadeOut(VGroup(c_teal, c_purp, g_mark, P, gt_dots, gc_dots, g_lab, panel_title, resp_lab)),
+            *dim_anims,
+            ft.animate.set_value(0.35),
+            run_time=0.35,
         )
-
-        # Replace with a separately labeled 'possible failed check' panel; GREEN dots enter one bath
-        fail_title = T("possible failed check", size=26, color=RED, weight=BOLD).move_to([3.45, 2.55, 0])
-        P_fail = make_comparison_plot(box=(0.45, 6.25, -1.65, 1.50))
-        f_mark = P_fail.vline(3.2, label="check signal", color=CHECK_GREEN, size=22, dashed=True)
+        fail_title = T("possible failed check", size=28, color=RED, weight=BOLD).move_to([3.32, 2.55, 0])
+        P_fail = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55))
+        f_mark = P_fail.vline(3.2, label="health check", color=CHECK_GREEN, size=22, dashed=True)
+        flat_fn = _realistic_force_fn(seed=405, base=1.0, peak=1.0, t_add=10.0, mode="flat", jitter_amp=0.022)
         t_fail = ValueTracker(0.0)
-        flat_line = P_fail.live_curve(lambda x: 0.22, t_fail, color=TEAL, width=6.5)
+        flat_line = P_fail.live_curve(flat_fn, t_fail, color=TEAL, width=6.0)
+        fail_lab = T("flat line: failed check", size=24, color=RED, weight=BOLD).move_to([4.35, 0.25, 0])
+        drop_f, tip_f = _bath_dropper(b_test, CHECK_GREEN)
         gf_dots, gf_tgts = make_drop_stream(
-            np.array([b_test.center_pt[0], b_test.fluid_top_y + 0.55, 0]),
-            b_test.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=33, spread_x=0.55,
+            tip_f, b_test.strip.body.get_center()[1], color=CHECK_GREEN, n=6, seed=33, spread_x=0.45,
         )
-        self.play(FadeIn(fail_title), FadeIn(P_fail), Create(f_mark), run_time=0.3)
+        for i, d in enumerate(gf_dots):
+            d.move_to(tip_f + DOWN * (0.04 + i * 0.025))
+        gf_tgts = [np.array([p[0] - 0.35, p[1], 0.0]) for p in gf_tgts]
+
+        self.play(FadeIn(fail_title), FadeIn(P_fail), Create(f_mark), FadeIn(drop_f, shift=DOWN * 0.12), run_time=0.3)
         self.add(flat_line)
         self.play(t_fail.animate.set_value(3.15), run_time=0.45, rate_func=linear)
         self.play(
             *[d.animate.move_to(p) for d, p in zip(gf_dots, gf_tgts)],
             t_fail.animate.set_value(9.5),
+            FadeIn(fail_lab),
             run_time=1.45,
             rate_func=linear,
         )
+        self.play(FadeOut(drop_f, shift=UP * 0.12), run_time=0.25)
         self.finish()
 
 
 class S11GradLimits(SpokenScene):
-    """A working muscle in a bath still lacks its usual blood flow and incoming signals
-    from the body. Its result holds for that tissue, species, temperature and concentration.
-    To know what happens inside the body, scientists need further evidence."""
+    """Even a healthy muscle in a bath lacks its usual blood flow and signals from the body.
+    To know what happens inside, scientists need further evidence."""
 
     def construct(self):
         badge = level_badge(3)
         tag = scope_tag("schematic")
-        fn = lambda x: _force_curve(x, t0=3.2, amp=0.56, k=1.6, base=0.22)
-        ft = ValueTracker(fn(9.5))  # matches the high plateau shown on the single TEAL plot
-        bath = make_organ_bath(center=[-2.6, -0.25, 0], width=3.1, height=3.85, strip_scale=0.92,
+        ft = ValueTracker(0.32)
+        bath = make_organ_bath(center=[0.0, -0.30, 0], width=3.45, height=4.15, strip_scale=0.96,
                                with_mount=True, with_thermo=True, force_tracker=ft, seed=7)
-        dropper = make_dropper([bath.center_pt[0] - 0.72, bath.fluid_top_y + 0.55, 0], color=CHEM_ORANGE, scale=0.88)
-
-        # Single TEAL trace matching the single bath and ORANGE test-chemical dropper
-        P = make_comparison_plot(box=(0.65, 6.2, -1.65, 1.50))
-        c_teal = P.curve(fn, color=TEAL, width=6.0)
-        ev_mark = P.vline(3.2, label="addition", color=WHITE, size=22, dashed=True)
-        self.add(badge, bath, dropper, P, ev_mark, c_teal, tag)
+        self.add(badge, bath, tag)
         attach_bath_updaters(bath)
 
-        self.at("blood flow")
-        # Schematic disconnected short blood vessel outside the glass (left)
-        bv_y = -0.35
-        vessel = RoundedRectangle(corner_radius=0.14, width=1.65, height=0.38, stroke_color=RED, stroke_width=3.0, fill_color=RED, fill_opacity=0.20).move_to([-5.35, bv_y, 0])
-        bv_dots = VGroup(*[Dot(radius=0.055, color=RED).move_to([-5.95 + k * 0.4, bv_y, 0]) for k in range(3)])
-        bv_lab = T("blood flow\n(absent)", size=22, color=RED, line_spacing=0.8).next_to(vessel, DOWN, buff=0.16)
-        self.play(FadeIn(vessel), FadeIn(bv_dots), FadeIn(bv_lab), run_time=0.55)
+        self.at("lacks its usual")
+        # Left third: schematic blood vessel carrying pale-red/BLUE fluid OUTSIDE glass wall, dashed gap
+        bv_y = -0.30
+        gap_l = DashedLine([-2.22, -1.85, 0], [-2.22, 1.30, 0], color=GREY, stroke_width=2.8, dash_length=0.14)
+        vessel = RoundedRectangle(corner_radius=0.18, width=2.45, height=0.52,
+                                  stroke_color=PALE_RED, stroke_width=3.2, fill_color=PALE_RED, fill_opacity=0.22).move_to([-4.25, bv_y, 0])
+        bv_dots = VGroup(*[
+            Dot(radius=0.07, color=PALE_RED if k % 2 == 0 else BATH_BLUE).move_to([-5.2 + k * 0.42, bv_y, 0])
+            for k in range(5)
+        ])
+        bv_lab = T("no blood flow", size=26, color=PALE_RED, weight=BOLD).next_to(vessel, DOWN, buff=0.24)
+        left_grp = VGroup(gap_l, vessel, bv_dots, bv_lab)
+        self.play(FadeIn(left_grp), run_time=0.65)
 
         def flow_bv(mob, dt):
             for d in mob:
-                nx = d.get_x() + 0.7 * dt
-                if nx > vessel.get_right()[0] - 0.12:
-                    nx = vessel.get_left()[0] + 0.12
+                nx = d.get_x() + 0.72 * dt
+                if nx > vessel.get_right()[0] - 0.16:
+                    nx = vessel.get_left()[0] + 0.16
                 d.set_x(nx)
+
         bv_dots.add_updater(flow_bv)
 
-        self.at("incoming signals")
-        # Schematic disconnected nerve ending with moving GRAY dots
-        nv_y = 0.95
-        nerve = Line([-6.1, nv_y, 0], [-4.55, nv_y, 0], color=OTHER_GRAY, stroke_width=5.0)
-        nv_tip = Circle(radius=0.14, stroke_color=OTHER_GRAY, stroke_width=2.5, fill_color=OTHER_GRAY, fill_opacity=0.3).move_to([-4.55, nv_y, 0])
-        nv_dots = VGroup(*[Dot(radius=0.055, color=OTHER_GRAY).move_to([-5.95 + k * 0.45, nv_y, 0]) for k in range(3)])
-        nv_lab = T("body signals\n(absent)", size=22, color=OTHER_GRAY, line_spacing=0.8).next_to(nerve, DOWN, buff=0.28)
-        self.play(FadeIn(nerve), FadeIn(nv_tip), FadeIn(nv_dots), FadeIn(nv_lab), run_time=0.55)
+        self.at("and signals from")
+        # Right third: schematic nerve ending with traveling GRAY dots OUTSIDE glass wall, dashed gap
+        nv_y = -0.30
+        gap_r = DashedLine([2.62, -1.85, 0], [2.62, 1.30, 0], color=GREY, stroke_width=2.8, dash_length=0.14)
+        nerve = Line([5.85, nv_y, 0], [3.35, nv_y, 0], color=OTHER_GRAY, stroke_width=6.0)
+        nv_tip = Circle(radius=0.20, stroke_color=OTHER_GRAY, stroke_width=3.0, fill_color=OTHER_GRAY, fill_opacity=0.35).move_to([3.35, nv_y, 0])
+        nv_dots = VGroup(*[Dot(radius=0.07, color=OTHER_GRAY).move_to([5.6 - k * 0.55, nv_y, 0]) for k in range(4)])
+        nv_lab = T("no body signals", size=26, color=OTHER_GRAY, weight=BOLD).move_to([4.55, -0.92, 0])
+        right_grp = VGroup(gap_r, nerve, nv_tip, nv_dots, nv_lab)
+        self.play(FadeIn(right_grp), run_time=0.65)
 
         def flow_nv(mob, dt):
             for d in mob:
-                nx = d.get_x() + 0.75 * dt
-                if nx > -4.65:
-                    nx = -6.0
+                nx = d.get_x() - 0.75 * dt
+                if nx < 3.45:
+                    nx = 5.75
                 d.set_x(nx)
+
         nv_dots.add_updater(flow_nv)
 
-        self.at("tissue")
-        bv_dots.clear_updaters()
-        nv_dots.clear_updaters()
-        self.play(FadeOut(VGroup(vessel, bv_dots, bv_lab, nerve, nv_tip, nv_dots, nv_lab)), run_time=0.4)
-        self.play(bath.strip.body.animate.set_stroke(width=7.0), run_time=0.28)
-        t_chip = chip("tissue", color=TEAL, size=22, pad=0.16).move_to([-5.48, 0.95, 0])
-        self.play(bath.strip.body.animate.set_stroke(width=3.5), FadeIn(t_chip), run_time=0.28)
-
-        self.at("species")
-        sp_chip = chip("species", color=TEXT, size=22, pad=0.16).move_to([-5.48, 0.08, 0])
-        self.play(FadeIn(sp_chip), run_time=0.38)
-
-        self.at("temperature")
-        tmp_chip = chip("temperature", color=GOLD, size=22, pad=0.16).move_to([-5.48, -0.79, 0])
-        self.play(bath.thermo.mark.animate.set_stroke(width=7.0), FadeIn(tmp_chip), run_time=0.32)
-        self.play(bath.thermo.mark.animate.set_stroke(width=3.5), run_time=0.28)
-
-        self.at("concentration")
-        con_chip = chip("concentration", color=CHEM_ORANGE, size=22, pad=0.16).move_to([-5.48, -1.66, 0])
-        self.play(dropper.animate.scale(1.2), FadeIn(con_chip), run_time=0.32)
-        self.play(dropper.animate.scale(1 / 1.2), run_time=0.28)
-
-        self.at("inside the body")
-        cond_lab = T("under these conditions", size=26, color=GOLD, weight=BOLD).move_to([3.42, 2.52, 0])
-        self.play(FadeIn(cond_lab), run_time=0.5)
+        self.at("to know what")
+        # Gently dim vessel and nerve ending while holding both clean labels steady
+        self.play(
+            vessel.animate.set_stroke(opacity=0.45).set_fill(opacity=0.10),
+            bv_dots.animate.set_opacity(0.45),
+            nerve.animate.set_stroke(opacity=0.45),
+            nv_tip.animate.set_stroke(opacity=0.45).set_fill(opacity=0.15),
+            nv_dots.animate.set_opacity(0.45),
+            run_time=0.85,
+        )
         self.finish()
 
 
 class S12GradUnlocked(SpokenScene):
-    """Isolated preparations helped uncover nitric oxide signaling, salt transport in kidneys,
-    and chemical transmission from nerves."""
+    """In an organ bath, a chemical relaxed a ring of rabbit artery only if its inner lining was there.
+    So the lining sends the muscle a signal. Later work showed it was nitric oxide."""
 
     def construct(self):
         badge = level_badge(3)
         tag = scope_tag("schematic")
-        bath = make_organ_bath(center=[-2.6, -0.25, 0], width=3.1, height=3.85, strip_scale=0.92,
-                               with_mount=True, with_thermo=True, seed=7)
-        self.add(badge, bath, tag)
-        attach_bath_updaters(bath)
 
-        side_c = np.array([3.1, -0.05, 0])
+        # Two compact matched bubbling BLUE organ baths holding schematic rabbit aortic rings
+        b_intact = make_ring_bath(center=[-3.65, 0.55, 0], width=2.6, height=2.05, intact=True,
+                                  border_color=TEXT, label_text="lining intact", seed=7)
+        b_rem = make_ring_bath(center=[-3.65, -2.02, 0], width=2.6, height=2.05, intact=False,
+                               border_color=CTRL_PURPLE, label_text="lining removed", seed=19)
+        ring_title = T("rabbit aortic ring", size=24, color=TEXT, weight=BOLD).move_to([-3.65, 1.92, 0])
+
+        # Unnumbered realistic noisy force recording plot
+        P = make_relative_plot(box=(0.45, 6.20, -1.75, 1.55), ylabel="force", xlabel="time",
+                               yticks=(), xr=(0, 10), yr=(0, 1.05), grid=True)
+        fn_intact = _realistic_force_fn(seed=501, base=0.78, peak=0.26, t_add=3.0, lag=0.45,
+                                        rise_dur=1.6, mode="relax", jitter_amp=0.015, ylim=(0.08, 0.98))
+        fn_rem = _realistic_force_fn(seed=502, base=0.78, peak=0.78, t_add=10.0,
+                                     mode="flat", jitter_amp=0.014, ylim=(0.08, 0.98))
+
+        base_line = DashedLine(P.pt(0, 0.78), P.pt(9.8, 0.78), color=GREY, stroke_width=2.4, dash_length=0.12)
+        base_lab = T("precontracted with\nnorepinephrine", size=22, color=GREY, line_spacing=0.88).next_to(P.pt(9.65, 0.78), UP, buff=0.70).align_to(P.pt(9.65, 0.78), RIGHT)
+
+        # Mount each aortic ring on two hooks for isometric tension:
+        #   - left hook fixed to the bath floor via a rigid anchor post
+        #   - right hook connected by a horizontal rod to a force transducer outside the bath
+        def _mount_ring_hooks(bath, ft, bar_color, label_transducer=True):
+            rc = bath.ring_c
+            ir = bath.inner_r
+            fl_bot = bath.fluid_bot_y
+            gl_right = bath.glass.get_right()[0]
+
+            # Left (fixed) hook: cradles left inner edge of the ring, anchored to bath floor
+            lx_in = rc[0] - ir + 0.015
+            lx_post = rc[0] - 0.80
+            hook_l = Arc(radius=0.075, start_angle=PI / 2, angle=PI,
+                         stroke_color=TEXT, stroke_width=3.2).move_arc_center_to([lx_in + 0.025, rc[1], 0])
+            arm_l = Line([lx_post, rc[1], 0], [lx_in - 0.05, rc[1], 0],
+                         color=TEXT, stroke_width=3.2)
+            post_l = Line([lx_post, fl_bot + 0.06, 0], [lx_post, rc[1], 0],
+                          color=TEXT, stroke_width=3.4)
+            base_l = Line([lx_post - 0.16, fl_bot + 0.06, 0], [lx_post + 0.16, fl_bot + 0.06, 0],
+                          color=TEXT, stroke_width=4.0)
+            fixed_side = VGroup(base_l, post_l, arm_l, hook_l)
+            fixed_side.layout_ok = True
+
+            # Right (transducer) hook: cradles right inner edge, rod exits to force transducer box
+            rx_in = rc[0] + ir - 0.015
+            td_w, td_h = 0.96, 0.44
+            td_cx = gl_right + 0.86
+            hook_r = Arc(radius=0.075, start_angle=-PI / 2, angle=PI,
+                         stroke_color=TEXT, stroke_width=3.2).move_arc_center_to([rx_in - 0.025, rc[1], 0])
+            rod_r = Line([rx_in + 0.05, rc[1], 0], [td_cx - td_w / 2, rc[1], 0],
+                         color=TEXT, stroke_width=3.0)
+            td_box = RoundedRectangle(
+                corner_radius=0.08, width=td_w, height=td_h,
+                stroke_color=TEXT, stroke_width=2.4, fill_color=BG, fill_opacity=0.95,
+            ).move_to([td_cx, rc[1], 0])
+            bar_mw = td_w - 0.22
+            bar_bg = Rectangle(
+                width=bar_mw, height=0.14, stroke_color=GREY, stroke_width=1.2,
+                fill_color=GREY, fill_opacity=0.25,
+            ).move_to(td_box.get_center())
+
+            def _mk_bar(tr=ft, bg=bar_bg, mw=bar_mw, bc=bar_color):
+                frac = float(np.clip(tr.get_value(), 0.08, 0.96))
+                r = Rectangle(width=mw * frac, height=0.14, stroke_width=0, fill_color=bc, fill_opacity=0.95)
+                r.align_to(bg, LEFT)
+                r.set_y(bg.get_y())
+                return r
+
+            bar_fill = always_redraw(_mk_bar)
+            right_side = VGroup(rod_r, hook_r, td_box, bar_bg, bar_fill)
+            right_side.layout_ok = True
+
+            mount = VGroup(fixed_side, right_side)
+            if label_transducer:
+                td_lab = T("force\ntransducer", size=22, color=TEXT, line_spacing=0.85)
+                td_lab.next_to(td_box, UP, buff=0.12)
+                mount.add(td_lab)
+            return mount
+
+        ft_intact = ValueTracker(0.78)
+        ft_rem = ValueTracker(0.78)
+        mount_intact = _mount_ring_hooks(b_intact, ft_intact, TEAL, label_transducer=True)
+        mount_rem = _mount_ring_hooks(b_rem, ft_rem, CTRL_PURPLE, label_transducer=False)
+
+        self.add(badge, b_intact, b_rem, mount_intact, mount_rem, ring_title, P, base_line, base_lab, tag)
+
+        t_val = ValueTracker(0.0)
+        c_teal = P.live_curve(fn_intact, t_val, color=TEAL, width=5.8)
+        c_purp = _live_dashed_curve(P, fn_rem, t_val, color=CTRL_PURPLE, width=4.8)
+        self.add(c_teal, c_purp)
+        self.play(t_val.animate.set_value(2.95), run_time=0.85, rate_func=linear)
+
+        self.at("a chemical")
+        d1, tg1 = make_drop_stream(np.array([b_intact.center_pt[0], b_intact.fluid_top_y + 0.35, 0]),
+                                   b_intact.ring_c[1], color=CHEM_ORANGE, n=4, seed=51, spread_x=0.55)
+        tg1 = [np.array([p[0], float(np.clip(p[1], b_intact.fluid_bot_y + 0.24, b_intact.fluid_top_y - 0.20)), 0.0]) for p in tg1]
+        d2, tg2 = make_drop_stream(np.array([b_rem.center_pt[0], b_rem.fluid_top_y + 0.35, 0]),
+                                   b_rem.ring_c[1], color=CHEM_ORANGE, n=4, seed=52, spread_x=0.55)
+        tg2 = [np.array([p[0], float(np.clip(p[1], b_rem.fluid_bot_y + 0.24, b_rem.fluid_top_y - 0.20)), 0.0]) for p in tg2]
+        add_mark = P.vline(3.0, label="addition", color=WHITE, size=22, dashed=True)
+        self.play(
+            Create(add_mark),
+            *[d.animate.move_to(p) for d, p in zip(d1, tg1)],
+            *[d.animate.move_to(p) for d, p in zip(d2, tg2)],
+            run_time=0.65,
+        )
+
+        self.at("relaxed a ring")
+
+        def _sync_transducers(mob):
+            tx = t_val.get_value()
+            ft_intact.set_value(float(np.clip(fn_intact(tx), 0.12, 0.94)))
+            ft_rem.set_value(float(np.clip(fn_rem(tx), 0.12, 0.94)))
+
+        c_teal.add_updater(_sync_transducers)
+        self.play(t_val.animate.set_value(9.4), run_time=2.4, rate_func=linear)
+        c_teal.remove_updater(_sync_transducers)
+        bx = P.pt(7.8, 0.26)[0]
+        y_hi = P.pt(7.8, 0.78)[1]
+        y_lo = P.pt(7.8, 0.26)[1]
+        rel_arr = Arrow([bx, y_hi, 0], [bx, y_lo, 0], buff=0, color=TEAL, stroke_width=4.5, max_tip_length_to_length_ratio=0.18)
+        rel_lab = T("relaxation", size=24, color=TEAL, weight=BOLD).next_to(rel_arr, RIGHT, buff=0.14)
+        self.play(GrowArrow(rel_arr), FadeIn(rel_lab), run_time=0.5)
+
+        self.at("sends the muscle")
+        # Pulse bright-cyan intact rim and show short bold arrows pointing radially outward into TEAL ring wall
+        rad_arrows = VGroup(*[
+            Arrow(
+                b_intact.ring_c + (b_intact.inner_r + 0.02) * np.array([np.cos(a), np.sin(a), 0]),
+                b_intact.ring_c + (b_intact.outer_r - 0.02) * np.array([np.cos(a), np.sin(a), 0]),
+                buff=0, color=CYAN_LINING, stroke_width=3.6, max_tip_length_to_length_ratio=0.45,
+            )
+            for a in (PI / 4, 3 * PI / 4, 5 * PI / 4, 7 * PI / 4)
+        ])
+        self.play(
+            b_intact.rim.animate.set_stroke(width=9.5),
+            *[GrowArrow(ar) for ar in rad_arrows],
+            run_time=0.55,
+        )
+        self.play(b_intact.rim.animate.set_stroke(width=5.5), run_time=0.45)
 
         self.at("nitric oxide")
-        # Schematic vessel wall ring that relaxes outward
-        ring = Circle(radius=1.05, stroke_color=RED, stroke_width=14.0, fill_opacity=0).move_to(side_c)
-        inner_glow = Circle(radius=0.82, stroke_color=TEAL, stroke_width=3.0, fill_opacity=0).move_to(side_c)
-        no_lab = T("nitric oxide signaling", size=28, color=TEXT, weight=BOLD).next_to(ring, DOWN, buff=0.55)
-        self.play(FadeIn(ring), FadeIn(inner_glow), FadeIn(no_lab), run_time=0.45)
-        self.play(ring.animate.scale(1.22), inner_glow.animate.scale(1.22), run_time=0.95)
-
-        self.at("salt transport")
-        # Kidney tubule held between two glass pipettes
-        tubule = RoundedRectangle(corner_radius=0.22, width=2.4, height=0.85, stroke_color=TEAL, stroke_width=3.5, fill_color=BATH_BLUE, fill_opacity=0.20).move_to(side_c)
-        pip_l = Polygon(
-            side_c + LEFT * 2.1 + UP * 0.22, side_c + LEFT * 2.1 + DOWN * 0.22,
-            side_c + LEFT * 1.15 + DOWN * 0.14, side_c + LEFT * 1.15 + UP * 0.14,
-            stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.6,
-        )
-        pip_r = Polygon(
-            side_c + RIGHT * 2.1 + UP * 0.22, side_c + RIGHT * 2.1 + DOWN * 0.22,
-            side_c + RIGHT * 1.15 + DOWN * 0.14, side_c + RIGHT * 1.15 + UP * 0.14,
-            stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.6,
-        )
-        salt_arr = Arrow(side_c + DOWN * 0.15, side_c + UP * 0.85, buff=0, color=NUTRIENT_YELLOW, stroke_width=5.0)
-        salt_lab = T("salt transport", size=28, color=NUTRIENT_YELLOW, weight=BOLD).next_to(tubule, DOWN, buff=0.55)
-        self.play(FadeOut(VGroup(ring, inner_glow, no_lab)), FadeIn(VGroup(tubule, pip_l, pip_r, salt_lab)), GrowArrow(salt_arr), run_time=0.5)
-
-        self.at("chemical transmission")
-        # Nerve ending releasing dots toward a schematic muscle strip
-        nerve_end = RoundedRectangle(corner_radius=0.26, width=0.95, height=0.62, stroke_color=OTHER_GRAY, stroke_width=3.0, fill_color=OTHER_GRAY, fill_opacity=0.35).move_to(side_c + UP * 0.95)
-        axon = Line(side_c + UP * 1.26, side_c + UP * 1.95, color=OTHER_GRAY, stroke_width=4.5)
-        m_strip = RoundedRectangle(corner_radius=0.14, width=2.3, height=0.58, stroke_color=TEAL, stroke_width=3.5, fill_color=TEAL, fill_opacity=0.28).move_to(side_c + DOWN * 0.72)
-        tx_dots = VGroup(*[Dot(radius=0.075, color=CHEM_ORANGE).move_to(nerve_end.get_bottom() + RIGHT * (k * 0.22 - 0.22)) for k in range(3)])
-        tx_lab = T("chemical transmission", size=28, color=CHEM_ORANGE, weight=BOLD).next_to(m_strip, DOWN, buff=0.45)
-        self.play(FadeOut(VGroup(tubule, pip_l, pip_r, salt_arr, salt_lab)), FadeIn(VGroup(axon, nerve_end, m_strip, tx_dots, tx_lab)), run_time=0.45)
-        self.play(*[d.animate.shift(DOWN * 1.05) for d in tx_dots], run_time=0.85)
+        no_lab = T("NO", size=32, color=CYAN_LINING, weight=BOLD).next_to(P.pt(6.2, 0.24), DOWN, buff=0.22)
+        self.play(FadeIn(no_lab, scale=1.1), run_time=0.45)
         self.finish()
 
 
@@ -1339,11 +1727,11 @@ class S13Close(SpokenScene):
         self.at("alive")
         self.play(FadeIn(lad.fill(1, "Set the test conditions")), run_time=0.45)
 
-        self.at("body")
+        self.at("test")
         self.play(FadeIn(lad.fill(2, "Compare changes in force")), run_time=0.45)
 
-        self.at("you")
-        self.play(FadeIn(lad.fill(3, "Check health and limits")), run_time=0.5)
+        self.at("signal")
+        self.play(FadeIn(lad.fill(3, "Check health and limits")), run_time=0.45)
         self.finish()
 
 
