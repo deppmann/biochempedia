@@ -37,8 +37,72 @@ WHAT CHANGES ON SCREEN IN EACH SPOKEN SCENE
 """
 
 import numpy as np
+from pathlib import Path
+from PIL import Image, ImageFilter, ImageEnhance
 from bp_parts import *
 from bp_ladder import HopLadder
+
+PLATE_GOLGI = str(Path(__file__).resolve().parent / "media" / "plate_golgi_slice.png")
+PLATE_NISSL = str(Path(__file__).resolve().parent / "media" / "plate_nissl_slice.png")
+
+
+def plate_coord(img_mob, u, v):
+    """Map normalized image coords (u, v) in [0,1]^2 (top-left origin) to scene coords."""
+    left = img_mob.get_left()[0]
+    right = img_mob.get_right()[0]
+    top = img_mob.get_top()[1]
+    bottom = img_mob.get_bottom()[1]
+    return np.array([left + u * (right - left), top - v * (top - bottom), 0.0])
+
+
+def load_plate(path, crop=None, blur_radius=0.0, height=5.2, width=None, center=(0, 0, 0),
+               focus_mask=None, dim_rect=None, dim_alpha=0.0, contrast=1.0):
+    """Load a painted brightfield plate via PIL, with optional crop/blur/dimming, into ImageMobject."""
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    if crop is not None:
+        u0, v0, u1, v1 = crop
+        im = im.crop((int(w * u0), int(h * v0), int(w * u1), int(h * v1)))
+        w, h = im.size
+    if contrast != 1.0:
+        im = ImageEnhance.Contrast(im).enhance(contrast)
+    if focus_mask is not None:
+        # focus_mask = (u_center, v_center, rx, ry, blur_r) — keep inside sharp, blur outside
+        uc, vc, rx, ry, br = focus_mask
+        blurred = im.filter(ImageFilter.GaussianBlur(radius=br))
+        yy, xx = np.mgrid[0:h, 0:w]
+        dist = ((xx / w - uc) / rx) ** 2 + ((yy / h - vc) / ry) ** 2
+        alpha = np.clip((dist - 0.55) / 0.85, 0.0, 1.0)
+        arr_sharp = np.array(im, dtype=np.float32)
+        arr_blur = np.array(blurred, dtype=np.float32)
+        out = (arr_sharp * (1.0 - alpha[..., None]) + arr_blur * alpha[..., None]).astype(np.uint8)
+        im = Image.fromarray(out)
+    elif blur_radius > 0.0:
+        im = im.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+    if dim_rect is not None and dim_alpha > 0.0:
+        u0, v0, u1, v1 = dim_rect
+        arr = np.array(im, dtype=np.float32)
+        yy, xx = np.mgrid[0:h, 0:w]
+        inside = (xx / w >= u0) & (xx / w <= u1) & (yy / h >= v0) & (yy / h <= v1)
+        scale = np.where(inside, 1.0, 1.0 - dim_alpha)[..., None]
+        im = Image.fromarray((arr * scale).astype(np.uint8))
+    mob = ImageMobject(np.array(im))
+    if width is not None:
+        mob.width = width
+    else:
+        mob.height = height
+    mob.move_to(center)
+    return mob
+
+
+def framed_plate(mob, color="#BFA97A", stroke_width=2.6, corner_radius=0.14):
+    """Thin crisp frame around a brightfield plate ImageMobject."""
+    fr = RoundedRectangle(
+        corner_radius=corner_radius, width=mob.width + 0.04, height=mob.height + 0.04,
+        stroke_color=color, stroke_width=stroke_width, fill_opacity=0.0,
+    ).move_to(mob.get_center())
+    fr.layout_ok = True
+    return fr
 
 # ------------------------------------------------------------------ concept colours
 SLICE_CREAM = "#EFE5CC"
@@ -53,7 +117,7 @@ VIOLET = "#A878E6"
 DARK_TEXT = "#18181B"
 
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
-END_LINE = "Golgi staining reveals scattered neuron shapes, while tiny gaps and motion need other tools."
+END_LINE = "Golgi staining reveals scattered neuron shapes; blank patches need a check, and tiny gaps need other tools."
 
 # ------------------------------------------------------------------ level badge helper
 def level_badge(level_index=0):
@@ -202,6 +266,24 @@ def make_neuron(origin, seed=7, scale=1.0, color=INK_BLACK, stroke=4.2, opacity=
     return g
 
 
+def clip_neuron_to_slice(n, slc, margin=0.12):
+    """Cut every branch of neuron n at the drawn slice outline (inset by margin); drop branches fully outside."""
+    xmin = slc.get_left()[0] + margin
+    xmax = slc.get_right()[0] - margin
+    ymin = slc.get_bottom()[1] + margin
+    ymax = slc.get_top()[1] - margin
+    kept = []
+    for seg in n.segs:
+        c = S00G7Hook._clip_segment(seg.get_start(), seg.get_end(), xmin, xmax, ymin, ymax)
+        if c is not None and np.linalg.norm(c[1] - c[0]) > 0.03:
+            seg.put_start_and_end_on(c[0], c[1])
+            kept.append(seg)
+    n.branches = VGroup(*kept)
+    n.segs = kept
+    n.submobjects = [n.branches, n.soma]
+    return n
+
+
 def make_tree(base, seed=7, scale=1.0, color=SLATE, stroke=2.6, opacity=0.45):
     """Leafless tree outline for the crowded-forest analogy in s02."""
     rng = np.random.default_rng(seed)
@@ -278,38 +360,83 @@ def blur_profile_curve(x_vals, sep, sigma=0.42):
 class S00G7Hook(SpokenScene):
     """Hook: dense tangled nerve cells inside illuminated pale cream slice; one trace gets lost."""
 
+    @staticmethod
+    def _clip_segment(p0, p1, xmin, xmax, ymin, ymax):
+        """Liang-Barsky line segment clip strictly inside [xmin,xmax]x[ymin,ymax]."""
+        x0, y0 = p0[0], p0[1]
+        x1, y1 = p1[0], p1[1]
+        dx, dy = x1 - x0, y1 - y0
+        t0, t1 = 0.0, 1.0
+        for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+            if abs(p) < 1e-9:
+                if q < 0:
+                    return None
+            else:
+                r = q / p
+                if p < 0:
+                    if r > t1:
+                        return None
+                    if r > t0:
+                        t0 = r
+                else:
+                    if r < t0:
+                        return None
+                    if r < t1:
+                        t1 = r
+        return (
+            np.array([x0 + t0 * dx, y0 + t0 * dy, 0.0]),
+            np.array([x0 + t1 * dx, y0 + t1 * dy, 0.0]),
+        )
+
     def construct(self):
-        slc = brain_slice(center=(0, 0.1, 0), width=9.6, height=5.3)
+        badge = level_badge(0)
+        slc = brain_slice(center=(0.65, -0.30, 0), width=9.0, height=4.9)
         stag = scope_tag("schematic")
+
+        # Strict inner bounds so no upper/side/lower branch ever pokes past the rounded cream slice
+        xmin = slc.get_left()[0] + 0.22
+        xmax = slc.get_right()[0] - 0.22
+        ymin = slc.get_bottom()[1] + 0.22
+        ymax = slc.get_top()[1] - 0.22
 
         # 16 deterministic tangled slate-gray nerve cells across 3 depth layers
         rng = np.random.default_rng(42)
         layers = [VGroup(), VGroup(), VGroup()]
         coords = [
-            (-3.2, -1.2), (-1.8, 0.9), (-0.4, -0.9), (1.1, 1.0), (2.8, -0.6), (3.4, 1.1),
-            (-2.5, 0.1), (-0.9, 0.3), (0.3, 0.2), (1.9, -0.2), (-1.2, -1.4), (0.8, -1.3),
-            (-3.0, 1.3), (0.0, 1.4), (2.4, 1.3), (3.1, -1.5),
+            (-2.55, -1.35), (-1.20, 0.55), (0.15, -1.05), (1.45, 0.60), (2.95, -0.65), (3.55, 0.72),
+            (-1.90, -0.15), (-0.30, 0.05), (0.85, -0.10), (2.25, -0.25), (-0.75, -1.55), (1.20, -1.45),
+            (-2.25, 0.85), (0.45, 0.88), (2.65, 0.85), (3.35, -1.55),
         ]
         for i, (x, y) in enumerate(coords):
             li = i % 3
+            cx = float(np.clip(x + rng.uniform(-0.14, 0.14), xmin + 0.35, xmax - 0.35))
+            cy = float(np.clip(y + rng.uniform(-0.12, 0.12), ymin + 0.35, ymax - 0.35))
             n = make_neuron(
-                (x + rng.uniform(-0.15, 0.15), y + 0.1 + rng.uniform(-0.12, 0.12), 0),
-                seed=100 + i, scale=0.88 + 0.12 * li, color=SLATE,
-                stroke=3.6, opacity=0.42 + 0.18 * li, soma_r=0.14, n_dendrites=5
+                (cx, cy, 0),
+                seed=100 + i, scale=0.84 + 0.10 * li, color=SLATE,
+                stroke=3.6, opacity=0.42 + 0.18 * li, soma_r=0.13, n_dendrites=5
             )
-            layers[li].add(n)
+            # Clip every branch segment strictly inside the slice rectangle
+            kept_segs = VGroup()
+            for seg in n.segs:
+                clipped = self._clip_segment(seg.get_start(), seg.get_end(), xmin, xmax, ymin, ymax)
+                if clipped is not None and np.linalg.norm(clipped[1] - clipped[0]) > 0.03:
+                    seg.put_start_and_end_on(clipped[0], clipped[1])
+                    kept_segs.add(seg)
+            n_clipped = VGroup(kept_segs, n.soma)
+            layers[li].add(n_clipped)
 
         all_neurons = VGroup(*layers)
-        # Hero thread to try tracing (a polyline woven through the tangle)
+        # Hero thread to try tracing (a polyline woven through the tangle inside the slice)
         trace_pts = [
-            [-0.9, 0.4, 0], [-0.45, 0.78, 0], [-0.05, 0.65, 0], [0.28, 0.35, 0],
-            [0.65, 0.58, 0], [1.05, 0.32, 0], [1.38, 0.05, 0]
+            [-0.45, 0.05, 0], [0.00, 0.42, 0], [0.40, 0.30, 0], [0.75, 0.02, 0],
+            [1.12, 0.25, 0], [1.55, 0.00, 0], [1.92, -0.25, 0]
         ]
         trace_path = VMobject(color=CORAL, stroke_width=6.5)
         trace_path.set_points_smoothly([np.array(p) for p in trace_pts])
 
         q_chip = chip("?", color=GOLD, size=46, pad=0.28, fill_opacity=0.22)
-        q_chip.move_to([5.65, 0.1, 0])
+        q_chip.move_to([5.72, -0.30, 0])
 
         self.add(slc, all_neurons, stag)
 
@@ -325,7 +452,9 @@ class S00G7Hook(SpokenScene):
                 return upd
             grp.add_updater(mk_up())
 
-        self.play(focus.animate.set_value(1.0), run_time=self.t_of("trace the shape") - 0.25, rate_func=smooth)
+        # LEVEL BADGE fades in on its bottom rung, 'Grade 7'
+        self.play(FadeIn(badge, run_time=0.45))
+        self.play(focus.animate.set_value(1.0), run_time=max(0.4, self.t_of("trace the shape") - self.elapsed() - 0.15), rate_func=smooth)
 
         self.at("trace the shape")
         self.play(Create(trace_path), run_time=1.05, rate_func=linear)
@@ -344,73 +473,131 @@ class S01Title(TitleCard):
 
 
 class S02G7Analogy(SpokenScene):
-    """Forest analogy: crowded trees all inked -> tangle; only 3 inked -> morph into 3 neurons."""
+    """NO blank opening frame: crowded slate nerve cells inside cream slice -> all darken to tangle -> reset -> 3 cells darken completely."""
+
+    @staticmethod
+    def _clip_segment(p0, p1, xmin, xmax, ymin, ymax):
+        x0, y0 = p0[0], p0[1]
+        x1, y1 = p1[0], p1[1]
+        dx, dy = x1 - x0, y1 - y0
+        t0, t1 = 0.0, 1.0
+        for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+            if abs(p) < 1e-9:
+                if q < 0:
+                    return None
+            else:
+                r = q / p
+                if p < 0:
+                    if r > t1:
+                        return None
+                    if r > t0:
+                        t0 = r
+                else:
+                    if r < t0:
+                        return None
+                    if r < t1:
+                        t1 = r
+        return (
+            np.array([x0 + t0 * dx, y0 + t0 * dy, 0.0]),
+            np.array([x0 + t1 * dx, y0 + t1 * dy, 0.0]),
+        )
 
     def construct(self):
         badge = level_badge(0)
-        slc = brain_slice(center=(0.65, -0.25, 0), width=8.9, height=5.0)
+        slc = brain_slice(center=(0.65, -0.32, 0), width=9.4, height=5.0)
         stag = scope_tag("schematic")
-        stain_lbl = T("Golgi stain", size=32, color=GOLD, weight=BOLD).move_to([0.65, 2.75, 0])
+        stain_lbl = T("Golgi stain", size=34, color=GOLD, weight=BOLD).move_to([-1.65, 2.75, 0])
 
-        # 12 crowded leafless tree outlines inside slice
-        tree_positions = [
-            (-2.7, -2.05), (-1.9, -2.15), (-1.1, -2.05), (-0.3, -2.12), (0.5, -2.05),
-            (1.3, -2.12), (2.1, -2.05), (2.9, -2.15), (3.7, -2.05),
-            (-1.5, -1.65), (0.9, -1.65), (3.2, -1.65),
+        xmin = slc.get_left()[0] + 0.20
+        xmax = slc.get_right()[0] - 0.20
+        ymin = slc.get_bottom()[1] + 0.20
+        ymax = slc.get_top()[1] - 0.20
+
+        # Organic scattered nerve cells with varied orientations & overlapping branches (no stiff column grid)
+        rng = np.random.default_rng(314)
+        coords = [
+            # Kept hero cells placed clearly at center-left, upper-right, lower-center
+            (-1.95, -0.15), (3.15, 0.92), (0.85, -1.55),
+            # Dense interlacing background tangle filling every corridor organically
+            (-3.25, 1.05), (-2.65, -1.55), (-1.45, 1.18), (-0.62, -0.85), (-0.35, 0.42),
+            (0.28, 1.25), (0.55, -0.12), (1.35, 0.72), (1.85, -0.45), (2.45, -1.62),
+            (3.45, -0.32), (4.05, 0.45), (4.15, -1.25), (-3.15, -0.35), (-1.05, -1.72),
+            (-0.12, -1.85), (1.78, 1.38), (2.32, 0.18), (-2.25, 0.78), (0.05, 0.92),
+            (1.15, -0.78), (2.85, -0.92), (-1.55, -0.92), (3.85, 1.35), (-0.95, 0.08),
+            (0.92, 0.35), (3.08, 0.12),
         ]
-        # Shift relative to slice center
-        trees = [
-            make_tree((bx, by, 0), seed=200 + i, scale=1.25 if i % 3 == 0 else 1.15,
-                      color=SLATE, stroke=2.8, opacity=0.42)
-            for i, (bx, by) in enumerate(tree_positions)
-        ]
-        trees_grp = VGroup(*trees)
-        keep_idx = [1, 4, 7]  # 3 scattered trees to ink from trunk to twig
+        keep_idx = [0, 1, 2]
 
-        self.add(badge, slc, stag)
-        self.at("golgi")
+        neurons = []
+        for i, (x, y) in enumerate(coords):
+            sc = (1.06 if i in keep_idx else float(rng.uniform(0.84, 1.18)))
+            n_den = int(rng.integers(4, 7))
+            n = make_neuron(
+                (x, y, 0), seed=310 + i, scale=sc,
+                color=SLATE, stroke=3.4, opacity=0.46, soma_r=0.12, n_dendrites=n_den,
+            )
+            # Rotate non-hero cells organically so they don't read as cloned vertical stamps
+            rot = rng.uniform(-0.35, 0.35) if i in keep_idx else rng.uniform(0, TAU)
+            n.rotate(rot, about_point=np.array([x, y, 0.0]))
+            # Clip every branch segment strictly inside the cream slice
+            kept_segs = []
+            for seg in n.segs:
+                clipped = self._clip_segment(seg.get_start(), seg.get_end(), xmin, xmax, ymin, ymax)
+                if clipped is not None and np.linalg.norm(clipped[1] - clipped[0]) > 0.03:
+                    seg.put_start_and_end_on(clipped[0], clipped[1])
+                    kept_segs.append(seg)
+            n.branches = VGroup(*kept_segs)
+            n.segs = kept_segs
+            n.submobjects = [n.branches, n.soma]
+            neurons.append(n)
+
+        all_neurons = VGroup(*neurons)
+
+        # Frame 0 immediately populated (no blank beige rectangle!)
+        self.add(badge, slc, all_neurons, stag)
+
+        self.at("the golgi stain")
+        self.play(FadeIn(stain_lbl, shift=DOWN * 0.1), run_time=0.55)
+
+        # On 'Stain every nerve cell', all cells darken simultaneously in place to JET BLACK tangle
+        self.at("stain every nerve cell")
+        tangle_chip = chip("all stained: tangled", color=CORAL, size=24, pad=0.16, fill_opacity=0.22)
+        tangle_chip.move_to([1.85, -3.16, 0])
         self.play(
-            FadeIn(stain_lbl, shift=DOWN * 0.12),
-            LaggedStart(*[Create(t) for t in trees], lag_ratio=0.06, run_time=2.6),
-            run_time=2.6,
+            *[n.soma.animate.set_fill(INK_BLACK, opacity=1.0).set_stroke(INK_BLACK, opacity=1.0) for n in neurons],
+            *[seg.animate.set_stroke(color=INK_BLACK, opacity=1.0, width=4.4) for n in neurons for seg in n.segs],
+            FadeIn(tangle_chip, shift=UP * 0.1),
+            run_time=1.35,
+            rate_func=smooth,
         )
 
-        # Ink every tree -> unreadable overlapping black tangle
-        self.at("ink every tree")
-        self.play(
-            *[t.animate.set_stroke(color=INK_BLACK, opacity=1.0, width=3.8) for t in trees],
-            run_time=1.8, rate_func=smooth
-        )
+        # Reset smoothly to faint outlines AND immediately clear the contradicting 'all stained: tangled' pill
+        self.at("instead a few cells")
+        reset_anims = [FadeOut(tangle_chip, run_time=0.45)]
+        for n in neurons:
+            reset_anims.append(n.soma.animate.set_fill(SLATE, opacity=0.15).set_stroke(SLATE, opacity=0.15))
+            for seg in n.segs:
+                reset_anims.append(seg.animate.set_stroke(color=SLATE, opacity=0.15, width=2.0))
+        self.play(*reset_anims, run_time=0.55, rate_func=smooth)
 
-        # Reset pale, ink only 3 scattered trees from trunk (depth=3) to twig (depth=0)
-        self.at("ink only a few")
-        self.play(
-            *[t.animate.set_stroke(color=SLATE, opacity=0.30, width=2.4) for t in trees],
-            run_time=0.55,
-        )
-        # Progressive trunk-to-twig darkening across the 3 selected trees
-        for depth_val in (3, 2, 1, 0):
-            anims = []
-            for idx in keep_idx:
-                for d, seg in zip(trees[idx].depths, trees[idx].segs):
-                    if d == depth_val:
-                        anims.append(seg.animate.set_stroke(color=INK_BLACK, opacity=1.0, width=1.6 + depth_val * 1.1))
-            if anims:
-                self.play(*anims, run_time=0.38, rate_func=linear)
+        # Each selected cell darkens across body and finest branches together (no traveling fill wave)
+        for idx in keep_idx:
+            kn = neurons[idx]
+            self.play(
+                kn.soma.animate.set_fill(INK_BLACK, opacity=1.0).set_stroke(INK_BLACK, opacity=1.0),
+                *[seg.animate.set_stroke(color=INK_BLACK, opacity=1.0, width=4.5) for seg in kn.segs],
+                run_time=0.58,
+                rate_func=smooth,
+            )
 
-        # Transform those 3 inked trees into 3 complete jet-black nerve cells
-        self.at("whole shape stands")
-        neuron_centers = [(-1.45, -0.25, 0), (0.65, 0.05, 0), (2.75, -0.35, 0)]
-        neurons = VGroup(*[
-            make_neuron(nc, seed=300 + i, scale=1.22, color=INK_BLACK, stroke=4.6, opacity=1.0, soma_r=0.16)
-            for i, nc in enumerate(neuron_centers)
-        ])
-        other_trees = VGroup(*[t for i, t in enumerate(trees) if i not in keep_idx])
-        kept_trees = VGroup(*[trees[i] for i in keep_idx])
-        self.play(
-            FadeOut(other_trees, run_time=0.65),
-            ReplacementTransform(kept_trees, neurons, run_time=1.15),
-        )
+        # On 'each whole shape stands out', fade in TEAL 'sparse stain: readable' + gentle breathing contrast
+        self.at("each whole shape")
+        sparse_chip = chip("sparse stain: readable", color=TEAL, size=24, pad=0.16, fill_opacity=0.22)
+        sparse_chip.move_to([1.85, -3.16, 0])
+        kept = VGroup(*[neurons[i] for i in keep_idx])
+        self.play(FadeIn(sparse_chip, shift=UP * 0.08), run_time=0.45)
+        rem = max(0.3, self.narration_s - self.elapsed())
+        self.play(kept.animate.scale(1.03), rate_func=there_and_back, run_time=min(1.6, rem))
         self.finish()
 
 
@@ -431,70 +618,96 @@ class S03HsChemistry(SpokenScene):
             make_neuron((x, y, 0), seed=400 + i, scale=0.92, color=SLATE, stroke=3.4, opacity=0.45, soma_r=0.13)
             for i, (x, y) in enumerate(n_positions)
         ]
+        for _n in neurons:
+            clip_neuron_to_slice(_n, slc)
         stained_idx = [1, 4, 7]  # 3 cells that form silver chromate deposits
         deposits = VGroup(*[
             make_neuron(n_positions[idx] + (0,), seed=400 + idx, scale=0.92, color=INK_BLACK,
                         stroke=4.8, opacity=1.0, soma_r=0.15)
             for idx in stained_idx
         ])
+        for _n in deposits:
+            clip_neuron_to_slice(_n, slc)
 
-        # Rising soft light beams strictly inside the cream slice
-        ray_xs = np.linspace(-3.05, 4.35, 16)
+        # Rising soft light beams strictly inside the cream slice (continuous motion + clear blocking)
+        ray_xs = np.linspace(-2.95, 4.25, 10)
         ray_phase = ValueTracker(0.0)
         blocked_mode = ValueTracker(0.0)
 
-        # Precompute exact lowest blocking y-coordinate for each ray against all 3 stained deposits
-        # (both soma circle and every branch segment) so no ray ever passes through a stained cell.
+        # Precompute exact lowest blocking y-coordinate for each beam against all 3 stained deposits
         ray_stop_ys = {}
-        y_bot = slc.get_bottom()[1] + 0.10
-        y_top = slc.get_top()[1] - 0.10
+        y_bot = slc.get_bottom()[1] + 0.08
+        y_top = slc.get_top()[1] - 0.08
+        beam_half_w = 0.16
         for rx in ray_xs:
             min_y = y_top
             for dep in deposits:
                 sc = dep.soma.get_center()
-                sr = dep.soma.width / 2.0 + 0.04
-                if abs(rx - sc[0]) <= sr:
-                    dy = np.sqrt(max(0.0, sr ** 2 - (rx - sc[0]) ** 2))
+                sr = dep.soma.width / 2.0 + 0.05
+                if abs(rx - sc[0]) <= sr + beam_half_w:
+                    dy = np.sqrt(max(0.0, sr ** 2 - min(sr, abs(rx - sc[0])) ** 2))
                     min_y = min(min_y, sc[1] - dy)
                 for seg in dep.segs:
                     p0 = seg.get_start()
                     p1 = seg.get_end()
                     x0, y0 = p0[0], p0[1]
                     x1, y1 = p1[0], p1[1]
-                    lo, hi = min(x0, x1) - 0.04, max(x0, x1) + 0.04
+                    lo, hi = min(x0, x1) - beam_half_w * 0.7, max(x0, x1) + beam_half_w * 0.7
                     if lo <= rx <= hi:
                         if abs(x1 - x0) > 1e-4:
                             t = np.clip((rx - x0) / (x1 - x0), 0.0, 1.0)
                             hy = y0 + t * (y1 - y0)
                         else:
                             hy = min(y0, y1)
-                        min_y = min(min_y, hy - 0.05)
-            ray_stop_ys[float(rx)] = max(y_bot, min_y)
+                        min_y = min(min_y, hy - 0.04)
+            ray_stop_ys[float(rx)] = max(y_bot + 0.35, min_y)
 
         def mk_rays():
             ph = ray_phase.get_value() % 1.0
             bm = blocked_mode.get_value()
             g = VGroup()
-            for rx in ray_xs:
-                # Smoothly lower top of blocked rays from y_top down to exact deposit underside
+            for idx_r, rx in enumerate(ray_xs):
                 target_stop = ray_stop_ys[float(rx)]
+                is_blocked = target_stop < y_top - 0.25
                 stop_y = y_top - bm * (y_top - target_stop)
-                # Subtle beam column fading near top
-                n_seg = 5
-                for k in range(n_seg):
-                    frac0 = (k / n_seg + ph * 0.42) % 1.0
-                    frac1 = min(1.0, frac0 + 0.085)
-                    ya = y_bot + frac0 * (y_top - y_bot)
-                    yb = y_bot + frac1 * (y_top - y_bot)
-                    if ya >= stop_y:
+                h_col = max(0.04, stop_y - y_bot)
+                # Dim blocked column slightly and leave a clear shadow gap above the deposit
+                col_op = (0.14 - 0.06 * bm) if is_blocked else (0.14 + 0.08 * bm)
+                beam_rect = Rectangle(
+                    width=beam_half_w * 2, height=h_col,
+                    fill_color="#F4C75E", fill_opacity=col_op, stroke_width=0,
+                ).move_to([rx, y_bot + h_col / 2.0, 0])
+                beam_rect.layout_ok = True
+                g.add(beam_rect)
+
+                # Clear shadow band above blocked deposits once 'blocks light' is active
+                if is_blocked and bm > 0.05 and y_top - stop_y > 0.08:
+                    sh_h = y_top - stop_y
+                    shadow = Rectangle(
+                        width=beam_half_w * 2.1, height=sh_h,
+                        fill_color=SLATE, fill_opacity=0.22 * bm, stroke_width=0,
+                    ).move_to([rx, stop_y + sh_h / 2.0, 0])
+                    shadow.layout_ok = True
+                    g.add(shadow)
+
+                # Rising bright light pulses (unmistakably rising upward, stopping at deposit underside)
+                n_pulses = 3
+                for k in range(n_pulses):
+                    frac = (k / n_pulses + ph + idx_r * 0.11) % 1.0
+                    py = y_bot + frac * (y_top - y_bot)
+                    if py > stop_y - 0.12:
                         continue
-                    yb = min(yb, stop_y)
-                    if yb - ya < 0.04:
-                        continue
-                    ln = Line([rx, ya, 0], [rx, yb, 0], color="#D69F3A", stroke_width=2.1, stroke_opacity=0.38)
-                    ln.set_cap_style(CapStyleType.ROUND)
-                    ln.layout_ok = True
-                    g.add(ln)
+                    pulse_op = (0.78 - 0.30 * bm) if is_blocked else (0.85 + 0.14 * bm)
+                    pulse = Polygon(
+                        [rx - beam_half_w * 0.85, py - 0.11, 0],
+                        [rx, py + 0.14, 0],
+                        [rx + beam_half_w * 0.85, py - 0.11, 0],
+                        [rx, py + 0.01, 0],
+                        fill_color="#FFE082", fill_opacity=pulse_op,
+                        stroke_color="#D4941E", stroke_width=0.9, stroke_opacity=pulse_op * 0.55,
+                    )
+                    pulse.layout_ok = True
+                    g.add(pulse)
             return g
 
         rays = always_redraw(mk_rays)
@@ -502,7 +715,7 @@ class S03HsChemistry(SpokenScene):
 
         # Add base layers
         self.add(badge, slc, rays, VGroup(*neurons), stag)
-        ray_phase.add_updater(lambda m, dt: m.increment_value(dt * 0.55))
+        ray_phase.add_updater(lambda m, dt: m.increment_value(dt * 0.52))
         self.add(ray_phase)
 
         # Hop to High school on first words
@@ -558,11 +771,18 @@ class S03HsChemistry(SpokenScene):
         )
 
         # Reaction forms dark jet-black solid silver chromate deposits inside 3 cells
+        # Pill points directly to the lower-left black deposit soma with a crisp leader arrow
         self.at("the two react")
         dep_lbl = chip("silver chromate", color=INK_BLACK, size=24, pad=0.14, fill_opacity=0.9)
         dep_lbl[0].set_fill(SLICE_CREAM, opacity=0.98).set_stroke(INK_BLACK, width=2.2)
         dep_lbl[1].set_color(INK_BLACK)
-        dep_lbl.move_to([3.15, -2.05, 0])
+        dep_lbl.move_to([1.35, -2.00, 0])
+        dep_target = deposits[0].soma.get_center() + RIGHT * 0.16 + DOWN * 0.08
+        dep_arrow = Arrow(
+            dep_lbl.get_left() + UP * 0.10, dep_target,
+            color=INK_BLACK, stroke_width=3.2, buff=0.05, max_tip_length_to_length_ratio=0.14,
+        )
+        dep_arrow.layout_ok = True
         amber_wash.clear_updaters()
         silver_wash.clear_updaters()
         self.play(
@@ -571,17 +791,27 @@ class S03HsChemistry(SpokenScene):
             FadeOut(silver_lbl, run_time=0.35),
             FadeIn(deposits, run_time=0.8),
             FadeIn(dep_lbl, run_time=0.5),
+            Create(dep_arrow, run_time=0.5),
         )
 
-        # Rising rays stop cleanly at jet-black deposits
+        # Replace 'preserved' cleanly with boxed 'blocks light' pill as rising beams dim/stop at deposits
+        # Explicitly drive ray_phase through the hold before and after 'blocks light' so beams visibly rise continuously
+        ray_phase.clear_updaters()
+        wait_before_block = max(0.05, self.t_of("blocks light") - self.elapsed())
+        if wait_before_block > 0.1:
+            self.play(ray_phase.animate.increment_value(wait_before_block * 0.48), run_time=wait_before_block, rate_func=linear)
         self.at("blocks light")
-        block_lbl = T("blocks light", size=28, color=GOLD, weight=BOLD).move_to([-1.85, 2.75, 0])
+        block_lbl = chip("blocks light", color=GOLD, size=26, pad=0.16, fill_opacity=0.22).move_to([0.65, 2.75, 0])
         self.play(
             blocked_mode.animate.set_value(1.0),
-            FadeIn(block_lbl, run_time=0.35),
-            run_time=0.7,
-            rate_func=smooth,
+            ray_phase.animate.increment_value(0.75 * 0.48),
+            swap(preserved_tag, block_lbl, run_time=0.4),
+            run_time=0.75,
+            rate_func=linear,
         )
+        # Keep the light beams visibly rising through the end of the scene
+        rem = max(0.2, self.narration_s - self.elapsed())
+        self.play(ray_phase.animate.increment_value(rem * 0.48), run_time=rem, rate_func=linear)
         self.finish()
 
 
@@ -614,6 +844,8 @@ class S04HsSparse(SpokenScene):
                         scale=0.82 if idx == 14 else 0.72, color=INK_BLACK, stroke=4.2, opacity=1.0, soma_r=0.12)
             for idx in pick
         ])
+        for _n in list(bg_neurons) + list(black_neurons):
+            clip_neuron_to_slice(_n, slc)
         hero_black = black_neurons[1]
 
         # Build distributed irregular spots across soma + branches (no traveling front!)
@@ -657,7 +889,14 @@ class S04HsSparse(SpokenScene):
         body_arr = Arrow(body_lbl.get_left() + LEFT * 0.08, soma_c + RIGHT * 0.32,
                          color=DARK_TEXT, stroke_width=3.2, buff=0.04, max_tip_length_to_length_ratio=0.18)
         br_lbl = T("branches", size=28, color=DARK_TEXT, weight=BOLD).move_to([-2.15, 0.95, 0])
-        br_arr = Arrow(br_lbl.get_right() + RIGHT * 0.08, soma_c + LEFT * 0.48 + UP * 0.82,
+        # aim at the midpoint of a long black branch of the hero, on its left/upper side
+        cand = [sg for sg in hero_black.segs
+                if (sg.get_start()[0] + sg.get_end()[0]) / 2 < soma_c[0] - 0.2
+                and (sg.get_start()[1] + sg.get_end()[1]) / 2 > soma_c[1] - 0.2]
+        cand = cand or list(hero_black.segs)
+        tgt_seg = max(cand, key=lambda sg: np.linalg.norm(sg.get_end() - sg.get_start()))
+        br_tip = (tgt_seg.get_start() + tgt_seg.get_end()) / 2
+        br_arr = Arrow(br_lbl.get_right() + RIGHT * 0.08, br_tip,
                        color=DARK_TEXT, stroke_width=3.2, buff=0.04, max_tip_length_to_length_ratio=0.18)
         self.play(
             FadeIn(body_lbl), Create(body_arr),
@@ -671,194 +910,262 @@ class S04HsSparse(SpokenScene):
         self.finish()
 
 
-class S05HsUses(SpokenScene):
-    """Hero neuron shrinks left; 3 small labeled schematic icons pop in one per clause (no people)."""
-
-    def construct(self):
-        badge = level_badge(1)
-        stag = scope_tag("schematic")
-
-        # Hero black neuron in a compact cream slice chip on the left
-        left_slice = brain_slice(center=(-4.25, -0.35, 0), width=3.1, height=3.8, corner=0.22)
-        hero = make_neuron((-4.25, -0.55, 0), seed=514, scale=1.35, color=INK_BLACK, stroke=4.6, opacity=1.0, soma_r=0.15)
-        left_grp = VGroup(left_slice, hero)
-
-        # Three small labeled objects in a neat horizontal row on the right
-        # 1. neuroanatomist: brain-region outline holding a branching black neuron
-        anat_bg = RoundedRectangle(corner_radius=0.35, width=2.45, height=2.25,
-                                   fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=3.0)
-        anat_brain = Ellipse(width=1.85, height=1.35, stroke_color=SLATE, stroke_width=2.8, fill_opacity=0.0).move_to(anat_bg)
-        anat_n = make_neuron(anat_bg.get_center() + DOWN * 0.12, seed=601, scale=0.68, color=INK_BLACK, stroke=3.4, soma_r=0.10)
-        anat_lbl = T("neuroanatomist", size=24, color=TEXT, weight=BOLD).next_to(anat_bg, DOWN, buff=0.24)
-        card1 = VGroup(anat_bg, anat_brain, anat_n, anat_lbl).move_to([-0.8, -0.2, 0])
-
-        # 2. neuropathologist: microscope slide with a thinned, broken-branch neuron
-        path_bg = RoundedRectangle(corner_radius=0.14, width=2.45, height=1.55,
-                                   fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=3.0)
-        path_soma = Circle(radius=0.10, fill_color=INK_BLACK, fill_opacity=1.0, stroke_width=0).move_to(path_bg.get_center() + LEFT * 0.35)
-        # Thinned, broken segments with clear gaps
-        p_segs = VGroup(
-            Line(path_soma.get_center(), path_soma.get_center() + np.array([0.45, 0.22, 0]), color=INK_BLACK, stroke_width=2.5),
-            Line(path_soma.get_center() + np.array([0.62, 0.30, 0]), path_soma.get_center() + np.array([1.02, 0.42, 0]), color=INK_BLACK, stroke_width=2.2),
-            Line(path_soma.get_center(), path_soma.get_center() + np.array([0.38, -0.24, 0]), color=INK_BLACK, stroke_width=2.5),
-            Line(path_soma.get_center() + np.array([0.55, -0.34, 0]), path_soma.get_center() + np.array([0.85, -0.42, 0]), color=INK_BLACK, stroke_width=2.0),
-            Line(path_soma.get_center(), path_soma.get_center() + np.array([-0.42, 0.16, 0]), color=INK_BLACK, stroke_width=2.3),
-        )
-        path_lbl = T("neuropathologist", size=24, color=TEXT, weight=BOLD).next_to(path_bg, DOWN, buff=0.59)
-        card2 = VGroup(path_bg, path_soma, p_segs, path_lbl).move_to([2.25, -0.2, 0])
-
-        # 3. developmental biologist: stationary stained fiber tip with swollen spiky end
-        dev_bg = RoundedRectangle(corner_radius=0.22, width=2.45, height=2.25,
-                                  fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=3.0)
-        dev_cone = make_growth_cone(tip_pos=dev_bg.get_center() + RIGHT * 0.28, stem_dir=RIGHT, scale=0.88, color=INK_BLACK)
-        dev_lbl = fit_text("developmental\nbiologist", max_w=2.4, size=24, color=TEXT, weight=BOLD).next_to(dev_bg, DOWN, buff=0.20)
-        card3 = VGroup(dev_bg, dev_cone, dev_lbl).move_to([5.15, -0.2, 0])
-
-        # Start slightly bigger then shrink left
-        left_big = left_grp.copy().scale(1.18).move_to([0.2, -0.2, 0])
-        self.add(badge, left_big, stag)
-        self.play(ReplacementTransform(left_big, left_grp), run_time=0.9, rate_func=smooth)
-
-        self.at("neuroanatomists")
-        self.play(FadeIn(card1, scale=0.92), run_time=0.65)
-
-        self.at("neuropathologists")
-        self.play(FadeIn(card2, scale=0.92), run_time=0.65)
-
-        self.at("developmental biologists")
-        self.play(FadeIn(card3, scale=0.92), run_time=0.65)
-        self.finish()
-
-
 class S06ColReadout(SpokenScene):
-    """Thick slab readout: cut branch at top edge, sweeping focus plane, computed ~200 nm blur inset."""
+    """Brightfield plate readout: cut edge with clear glass, second soma X crossing, focus rack, smooth ~200 nm PSF blur inset."""
+
+    @staticmethod
+    def _build_readout_plate(u_cut=0.865):
+        """Composite a clean slice cut edge (clear glass beyond) and a second stained soma on the right half (in memory only)."""
+        from PIL import ImageDraw
+        im = Image.open(PLATE_GOLGI).convert("RGB")
+        w, h = im.size
+        arr = np.array(im, dtype=np.float32)
+
+        # Measure exact v where the upper-right black branch intersects u_cut
+        col = int(u_cut * w)
+        gray = arr.mean(axis=2)
+        dark = np.where(gray[:int(0.35 * h), col] < 65)[0]
+        v_cut = float(np.median(dark) / h) if len(dark) else 0.19
+
+        # Draw a second distinct stained neuron cell body (soma + short radiating dendrites) on the lower-right arm
+        # at (u=0.77, v=0.64) so the X crossing at (0.635, 0.468) reads unmistakably as two separate neurons
+        ink_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(ink_layer)
+        sx, sy = int(0.77 * w), int(0.64 * h)
+        # Organic tapered soma blob
+        dr.ellipse((sx - 28, sy - 24, sx + 28, sy + 24), fill=(18, 16, 15, 245))
+        dr.ellipse((sx - 18, sy - 30, sx + 16, sy + 28), fill=(18, 16, 15, 245))
+        # Short radiating dendrites matching the painted neuron style
+        rng_d = np.random.default_rng(606)
+        for base_ang in [0.45, 1.35, 2.20, 3.85, 4.95, 5.65]:
+            ang = base_ang + rng_d.uniform(-0.14, 0.14)
+            px, py = float(sx), float(sy)
+            wid = 11
+            for step in range(4):
+                seg_l = rng_d.uniform(28, 44) * (0.82 ** step)
+                nx = px + np.cos(ang) * seg_l
+                ny = py + np.sin(ang) * seg_l
+                dr.line((px, py, nx, ny), fill=(20, 18, 16, 235), width=max(2, wid))
+                px, py = nx, ny
+                ang += rng_d.uniform(-0.32, 0.32)
+                wid = max(2, int(wid * 0.68))
+                if step == 2:
+                    sa = ang + rng_d.choice([-0.55, 0.55])
+                    dr.line((px, py, px + np.cos(sa) * 28, py + np.sin(sa) * 28),
+                            fill=(22, 20, 18, 220), width=2)
+        ink_layer = ink_layer.filter(ImageFilter.GaussianBlur(radius=0.8))
+        base_rgba = Image.fromarray(arr.astype(np.uint8)).convert("RGBA")
+        base_rgba.alpha_composite(ink_layer)
+        arr = np.array(base_rgba.convert("RGB"), dtype=np.float32)
+
+        # Build an organic, slightly wavy vertical slice cut edge at u_cut with clear glass beyond
+        yy, xx = np.mgrid[0:h, 0:w]
+        wave = 0.004 * np.sin(yy / h * 15.0) + 0.002 * np.sin(yy / h * 37.0 + 0.7)
+        cut_x = (u_cut + wave) * w
+        dist_past = xx - cut_x
+
+        # Clear cool-white glass beyond the cut edge
+        glass_rgb = np.array([232.0, 238.0, 242.0], dtype=np.float32)
+        # Soft edge vignette on far right of glass to harmonize with plate frame
+        edge_vig = 1.0 - 0.12 * np.clip((xx / w - 0.94) / 0.06, 0.0, 1.0) ** 2
+        glass_img = glass_rgb[None, None, :] * edge_vig[..., None]
+
+        # Crisp bevel shadow right along the tissue thickness edge (makes the cut edge unmistakable)
+        bevel = np.exp(-((dist_past + 5.0) / 8.0) ** 2) * (dist_past <= 1.5)
+        arr = arr * (1.0 - 0.28 * bevel[..., None])
+
+        # Sharp-blunt alpha transition across the cut edge (clips the branch bluntly right at u_cut!)
+        alpha_glass = np.clip((dist_past + 1.0) / 2.2, 0.0, 1.0)[..., None]
+        out = (arr * (1.0 - alpha_glass) + glass_img * alpha_glass).astype(np.uint8)
+        return Image.fromarray(out), v_cut
+
+    @staticmethod
+    def _render_psf_panel(sep_u, pw=340, ph=128):
+        """Smooth, banding-free 2D Gaussian PSF pair on BG (#0D1117)."""
+        # Panel spans x in [-2.0, 2.0] scene-like units, y in [-0.75, 0.75]
+        yy, xx = np.mgrid[0:ph, 0:pw]
+        x = (xx / (pw - 1) - 0.5) * 4.0
+        y = (yy / (ph - 1) - 0.5) * (4.0 * ph / pw)
+        sigma = 0.34
+        g1 = np.exp(-(((x + sep_u / 2.0) ** 2) + y ** 2) / (2.0 * sigma ** 2))
+        g2 = np.exp(-(((x - sep_u / 2.0) ** 2) + y ** 2) / (2.0 * sigma ** 2))
+        intensity = np.clip(g1 + g2, 0.0, 1.0) ** 0.85
+        bg_rgb = np.array([13.0, 17.0, 23.0], dtype=np.float32)
+        # Warm soft white core with subtle coral outer diffraction tint
+        hi_rgb = np.array([250.0, 248.0, 244.0], dtype=np.float32)
+        rgb = bg_rgb[None, None, :] + (hi_rgb - bg_rgb)[None, None, :] * intensity[..., None]
+        return ImageMobject(np.clip(rgb, 0, 255).astype(np.uint8))
 
     def construct(self):
         badge = level_badge(1)
-        stag = scope_tag("schematic")
 
-        # Tilted thick section slab on left-center
-        slab_front = Polygon(
-            [-4.6, -1.65, 0], [1.4, -1.65, 0], [2.25, 0.95, 0], [-3.75, 0.95, 0],
-            fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=3.2
-        )
-        slab_side = Polygon(
-            [1.4, -1.65, 0], [1.85, -1.35, 0], [2.70, 1.25, 0], [2.25, 0.95, 0],
-            fill_color=SLICE_SHADE, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.6
-        )
-        slab_top = Polygon(
-            [-3.75, 0.95, 0], [2.25, 0.95, 0], [2.70, 1.25, 0], [-3.30, 1.25, 0],
-            fill_color="#F7F0DE", fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.6
-        )
-        slab_lbl = T("thick section", size=28, color=TEXT, weight=BOLD).move_to([-1.0, -2.25, 0])
+        u_cut = 0.865
+        base_im, v_cut = self._build_readout_plate(u_cut=u_cut)
+        w, h = base_im.size
 
-        # 3 depth layers of jet-black neuron trees inside the slab
-        layer_back = make_neuron((-2.5, -0.35, 0), seed=701, scale=0.92, color=INK_BLACK, stroke=4.0, opacity=0.35, soma_r=0.12)
-        layer_mid = make_neuron((-0.9, -0.55, 0), seed=702, scale=1.05, color=INK_BLACK, stroke=4.6, opacity=0.85, soma_r=0.14)
-        layer_front = make_neuron((0.55, -0.45, 0), seed=703, scale=0.95, color=INK_BLACK, stroke=4.2, opacity=0.35, soma_r=0.13)
-        layers = [layer_back, layer_mid, layer_front]
-        layer_y = [0.45, -0.25, -0.95]
+        def _make_focus_im(im, uc, vc, rx, ry, br):
+            blurred = im.filter(ImageFilter.GaussianBlur(radius=br))
+            yy, xx = np.mgrid[0:h, 0:w]
+            dist = ((xx / w - uc) / rx) ** 2 + ((yy / h - vc) / ry) ** 2
+            alpha = np.clip((dist - 0.55) / 0.85, 0.0, 1.0)
+            out = (np.array(im, dtype=np.float32) * (1.0 - alpha[..., None])
+                   + np.array(blurred, dtype=np.float32) * alpha[..., None]).astype(np.uint8)
+            return Image.fromarray(out)
 
-        # Cut branch reaching the top surface edge
-        cut_branch = Line([-0.75, 0.15, 0], [-0.45, 1.12, 0], color=INK_BLACK, stroke_width=4.6)
-        cut_tick = Line([-0.68, 1.12, 0], [-0.22, 1.12, 0], color=CORAL, stroke_width=4.5)
-        cut_lbl = T("cut", size=26, color=CORAL, weight=BOLD).move_to([0.25, 1.52, 0])
+        p_center = (1.15, -0.32, 0)
+        p_h = 5.38
+        plate_sharp = ImageMobject(np.array(base_im))
+        plate_sharp.height = p_h
+        plate_sharp.move_to(p_center)
 
-        # Sweeping horizontal focus plane
-        focus_y = ValueTracker(-0.25)
+        plate_left_f = ImageMobject(np.array(_make_focus_im(base_im, 0.14, 0.38, 0.16, 0.30, 8.0)))
+        plate_left_f.height = p_h
+        plate_left_f.move_to(p_center)
 
-        def mk_focus_bar():
-            fy = focus_y.get_value()
-            ln = Line([-4.5, fy, 0], [2.45, fy, 0], color=TEAL, stroke_width=4.2, stroke_opacity=0.85)
-            ln.layout_ok = True
-            return ln
+        plate_right_f = ImageMobject(np.array(_make_focus_im(base_im, 0.68, 0.52, 0.25, 0.32, 8.0)))
+        plate_right_f.height = p_h
+        plate_right_f.move_to(p_center)
 
-        focus_line = always_redraw(mk_focus_bar)
-        for grp, ly in zip(layers, layer_y):
-            def mk_up(g=grp, target_y=ly):
-                def upd(mob):
-                    d = abs(focus_y.get_value() - target_y)
-                    mob.set_opacity(np.clip(1.0 - 0.65 * d, 0.25, 1.0))
-                return upd
-            grp.add_updater(mk_up())
+        fr = framed_plate(plate_sharp, color=SLICE_EDGE, stroke_width=2.8, corner_radius=0.16)
 
-        self.add(badge, slab_side, slab_top, slab_front, slab_lbl, *layers, stag)
+        slice_pill = chip("stained slice", color=SLICE_CREAM, size=22, pad=0.12, fill_opacity=0.88)
+        slice_pill[0].set_fill(BG, opacity=0.86).set_stroke(SLICE_EDGE, width=2.0)
+        slice_pill[1].set_color(SLICE_CREAM)
+        slice_pill.move_to([plate_sharp.get_left()[0] + 1.25, plate_sharp.get_bottom()[1] + 0.38, 0])
+        slice_pill.layout_ok = True
+
+        self.add(badge, plate_sharp, fr, slice_pill)
 
         # Hop High school -> College on first words
         self.at("how do you")
         badge_hop(self, badge, 2, run_time=0.6)
 
-        # Cut branch tick
-        self.at("some still run")
-        self.play(Create(cut_branch), Create(cut_tick), FadeIn(cut_lbl), run_time=0.8)
+        # Focus up and down across the plate
+        self.at("it is thick")
+        refocus_chip = chip("thick section: refocus", color=TEAL, size=22, pad=0.12, fill_opacity=0.22)
+        refocus_chip.move_to([3.75, 2.78, 0])
+        self.play(
+            FadeIn(refocus_chip, shift=DOWN * 0.08),
+            FadeIn(plate_left_f, run_time=0.55),
+            run_time=0.55,
+        )
+        self.play(
+            FadeOut(plate_left_f, run_time=0.65),
+            FadeIn(plate_right_f, run_time=0.65),
+            run_time=0.65,
+        )
+        self.play(FadeOut(plate_right_f, run_time=0.45), run_time=0.45)
 
-        # Focus plane sweeps up and down through the slab
-        self.at("focusing at different")
-        self.add(focus_line)
-        self.play(focus_y.animate.set_value(0.65), run_time=1.3, rate_func=smooth)
-        self.play(focus_y.animate.set_value(-1.05), run_time=1.5, rate_func=smooth)
-        self.play(focus_y.animate.set_value(-0.25), run_time=0.9, rate_func=smooth)
+        # Whole black cell (complete neuron in left third: soma at u=0.133, v=0.390)
+        self.at("whole black cell")
+        wc_pos = plate_coord(plate_sharp, 0.133, 0.390)
+        wc_circle = Circle(radius=0.92, color=GOLD, stroke_width=4.0).move_to(wc_pos)
+        wc_circle.layout_ok = True
+        wc_pill = chip("whole cell", color=GOLD, size=26, pad=0.14, fill_opacity=0.90)
+        wc_pill[0].set_fill(BG, opacity=0.92).set_stroke(GOLD, width=2.4)
+        wc_pill[1].set_color(GOLD)
+        wc_pill.move_to(wc_pos + DOWN * 1.48 + RIGHT * 0.45)
+        wc_line = Line(wc_pill.get_top() + LEFT * 0.15, wc_circle.get_bottom() + RIGHT * 0.25,
+                       color=GOLD, stroke_width=3.2)
+        wc_line.layout_ok = True
+        self.play(Create(wc_circle), Create(wc_line), FadeIn(wc_pill), run_time=0.65)
 
-        # Right-side computed blur inset: two dots soften into one blurred ~200 nm spot
-        self.at("blurs points closer")
-        inset_box = RoundedRectangle(corner_radius=0.18, width=3.45, height=3.15,
-                                     fill_color=BG, fill_opacity=0.92, stroke_color=CORAL, stroke_width=2.8)
-        inset_box.move_to([4.55, -0.25, 0])
-        sep_t = ValueTracker(1.1)
+        # Cut branch stopping bluntly right at the visible slice cut edge (u_cut, v_cut) with clear glass beyond
+        self.at("a branch cut")
+        cb_pos = plate_coord(plate_sharp, u_cut, v_cut)
+        cb_tick = Line(cb_pos + UP * 0.28, cb_pos + DOWN * 0.28, color=AMBER, stroke_width=5.5)
+        cb_tick.layout_ok = True
+        cb_pill = chip("cut branch", color=AMBER, size=26, pad=0.14, fill_opacity=0.90)
+        cb_pill[0].set_fill(BG, opacity=0.92).set_stroke(AMBER, width=2.4)
+        cb_pill[1].set_color(AMBER)
+        cb_pill.move_to(cb_pos + LEFT * 1.80 + DOWN * 0.52)
+        cb_line = Line(cb_pill.get_right(), cb_pos + LEFT * 0.08 + DOWN * 0.04, color=AMBER, stroke_width=3.0)
+        cb_line.layout_ok = True
+        self.play(Create(cb_tick), Create(cb_line), FadeIn(cb_pill), run_time=0.6)
 
-        def mk_spots():
-            s = sep_t.get_value()
-            c = inset_box.get_center() + UP * 0.72
-            # Soft concentric Gaussian glow spots (no hard outlines, no white dot pupils)
-            g = VGroup()
-            for r_rad, op in ((0.62, 0.10), (0.46, 0.16), (0.32, 0.25), (0.20, 0.36), (0.10, 0.55)):
-                g.add(Circle(radius=r_rad, fill_color=CORAL, fill_opacity=op, stroke_width=0).move_to(c + LEFT * s / 2))
-                g.add(Circle(radius=r_rad, fill_color=CORAL, fill_opacity=op, stroke_width=0).move_to(c + RIGHT * s / 2))
-            # Separate baseline axis and individual + summed computed 1D PSF profile below
-            plot_base = inset_box.get_center() + DOWN * 1.15
-            axis_line = Line(plot_base + LEFT * 1.28, plot_base + RIGHT * 1.28, color=SLATE, stroke_width=2.0)
-            xs = np.linspace(-1.25, 1.25, 65)
-            y_l = 0.55 * np.exp(-((xs + s / 2) ** 2) / (2 * 0.38 ** 2))
-            y_r = 0.55 * np.exp(-((xs - s / 2) ** 2) / (2 * 0.38 ** 2))
-            ys = y_l + y_r
-            pts_sum = [plot_base + np.array([x, y * 0.92, 0]) for x, y in zip(xs, ys)]
-            pts_l = [plot_base + np.array([x, y * 0.92, 0]) for x, y in zip(xs, y_l)]
-            pts_r = [plot_base + np.array([x, y * 0.92, 0]) for x, y in zip(xs, y_r)]
-            prof_l = DashedVMobject(VMobject(color=SLATE, stroke_width=1.8, stroke_opacity=0.65).set_points_as_corners(pts_l), num_dashes=16)
-            prof_r = DashedVMobject(VMobject(color=SLATE, stroke_width=1.8, stroke_opacity=0.65).set_points_as_corners(pts_r), num_dashes=16)
-            prof = VMobject(color=CORAL, stroke_width=3.6)
-            prof.set_points_as_corners(pts_sum)
-            g.add(axis_line, prof_l, prof_r, prof)
-            return g
+        # Apparent touch around the X crossing of the two stained neurons (u=0.635, v=0.468)
+        self.at("and two branches")
+        at_pos = plate_coord(plate_sharp, 0.635, 0.468)
+        at_ring = Circle(radius=0.58, color=TEAL, stroke_width=4.4).move_to(at_pos)
+        at_ring.layout_ok = True
+        at_pill = chip("apparent touch", color=TEAL, size=26, pad=0.14, fill_opacity=0.90)
+        at_pill[0].set_fill(BG, opacity=0.92).set_stroke(TEAL, width=2.4)
+        at_pill[1].set_color(TEAL)
+        at_pill.move_to(at_pos + DOWN * 1.15 + LEFT * 0.55)
+        self.play(Create(at_ring), FadeIn(at_pill), run_time=0.6)
 
-        blur_viz = always_redraw(mk_spots)
-        blur_lbl = T("about 200 nm", size=28, color=CORAL, weight=BOLD).move_to([4.55, -2.25, 0])
-        self.play(FadeIn(inset_box), FadeIn(blur_lbl), run_time=0.45)
-        self.add(blur_viz)
-        self.play(sep_t.animate.set_value(0.22), run_time=2.2, rate_func=smooth)
+        # Before 'Yet light blurs...', clear all labels/overlays except TEAL 'apparent touch' ring
+        self.at("yet light blurs")
+        self.play(
+            FadeOut(refocus_chip),
+            FadeOut(wc_circle), FadeOut(wc_line), FadeOut(wc_pill),
+            FadeOut(cb_tick), FadeOut(cb_line), FadeOut(cb_pill),
+            FadeOut(at_pill),
+            FadeOut(slice_pill),
+            run_time=0.4,
+        )
+
+        # Place inset card cleanly in the wide pale lower-left patch BELOW the left neuron's soma (no overlap!)
+        dim_patch = RoundedRectangle(
+            corner_radius=0.16, width=4.65, height=2.25,
+            fill_color=BG, fill_opacity=0.96, stroke_color=CORAL, stroke_width=3.0,
+        ).move_to([-0.55, -1.78, 0])
+
+        panel_w = 4.00
+        # 1.0 panel unit = 1.0 scene unit, so sep_u matches the coral bar's exact length!
+        psf_img = self._render_psf_panel(1.65)
+        psf_img.width = panel_w
+        psf_img.move_to(dim_patch.get_center() + UP * 0.34)
+
+        # Coral bar width exactly equals the ~200 nm merge threshold (sep_limit = 0.85 scene units)
+        sep_limit = 0.85
+        c_bar = Line(dim_patch.get_center() + DOWN * 0.28 + LEFT * sep_limit / 2,
+                     dim_patch.get_center() + DOWN * 0.28 + RIGHT * sep_limit / 2,
+                     color=CORAL, stroke_width=6.0)
+        c_ticks = VGroup(
+            Line(c_bar.get_left() + UP * 0.10, c_bar.get_left() + DOWN * 0.10, color=CORAL, stroke_width=3.5),
+            Line(c_bar.get_right() + UP * 0.10, c_bar.get_right() + DOWN * 0.10, color=CORAL, stroke_width=3.5),
+        )
+        c_lbl = T("~200 nm limit (side to side)", size=24, color=CORAL, weight=BOLD).next_to(c_bar, DOWN, buff=0.22)
+
+        self.play(FadeIn(dim_patch), FadeIn(psf_img), FadeIn(c_bar), FadeIn(c_ticks), FadeIn(c_lbl), run_time=0.45)
+
+        def _update_psf(mob, alpha):
+            s = smooth(alpha)
+            cur_sep = 1.65 + (0.28 - 1.65) * s
+            new_im = self._render_psf_panel(cur_sep)
+            new_im.width = panel_w
+            new_im.move_to(dim_patch.get_center() + UP * 0.34)
+            mob.become(new_im)
+
+        self.play(UpdateFromAlphaFunc(psf_img, _update_psf), run_time=2.0, rate_func=linear)
         self.finish()
 
 
 class S07ColPredict(SpokenScene):
-    """Zoom onto unresolved junction of two black branches; comparison chips + predict question."""
+    """Zoomed plate_golgi_slice.png apparent-touch junction (still) + comparison chips + question banner."""
 
     def construct(self):
         badge = level_badge(2)
-        stag = scope_tag("schematic")
 
-        # Left zoomed pale cream slice showing unresolved junction (clear of right-side chips)
-        slc = brain_slice(center=(-2.35, 0.25, 0), width=4.9, height=3.8)
-        junc = junction_picture(center=(-2.35, 0.25, 0), scale=1.05)
+        # Exact zoomed crop around apparent-touch junction (u=0.635, v=0.468)
+        crop_box = (0.46, 0.25, 0.81, 0.69)
+        plate_zoom = load_plate(PLATE_GOLGI, crop=crop_box, height=4.05, center=(-2.05, -0.22, 0))
+        fr = framed_plate(plate_zoom, color=TEAL, stroke_width=3.0, corner_radius=0.16)
 
-        self.add(badge, slc, junc, stag)
-        # Subtle initial zoom settle
-        self.play(junc.animate.scale(1.06), run_time=1.0, rate_func=smooth)
+        at_chip = chip("apparent touch", color=TEAL, size=22, pad=0.12, fill_opacity=0.88)
+        at_chip[0].set_fill(BG, opacity=0.90).set_stroke(TEAL, width=2.2)
+        at_chip[1].set_color(TEAL)
+        at_chip.move_to([plate_zoom.get_left()[0] + 1.38, plate_zoom.get_top()[1] - 0.36, 0])
+        at_chip.layout_ok = True
 
-        # Comparison chips beside the junction with generous clear gap from slice
-        c_coral = chip("light blur: ~200 nm", color=CORAL, size=24, pad=0.16, fill_opacity=0.18)
-        c_teal = chip("chemical synapse gap: ~20 nm", color=TEAL, size=23, pad=0.16, fill_opacity=0.18)
+        self.add(badge, plate_zoom, fr, at_chip)
+
+        # Comparison chips in the right third
+        c_coral = chip("light blur: ~200 nm", color=CORAL, size=25, pad=0.16, fill_opacity=0.20)
+        c_teal = chip("chemical synapse gap: ~20 nm", color=TEAL, size=23, pad=0.16, fill_opacity=0.20)
         chips = VGroup(c_coral, c_teal).arrange(DOWN, buff=0.38, aligned_edge=LEFT)
-        chips.move_to([3.35, 0.25, 0])
+        chips.move_to([3.45, -0.22, 0])
 
         self.at("chemical synapse")
         self.play(FadeIn(c_coral, shift=LEFT * 0.12), run_time=0.55)
@@ -871,379 +1178,260 @@ class S07ColPredict(SpokenScene):
 
 
 class S08Pause(NarratedScene):
-    """Silent 4.5 s predict pause holding the exact junction, chips, question, and slim progress bar."""
+    """Silent 4.5 s predict pause holding the exact zoomed plate junction, chips, question, and slim progress bar."""
 
     def construct(self):
-        stag = scope_tag("schematic")
-        slc = brain_slice(center=(-2.35, 0.25, 0), width=4.9, height=3.8)
-        junc = junction_picture(center=(-2.35, 0.25, 0), scale=1.05 * 1.06)
-        c_coral = chip("light blur: ~200 nm", color=CORAL, size=24, pad=0.16, fill_opacity=0.18)
-        c_teal = chip("chemical synapse gap: ~20 nm", color=TEAL, size=23, pad=0.16, fill_opacity=0.18)
+        crop_box = (0.46, 0.25, 0.81, 0.69)
+        plate_zoom = load_plate(PLATE_GOLGI, crop=crop_box, height=4.05, center=(-2.05, -0.22, 0))
+        fr = framed_plate(plate_zoom, color=TEAL, stroke_width=3.0, corner_radius=0.16)
+
+        at_chip = chip("apparent touch", color=TEAL, size=22, pad=0.12, fill_opacity=0.88)
+        at_chip[0].set_fill(BG, opacity=0.90).set_stroke(TEAL, width=2.2)
+        at_chip[1].set_color(TEAL)
+        at_chip.move_to([plate_zoom.get_left()[0] + 1.38, plate_zoom.get_top()[1] - 0.36, 0])
+        at_chip.layout_ok = True
+
+        c_coral = chip("light blur: ~200 nm", color=CORAL, size=25, pad=0.16, fill_opacity=0.20)
+        c_teal = chip("chemical synapse gap: ~20 nm", color=TEAL, size=23, pad=0.16, fill_opacity=0.20)
         chips = VGroup(c_coral, c_teal).arrange(DOWN, buff=0.38, aligned_edge=LEFT)
-        chips.move_to([3.35, 0.25, 0])
+        chips.move_to([3.45, -0.22, 0])
+
         q = question_card("Can light resolve this gap?", y=-2.85, size=32, color=GOLD, max_w=9.8)
 
-        # Slim bottom progress bar filling over 4.5 seconds
-        bar_bg = RoundedRectangle(corner_radius=0.05, width=9.2, height=0.12,
-                                  fill_color=SLATE, fill_opacity=0.35, stroke_width=0).move_to([0, -3.48, 0])
+        bar_bg = RoundedRectangle(corner_radius=0.05, width=9.4, height=0.12,
+                                  fill_color=SLATE, fill_opacity=0.35, stroke_width=0).move_to([0, -3.45, 0])
         prog = ValueTracker(0.01)
 
         def mk_fill():
-            w = max(0.06, 9.2 * prog.get_value())
+            w = max(0.06, 9.4 * prog.get_value())
             r = RoundedRectangle(corner_radius=0.05, width=w, height=0.12,
                                  fill_color=GOLD, fill_opacity=0.95, stroke_width=0)
-            r.move_to([bar_bg.get_left()[0] + w / 2, -3.48, 0])
+            r.move_to([bar_bg.get_left()[0] + w / 2, -3.45, 0])
             r.layout_ok = True
             return r
 
         bar_fill = always_redraw(mk_fill)
-        self.add(slc, junc, chips, q, bar_bg, bar_fill, stag)
+        self.add(plate_zoom, fr, at_chip, chips, q, bar_bg, bar_fill)
         self.play(prog.animate.set_value(1.0), run_time=4.5, rate_func=linear)
         self.finish()
 
 
 class S09ColAnswer(SpokenScene):
-    """Exact 10x scale bar comparison (20 nm teal gap vs 200 nm coral bar), separate/fused thumbnails, depth tilt."""
+    """Blurred plate junction left; exact 10:1 scale bar synapse right; blur envelope; separate/fused thumbnails."""
 
     def construct(self):
         badge = level_badge(2)
-        stag = scope_tag("schematic")
 
-        # Keep original blurred junction at left
-        slc_l = brain_slice(center=(-3.85, 0.05, 0), width=4.6, height=3.4)
-        junc_l = junction_picture(center=(-3.85, 0.05, 0), scale=0.95)
+        # Left third: exact blurred apparent-touch crop unchanged
+        crop_box = (0.46, 0.25, 0.81, 0.69)
+        plate_zoom = load_plate(PLATE_GOLGI, crop=crop_box, blur_radius=1.5, width=4.0, center=(-4.05, -0.15, 0))
+        fr = framed_plate(plate_zoom, color=TEAL, stroke_width=2.8, corner_radius=0.16)
+        view_chip = chip("light microscope view", color=TEXT, size=22, pad=0.12, fill_opacity=0.85)
+        view_chip[0].set_fill(BG, opacity=0.88).set_stroke(SLATE, width=1.8)
+        view_chip[1].set_color(TEXT)
+        view_chip.move_to([plate_zoom.get_center()[0], plate_zoom.get_bottom()[1] - 0.38, 0])
 
-        # Right side: schematic chemical synapse with exact 10:1 ratio
-        gap_w = 0.24          # 20 nm in scene units
-        bar_w = gap_w * 10.0  # 200 nm = exactly 10× gap_w = 2.40 scene units
-        syn_c = np.array([2.25, 0.85, 0.0])
+        # Right two-thirds: dark-ground diagram with exact 10:1 scale (20 nm gap vs 200 nm bar)
+        stag = T("schematic", size=22, color=SLATE).move_to([4.95, 2.55, 0])
+        gap_w = 0.26          # 20 nm in scene units
+        bar_w = gap_w * 10.0  # 200 nm = exactly 10× gap_w = 2.60 scene units
+        syn_c = np.array([2.25, 0.95, 0.0])
 
-        pre_mem = RoundedRectangle(corner_radius=0.14, width=1.15, height=1.25,
-                                   fill_color=INK_BLACK, fill_opacity=0.92, stroke_color=TEXT, stroke_width=2.2)
-        pre_mem.move_to(syn_c + LEFT * (gap_w / 2 + 1.15 / 2))
-        post_mem = RoundedRectangle(corner_radius=0.14, width=1.15, height=1.25,
-                                    fill_color=INK_BLACK, fill_opacity=0.92, stroke_color=TEXT, stroke_width=2.2)
-        post_mem.move_to(syn_c + RIGHT * (gap_w / 2 + 1.15 / 2))
-        gap_rect = Rectangle(width=gap_w, height=1.25, fill_color=TEAL, fill_opacity=0.85, stroke_width=0).move_to(syn_c)
-        gap_lbl = T("20 nm", size=24, color=TEAL, weight=BOLD).next_to(gap_rect, UP, buff=0.18)
+        pre_mem = RoundedRectangle(corner_radius=0.14, width=1.18, height=1.25,
+                                   fill_color=SLATE, fill_opacity=0.35, stroke_color=TEXT, stroke_width=2.4)
+        pre_mem.move_to(syn_c + LEFT * (gap_w / 2 + 1.18 / 2))
+        post_mem = RoundedRectangle(corner_radius=0.14, width=1.18, height=1.25,
+                                    fill_color=SLATE, fill_opacity=0.35, stroke_color=TEXT, stroke_width=2.4)
+        post_mem.move_to(syn_c + RIGHT * (gap_w / 2 + 1.18 / 2))
+        gap_rect = Rectangle(width=gap_w, height=1.25, fill_color=TEAL, fill_opacity=0.92, stroke_width=0).move_to(syn_c)
+        gap_lbl = T("20 nm gap", size=24, color=TEAL, weight=BOLD).next_to(gap_rect, UP, buff=0.16)
 
-        # 200 nm coral scale bar exactly 10× gap width beneath the synapse
         coral_bar = Line(syn_c + DOWN * 0.95 + LEFT * bar_w / 2,
                          syn_c + DOWN * 0.95 + RIGHT * bar_w / 2,
                          color=CORAL, stroke_width=8.0)
         coral_ticks = VGroup(
-            Line(coral_bar.get_left() + UP * 0.12, coral_bar.get_left() + DOWN * 0.12, color=CORAL, stroke_width=4),
-            Line(coral_bar.get_right() + UP * 0.12, coral_bar.get_right() + DOWN * 0.12, color=CORAL, stroke_width=4),
+            Line(coral_bar.get_left() + UP * 0.13, coral_bar.get_left() + DOWN * 0.13, color=CORAL, stroke_width=4),
+            Line(coral_bar.get_right() + UP * 0.13, coral_bar.get_right() + DOWN * 0.13, color=CORAL, stroke_width=4),
         )
-        bar_lbl = T("200 nm", size=26, color=CORAL, weight=BOLD).next_to(coral_bar, DOWN, buff=0.18)
+        bar_lbl = T("200 nm blur bar", size=25, color=CORAL, weight=BOLD).next_to(coral_bar, DOWN, buff=0.16)
 
-        self.add(badge, slc_l, junc_l, pre_mem, post_mem, gap_rect, gap_lbl, coral_bar, coral_ticks, bar_lbl, stag)
+        self.add(badge, plate_zoom, fr, view_chip, stag,
+                 pre_mem, post_mem, gap_rect, gap_lbl, coral_bar, coral_ticks, bar_lbl)
 
-        # Build '200 nm ÷ 20 nm = 10' as each number is spoken
-        eq_200 = M("200 nm", size=34, color=CORAL).move_to([0.55, -1.65, 0])
+        # On 'No' (ASR writes 'Now'), stamp crisp CORAL 'No' pill above the diagram
+        no_pill = chip("No", color=CORAL, size=34, pad=0.18, fill_opacity=0.25)
+        no_pill[0].set_fill(CORAL, opacity=0.24).set_stroke(CORAL, width=3.0)
+        no_pill.move_to([2.25, 2.55, 0])
+        self.at("now")
+        self.play(FadeIn(no_pill, scale=0.85), run_time=0.4)
+
+        # Build '200 nm ÷ 20 nm = 10' in large phone-readable type
+        eq_200 = M("200 nm", size=34, color=CORAL).move_to([0.55, -1.35, 0])
         eq_div = M("÷ 20 nm", size=34, color=TEAL).next_to(eq_200, RIGHT, buff=0.22)
         eq_res = M("= 10", size=36, color=GOLD).next_to(eq_div, RIGHT, buff=0.22)
 
         self.at("200")
-        self.play(FadeIn(eq_200), run_time=0.45)
+        self.play(FadeIn(eq_200), run_time=0.4)
         self.at("20")
-        self.play(FadeIn(eq_div), run_time=0.45)
+        self.play(FadeIn(eq_div), run_time=0.4)
         self.at("10")
-        self.play(FadeIn(eq_res), run_time=0.45)
+        self.play(FadeIn(eq_res), run_time=0.4)
 
-        # Synapse blurs to one spot matching the left junction (opaque blur fully obscures the 20 nm gap)
+        # On 'gap is 10 times smaller', smooth feathered CORAL blur envelope matches the 200 nm bar width
+        # and stays cleanly contained vertically without touching '20 nm gap' or '200 nm blur bar'
+        def _make_coral_blur_rgba(width_u, height_u, pw=320, ph=160, sigma_x=0.33, sigma_y=0.31):
+            yy, xx = np.mgrid[0:ph, 0:pw]
+            nx = (xx / (pw - 1) - 0.5) * 2.0
+            ny = (yy / (ph - 1) - 0.5) * 2.0
+            g = np.exp(-0.5 * ((nx / sigma_x) ** 2 + (ny / sigma_y) ** 2))
+            # Soft opaque-ish center to mask the 20 nm gap cleanly, smoothly feathering to 0 at edges
+            alpha = np.clip(g * 1.15, 0.0, 1.0) ** 0.9
+            rgba = np.zeros((ph, pw, 4), dtype=np.uint8)
+            rgba[..., 0] = 232
+            rgba[..., 1] = 111
+            rgba[..., 2] = 90
+            rgba[..., 3] = (alpha * 255).astype(np.uint8)
+            mob = ImageMobject(rgba)
+            mob.width = width_u
+            mob.height = height_u
+            return mob
+
         self.at("gap is 10")
-        syn_blur = VGroup(
-            Circle(radius=0.88, fill_color=CORAL, fill_opacity=0.42, stroke_width=0).move_to(syn_c),
-            Circle(radius=0.68, fill_color=CORAL, fill_opacity=1.0, stroke_width=0).move_to(syn_c),
-        )
+        syn_blur = _make_coral_blur_rgba(bar_w * 1.18, 1.32, pw=320, ph=160, sigma_x=0.44, sigma_y=0.36).move_to(syn_c)
         self.play(
             FadeOut(gap_rect, run_time=0.5),
-            FadeIn(syn_blur, scale=0.6, run_time=0.8),
+            FadeIn(syn_blur, scale=0.65, run_time=0.85),
         )
 
-        # Tiny separate / fused thumbnails both resolve to the EXACT SAME opaque blurred spot
+        # On 'either way', two side-by-side thumbnails below ('separate' / 'fused') both blur into identical single spot
         self.at("either way")
-        sep_box = RoundedRectangle(corner_radius=0.12, width=1.9, height=1.0, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.2).move_to([0.95, -2.75, 0])
-        sep_l = Line(sep_box.get_center() + LEFT * 0.72, sep_box.get_center() + LEFT * 0.14, color=INK_BLACK, stroke_width=6)
-        sep_r = Line(sep_box.get_center() + RIGHT * 0.14, sep_box.get_center() + RIGHT * 0.72, color=INK_BLACK, stroke_width=6)
+        sep_box = RoundedRectangle(corner_radius=0.12, width=2.05, height=1.05,
+                                   fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.2).move_to([0.95, -2.75, 0])
+        sep_l = Line(sep_box.get_center() + LEFT * 0.78, sep_box.get_center() + LEFT * 0.14, color=INK_BLACK, stroke_width=6)
+        sep_r = Line(sep_box.get_center() + RIGHT * 0.14, sep_box.get_center() + RIGHT * 0.78, color=INK_BLACK, stroke_width=6)
+        sep_gap = Rectangle(width=0.18, height=0.32, fill_color=TEAL, fill_opacity=0.95, stroke_width=0).move_to(sep_box.get_center())
         sep_t = T("separate", size=22, color=TEXT, weight=BOLD).next_to(sep_box, UP, buff=0.10)
 
-        fus_box = RoundedRectangle(corner_radius=0.12, width=1.9, height=1.0, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.2).move_to([3.55, -2.75, 0])
-        fus_ln = Line(fus_box.get_center() + LEFT * 0.72, fus_box.get_center() + RIGHT * 0.72, color=INK_BLACK, stroke_width=6)
+        fus_box = RoundedRectangle(corner_radius=0.12, width=2.05, height=1.05,
+                                   fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.2).move_to([3.65, -2.75, 0])
+        fus_ln = Line(fus_box.get_center() + LEFT * 0.78, fus_box.get_center() + RIGHT * 0.78, color=INK_BLACK, stroke_width=6)
         fus_t = T("fused", size=22, color=TEXT, weight=BOLD).next_to(fus_box, UP, buff=0.10)
 
-        self.play(FadeOut(eq_200, run_time=0.25), FadeOut(eq_div, run_time=0.25), FadeOut(eq_res, run_time=0.25),
-                  FadeIn(sep_box), FadeIn(sep_l), FadeIn(sep_r), FadeIn(sep_t),
-                  FadeIn(fus_box), FadeIn(fus_ln), FadeIn(fus_t), run_time=0.55)
-        # Opaque coral blur completely hides both the gap in 'separate' and the solid middle in 'fused'
-        blur_s = VGroup(
-            Circle(radius=0.40, fill_color=CORAL, fill_opacity=0.45, stroke_width=0).move_to(sep_box),
-            Circle(radius=0.33, fill_color=CORAL, fill_opacity=1.0, stroke_width=0).move_to(sep_box),
-        )
-        blur_f = VGroup(
-            Circle(radius=0.40, fill_color=CORAL, fill_opacity=0.45, stroke_width=0).move_to(fus_box),
-            Circle(radius=0.33, fill_color=CORAL, fill_opacity=1.0, stroke_width=0).move_to(fus_box),
-        )
         self.play(
-            FadeOut(sep_l, run_time=0.45), FadeOut(sep_r, run_time=0.45),
+            FadeOut(eq_200, run_time=0.25), FadeOut(eq_div, run_time=0.25), FadeOut(eq_res, run_time=0.25),
+            FadeIn(sep_box), FadeIn(sep_l), FadeIn(sep_r), FadeIn(sep_gap), FadeIn(sep_t),
+            FadeIn(fus_box), FadeIn(fus_ln), FadeIn(fus_t),
+            run_time=0.5,
+        )
+        blur_s = _make_coral_blur_rgba(1.38, 0.82, pw=180, ph=110, sigma_x=0.38, sigma_y=0.36).move_to(sep_box)
+        blur_f = _make_coral_blur_rgba(1.38, 0.82, pw=180, ph=110, sigma_x=0.38, sigma_y=0.36).move_to(fus_box)
+        self.play(
+            FadeOut(sep_l, run_time=0.45), FadeOut(sep_r, run_time=0.45), FadeOut(sep_gap, run_time=0.45),
             FadeOut(fus_ln, run_time=0.45),
             FadeIn(blur_s, run_time=0.55), FadeIn(blur_f, run_time=0.55),
         )
-
-        # Tilted thick slice showing two non-touching fibers passing at different depths,
-        # then tilting back to top-down view so they appear joined from above.
-        self.at("different depths")
-        tilt_grp = VGroup(pre_mem, post_mem, gap_lbl, coral_bar, coral_ticks, bar_lbl, syn_blur)
-        tilt_t = ValueTracker(1.0)  # 1.0 = tilted side-perspective showing depth gap; 0.0 = flat top-down
-
-        def mk_depth_slab():
-            tt = tilt_t.get_value()
-            cx, cy = 2.25, 0.55
-            # Front/top slab thickness shrinks smoothly as we tilt to top-down view
-            half_w = 2.25
-            half_h = 1.05 + (1.0 - tt) * 0.25
-            shear = tt * 0.36
-            thick = tt * 0.72
-            tl = np.array([cx - half_w + shear, cy + half_h, 0.0])
-            tr = np.array([cx + half_w + shear, cy + half_h, 0.0])
-            br = np.array([cx + half_w - shear, cy - half_h + thick, 0.0])
-            bl = np.array([cx - half_w - shear, cy - half_h + thick, 0.0])
-            top_face = Polygon(tl, tr, br, bl, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.8)
-            front_face = Polygon(bl, br, br + DOWN * thick, bl + DOWN * thick,
-                                 fill_color=SLICE_SHADE, fill_opacity=1.0 if tt > 0.03 else 0.0,
-                                 stroke_color=SLICE_EDGE, stroke_width=2.2 if tt > 0.03 else 0.0)
-            # Two continuous non-touching fibers at different depths:
-            # upper fiber runs horizontally across the top plane;
-            # lower fiber runs diagonally across the bottom plane.
-            y_sep = tt * 0.62
-            f_upper = Line(
-                np.array([cx - 1.65, cy + 0.12 + y_sep * 0.5, 0.0]),
-                np.array([cx + 1.65, cy + 0.12 + y_sep * 0.5, 0.0]),
-                color=INK_BLACK, stroke_width=6.8
-            )
-            f_lower = Line(
-                np.array([cx - 0.55, cy - 0.58 - y_sep * 0.45, 0.0]),
-                np.array([cx + 0.55, cy + 0.55 - y_sep * 0.45, 0.0]),
-                color="#3A3A44", stroke_width=6.4
-            )
-            f_upper.set_cap_style(CapStyleType.ROUND)
-            f_lower.set_cap_style(CapStyleType.ROUND)
-            # Subtle dashed vertical guide connecting their crossing x-coord when tilted
-            g = VGroup(front_face, top_face)
-            if tt > 0.12:
-                # Midpoint vertical separation indicator
-                y_u = cy + 0.12 + y_sep * 0.5
-                y_l = cy - 0.015 - y_sep * 0.45
-                gap_guide = DashedLine([cx, y_l + 0.08, 0], [cx, y_u - 0.08, 0],
-                                       color=TEAL, stroke_width=2.8, dash_length=0.09)
-                g.add(gap_guide)
-            g.add(f_lower, f_upper)
-            return g
-
-        depth_slab = always_redraw(mk_depth_slab)
-        d_lbl = T("different depths", size=26, color=TEXT, weight=BOLD).move_to([2.25, -1.18, 0])
-        self.play(FadeOut(tilt_grp, run_time=0.45), FadeIn(d_lbl, run_time=0.45))
-        self.add(depth_slab)
-        self.wait(0.85)
-        # Tilt smoothly from separated side-perspective to flat top-down view where fibers overlap
-        self.play(tilt_t.animate.set_value(0.0), run_time=2.2, rate_func=smooth)
         self.finish()
 
 
 class S10GradSampling(SpokenScene):
-    """Golgi clear patch + violet Nissl companion slice + blank-gap control check."""
+    """Golgi plate left + companion cropped Nissl plate (left 62%) right; matching box reveals cells are present."""
 
     def construct(self):
         badge = level_badge(2)
-        stag = scope_tag("schematic")
 
-        # Left Golgi slice: 3 jet-black neurons + wide clear patch
-        golgi_slc = brain_slice(center=(-2.65, -0.35, 0), width=4.6, height=4.1)
-        g_neurons = VGroup(
-            make_neuron((-4.05, 0.55, 0), seed=901, scale=0.82, color=INK_BLACK, stroke=4.0, soma_r=0.13),
-            make_neuron((-3.75, -1.15, 0), seed=902, scale=0.78, color=INK_BLACK, stroke=4.0, soma_r=0.13),
-            make_neuron((-1.25, 0.65, 0), seed=903, scale=0.76, color=INK_BLACK, stroke=4.0, soma_r=0.12),
-        )
-        clear_outline = DashedVMobject(
-            RoundedRectangle(corner_radius=0.2, width=1.8, height=1.55, stroke_color=CORAL, stroke_width=2.8).move_to([-1.65, -0.95, 0]),
-            num_dashes=18
-        )
-        g_lbl = T("unstained ≠ absent", size=26, color=CORAL, weight=BOLD).move_to([-2.65, -2.75, 0])
+        # Left half: Golgi brightfield plate framed cleanly
+        golgi_p = load_plate(PLATE_GOLGI, width=5.35, center=(-2.95, -0.35, 0))
+        golgi_fr = framed_plate(golgi_p, color=SLICE_EDGE, stroke_width=2.6, corner_radius=0.14)
+        golgi_hdr = T("Golgi slice", size=26, color=TEXT, weight=BOLD).next_to(golgi_fr, UP, buff=0.16)
 
-        self.add(badge, golgi_slc, g_neurons, clear_outline, g_lbl, stag)
+        self.add(badge, golgi_p, golgi_fr, golgi_hdr)
 
         # Hop College -> Graduate on first words
         self.at("what could fool")
         badge_hop(self, badge, 3, run_time=0.6)
 
-        # Companion Nissl slice slides in beside it
-        self.at("companion")
-        nissl_slc = brain_slice(center=(3.2, -0.35, 0), width=4.6, height=4.1)
-        rng = np.random.default_rng(123)
-        nissl_dots = VGroup()
-        for r in range(6):
-            for c in range(7):
-                x = 1.4 + c * 0.60 + rng.uniform(-0.14, 0.14)
-                y = -1.9 + r * 0.62 + rng.uniform(-0.14, 0.14)
-                d = Dot([x, y, 0], radius=rng.uniform(0.08, 0.12), color=VIOLET)
-                nissl_dots.add(d)
-        n_lbl = T("cells detected", size=26, color=VIOLET, weight=BOLD).move_to([3.2, -2.75, 0])
-        nissl_grp = VGroup(nissl_slc, nissl_dots, n_lbl)
-        self.play(FadeIn(nissl_slc, shift=LEFT * 0.4), run_time=0.7)
-        self.play(LaggedStart(*[FadeIn(d, scale=0.6) for d in nissl_dots], lag_ratio=0.015, run_time=1.8))
-        self.play(FadeIn(n_lbl), run_time=0.4)
-
-        # Alternative companion strip: blank violet gap -> check staining first
-        self.at("blank")
-        blank_dots = VGroup()
-        surrounding_dots = VGroup()
-        for r in range(6):
-            for c in range(7):
-                x = 1.4 + c * 0.60 + rng.uniform(-0.12, 0.12)
-                y = -1.9 + r * 0.62 + rng.uniform(-0.12, 0.12)
-                if 2.25 < x < 4.15 and -1.35 < y < 0.55:
-                    continue
-                surrounding_dots.add(Dot([x, y, 0], radius=rng.uniform(0.08, 0.12), color=VIOLET))
-        gap_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.18, width=1.85, height=1.75, stroke_color=VIOLET, stroke_width=2.8).move_to([3.2, -0.4, 0]),
-            num_dashes=18
+        # Highlight wide open unstained pale patch in lower-left/center-bottom of Golgi plate
+        u0, v0, u1, v1 = 0.16, 0.62, 0.56, 0.94
+        p_tl = plate_coord(golgi_p, u0, v0)
+        p_br = plate_coord(golgi_p, u1, v1)
+        g_rect = DashedVMobject(
+            Rectangle(width=p_br[0] - p_tl[0], height=p_tl[1] - p_br[1],
+                      stroke_color=AMBER, stroke_width=4.0).move_to((p_tl + p_br) / 2),
+            num_dashes=20,
         )
-        check_lbl = T("check staining first", size=26, color=GOLD, weight=BOLD).move_to([3.2, -2.75, 0])
+        g_rect.layout_ok = True
+        no_cells_chip = chip("No cells?", color=AMBER, size=24, pad=0.12, fill_opacity=0.90)
+        no_cells_chip[0].set_fill(BG, opacity=0.90).set_stroke(AMBER, width=2.2)
+        no_cells_chip[1].set_color(AMBER)
+        no_cells_chip.move_to([p_tl[0] + (p_br[0] - p_tl[0]) / 2, p_tl[1] + 0.34, 0])
+        no_cells_chip.layout_ok = True
+
+        self.at("a blank patch")
+        self.play(Create(g_rect), FadeIn(no_cells_chip), run_time=0.7)
+
+        # Right half: crop plate_nissl_slice.png to tissue only (left 62%) so NO dark block shows
+        nissl_p = load_plate(PLATE_NISSL, crop=(0.0, 0.0, 0.62, 1.0),
+                             width=5.35, height=golgi_p.height, center=(3.15, -0.35, 0))
+        # Match height strictly to Golgi plate for clean side-by-side layout
+        nissl_p.scale_to_fit_height(golgi_p.height)
+        if nissl_p.width > 5.45:
+            nissl_p.scale_to_fit_width(5.45)
+        nissl_p.move_to([3.15, -0.35, 0])
+        nissl_fr = framed_plate(nissl_p, color=VIOLET, stroke_width=2.8, corner_radius=0.14)
+        nissl_hdr = T("companion Nissl slice", size=26, color=VIOLET, weight=BOLD).next_to(nissl_fr, UP, buff=0.16)
+
+        n_tl = plate_coord(nissl_p, u0, v0)
+        n_br = plate_coord(nissl_p, u1, v1)
+        n_rect = DashedVMobject(
+            Rectangle(width=n_br[0] - n_tl[0], height=n_tl[1] - n_br[1],
+                      stroke_color=VIOLET, stroke_width=4.2).move_to((n_tl + n_br) / 2),
+            num_dashes=20,
+        )
+        n_rect.layout_ok = True
+
+        # Start slightly right and slide in cleanly
+        self.at("a companion")
+        nissl_slide = Group(nissl_p, nissl_fr, nissl_hdr, n_rect)
+        nissl_slide.shift(RIGHT * 1.1)
+        self.play(FadeIn(nissl_slide, shift=LEFT * 1.1), run_time=0.85, rate_func=smooth)
+
+        # Softly dim Nissl plate outside the dashed VIOLET box + coral X on 'No cells?' + verdict chip
+        self.at("checking whether")
+        nissl_dim = load_plate(PLATE_NISSL, crop=(0.0, 0.0, 0.62, 1.0),
+                               height=nissl_p.height, center=nissl_p.get_center(),
+                               dim_rect=(u0, v0, u1, v1), dim_alpha=0.52)
+        nissl_dim.scale_to_fit_height(nissl_p.height)
+        if nissl_dim.width > nissl_p.width:
+            nissl_dim.scale_to_fit_width(nissl_p.width)
+        nissl_dim.move_to(nissl_p.get_center())
+
+        x_mark = VGroup(
+            Line(no_cells_chip.get_corner(UL) + RIGHT * 0.08 + DOWN * 0.06,
+                 no_cells_chip.get_corner(DR) + LEFT * 0.08 + UP * 0.06, color=CORAL, stroke_width=5.0),
+            Line(no_cells_chip.get_corner(DL) + RIGHT * 0.08 + UP * 0.06,
+                 no_cells_chip.get_corner(UR) + LEFT * 0.08 + DOWN * 0.06, color=CORAL, stroke_width=5.0),
+        )
+        x_mark.layout_ok = True
+
+        verdict = chip("unstained ≠ absent", color=VIOLET, size=28, pad=0.18, fill_opacity=0.22)
+        verdict[0].set_fill(BG, opacity=0.92).set_stroke(VIOLET, width=2.8)
+        verdict[1].set_color("#E2CBFF")
+        verdict.move_to([0.1, -2.95, 0])
+
         self.play(
-            FadeOut(nissl_dots, run_time=0.5),
-            FadeIn(gap_box, run_time=0.5),
-            swap(n_lbl, check_lbl, run_time=0.6),
+            FadeIn(nissl_dim, run_time=0.6),
+            Create(x_mark, run_time=0.5),
+            FadeIn(verdict, shift=UP * 0.1, run_time=0.55),
         )
-
-        # Surrounding tissue lights up normally (high-contrast bright lavender text, early cue)
-        self.at("only if")
-        nearby_lbl = T("nearby stains normally", size=26, color="#E2CBFF", weight=BOLD).move_to([3.2, -2.75, 0])
-        self.play(
-            LaggedStart(*[FadeIn(d, scale=0.6) for d in surrounding_dots], lag_ratio=0.015, run_time=0.85),
-            swap(check_lbl, nearby_lbl, run_time=0.35),
-        )
-        self.finish()
-
-
-class S11GradLimits(SpokenScene):
-    """Preserved frozen slice + EM two-outcome inset + live-imaging gold panel with extending fiber."""
-
-    def construct(self):
-        badge = level_badge(3)
-        stag = scope_tag("schematic")
-
-        # Frozen preserved tissue slice at left
-        slc = brain_slice(center=(-3.1, -0.45, 0), width=4.8, height=3.9)
-        pres_tag = chip("preserved tissue", color=TEXT, size=22, pad=0.12, fill_opacity=0.18).move_to([-3.1, -2.85, 0])
-        # Stationary row of short, medium, long jet-black fibers
-        f_short = Line([-4.6, 0.65, 0], [-3.5, 0.65, 0], color=INK_BLACK, stroke_width=6.0)
-        f_med = Line([-4.6, -0.35, 0], [-2.6, -0.35, 0], color=INK_BLACK, stroke_width=6.0)
-        f_long = Line([-4.6, -1.35, 0], [-1.3, -1.35, 0], color=INK_BLACK, stroke_width=6.0)
-        fibers = VGroup(f_short, f_med, f_long)
-
-        # Subtle sweeping focus bar (fibers themselves remain completely frozen)
-        fy = ValueTracker(0.95)
-        fbar = always_redraw(lambda: Line([-5.35, fy.get_value(), 0], [-0.85, fy.get_value(), 0],
-                                          color=TEAL, stroke_width=2.8, stroke_opacity=0.55))
-        fbar.layout_ok = True
-
-        self.add(badge, slc, pres_tag, fibers, fbar, stag)
-        self.play(fy.animate.set_value(-1.65), run_time=4.0, rate_func=smooth)
-        self.play(fy.animate.set_value(0.25), run_time=3.2, rate_func=smooth)
-
-        # EM inset: two possible outcomes side by side
-        self.at("electron microscopy")
-        em_box = RoundedRectangle(corner_radius=0.18, width=5.65, height=3.8,
-                                  fill_color=BG, fill_opacity=0.95, stroke_color=TEAL, stroke_width=3.2).move_to([3.0, -0.45, 0])
-        em_title = T("test the apparent contact", size=26, color=TEAL, weight=BOLD).move_to([3.0, 1.0, 0])
-        # Outcome A: distinct membranes separated by gap
-        a_l = RoundedRectangle(corner_radius=0.08, width=0.85, height=1.2, fill_color=SLATE, fill_opacity=0.28, stroke_color=TEAL, stroke_width=2.8).move_to([1.15, -0.4, 0])
-        a_r = RoundedRectangle(corner_radius=0.08, width=0.85, height=1.2, fill_color=SLATE, fill_opacity=0.28, stroke_color=TEAL, stroke_width=2.8).move_to([2.35, -0.4, 0])
-        a_lbl = T("distinct gap", size=22, color=TEXT).move_to([1.75, -1.5, 0])
-        # Outcome B: branches passing at different depths
-        b_h = Line([3.45, -0.1, 0], [5.15, -0.1, 0], color=TEXT, stroke_width=5.5)
-        b_v = Line([4.3, -1.0, 0], [4.3, -0.3, 0], color=TEAL, stroke_width=5.5)
-        b_v2 = Line([4.3, 0.1, 0], [4.3, 0.5, 0], color=TEAL, stroke_width=5.5)
-        b_lbl = T("separate depths", size=22, color=TEXT).move_to([4.3, -1.5, 0])
-        em_grp = VGroup(em_box, em_title, a_l, a_r, a_lbl, b_h, b_v, b_v2, b_lbl)
-        self.play(FadeIn(em_grp, scale=0.94), run_time=0.8)
-
-        # Replaced by gold live-imaging panel with fiber tip genuinely extending over time
-        self.at("watch living cells")
-        live_box = RoundedRectangle(corner_radius=0.18, width=5.65, height=3.8,
-                                    fill_color=SLICE_CREAM, fill_opacity=0.96, stroke_color=GOLD, stroke_width=3.5).move_to([3.0, -0.45, 0])
-        live_title = T("living cells: motion", size=28, color=GOLD, weight=BOLD).move_to([3.0, 1.9, 0])
-        ext = ValueTracker(0.15)
-
-        def mk_live_fiber():
-            p0 = np.array([0.85, -0.45, 0.0])
-            p1 = p0 + RIGHT * (0.9 + ext.get_value() * 3.15)
-            stem = Line(p0, p1, color=INK_BLACK, stroke_width=7.5)
-            stem.set_cap_style(CapStyleType.ROUND)
-            tip = Dot(p1, radius=0.16, color=GOLD, stroke_color=INK_BLACK, stroke_width=2.5)
-            return VGroup(stem, tip)
-
-        live_fiber = always_redraw(mk_live_fiber)
-        self.play(FadeOut(em_grp, run_time=0.45), FadeIn(live_box, run_time=0.45), FadeIn(live_title, run_time=0.45))
-        self.add(live_fiber)
-        self.play(ext.animate.set_value(1.0), run_time=3.6, rate_func=linear)
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    """Slice shifts left; 3 small labeled schematic objects pop in one per clause (no people, years, authors)."""
-
-    def construct(self):
-        badge = level_badge(3)
-        stag = scope_tag("schematic")
-
-        # Left cream slice anchor
-        slc = brain_slice(center=(-4.45, -0.35, 0), width=2.8, height=3.6, corner=0.2)
-        hero = make_neuron((-4.45, -0.5, 0), seed=1201, scale=1.15, color=INK_BLACK, stroke=4.2, soma_r=0.13)
-        left_grp = VGroup(slc, hero)
-
-        # 1. neuron doctrine: isolated black neuron shapes, no resolved junction
-        c1_bg = RoundedRectangle(corner_radius=0.18, width=2.45, height=2.25, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.8)
-        n1a = make_neuron(c1_bg.get_center() + LEFT * 0.52 + DOWN * 0.15, seed=1210, scale=0.48, color=INK_BLACK, stroke=3.0, soma_r=0.09)
-        n1b = make_neuron(c1_bg.get_center() + RIGHT * 0.52 + UP * 0.12, seed=1211, scale=0.46, color=INK_BLACK, stroke=3.0, soma_r=0.09)
-        c1_lbl = T("neuron doctrine", size=24, color=TEXT, weight=BOLD).next_to(c1_bg, DOWN, buff=0.24)
-        obj1 = VGroup(c1_bg, n1a, n1b, c1_lbl).move_to([-0.9, -0.25, 0])
-
-        # 2. growth cone: stationary blackened fiber ending in swollen spiky club
-        c2_bg = RoundedRectangle(corner_radius=0.18, width=2.45, height=2.25, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.8)
-        gc = make_growth_cone(tip_pos=c2_bg.get_center() + RIGHT * 0.28, stem_dir=RIGHT, scale=0.88, color=INK_BLACK)
-        c2_lbl = T("growth cone", size=24, color=TEXT, weight=BOLD).next_to(c2_bg, DOWN, buff=0.24)
-        obj2 = VGroup(c2_bg, gc, c2_lbl).move_to([2.15, -0.25, 0])
-
-        # 3. radial migration: stationary small black young neuron alongside long vertical radial fiber
-        c3_bg = RoundedRectangle(corner_radius=0.18, width=2.45, height=2.25, fill_color=SLICE_CREAM, fill_opacity=1.0, stroke_color=SLICE_EDGE, stroke_width=2.8)
-        rad_fiber = Line(c3_bg.get_center() + DOWN * 0.85, c3_bg.get_center() + UP * 0.85, color=SLATE, stroke_width=4.0)
-        young_n = VGroup(
-            Circle(radius=0.14, fill_color=INK_BLACK, fill_opacity=1.0, stroke_width=0).move_to(c3_bg.get_center() + RIGHT * 0.26 + DOWN * 0.1),
-            Line(c3_bg.get_center() + RIGHT * 0.26 + DOWN * 0.1, c3_bg.get_center() + RIGHT * 0.26 + UP * 0.48, color=INK_BLACK, stroke_width=3.2),
-        )
-        c3_lbl = T("radial migration", size=24, color=TEXT, weight=BOLD).next_to(c3_bg, DOWN, buff=0.24)
-        obj3 = VGroup(c3_bg, rad_fiber, young_n, c3_lbl).move_to([5.15, -0.25, 0])
-
-        self.add(badge, left_grp, stag)
-
-        self.at("neuron doctrine")
-        self.play(FadeIn(obj1, scale=0.92), run_time=0.65)
-
-        self.at("growth cones")
-        self.play(FadeIn(obj2, scale=0.92), run_time=0.65)
-
-        self.at("radial migration")
-        self.play(FadeIn(obj3, scale=0.92), run_time=0.65)
+        # Keep the VIOLET box and frame crisp on top
+        self.bring_to_front(n_rect, nissl_fr)
         self.finish()
 
 
 class S13Close(SpokenScene):
-    """Corner badge grows into full HopLadder at left (here=3); 4 rungs fill on cues while focus sweeps hero neuron."""
+    """Corner badge grows into full HopLadder left (here=3); right half shows calm crop of complete black neuron."""
 
     def construct(self):
-        stag = scope_tag("schematic")
         lad = HopLadder(
             [
                 dict(level="Grade 7"),
@@ -1255,34 +1443,31 @@ class S13Close(SpokenScene):
             level_size=22, title_size=24, note_size=22,
         )
 
-        # Right-side cream slice holding one traced jet-black neuron with sweeping focus bar
-        slc = brain_slice(center=(3.75, -0.15, 0), width=4.3, height=4.4)
-        hero = make_neuron((3.75, -0.45, 0), seed=1301, scale=1.45, color=INK_BLACK, stroke=4.8, soma_r=0.16)
-        fy = ValueTracker(1.2)
-        fbar = always_redraw(lambda: Line([1.75, fy.get_value(), 0], [5.75, fy.get_value(), 0],
-                                          color=TEAL, stroke_width=3.2, stroke_opacity=0.65))
-        fbar.layout_ok = True
+        # Right half: cropped calm frame of plate_golgi_slice.png centered on the complete jet-black neuron
+        crop_neuron = (0.0, 0.0, 0.36, 0.82)
+        n_plate = load_plate(PLATE_GOLGI, crop=crop_neuron, height=4.8, center=(3.95, -0.15, 0))
+        n_plate_hi = load_plate(PLATE_GOLGI, crop=crop_neuron, height=4.8, center=(3.95, -0.15, 0), contrast=1.18)
+        n_fr = framed_plate(n_plate, color=SLICE_EDGE, stroke_width=2.8, corner_radius=0.16)
 
-        self.add(lad, slc, hero, fbar, stag)
+        self.add(lad, n_plate, n_fr)
 
-        # Start gentle focus sweep immediately
         self.at("golgi")
         r0 = lad.fill(0, "Stain only scattered cells")
-        self.play(FadeIn(r0, shift=RIGHT * 0.15), fy.animate.set_value(0.25), run_time=0.75)
+        self.play(FadeIn(r0, shift=RIGHT * 0.15), FadeIn(n_plate_hi), run_time=0.75)
 
         self.at("reveals")
         r1 = lad.fill(1, "Silver chromate fills whole branches")
-        self.play(FadeIn(r1, shift=RIGHT * 0.15), fy.animate.set_value(-0.55), run_time=0.75)
+        self.play(FadeIn(r1, shift=RIGHT * 0.15), FadeOut(n_plate_hi), run_time=0.75)
 
         self.at("neuron")
         r2 = lad.fill(2, "Light blurs 20 nm synapse gaps")
-        self.play(FadeIn(r2, shift=RIGHT * 0.15), fy.animate.set_value(-1.25), run_time=0.75)
+        self.play(FadeIn(r2, shift=RIGHT * 0.15), FadeIn(n_plate_hi), run_time=0.75)
 
-        self.at("while")
-        r3 = lad.fill(3, "Check gaps, counts, and motion")
-        self.play(FadeIn(r3, shift=RIGHT * 0.15), fy.animate.set_value(0.4), run_time=0.95)
+        self.at("blank")
+        r3 = lad.fill(3, "Unstained does not mean absent")
+        self.play(FadeIn(r3, shift=RIGHT * 0.15), FadeOut(n_plate_hi), run_time=0.85)
         self.finish()
 
 
 class S14End(EndCard):
-    LINE = "Golgi staining reveals scattered neuron shapes,\nwhile tiny gaps and motion need other tools."
+    LINE = "Golgi staining reveals scattered neuron shapes;\nblank patches need a check, and tiny gaps need other tools."

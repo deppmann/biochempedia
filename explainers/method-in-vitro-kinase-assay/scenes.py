@@ -440,6 +440,304 @@ def make_two_panels(origin=(-1.6, -0.1, 0), show_numbers=False):
     return g
 
 
+# ------------------------------------------------------------------ realistic gel helpers
+def _gel_bg_image(w_units, h_units, base_rgb, grain_std=5.0, seed=42,
+                  wells_x_fracs=(), free_atp_fracs=(), free_atp_alpha=0.0,
+                  px_per_unit=85):
+    """Build a subtle grainy raster background ImageMobject for a gel panel."""
+    W = max(64, int(round(w_units * px_per_unit)))
+    H = max(48, int(round(h_units * px_per_unit)))
+    rng = np.random.default_rng(seed)
+
+    arr = np.empty((H, W, 4), dtype=np.float32)
+    base = np.array(base_rgb, dtype=np.float32)
+    # Subtle vertical vignette + fine film/gel speckle grain
+    yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+    vig = 1.0 - 0.08 * ((yy - 0.5) * 2.0) ** 2
+    noise = rng.normal(0.0, grain_std, size=(H, W, 1)).astype(np.float32)
+    color_noise = rng.normal(0.0, grain_std * 0.25, size=(H, W, 3)).astype(np.float32)
+    rgb = base[None, None, :] * vig[:, :, None] + noise + color_noise
+
+    # Subtle sparse dust specks on exposure film
+    n_specks = max(8, (W * H) // 5200)
+    sy = rng.integers(0, H, size=n_specks)
+    sx = rng.integers(0, W, size=n_specks)
+    rgb[sy, sx, :] += rng.uniform(14.0, 32.0, size=(n_specks, 1))
+
+    # Optional faint free-ATP smear along bottom edge of top panel
+    if free_atp_fracs and free_atp_alpha > 0.0:
+        x_grid = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
+        y_grid = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        smear_col = np.array([245.0, 166.0, 35.0], dtype=np.float32)
+        for xf in free_atp_fracs:
+            hx = np.exp(-((np.abs(x_grid - xf) / 0.145) ** 3.8))
+            hy = np.exp(-(((y_grid - 0.90) / 0.048) ** 2))
+            sm = np.clip(hx * hy * free_atp_alpha, 0.0, 1.0)[:, :, None]
+            rgb = rgb * (1.0 - sm) + smear_col[None, None, :] * sm
+
+    # Optional recessed rounded loading wells along top edge
+    if wells_x_fracs:
+        x_grid = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
+        y_grid = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        well_hw = 0.155
+        well_y0, well_y1 = 0.04, 0.125
+        for xf in wells_x_fracs:
+            dx = np.abs(x_grid - xf) / well_hw
+            dy = np.abs(y_grid - (well_y0 + well_y1) * 0.5) / ((well_y1 - well_y0) * 0.5)
+            d = (np.maximum(dx, 0.0) ** 4 + np.maximum(dy, 0.0) ** 4) ** 0.25
+            inside = np.clip((1.0 - d) * 14.0, 0.0, 1.0)[:, :, None]
+            rim = np.exp(-(((d - 1.0) / 0.14) ** 2))[:, :, None]
+            rgb = rgb * (1.0 - 0.58 * inside) + np.array([7.0, 9.0, 12.0]) * (0.58 * inside)
+            rgb = rgb + rim * 18.0
+
+    arr[:, :, :3] = np.clip(rgb, 0.0, 255.0)
+    arr[:, :, 3] = 255.0
+    img = ImageMobject(arr.astype(np.uint8))
+    img.stretch_to_fit_width(w_units)
+    img.stretch_to_fit_height(h_units)
+    return img
+
+
+def _feathered_band_image(w_units, h_units, intensity=1.0, seed=101,
+                          amber_glow=True, thickness=1.0, px_per_unit=110):
+    """Build a realistic feathered horizontal gel band as a transparent RGBA ImageMobject."""
+    W = max(64, int(round(w_units * px_per_unit)))
+    H = max(32, int(round(h_units * px_per_unit)))
+    rng = np.random.default_rng(seed)
+
+    xs = np.linspace(-1.0, 1.0, W, dtype=np.float32)[None, :]
+    ys = np.linspace(-1.0, 1.0, H, dtype=np.float32)[:, None]
+
+    # Soft super-Gaussian horizontal profile with very gentle natural smile
+    smile = 0.03 * (xs ** 2)
+    sy = 0.34 * max(0.35, min(1.8, thickness))
+    sx = 0.72
+    prof_y = np.exp(-(((ys - smile) / sy) ** 2))
+    prof_x = np.exp(-((np.abs(xs) / sx) ** 4.2))
+    # Subtle natural band grain
+    grain = 1.0 + np.clip(rng.normal(0.0, 0.055, size=(H, W)).astype(np.float32), -0.15, 0.15)
+    raw = np.clip(prof_x * prof_y * grain * intensity, 0.0, 1.0)
+
+    arr = np.zeros((H, W, 4), dtype=np.float32)
+    if amber_glow:
+        # Pale-amber glowing core fading smoothly into rich AMBER edges
+        core = np.array([255.0, 241.0, 204.0], dtype=np.float32)
+        mid = np.array([245.0, 166.0, 35.0], dtype=np.float32)
+        t = np.clip((raw - 0.18) / 0.72, 0.0, 1.0)[:, :, None]
+        arr[:, :, :3] = mid[None, None, :] * (1.0 - t) + core[None, None, :] * t
+        arr[:, :, 3] = np.clip((raw ** 0.85) * 255.0, 0.0, 255.0)
+    else:
+        # Soft feathered PALE TEAL protein stain band
+        core = np.array([196.0, 240.0, 244.0], dtype=np.float32)
+        edge = np.array([112.0, 198.0, 206.0], dtype=np.float32)
+        t = np.clip((raw - 0.15) / 0.75, 0.0, 1.0)[:, :, None]
+        arr[:, :, :3] = edge[None, None, :] * (1.0 - t) + core[None, None, :] * t
+        arr[:, :, 3] = np.clip((raw ** 0.90) * 248.0, 0.0, 255.0)
+
+    img = ImageMobject(np.clip(arr, 0, 255).astype(np.uint8))
+    img.stretch_to_fit_width(w_units)
+    img.stretch_to_fit_height(h_units)
+    return img
+
+
+def make_tube_particles(tube, n=12, seed=19):
+    """Subtle drifting background particles inside a schematic test tube."""
+    rng = np.random.default_rng(seed)
+    x0, x1, y0, y1 = tube.bounds
+    parts = VGroup()
+    for _ in range(n):
+        d = Dot(radius=rng.uniform(0.025, 0.042), color=TEXT).set_opacity(rng.uniform(0.18, 0.36))
+        d.move_to([rng.uniform(x0, x1), rng.uniform(y0, y1), 0])
+        d._v = np.array([rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.09), 0.0])
+        d.layout_ok = True
+        parts.add(d)
+
+    def drift(grp, dt, bounds=tube.bounds):
+        bx0, bx1, by0, by1 = bounds
+        for m in grp:
+            p = m.get_center() + m._v * dt
+            if p[0] < bx0 or p[0] > bx1:
+                m._v[0] *= -1
+                p[0] = np.clip(p[0], bx0, bx1)
+            if p[1] < by0 or p[1] > by1:
+                m._v[1] *= -1
+                p[1] = np.clip(p[1], by0, by1)
+            m.move_to(p)
+
+    parts.add_updater(drift)
+    return parts
+
+
+def make_two_panel_gel(origin=(-1.35, -0.22, 0),
+                       pw=5.35, ph=1.82, gap_y=0.62,
+                       top_title="phosphate signal",
+                       bot_title="substrate signal",
+                       lane_labels=("Lane A", "Lane B"),
+                       show_wells=True,
+                       show_size_ticks=True,
+                       free_atp_alpha=0.22,
+                       seed=42):
+    """Shared real-looking two-panel gel readout (s04, s06, s07, s08, s09)."""
+    ox, oy = origin[0], origin[1]
+    y_top_c = oy + ph / 2 + gap_y / 2
+    y_bot_c = oy - ph / 2 - gap_y / 2
+    lane_x_fracs = (0.30, 0.70) if show_wells else ()
+    lane_lx = ox + pw * (0.30 - 0.5)
+    lane_rx = ox + pw * (0.70 - 0.5)
+
+    top_bg = _gel_bg_image(
+        pw, ph, base_rgb=(22, 26, 33), grain_std=5.5, seed=seed,
+        wells_x_fracs=lane_x_fracs,
+        free_atp_fracs=(0.30, 0.70) if free_atp_alpha > 0 else (),
+        free_atp_alpha=free_atp_alpha,
+    ).move_to([ox, y_top_c, 0])
+    bot_bg = _gel_bg_image(
+        pw, ph, base_rgb=(26, 40, 46), grain_std=4.8, seed=seed + 17,
+        wells_x_fracs=lane_x_fracs,
+    ).move_to([ox, y_bot_c, 0])
+
+    top_border = Rectangle(width=pw, height=ph, stroke_color="#5B6576", stroke_width=2.2,
+                           fill_opacity=0).move_to([ox, y_top_c, 0])
+    bot_border = Rectangle(width=pw, height=ph, stroke_color="#587C84", stroke_width=2.2,
+                           fill_opacity=0).move_to([ox, y_bot_c, 0])
+    top_border.layout_ok = True
+    bot_border.layout_ok = True
+
+    top_lbl = T(top_title, size=26, color=PHOS_COL, weight=BOLD).next_to(top_border, UP, buff=0.14).align_to(top_border, LEFT)
+    bot_lbl = T(bot_title, size=26, color=PALE_TEAL, weight=BOLD).next_to(bot_border, UP, buff=0.14).align_to(bot_border, LEFT)
+
+    lane_l_hdr = T(lane_labels[0], size=26, color=TEXT, weight=BOLD).move_to([lane_lx, top_border.get_top()[1] + 0.72, 0])
+    lane_r_hdr = T(lane_labels[1], size=26, color=TEXT, weight=BOLD).move_to([lane_rx, top_border.get_top()[1] + 0.72, 0])
+
+    # Subtle vertical lane divider line (very faint) for instant well-to-well alignment
+    div_top = DashedLine([ox, top_border.get_top()[1] - 0.14, 0], [ox, top_border.get_bottom()[1] + 0.10, 0],
+                         color="#4B5565", stroke_width=1.4, dash_length=0.08)
+    div_bot = DashedLine([ox, bot_border.get_top()[1] - 0.14, 0], [ox, bot_border.get_bottom()[1] + 0.10, 0],
+                         color="#4A6B73", stroke_width=1.4, dash_length=0.08)
+    div_top.layout_ok = True
+    div_bot.layout_ok = True
+
+    grp = Group(top_bg, bot_bg, div_top, div_bot, top_border, bot_border,
+                top_lbl, bot_lbl, lane_l_hdr, lane_r_hdr)
+
+    # Optional faint unnumbered size tick marks along far left margin
+    ticks = VGroup()
+    if show_size_ticks:
+        for base_y in (y_top_c, y_bot_c):
+            for frac in (0.28, 0.50, 0.72):
+                ty = base_y + (0.5 - frac) * ph
+                tk = Line([ox - pw / 2 - 0.14, ty, 0], [ox - pw / 2 - 0.02, ty, 0],
+                          color=CROWD_COL, stroke_width=2.0)
+                tk.layout_ok = True
+                ticks.add(tk)
+        size_lbl = T("size", size=22, color=TEXT).move_to([ox - pw / 2 - 0.56, y_bot_c, 0])
+        ticks.add(size_lbl)
+        grp.add(ticks)
+
+    grp.top_bg = top_bg
+    grp.bot_bg = bot_bg
+    grp.top_border = top_border
+    grp.bot_border = bot_border
+    grp.top_lbl = top_lbl
+    grp.bot_lbl = bot_lbl
+    grp.lane_l_hdr = lane_l_hdr
+    grp.lane_r_hdr = lane_r_hdr
+    grp.lane_lx = lane_lx
+    grp.lane_rx = lane_rx
+    grp.y_top_c = y_top_c
+    grp.y_bot_c = y_bot_c
+    grp.pw = pw
+    grp.ph = ph
+    grp.ox = ox
+    grp.oy = oy
+    grp.ticks = ticks
+    return grp
+
+
+def make_col_gel_with_bands(origin=(-1.45, -0.20, 0), show_numbers=False, show_units=True):
+    """Exact College two-panel gel readout shared across s06-s09 (Lane A: 8/4, Lane B: 6/2)."""
+    gel = make_two_panel_gel(
+        origin=origin,
+        pw=5.35, ph=1.80, gap_y=0.60,
+        top_title="phosphate signal",
+        bot_title="substrate signal",
+        lane_labels=("Lane A", "Lane B"),
+        show_wells=True,
+        show_size_ticks=True,
+        free_atp_alpha=0.22,
+        seed=51,
+    )
+    # Substrate height = middle third of each panel
+    y_sub_top = gel.y_top_c - 0.04
+    y_sub_bot = gel.y_bot_c - 0.04
+
+    # Lane A: brighter AMBER (8), thicker PALE TEAL (4)
+    pa_band = _feathered_band_image(1.62, 0.58, intensity=1.00, seed=201, amber_glow=True, thickness=1.05).move_to([gel.lane_lx, y_sub_top, 0])
+    sa_band = _feathered_band_image(1.62, 0.68, intensity=0.96, seed=202, amber_glow=False, thickness=1.22).move_to([gel.lane_lx, y_sub_bot, 0])
+
+    # Lane B: dimmer AMBER (6), thinner PALE TEAL (2)
+    pb_band = _feathered_band_image(1.62, 0.52, intensity=0.58, seed=203, amber_glow=True, thickness=0.92).move_to([gel.lane_rx, y_sub_top, 0])
+    sb_band = _feathered_band_image(1.62, 0.44, intensity=0.80, seed=204, amber_glow=False, thickness=0.72).move_to([gel.lane_rx, y_sub_bot, 0])
+
+    # Small crisp tick marks + large numbers beside each band (inside each panel, clear of band)
+    n_pa = M("8", size=32, color=PHOS_COL).move_to([gel.lane_lx + 1.00, y_sub_top, 0])
+    n_sa = M("4", size=32, color=PALE_TEAL).move_to([gel.lane_lx + 1.00, y_sub_bot, 0])
+    n_pb = M("6", size=32, color=PHOS_COL).move_to([gel.lane_rx + 1.00, y_sub_top, 0])
+    n_sb = M("2", size=32, color=PALE_TEAL).move_to([gel.lane_rx + 1.00, y_sub_bot, 0])
+
+    units = T("arbitrary signal units", size=24, color=TEXT).move_to([gel.ox, gel.top_border.get_top()[1] + 1.12, 0])
+
+    gel.add(pa_band, pb_band, sa_band, sb_band)
+    if show_units:
+        gel.add(units)
+    if show_numbers:
+        gel.add(n_pa, n_sa, n_pb, n_sb)
+
+    gel.pa_band, gel.pb_band = pa_band, pb_band
+    gel.sa_band, gel.sb_band = sa_band, sb_band
+    gel.n_pa, gel.n_sa, gel.n_pb, gel.n_sb = n_pa, n_sa, n_pb, n_sb
+    gel.y_sub_top, gel.y_sub_bot = y_sub_top, y_sub_bot
+    gel.units = units
+    return gel
+
+
+def make_formula_div(center=(3.95, 0.85, 0)):
+    """Clean division formula: 'phosphate signal ÷ substrate signal'."""
+    num = T("phosphate signal", size=26, color=PHOS_COL, weight=BOLD)
+    div_sign = T("÷", size=36, color=TEXT, weight=BOLD)
+    den = T("substrate signal", size=26, color=PALE_TEAL, weight=BOLD)
+    return VGroup(num, div_sign, den).arrange(DOWN, buff=0.14).move_to(center)
+
+
+def make_question_card_right(center=(3.95, -1.35, 0), width=4.35):
+    """Clean crisp question card below the formula in the right third."""
+    txt = T("More phosphate per\nsubstrate molecule?", size=26, color=GOLD, weight=BOLD,
+            line_spacing=0.92).move_to(center)
+    box = RoundedRectangle(corner_radius=0.16, width=width, height=1.32,
+                           stroke_color=GOLD, stroke_width=2.8,
+                           fill_color=GOLD, fill_opacity=0.10).move_to(center)
+    return VGroup(box, txt)
+
+
+def make_control_gel_strip(cx, oy=-0.45, pw=3.65, ph=1.38, gap_y=0.58, seed=80):
+    """Cropped two-strip gel panel matching s04-s09 palette & grain (no wells, ticks, free ATP)."""
+    y_top_c = oy + ph / 2 + gap_y / 2
+    y_bot_c = oy - ph / 2 - gap_y / 2
+    top_bg = _gel_bg_image(pw, ph, base_rgb=(22, 26, 33), grain_std=5.2, seed=seed).move_to([cx, y_top_c, 0])
+    bot_bg = _gel_bg_image(pw, ph, base_rgb=(26, 40, 46), grain_std=4.8, seed=seed + 9).move_to([cx, y_bot_c, 0])
+    top_b = Rectangle(width=pw, height=ph, stroke_color="#5B6576", stroke_width=2.2, fill_opacity=0).move_to([cx, y_top_c, 0])
+    bot_b = Rectangle(width=pw, height=ph, stroke_color="#587C84", stroke_width=2.2, fill_opacity=0).move_to([cx, y_bot_c, 0])
+    top_b.layout_ok = True
+    bot_b.layout_ok = True
+    top_lbl = T("phosphate signal", size=24, color=PHOS_COL, weight=BOLD).next_to(top_b, UP, buff=0.12).align_to(top_b, LEFT)
+    bot_lbl = T("substrate signal", size=24, color=PALE_TEAL, weight=BOLD).next_to(bot_b, UP, buff=0.12).align_to(bot_b, LEFT)
+    g = Group(top_bg, bot_bg, top_b, bot_b, top_lbl, bot_lbl)
+    g.y_top_c, g.y_bot_c = y_top_c, y_bot_c
+    g.top_b, g.bot_b = top_b, bot_b
+    g.cx = cx
+    return g
+
+
 def make_formula_box(center=(3.75, 0.25, 0)):
     """Fraction display: phosphate signal ÷ substrate signal."""
     num = T("phosphate signal", size=28, color=PHOS_COL, weight=BOLD)
@@ -593,6 +891,7 @@ class S02G7Analogy(SpokenScene):
             FadeIn(pad), FadeIn(stamp_lbl), FadeIn(pad_lbl), FadeIn(card_lbl),
             run_time=1.0,
         )
+        stamp_lbl.add_updater(lambda m: m.next_to(stamp, LEFT, buff=0.35))
 
         # Stamp dips into ink pad, lifts, travels across and presses the card
         self.play(stamp.animate.move_to([-2.3, -0.68, 0]), run_time=0.55)
@@ -677,15 +976,15 @@ class S03HsIngredients(SpokenScene):
 
         # On 'ATP'
         self.at("atp")
-        atp1 = make_atp(scale=0.92, labeled=False).move_to([4.2, 0.9, 0])
-        atp2 = make_atp(scale=0.72, labeled=False).move_to([4.8, 0.2, 0])
+        atp1 = make_atp(scale=0.92, labeled=False).move_to([4.2, 0.55, 0])
+        atp2 = make_atp(scale=0.72, labeled=False).move_to([4.8, -0.05, 0])
         self.play(
-            atp1.animate.move_to([0.45, 0.62, 0]),
+            atp1.animate.move_to([0.55, 0.25, 0]),
             atp2.animate.move_to([-0.52, -1.85, 0]),
             run_time=0.9,
         )
-        atp_lbl = T("ATP", size=28, color=SILVER_COL, weight=BOLD).move_to([3.35, 0.62, 0])
-        atp_arr = Arrow(atp_lbl.get_left() + LEFT * 0.08, [1.35, 0.62, 0],
+        atp_lbl = T("ATP", size=28, color=SILVER_COL, weight=BOLD).move_to([3.35, 0.25, 0])
+        atp_arr = Arrow(atp_lbl.get_left() + LEFT * 0.08, [1.35, 0.25, 0],
                         color=SILVER_COL, stroke_width=3.0, buff=0.05)
         self.play(FadeIn(atp_lbl), Create(atp_arr), run_time=0.4)
 
@@ -712,156 +1011,164 @@ class S04HsTransfer(SpokenScene):
         badge = level_badge(1)
         self.add(badge, scope_tag("schematic"))
 
-        # Reaction tube at center-left
-        tube = make_test_tube(width=3.1, height=4.2, center=(-1.5, -0.25, 0), liquid_frac=0.72)
-        kin = make_kinase(scale=0.88, color=KINASE_COL).move_to([-2.15, -0.25, 0])
-        sub = make_substrate(width=1.40, height=0.40, color=SUBSTRATE_COL).move_to([-1.05, -1.25, 0])
-        atp = make_atp(scale=0.88, labeled=True).move_to([-1.20, 0.72, 0])
-        self.add(tube, kin, sub, atp)
+        # Reaction tube at center-left (from s03) with subtle drifting particles
+        tube = make_test_tube(width=3.15, height=4.25, center=(-1.15, -0.25, 0), liquid_frac=0.72)
+        parts = make_tube_particles(tube, n=14, seed=29)
+        kin = make_kinase(scale=0.88, color=KINASE_COL).move_to([-1.80, -0.25, 0])
+        sub = make_substrate(width=1.42, height=0.40, color=SUBSTRATE_COL).move_to([-0.68, -1.25, 0])
+        atp = make_atp(scale=0.88, labeled=True).move_to([-0.70, 0.28, 0])
+        self.add(tube, parts, kin, sub, atp)
 
-        # Substrate docks into kinase cleft; labeled end bead transfers onto substrate
+        # On 'moves ATP's labeled end phosphate onto the substrate'
         self.at("moves")
         self.play(
-            sub.animate.move_to([-1.05, -0.25, 0]),
-            atp.animate.move_to([-1.10, 0.32, 0]),
+            sub.animate.move_to([-0.68, -0.25, 0]),
+            atp.animate.move_to([-0.70, 0.22, 0]),
             run_time=0.95,
         )
-
-        # Separate end bead + label dot from ATP carrier + 2 remaining beads
         end_bead = atp.beads[-1].copy()
         end_dot = atp.label_dot.copy()
         end_group = VGroup(end_bead, end_dot)
         carrier_left = make_atp(scale=0.88, labeled=False, three_beads=False).move_to(atp.get_center() + LEFT * 0.14)
         self.remove(atp)
         self.add(carrier_left, end_group)
-
         self.play(
-            end_group.animate(path_arc=-0.4).move_to(sub.get_top() + UP * 0.08),
-            carrier_left.animate.shift(UP * 0.78 + LEFT * 0.45),
-            run_time=1.0,
+            end_group.animate(path_arc=-0.42).move_to(sub.get_top() + UP * 0.08),
+            carrier_left.animate.move_to([-0.88, 0.44, 0]),
+            run_time=1.05,
         )
-        sub_tagged = VGroup(sub, end_group)
 
-        # On 'sorts proteins' (words.json has "Agel" transcribed for "A gel")
-        self.at("sorts proteins")
-        gel = make_gel_slab(center=(2.45, -0.2, 0), width=2.05, height=4.45, label="gel")
-        curr_lbl = T("current on", size=24, color=CHECK_COL, weight=BOLD).next_to(gel.slab, LEFT, buff=0.35).shift(UP * 1.45)
+        # On 'A gel sorts proteins by size': build real-looking two-panel gel readout across center
+        self.at("a gel sorts")
+        parts.clear_updaters()
+        gel = make_two_panel_gel(
+            origin=(0.45, -0.45, 0),
+            pw=5.85, ph=1.88, gap_y=0.62,
+            top_title="label (phosphate signal)",
+            bot_title="total protein",
+            lane_labels=("no kinase", "active kinase"),
+            show_wells=True,
+            show_size_ticks=False,
+            free_atp_alpha=0.0,
+            seed=42,
+        )
+        # Fade tube out smoothly as the gel appears (zero overlap between tube and gel labels)
         self.play(
-            tube.animate.scale(0.62).move_to([-3.65, -0.45, 0]),
-            kin.animate.scale(0.62).move_to([-3.85, -0.35, 0]),
-            sub_tagged.animate.scale(0.62).move_to([-3.35, -0.95, 0]),
-            carrier_left.animate.scale(0.62).move_to([-3.65, 0.25, 0]),
-            FadeIn(gel),
-            FadeIn(curr_lbl),
+            FadeOut(tube), FadeOut(parts), FadeOut(kin),
+            FadeOut(sub), FadeOut(end_group), FadeOut(carrier_left),
+            run_time=0.35,
+        )
+        gel.lane_l_hdr.shift(UP * 0.10)
+        gel.lane_r_hdr.shift(UP * 0.10)
+        self.play(FadeIn(gel), run_time=0.75)
+
+        # Faint downward dashed arrow labeled 'by size' beside the gel + free ATP streaking fast
+        self.at("free atp runs")
+        arr_x = gel.ox + gel.pw / 2 + 0.55
+        size_arrow = DashedLine([arr_x, gel.top_border.get_top()[1] - 0.15, 0],
+                                [arr_x, gel.bot_border.get_bottom()[1] + 0.25, 0],
+                                color=CROWD_COL, stroke_width=2.8, dash_length=0.14)
+        size_tip = Triangle(color=CROWD_COL, fill_color=CROWD_COL, fill_opacity=1.0).scale(0.11).rotate(PI).move_to(size_arrow.get_end())
+        size_lbl = T("by size", size=24, color=TEXT, weight=BOLD).next_to(size_arrow, RIGHT, buff=0.16)
+        atp_start_y = gel.top_border.get_top()[1] - 0.26
+        atp_end_y = gel.top_border.get_bottom()[1] + 0.16
+        atp_l = _feathered_band_image(1.45, 0.26, intensity=0.95, seed=301, amber_glow=True, thickness=0.68).move_to([gel.lane_lx, atp_start_y, 0])
+        atp_r = _feathered_band_image(1.45, 0.26, intensity=0.95, seed=302, amber_glow=True, thickness=0.68).move_to([gel.lane_rx, atp_start_y, 0])
+        atp_lbl = T("free ATP", size=24, color=PHOS_COL, weight=BOLD).next_to(gel.top_border, RIGHT, buff=0.22).set_y(atp_end_y)
+
+        self.play(Create(size_arrow), FadeIn(size_tip), FadeIn(size_lbl), FadeIn(atp_l), FadeIn(atp_r), run_time=0.35)
+        self.play(
+            atp_l.animate.move_to([gel.lane_lx, atp_end_y, 0]),
+            atp_r.animate.move_to([gel.lane_rx, atp_end_y, 0]),
+            run_time=1.05,
+            rate_func=rush_into,
+        )
+        self.play(FadeIn(atp_lbl), FadeOut(size_arrow), FadeOut(size_tip), FadeOut(size_lbl), run_time=0.45)
+
+        # Highlight top and bottom panels in sync with narration
+        top_hl = Rectangle(width=gel.pw + 0.08, height=gel.ph + 0.08,
+                           stroke_color=PHOS_COL, stroke_width=4.0,
+                           fill_opacity=0).move_to(gel.top_border)
+        top_hl.layout_ok = True
+        bot_hl = Rectangle(width=gel.pw + 0.08, height=gel.ph + 0.08,
+                           stroke_color=PALE_TEAL, stroke_width=4.0,
+                           fill_opacity=0).move_to(gel.bot_border)
+        bot_hl.layout_ok = True
+
+        self.at("the top picture")
+        self.play(FadeIn(top_hl), gel.top_lbl.animate.scale(1.12), run_time=0.5)
+        self.at("only the label")
+        self.play(
+            top_hl.animate.set_stroke(width=6.2),
+            gel.top_lbl.animate.scale(1.06),
+            rate_func=there_and_back,
             run_time=0.85,
         )
+        self.play(FadeOut(top_hl), gel.top_lbl.animate.scale(1.0 / 1.12), run_time=0.45)
 
-        # Bands start in the well and move downward driven by a single ValueTracker t
-        t = ValueTracker(0.0)
-        y_start = gel.top_y - 0.12
-        # Computed speeds (scene units per unit t): ATP fastest, substrate medium, kinase slowest
-        b_kin = RoundedRectangle(corner_radius=0.07, width=1.42, height=0.28,
-                                 stroke_color=KINASE_COL, stroke_width=2.0,
-                                 fill_color=KINASE_COL, fill_opacity=0.88)
-        b_sub = RoundedRectangle(corner_radius=0.07, width=1.42, height=0.28,
-                                 stroke_color=SUBSTRATE_COL, stroke_width=2.0,
-                                 fill_color=SUBSTRATE_COL, fill_opacity=0.88)
-        b_atp = RoundedRectangle(corner_radius=0.05, width=0.86, height=0.14,
-                                 stroke_color=SILVER_COL, stroke_width=1.6,
-                                 fill_color=SILVER_COL, fill_opacity=0.85)
-        b_kin.add_updater(lambda m: m.move_to([gel.slab.get_center()[0], y_start - 1.05 * t.get_value(), 0]))
-        b_sub.add_updater(lambda m: m.move_to([gel.slab.get_center()[0], y_start - 2.05 * t.get_value(), 0]))
-        b_atp.add_updater(lambda m: m.move_to([gel.slab.get_center()[0], y_start - 3.65 * t.get_value(), 0]))
-        self.add(b_kin, b_sub, b_atp)
+        self.at("the bottom shows")
+        self.play(FadeIn(bot_hl), gel.bot_lbl.animate.scale(1.12), run_time=0.5)
+        self.at("the protein")
+        self.play(
+            bot_hl.animate.set_stroke(width=6.2),
+            gel.bot_lbl.animate.scale(1.06),
+            rate_func=there_and_back,
+            run_time=0.85,
+        )
+        self.play(FadeOut(bot_hl), gel.bot_lbl.animate.scale(1.0 / 1.12), run_time=0.45)
 
-        self.play(t.animate.set_value(1.0), run_time=2.55, rate_func=linear)
-        b_kin.clear_updaters()
-        b_sub.clear_updaters()
-        b_atp.clear_updaters()
+        # Substrate and upper kinase vertical heights inside each panel
+        y_sub_top = gel.y_top_c - 0.04
+        y_sub_bot = gel.y_bot_c - 0.04
+        y_kin_bot = gel.y_bot_c + 0.44
 
-        # On 'runs ahead', indicator switches off and all movement stops
-        self.at("runs ahead")
-        off_lbl = T("current off", size=24, color=CROWD_COL, weight=BOLD).move_to(curr_lbl)
-        atp_band_lbl = T("free ATP", size=26, color=SILVER_COL, weight=BOLD).next_to(b_atp, RIGHT, buff=0.68)
-        self.play(swap(curr_lbl, off_lbl, run_time=0.4), FadeIn(atp_band_lbl), run_time=0.5)
+        # On 'With no kinase, the substrate stays dark up top'
+        self.at("with no kinase")
+        nk_tick_t = Line([gel.lane_lx, gel.top_border.get_top()[1] + 0.02, 0],
+                         [gel.lane_lx, gel.top_border.get_top()[1] + 0.16, 0], color=PALE_TEAL, stroke_width=2.6)
+        nk_tick_b = Line([gel.lane_lx, gel.bot_border.get_bottom()[1] - 0.14, 0],
+                         [gel.lane_lx, gel.bot_border.get_bottom()[1] - 0.02, 0], color=PALE_TEAL, stroke_width=2.6)
+        nk_sub_prot = _feathered_band_image(1.68, 0.48, intensity=0.90, seed=310, amber_glow=False, thickness=0.95).move_to([gel.lane_lx, y_sub_bot, 0])
+        dark_brk = DashedVMobject(
+            RoundedRectangle(corner_radius=0.06, width=1.65, height=0.40,
+                             stroke_color=CROWD_COL, stroke_width=2.2).move_to([gel.lane_lx, y_sub_top, 0]),
+            num_dashes=18,
+        )
+        dark_lbl = T("dark", size=24, color=TEXT, weight=BOLD).next_to(dark_brk, UP, buff=0.08)
+        self.play(Create(nk_tick_t), Create(nk_tick_b), FadeIn(nk_sub_prot), run_time=0.6)
+        self.play(Create(dark_brk), FadeIn(dark_lbl), run_time=0.55)
 
-        # On 'label at', AMBER detected signal lights ONLY at the TEAL substrate band
-        self.at("label at")
-        sig_halo = RoundedRectangle(corner_radius=0.16, width=1.68, height=0.54,
-                                    stroke_width=0, fill_color=PHOS_COL, fill_opacity=0.35).move_to(b_sub)
-        sig_band = RoundedRectangle(corner_radius=0.07, width=1.44, height=0.30,
-                                    stroke_color=PHOS_COL, stroke_width=2.6,
-                                    fill_color=PHOS_COL, fill_opacity=0.92).move_to(b_sub)
-        sig_halo.layout_ok = True
-        sig_band.layout_ok = True
-        kin_lbl = T("kinase", size=28, color=KINASE_COL, weight=BOLD).next_to(b_kin, RIGHT, buff=0.45)
-        sub_lbl = T("substrate", size=28, color=PHOS_COL, weight=BOLD).next_to(b_sub, RIGHT, buff=0.45)
-        self.play(FadeIn(sig_halo), FadeIn(sig_band), FadeIn(kin_lbl), FadeIn(sub_lbl), run_time=0.65)
+        # On 'With active kinase, it lights up'
+        self.at("with active kinase")
+        ak_sub_prot = _feathered_band_image(1.68, 0.48, intensity=0.90, seed=311, amber_glow=False, thickness=0.95).move_to([gel.lane_rx, y_sub_bot, 0])
+        # Fainter separate unlabeled PALE TEAL band higher up (no 'kinase' text label)
+        ak_upper_prot = _feathered_band_image(1.52, 0.38, intensity=0.52, seed=312, amber_glow=False, thickness=0.80).move_to([gel.lane_rx, y_kin_bot, 0])
+        # Lit glowing AMBER-core substrate band directly above
+        ak_sub_lit = _feathered_band_image(1.78, 0.56, intensity=1.00, seed=313, amber_glow=True, thickness=1.02).move_to([gel.lane_rx, y_sub_top, 0])
+        # Vertical alignment guide down the active kinase lane
+        align_guide = DashedLine([gel.lane_rx, y_sub_top - 0.16, 0], [gel.lane_rx, y_sub_bot + 0.16, 0],
+                                 color=PHOS_COL, stroke_width=2.2, dash_length=0.10)
+        align_guide.layout_ok = True
+        # Matching left-margin 'substrate' ticks on both panels
+        sub_tick_t = Line([gel.top_border.get_left()[0] - 0.16, y_sub_top, 0],
+                          [gel.top_border.get_left()[0] - 0.02, y_sub_top, 0], color=SUBSTRATE_COL, stroke_width=3.0)
+        sub_tick_b = Line([gel.bot_border.get_left()[0] - 0.16, y_sub_bot, 0],
+                          [gel.bot_border.get_left()[0] - 0.02, y_sub_bot, 0], color=SUBSTRATE_COL, stroke_width=3.0)
+        sub_lbl_t = T("substrate", size=24, color=SUBSTRATE_COL, weight=BOLD).next_to(sub_tick_t, LEFT, buff=0.12)
+        sub_lbl_b = T("substrate", size=24, color=SUBSTRATE_COL, weight=BOLD).next_to(sub_tick_b, LEFT, buff=0.12)
 
-        self.finish()
+        self.play(
+            FadeIn(ak_sub_prot), FadeIn(ak_upper_prot),
+            FadeIn(sub_tick_t), FadeIn(sub_lbl_t),
+            FadeIn(sub_tick_b), FadeIn(sub_lbl_b),
+            run_time=0.55,
+        )
+        self.play(FadeIn(ak_sub_lit), Create(align_guide), run_time=0.65)
 
-
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        self.add(badge, scope_tag("schematic"))
-
-        # Carried AMBER-marked substrate band at left
-        left_band = RoundedRectangle(corner_radius=0.12, width=1.9, height=0.50,
-                                     stroke_color=PHOS_COL, stroke_width=3.0,
-                                     fill_color=SUBSTRATE_COL, fill_opacity=0.88).move_to([-4.6, -0.3, 0])
-        left_glow = RoundedRectangle(corner_radius=0.18, width=2.15, height=0.72,
-                                     stroke_width=0, fill_color=PHOS_COL, fill_opacity=0.28).move_to(left_band)
-        left_glow.layout_ok = True
-        left_lbl = T("labeled\nsubstrate", size=24, color=PHOS_COL, weight=BOLD, line_spacing=0.9).next_to(left_band, DOWN, buff=0.22)
-        self.add(left_glow, left_band, left_lbl)
-
-        # 1) Cell biologist: mini gel lane linking BLUE kinase to TEAL band with AMBER mark
-        self.at("cell biologists")
-        g_slab = RoundedRectangle(corner_radius=0.07, width=1.1, height=1.7,
-                                  stroke_color=TEXT, stroke_width=2.2,
-                                  fill_color=SLATE_COL, fill_opacity=0.14)
-        g_kb = RoundedRectangle(corner_radius=0.04, width=0.75, height=0.18,
-                                stroke_width=0, fill_color=KINASE_COL, fill_opacity=0.9).move_to(g_slab.get_center() + UP * 0.42)
-        g_sb = RoundedRectangle(corner_radius=0.04, width=0.75, height=0.18,
-                                stroke_color=PHOS_COL, stroke_width=2.0,
-                                fill_color=SUBSTRATE_COL, fill_opacity=0.9).move_to(g_slab.get_center() + DOWN * 0.28)
-        obj1 = VGroup(g_slab, g_kb, g_sb).move_to([-1.2, 0.35, 0])
-        lbl1 = T("cell biologist", size=26, color=TEXT, weight=BOLD).next_to(obj1, DOWN, buff=0.26)
-        arr1 = Arrow(left_band.get_right() + RIGHT * 0.12, obj1.get_left() + LEFT * 0.15,
-                     color=PHOS_COL, stroke_width=2.5, buff=0.05)
-        self.play(Create(arr1), FadeIn(obj1, shift=UP * 0.15), FadeIn(lbl1), run_time=0.55)
-
-        # 2) Cancer researcher: small test tube holding BLUE kinase with neutral WHITE mutation marker
-        self.at("cancer researchers")
-        t2 = make_test_tube(width=1.15, height=1.7, center=(1.65, 0.35, 0), liquid_frac=0.68)
-        k2 = make_kinase(scale=0.38, color=KINASE_COL).move_to(t2.inner_center + DOWN * 0.05)
-        mut = Triangle(color=NEUTRAL_WHITE, fill_color=NEUTRAL_WHITE, fill_opacity=1.0).scale(0.11).move_to(k2.get_corner(UR) + LEFT * 0.04)
-        mut.layout_ok = True
-        obj2 = VGroup(t2, k2, mut)
-        lbl2 = T("cancer researcher", size=26, color=TEXT, weight=BOLD).next_to(obj2, DOWN, buff=0.26)
-        arr2 = Arrow(obj1.get_right() + RIGHT * 0.15, obj2.get_left() + LEFT * 0.15,
-                     color=CROWD_COL, stroke_width=2.2, buff=0.05)
-        self.play(Create(arr2), FadeIn(obj2, shift=UP * 0.15), FadeIn(lbl2), run_time=0.55)
-
-        # 3) Drug developer: multi-well plate with neutral WHITE-outline blocker docking in a pocket
-        self.at("drug developers")
-        plate = RoundedRectangle(corner_radius=0.10, width=1.85, height=1.25,
-                                 stroke_color=TEXT, stroke_width=2.2,
-                                 fill_color=SLATE_COL, fill_opacity=0.18).move_to([4.65, 0.35, 0])
-        wells = VGroup(*[
-            Circle(radius=0.13, stroke_color=TEXT, stroke_width=1.5, fill_color=BG, fill_opacity=0.9)
-            for _ in range(6)
-        ]).arrange_in_grid(2, 3, buff=0.20).move_to(plate)
-        blocker = RoundedRectangle(corner_radius=0.04, width=0.26, height=0.20,
-                                   stroke_color=NEUTRAL_WHITE, stroke_width=2.4,
-                                   fill_color=BG, fill_opacity=1.0).move_to(wells[4].get_center() + UP * 0.35)
-        obj3 = VGroup(plate, wells, blocker)
-        lbl3 = T("drug developer", size=26, color=TEXT, weight=BOLD).next_to(plate, DOWN, buff=0.48)
-        arr3 = Arrow(obj2.get_right() + RIGHT * 0.15, plate.get_left() + LEFT * 0.15,
-                     color=CROWD_COL, stroke_width=2.2, buff=0.05)
-        self.play(Create(arr3), FadeIn(obj3, shift=UP * 0.15), FadeIn(lbl3), run_time=0.5)
-        self.play(blocker.animate.move_to(wells[4].get_center()), run_time=0.45)
+        # On 'phosphate moved onto it', GREEN check pops beside the lit band
+        self.at("phosphate moved")
+        chk = T("✓", size=38, color=CHECK_COL, weight=BOLD).move_to([gel.top_border.get_right()[0] + 0.36, y_sub_top, 0])
+        self.play(GrowFromCenter(chk), run_time=0.4)
 
         self.finish()
 
@@ -870,75 +1177,51 @@ class S06ColReadout(SpokenScene):
     def construct(self):
         # Start on High school so Hex hops up to College on "how do you"
         badge = level_badge(1)
-        # Keep the carried labeled substrate band on screen during the hop (no empty frame!)
-        carry_band = RoundedRectangle(corner_radius=0.10, width=1.65, height=0.38,
-                                      stroke_color=PHOS_COL, stroke_width=2.6,
-                                      fill_color=PHOS_COL, fill_opacity=0.82).move_to([-0.8, 0.0, 0])
+        carry_band = _feathered_band_image(1.75, 0.46, intensity=0.92, seed=401, amber_glow=True, thickness=0.95).move_to([-0.8, 0.0, 0])
         carry_lbl = T("gel band", size=28, color=PHOS_COL, weight=BOLD).next_to(carry_band, DOWN, buff=0.22)
         self.add(badge, carry_band, carry_lbl, scope_tag("schematic"))
 
         self.at("how do you")
         hop_badge(self, badge, 2)
 
-        # Briefly show two TEAL substrate stacks: short (2) vs tall (5), each with ONE AMBER mark
+        # Briefly show two TEAL substrate stacks (short vs tall), each molecule carrying one AMBER dot
         def stack_of(n, cx, y_base):
             st = VGroup()
             for i in range(n):
-                bar = make_substrate(width=1.35, height=0.26, color=SUBSTRATE_COL).move_to([cx, y_base + i * 0.34, 0])
-                dot = Circle(radius=0.075, stroke_width=0, fill_color=PHOS_COL, fill_opacity=1.0).move_to(bar.get_right() + LEFT * 0.22)
+                bar = make_substrate(width=1.42, height=0.28, color=SUBSTRATE_COL).move_to([cx, y_base + i * 0.36, 0])
+                dot = Circle(radius=0.075, stroke_width=0, fill_color=PHOS_COL, fill_opacity=1.0).move_to(bar.get_right() + LEFT * 0.24)
                 dot.layout_ok = True
                 st.add(VGroup(bar, dot))
             return st
 
-        short_st = stack_of(2, -2.5, -1.35)
-        tall_st = stack_of(5, 0.85, -1.35)
-        s_band = RoundedRectangle(corner_radius=0.09, width=1.45, height=0.34,
-                                  stroke_color=PHOS_COL, stroke_width=2.0,
-                                  fill_color=PHOS_COL, fill_opacity=0.48).move_to([-2.5, 1.35, 0])
-        t_band = RoundedRectangle(corner_radius=0.09, width=1.45, height=0.34,
-                                  stroke_color=PHOS_COL, stroke_width=2.4,
-                                  fill_color=PHOS_COL, fill_opacity=0.98).move_to([0.85, 1.35, 0])
-        t_glow = RoundedRectangle(corner_radius=0.18, width=1.78, height=0.62,
-                                  stroke_width=0, fill_color=PHOS_COL, fill_opacity=0.32).move_to(t_band)
-        t_glow.layout_ok = True
+        short_st = stack_of(2, -2.55, -1.40)
+        tall_st = stack_of(5, 0.75, -1.40)
+        s_band = _feathered_band_image(1.65, 0.48, intensity=0.52, seed=402, amber_glow=True, thickness=0.92).move_to([-2.55, 1.32, 0])
+        t_band = _feathered_band_image(1.78, 0.56, intensity=1.00, seed=403, amber_glow=True, thickness=1.05).move_to([0.75, 1.32, 0])
         st_lbl_s = T("less substrate", size=26, color=SUBSTRATE_COL, weight=BOLD).next_to(short_st, DOWN, buff=0.22)
         st_lbl_t = T("more substrate", size=26, color=SUBSTRATE_COL, weight=BOLD).next_to(tall_st, DOWN, buff=0.22)
 
         self.at("brightens with")
-        self.play(FadeOut(carry_lbl), ReplacementTransform(carry_band, s_band), FadeIn(short_st), FadeIn(st_lbl_s), run_time=0.6)
+        self.play(FadeOut(carry_lbl), FadeOut(carry_band), FadeIn(s_band), FadeIn(short_st), FadeIn(st_lbl_s), run_time=0.6)
 
         self.at("more substrate")
-        self.play(FadeIn(tall_st), FadeIn(t_glow), FadeIn(t_band), FadeIn(st_lbl_t), run_time=0.65)
-        # Pulse brighter band briefly
-        self.play(t_glow.animate.scale(1.15), rate_func=there_and_back, run_time=0.55)
+        self.play(FadeIn(tall_st), FadeIn(t_band), FadeIn(st_lbl_t), run_time=0.65)
+        self.play(t_band.animate.scale(1.14), rate_func=there_and_back, run_time=0.55)
 
-        # Clear stacks and build the two aligned panels for Lane A and Lane B
+        # On 'So measure the substrate band too': stacks clear, real-looking two-panel gel builds
         self.at("measure the substrate")
-        panels = make_two_panels(origin=(-1.85, -0.1, 0), show_numbers=False)
+        gel = make_col_gel_with_bands(origin=(-1.45, -0.22, 0), show_numbers=False, show_units=False)
         self.play(
             FadeOut(short_st), FadeOut(tall_st), FadeOut(s_band), FadeOut(t_band),
-            FadeOut(t_glow), FadeOut(st_lbl_s), FadeOut(st_lbl_t),
-            FadeIn(panels),
+            FadeOut(st_lbl_s), FadeOut(st_lbl_t),
+            FadeIn(gel),
             run_time=0.85,
         )
 
-        # On 'divide', build formula at right
-        self.at("divide")
-        formula = make_formula_box(center=(3.75, 1.15, 0))
+        # On 'divide phosphate signal by substrate signal': formula builds in right third (NO graph!)
+        self.at("divide phosphate signal")
+        formula = make_formula_div(center=(3.95, 0.35, 0))
         self.play(FadeIn(formula, shift=UP * 0.15), run_time=0.65)
-
-        # On 'rises in step', small unnumbered schematic straight-line plot through origin
-        self.at("rises in step")
-        lin_plot = Plot(box=(2.35, 5.2, -1.95, -0.05), xr=(0, 10), yr=(0, 10),
-                        xticks=[], yticks=[],
-                        xlabel="amount", ylabel="signal", color=TEXT, size=22, label_size=24)
-        lin_t = ValueTracker(0.0)
-        lin_curve = lin_plot.live_curve(lambda x: x, lin_t, color=SUBSTRATE_COL, width=4.5)
-        lin_dot = lin_plot.dot(lambda: lin_t.get_value(), lambda: lin_t.get_value(),
-                               color=PHOS_COL, ring=TEXT, radius=0.09)
-        self.play(Create(lin_plot), run_time=0.45)
-        self.add(lin_curve, lin_dot)
-        self.play(lin_t.animate.set_value(10.0), run_time=1.35, rate_func=linear)
 
         self.finish()
 
@@ -946,63 +1229,68 @@ class S06ColReadout(SpokenScene):
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        panels = make_two_panels(origin=(-1.85, 0.12, 0), show_numbers=False)
-        formula = make_formula_box(center=(3.75, 0.55, 0))
-        self.add(badge, panels, formula, scope_tag("schematic"))
+        gel = make_col_gel_with_bands(origin=(-1.45, -0.22, 0), show_numbers=False, show_units=True)
+        formula = make_formula_div(center=(3.95, 0.85, 0))
+        self.add(badge, gel, formula, scope_tag("schematic"))
 
-        # Numbers pop beside each band as spoken, with gentle pulse on that band
+        # Each number pops in on its spoken cue with a gentle pulse on that band
         self.at("8")
-        self.play(FadeIn(panels.n_pa, scale=1.2), panels.pa_band.animate.scale(1.08), run_time=0.35)
-        self.play(panels.pa_band.animate.scale(1 / 1.08), run_time=0.25)
+        self.play(FadeIn(gel.n_pa, scale=1.2), gel.pa_band.animate.scale(1.08), run_time=0.35)
+        self.play(gel.pa_band.animate.scale(1 / 1.08), run_time=0.25)
 
         self.at("4")
-        self.play(FadeIn(panels.n_sa, scale=1.2), panels.sa_band.animate.scale(1.08), run_time=0.35)
-        self.play(panels.sa_band.animate.scale(1 / 1.08), run_time=0.25)
+        self.play(FadeIn(gel.n_sa, scale=1.2), gel.sa_band.animate.scale(1.08), run_time=0.35)
+        self.play(gel.sa_band.animate.scale(1 / 1.08), run_time=0.25)
 
         self.at("6")
-        self.play(FadeIn(panels.n_pb, scale=1.2), panels.pb_band.animate.scale(1.08), run_time=0.35)
-        self.play(panels.pb_band.animate.scale(1 / 1.08), run_time=0.25)
+        self.play(FadeIn(gel.n_pb, scale=1.2), gel.pb_band.animate.scale(1.08), run_time=0.35)
+        self.play(gel.pb_band.animate.scale(1 / 1.08), run_time=0.25)
 
         self.at("2")
-        self.play(FadeIn(panels.n_sb, scale=1.2), panels.sb_band.animate.scale(1.08), run_time=0.35)
-        self.play(panels.sb_band.animate.scale(1 / 1.08), run_time=0.25)
+        self.play(FadeIn(gel.n_sb, scale=1.2), gel.sb_band.animate.scale(1.08), run_time=0.35)
+        self.play(gel.sb_band.animate.scale(1 / 1.08), run_time=0.25)
 
-        # Question card appears on the question
+        # Crisp question card below the formula in the right third
         self.at("which has more")
-        q = question_card("More phosphate per substrate molecule?", y=-2.95, size=30, max_w=9.8)
-        self.play(FadeIn(q, shift=UP * 0.12), run_time=0.5)
+        q_card = make_question_card_right(center=(3.95, -1.25, 0))
+        self.play(FadeIn(q_card, shift=UP * 0.12), run_time=0.5)
 
         self.finish()
 
 
 class S08Pause(PredictPause):
     QUESTION = "More phosphate per substrate molecule?"
-    CARD = {"y": -2.95, "size": 30, "max_w": 9.8}
-    RING_AT = (5.7, -2.15, 0)
+    RING_AT = (5.75, -2.55, 0)
     SECONDS = 4.5
 
     def backdrop(self):
         badge = level_badge(2)
-        panels = make_two_panels(origin=(-1.85, 0.12, 0), show_numbers=True)
-        formula = make_formula_box(center=(3.75, 0.55, 0))
-        return VGroup(badge, panels, formula, scope_tag("schematic"))
+        gel = make_col_gel_with_bands(origin=(-1.45, -0.22, 0), show_numbers=True, show_units=True)
+        formula = make_formula_div(center=(3.95, 0.85, 0))
+        q_card = make_question_card_right(center=(3.95, -1.25, 0))
+        return Group(badge, gel, formula, q_card, scope_tag("schematic"))
+
+    def construct(self):
+        self.add(self.backdrop())
+        ring, run = countdown(self.SECONDS, center=self.RING_AT)
+        self.add(ring)
+        self.play(run)
+        self.finish()
 
 
 class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        panels = make_two_panels(origin=(-1.85, 0.12, 0), show_numbers=True)
-        self.add(badge, panels, scope_tag("schematic"))
+        gel = make_col_gel_with_bands(origin=(-1.45, -0.22, 0), show_numbers=True, show_units=True)
+        formula = make_formula_div(center=(3.95, 1.35, 0))
+        tag_lbl = T("relative signal ratios", size=24, color=TEXT, weight=BOLD).move_to([3.95, -0.02, 0])
+        self.add(badge, gel, formula, tag_lbl, scope_tag("schematic"))
 
-        # Tag equations as relative signal ratios
-        tag_lbl = T("relative signal ratios", size=26, color=TEXT, weight=BOLD).move_to([3.65, 1.55, 0])
-        self.add(tag_lbl)
-
-        # Equations built from computed values
+        # Computed equations built on each spoken number
         ratio_a = 8 / 4
         ratio_b = 6 / 2
-        eq_a = M(f"Lane A: 8 ÷ 4 = {ratio_a:.0f}", size=30, color=TEXT).move_to([3.65, 0.65, 0])
-        eq_b = M(f"Lane B: 6 ÷ 2 = {ratio_b:.0f}", size=30, color=CHECK_COL).move_to([3.65, -0.25, 0])
+        eq_a = M(f"Lane A: 8 ÷ 4 = {ratio_a:.0f}", size=30, color=TEXT).move_to([3.95, -0.78, 0])
+        eq_b = M(f"Lane B: 6 ÷ 2 = {ratio_b:.0f}", size=30, color=CHECK_COL).move_to([3.95, -1.58, 0])
 
         self.at("lane a is")
         self.play(FadeIn(eq_a, shift=UP * 0.1), run_time=0.45)
@@ -1010,43 +1298,53 @@ class S09ColAnswer(SpokenScene):
         self.at("lane b is")
         self.play(FadeIn(eq_b, shift=UP * 0.1), run_time=0.45)
 
-        # Two crisp GREEN highlight boxes INSIDE the panels around Lane B (clear of all labels!)
-        ring_bt = SurroundingRectangle(VGroup(panels.pb_band, panels.n_pb), color=CHECK_COL,
-                                       stroke_width=3.8, buff=0.14, corner_radius=0.10)
-        ring_bb = SurroundingRectangle(VGroup(panels.sb_band, panels.n_sb), color=CHECK_COL,
-                                       stroke_width=3.8, buff=0.14, corner_radius=0.10)
-        ring_bt.layout_ok = True
-        ring_bb.layout_ok = True
-        self.play(Create(ring_bt), Create(ring_bb), run_time=0.55)
+        # Crisp GREEN vertical highlight frame wrapping both of Lane B's aligned gel bands + its equation
+        b_frame = RoundedRectangle(corner_radius=0.14, width=2.04, height=4.44,
+                                   stroke_color=CHECK_COL, stroke_width=3.6,
+                                   fill_opacity=0).move_to([gel.lane_rx + 0.14, gel.oy, 0])
+        b_frame.layout_ok = True
+        eq_b_box = SurroundingRectangle(eq_b, color=CHECK_COL, stroke_width=3.2,
+                                        buff=0.14, corner_radius=0.12)
+        eq_b_box.layout_ok = True
+        self.play(Create(b_frame), Create(eq_b_box), run_time=0.55)
 
-        # On 'so lane b', briefly emphasize Lane B result and highlight boxes
         self.at("so lane b")
         self.play(
-            eq_b.animate.scale(1.10),
-            ring_bt.animate.set_stroke(width=6.0),
-            ring_bb.animate.set_stroke(width=6.0),
+            eq_b.animate.scale(1.08),
+            b_frame.animate.set_stroke(width=5.5),
             rate_func=there_and_back,
-            run_time=0.75,
+            run_time=0.7,
         )
 
-        # On 'though lane a', pulse Lane A's bright amber phosphate band & thick pale-teal '4' substrate band together
+        # On 'though Lane A looked brighter', pulse Lane A's bright AMBER phosphate band & thick PALE TEAL '4' band with separate brackets
         self.at("though lane a")
-        lane_a_phos = VGroup(panels.pa_band, panels.n_pa)
-        lane_a_sub = VGroup(panels.sa_band, panels.n_sa)
-        self.play(
-            panels.pa_glow.animate.scale(1.30).set_fill(opacity=0.58),
-            lane_a_phos.animate.scale(1.16),
-            lane_a_sub.animate.scale(1.16),
-            rate_func=there_and_back,
-            run_time=0.65,
+        brk_x = gel.lane_lx - 0.94
+        brk_top = VGroup(
+            Line([brk_x, gel.y_sub_top + 0.28, 0], [brk_x, gel.y_sub_top - 0.28, 0],
+                 color=PHOS_COL, stroke_width=3.2),
+            Line([brk_x, gel.y_sub_top + 0.28, 0], [brk_x + 0.16, gel.y_sub_top + 0.28, 0],
+                 color=PHOS_COL, stroke_width=3.2),
+            Line([brk_x, gel.y_sub_top - 0.28, 0], [brk_x + 0.16, gel.y_sub_top - 0.28, 0],
+                 color=PHOS_COL, stroke_width=3.2),
         )
-        self.play(
-            panels.pa_glow.animate.scale(1.30).set_fill(opacity=0.58),
-            lane_a_phos.animate.scale(1.16),
-            lane_a_sub.animate.scale(1.16),
-            rate_func=there_and_back,
-            run_time=0.65,
+        brk_bot = VGroup(
+            Line([brk_x, gel.y_sub_bot + 0.34, 0], [brk_x, gel.y_sub_bot - 0.34, 0],
+                 color=PHOS_COL, stroke_width=3.2),
+            Line([brk_x, gel.y_sub_bot + 0.34, 0], [brk_x + 0.16, gel.y_sub_bot + 0.34, 0],
+                 color=PHOS_COL, stroke_width=3.2),
+            Line([brk_x, gel.y_sub_bot - 0.34, 0], [brk_x + 0.16, gel.y_sub_bot - 0.34, 0],
+                 color=PHOS_COL, stroke_width=3.2),
         )
+        a_bracket = VGroup(brk_top, brk_bot)
+        self.play(FadeIn(a_bracket), run_time=0.25)
+        for _ in range(2):
+            self.play(
+                gel.pa_band.animate.scale(1.14),
+                gel.sa_band.animate.scale(1.14),
+                gel.n_sa.animate.scale(1.16),
+                rate_func=there_and_back,
+                run_time=0.60,
+            )
 
         self.finish()
 
@@ -1055,95 +1353,78 @@ class S10GradControls(SpokenScene):
     def construct(self):
         # Start on College so Hex hops up to Graduate on "what could fool"
         badge = level_badge(2)
-        panels = make_two_panels(origin=(-1.85, 0.12, 0), show_numbers=True)
-        self.add(badge, panels, scope_tag("schematic"))
+        gel_prev = make_col_gel_with_bands(origin=(-1.45, -0.22, 0), show_numbers=True, show_units=True)
+        self.add(badge, gel_prev, scope_tag("schematic"))
 
         self.at("what could fool")
         hop_badge(self, badge, 3)
 
-        # Shrink College panels out and build two control setups side by side
-        # Left: inactivated kinase + test substrate
-        l_cx = -2.75
-        l_title = T("inactivated kinase", size=28, color=KINASE_COL, weight=BOLD).move_to([l_cx, 1.55, 0])
-        l_tube = make_test_tube(width=1.45, height=1.95, center=(l_cx - 0.72, -0.35, 0), liquid_frac=0.68)
-        l_kin = make_kinase(scale=0.42, color=KINASE_COL, active=False).move_to(l_tube.inner_center + UP * 0.22)
-        l_sub = make_substrate(width=0.72, height=0.22, color=SUBSTRATE_COL).move_to(l_tube.inner_center + DOWN * 0.38)
-        l_gel = make_gel_slab(center=(l_cx + 0.92, -0.35, 0), width=1.18, height=1.95, label="lane")
-        l_band_dark = RoundedRectangle(corner_radius=0.06, width=0.84, height=0.24,
-                                       stroke_color=CROWD_COL, stroke_width=2.0,
-                                       fill_color=BG, fill_opacity=0.92).move_to([l_cx + 0.92, -0.55, 0])
-        l_check = T("✓", size=38, color=CHECK_COL, weight=BOLD).next_to(l_gel.slab, DOWN, buff=0.26)
+        # Two generous side-by-side cropped two-strip gel columns
+        l_cx, r_cx = -2.55, 2.75
+        l_strip = make_control_gel_strip(l_cx, oy=-0.78, pw=3.80, ph=1.30, gap_y=0.56, seed=81)
+        r_strip = make_control_gel_strip(r_cx, oy=-0.78, pw=3.80, ph=1.30, gap_y=0.56, seed=92)
 
-        # Right: active kinase + known substrate
-        r_cx = 2.75
-        r_title = T("known substrate", size=28, color=SUBSTRATE_COL, weight=BOLD).move_to([r_cx, 1.55, 0])
-        r_tube = make_test_tube(width=1.45, height=1.95, center=(r_cx - 0.72, -0.35, 0), liquid_frac=0.68)
-        r_kin = make_kinase(scale=0.42, color=KINASE_COL, active=True).move_to(r_tube.inner_center + UP * 0.22)
-        r_sub = make_substrate(width=0.72, height=0.22, color=SUBSTRATE_COL, known=True).move_to(r_tube.inner_center + DOWN * 0.38)
-        r_gel = make_gel_slab(center=(r_cx + 0.92, -0.35, 0), width=1.18, height=1.95, label="lane")
-        r_band_lit = RoundedRectangle(corner_radius=0.06, width=0.84, height=0.24,
-                                      stroke_color=PHOS_COL, stroke_width=2.2,
-                                      fill_color=PHOS_COL, fill_opacity=0.95).move_to([r_cx + 0.92, -0.55, 0])
-        r_check = T("✓", size=38, color=CHECK_COL, weight=BOLD).next_to(r_gel.slab, DOWN, buff=0.26)
+        # Inline schematic icons beside headers (clear of both badge rails above and 'phosphate signal' below)
+        l_kin_icon = make_kinase(scale=0.35, color=KINASE_COL, active=False)
+        l_sub_icon = make_substrate(width=0.62, height=0.19, color=SUBSTRATE_COL)
+        l_hdr_txt = T("inactivated kinase", size=25, color=KINASE_COL, weight=BOLD)
+        l_hdr = VGroup(l_kin_icon, l_sub_icon, l_hdr_txt).arrange(RIGHT, buff=0.12).move_to([l_cx, 1.62, 0])
+
+        r_kin_icon = make_kinase(scale=0.35, color=KINASE_COL, active=True)
+        r_sub_icon = make_substrate(width=0.62, height=0.19, color=SUBSTRATE_COL, known=True)
+        r_hdr_txt = T("known substrate", size=25, color=SUBSTRATE_COL, weight=BOLD)
+        r_hdr = VGroup(r_kin_icon, r_sub_icon, r_hdr_txt).arrange(RIGHT, buff=0.12).move_to([r_cx, 1.62, 0])
+
+        # Bottom 'substrate signal' PALE TEAL bands in both columns (confirming protein loaded)
+        l_sub_band = _feathered_band_image(1.92, 0.50, intensity=0.92, seed=501, amber_glow=False, thickness=0.96).move_to([l_cx, l_strip.y_bot_c, 0])
+        r_sub_band = _feathered_band_image(1.92, 0.50, intensity=0.92, seed=502, amber_glow=False, thickness=0.96).move_to([r_cx, r_strip.y_bot_c, 0])
 
         self.at("inactivated kinase")
-        self.play(FadeOut(panels, shift=LEFT * 0.6), run_time=0.38)
-        self.play(
-            FadeIn(l_title), FadeIn(l_tube), FadeIn(l_kin), FadeIn(l_sub),
-            FadeIn(l_gel), FadeIn(l_band_dark),
-            run_time=0.55,
-        )
-        self.at("stay dark")
-        self.play(FadeIn(l_check, scale=1.2), run_time=0.35)
+        self.play(FadeOut(gel_prev, scale=0.80, shift=LEFT * 0.4), run_time=0.45)
+        self.play(FadeIn(l_hdr), FadeIn(l_strip), FadeIn(l_sub_band), run_time=0.55)
 
-        # On 'a signal could', unexpected AMBER band flashes inside dashed CORAL warning + '?'
-        self.at("a signal could")
+        self.at("stay dark")
+        l_exp_lbl = T("✓ expected: dark", size=26, color=CHECK_COL, weight=BOLD).next_to(l_strip.bot_b, DOWN, buff=0.22)
+        self.play(FadeIn(l_exp_lbl, scale=1.08), run_time=0.45)
+
+        # On 'A signal can flag a contaminating kinase': unexpected AMBER band inside dashed CORAL warning box
+        self.at("a signal can flag")
         l_warn_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.10, width=1.08, height=0.48,
-                             stroke_color=WARN_COL, stroke_width=3.2).move_to(l_band_dark),
-            num_dashes=16,
+            RoundedRectangle(corner_radius=0.10, width=2.24, height=0.68,
+                             stroke_color=WARN_COL, stroke_width=3.2).move_to([l_cx, l_strip.y_top_c, 0]),
+            num_dashes=22,
         )
-        l_bad_band = RoundedRectangle(corner_radius=0.06, width=0.84, height=0.24,
-                                      stroke_color=PHOS_COL, stroke_width=2.2,
-                                      fill_color=PHOS_COL, fill_opacity=0.95).move_to(l_band_dark)
-        l_q = chip("?", color=WARN_COL, size=28, pad=0.14, fill_opacity=0.22).next_to(l_gel.slab, DOWN, buff=0.26)
+        l_bad_band = _feathered_band_image(1.92, 0.54, intensity=0.98, seed=503, amber_glow=True, thickness=0.98).move_to([l_cx, l_strip.y_top_c, 0])
+        l_warn_lbl = T("contaminating kinase?", size=25, color=WARN_COL, weight=BOLD).next_to(l_strip.bot_b, DOWN, buff=0.22)
         self.play(
-            FadeOut(l_check),
+            swap(l_exp_lbl, l_warn_lbl, run_time=0.35),
             FadeIn(l_bad_band),
             Create(l_warn_box),
-            FadeIn(l_q),
             run_time=0.55,
         )
-        # Brief warning flash
-        self.play(l_bad_band.animate.set_opacity(0.35), rate_func=there_and_back, run_time=0.45)
+        self.play(l_bad_band.animate.set_opacity(0.32), rate_func=there_and_back, run_time=0.50)
 
-        # Right control: active kinase + known substrate
+        # Right column: active kinase + known substrate
         self.at("with active kinase")
-        self.play(
-            FadeIn(r_title), FadeIn(r_tube), FadeIn(r_kin), FadeIn(r_sub),
-            FadeIn(r_gel), FadeIn(r_band_lit),
-            run_time=0.8,
-        )
-        self.at("light up")
-        self.play(FadeIn(r_check, scale=1.2), run_time=0.35)
+        r_lit_band = _feathered_band_image(1.92, 0.56, intensity=1.00, seed=504, amber_glow=True, thickness=1.02).move_to([r_cx, r_strip.y_top_c, 0])
+        self.play(FadeIn(r_hdr), FadeIn(r_strip), FadeIn(r_sub_band), FadeIn(r_lit_band), run_time=0.65)
 
-        # On 'if it stays dark', unexpected dark band inside dashed CORAL warning + '?'
+        self.at("light up")
+        r_exp_lbl = T("✓ expected: lit", size=26, color=CHECK_COL, weight=BOLD).next_to(r_strip.bot_b, DOWN, buff=0.22)
+        self.play(FadeIn(r_exp_lbl, scale=1.08), run_time=0.45)
+
+        # On 'If it stays dark': lit band goes dark inside dashed CORAL warning box
         self.at("if it stays dark")
         r_warn_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.10, width=1.08, height=0.48,
-                             stroke_color=WARN_COL, stroke_width=3.2).move_to(r_band_lit),
-            num_dashes=16,
+            RoundedRectangle(corner_radius=0.10, width=2.24, height=0.68,
+                             stroke_color=WARN_COL, stroke_width=3.2).move_to([r_cx, r_strip.y_top_c, 0]),
+            num_dashes=22,
         )
-        r_bad_band = RoundedRectangle(corner_radius=0.06, width=0.84, height=0.24,
-                                      stroke_color=CROWD_COL, stroke_width=2.0,
-                                      fill_color=BG, fill_opacity=0.95).move_to(r_band_lit)
-        r_q = chip("?", color=WARN_COL, size=28, pad=0.14, fill_opacity=0.22).next_to(r_gel.slab, DOWN, buff=0.26)
+        r_warn_lbl = T("reaction failed?", size=25, color=WARN_COL, weight=BOLD).next_to(r_strip.bot_b, DOWN, buff=0.22)
         self.play(
-            FadeOut(r_check),
-            FadeOut(r_band_lit),
-            FadeIn(r_bad_band),
+            swap(r_exp_lbl, r_warn_lbl, run_time=0.35),
+            FadeOut(r_lit_band),
             Create(r_warn_box),
-            FadeIn(r_q),
             run_time=0.55,
         )
 
@@ -1155,108 +1436,54 @@ class S11GradLimits(SpokenScene):
         badge = level_badge(3)
         self.add(badge, scope_tag("schematic"))
 
-        # Left: glass test tube showing free kinase -> substrate tagging
-        tube = make_test_tube(width=2.6, height=3.8, center=(-3.55, -0.35, 0), liquid_frac=0.72)
-        t_lbl = T("in the tube", size=28, color=TEXT, weight=BOLD).next_to(tube, DOWN, buff=0.18)
-        l_kin = make_kinase(scale=0.68, color=KINASE_COL).move_to([-4.05, -0.20, 0])
-        l_sub = make_substrate(width=1.22, height=0.34, color=SUBSTRATE_COL).move_to([-3.25, -1.10, 0])
-        l_tag = make_phosphate_tag(radius=0.12, color=PHOS_COL).move_to(l_kin.get_right() + UP * 0.25)
-        self.play(FadeIn(tube), FadeIn(t_lbl), FadeIn(l_kin), FadeIn(l_sub), FadeIn(l_tag), run_time=0.75)
+        # Left third: glass test tube from s02-s03 with subtle drifting particles
+        tube = make_test_tube(width=2.55, height=3.85, center=(-3.75, -0.35, 0), liquid_frac=0.72)
+        t_parts = make_tube_particles(tube, n=12, seed=61)
+        l_kin = make_kinase(scale=0.66, color=KINASE_COL).move_to([-4.22, -0.20, 0])
+        l_sub = make_substrate(width=1.22, height=0.34, color=SUBSTRATE_COL).move_to([-3.42, -1.10, 0])
+        l_tag = make_phosphate_tag(radius=0.12, color=PHOS_COL).move_to(l_kin.get_right() + UP * 0.22)
+        t_lbl = T("in the tube", size=28, color=TEXT, weight=BOLD).next_to(tube, DOWN, buff=0.20)
+        can_lbl = T("✓ can tag", size=26, color=CHECK_COL, weight=BOLD).move_to([-3.75, 1.92, 0])
+
+        # Right third: schematic living cell from s00 (~55% frame height, NO compartment walls, NO purple enzymes)
+        cell_c = np.array([3.35, -0.25, 0.0])
+        cell = make_cell_outline(radius=2.25, center=cell_c)
+        crowd = make_crowd(n=24, seed=71, rx=2.05, ry=1.55, center=cell_c)
+        r_kin = make_kinase(scale=0.56, color=KINASE_COL).move_to(cell_c + LEFT * 0.68 + UP * 0.15)
+        r_sub = make_substrate(width=1.12, height=0.32, color=SUBSTRATE_COL).move_to(cell_c + RIGHT * 0.48 + DOWN * 0.28)
+        c_lbl = T("in living cells", size=28, color=TEXT, weight=BOLD).next_to(cell, DOWN, buff=0.22)
+        conf_lbl = T("confirm here", size=26, color=SUBSTRATE_COL, weight=BOLD).move_to([cell_c[0], 2.25, 0])
+
+        # Center dashed horizontal bridge with bold ≠ ('not automatic') flipping to '?'
+        bridge_l = DashedLine([-2.22, -0.30, 0], [-0.92, -0.30, 0], color=CROWD_COL, stroke_width=3.0, dash_length=0.12)
+        bridge_r = DashedLine([0.18, -0.30, 0], [0.95, -0.30, 0], color=CROWD_COL, stroke_width=3.0, dash_length=0.12)
+        neq_chip = chip("≠", color=TEXT, size=42, pad=0.18, fill_opacity=0.16).move_to([-0.37, -0.30, 0])
+        not_auto = T("not automatic", size=24, color=TEXT, weight=BOLD).next_to(neq_chip, DOWN, buff=0.20)
+        q_chip = chip("?", color=PHOS_COL, size=42, pad=0.18, fill_opacity=0.22).move_to([-0.37, -0.30, 0])
+
+        self.add(tube, t_parts, l_kin, l_sub, l_tag, t_lbl,
+                 cell, crowd, r_kin, r_sub, c_lbl)
+
         self.at("can tag")
-        self.play(l_tag.animate(path_arc=-0.4).move_to(l_sub.get_top() + UP * 0.13), run_time=0.8)
-
-        # Right: living cell returning in the same style, labeled 'possible cell outcomes'
-        cell_c = np.array([2.65, -0.25, 0.0])
-        cell = make_cell_outline(radius=2.30, center=cell_c)
-        c_lbl = T("possible cell outcomes", size=28, color=TEXT, weight=BOLD).move_to([cell_c[0], 2.38, 0])
-        wall = Line(cell_c + UP * 1.98, cell_c + DOWN * 1.98, color=CROWD_COL, stroke_width=4.0)
-        r_kin = make_kinase(scale=0.66, color=KINASE_COL).move_to(cell_c + LEFT * 1.15)
-        r_sub = make_substrate(width=1.22, height=0.34, color=SUBSTRATE_COL).move_to(cell_c + RIGHT * 1.15)
-
-        self.at("in cells")
-        self.play(FadeIn(cell), FadeIn(c_lbl), run_time=0.75)
-
-        self.at("separate proteins")
-        self.play(Create(wall), FadeIn(r_kin), FadeIn(r_sub), run_time=0.75)
-
-        self.at("compartments")
-        # Kinase nudges against wall and cannot cross
-        self.play(r_kin.animate.shift(RIGHT * 0.42), rate_func=there_and_back, run_time=0.65)
-
-        # On 'phosphatases', first remove divider wall so substrate never crosses through it
-        self.at("phosphatases")
-        self.play(FadeOut(wall), run_time=0.30)
         self.play(
-            r_kin.animate.move_to(cell_c + LEFT * 1.05 + UP * 0.25),
-            r_sub.animate.move_to(cell_c + RIGHT * 0.15 + DOWN * 0.65),
-            run_time=0.55,
-        )
-        r_tag = make_phosphate_tag(radius=0.13, color=PHOS_COL).move_to(r_kin.get_right() + UP * 0.1)
-        self.play(FadeIn(r_tag), run_time=0.2)
-        self.play(r_tag.animate(path_arc=-0.35).move_to(r_sub.get_top() + UP * 0.13), run_time=0.55)
-
-        # PURPLE phosphatase enters and strips the AMBER phosphate off (stays cleanly inside cell)
-        phos = make_kinase(scale=0.55, color=PHOSPHATASE_COL).rotate(PI).move_to(cell_c + RIGHT * 1.15 + UP * 0.25)
-        phos_lbl = T("phosphatase", size=24, color=PHOSPHATASE_COL, weight=BOLD).next_to(phos, UP, buff=0.10)
-        self.play(FadeIn(phos), FadeIn(phos_lbl), run_time=0.45)
-        self.play(phos.animate.move_to(r_sub.get_top() + UP * 0.35 + RIGHT * 0.55), run_time=0.6)
-        self.play(
-            r_tag.animate.move_to(cell_c + RIGHT * 1.55 + DOWN * 1.15).set_opacity(0.2),
+            l_tag.animate(path_arc=-0.4).move_to(l_sub.get_top() + UP * 0.13),
+            FadeIn(can_lbl, scale=1.08),
             run_time=0.65,
         )
-        self.play(FadeOut(r_tag), run_time=0.2)
 
-        # On 'testing in living cells', a '?' chip bridges tube and cell
-        self.at("testing in living cells")
-        q_bridge = chip("?", color=PHOS_COL, size=36, pad=0.18, fill_opacity=0.22).move_to([-0.85, -0.25, 0])
-        self.play(GrowFromCenter(q_bridge), run_time=0.45)
+        self.at("not cell behavior")
+        self.play(
+            Create(bridge_l), Create(bridge_r),
+            FadeIn(neq_chip, scale=1.15), FadeIn(not_auto),
+            run_time=0.55,
+        )
 
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        self.add(badge, scope_tag("schematic"))
-
-        # Test tube shrunk at left
-        tube = make_test_tube(width=1.75, height=2.95, center=(-4.75, -0.25, 0), liquid_frac=0.68)
-        t_kin = make_kinase(scale=0.46, color=KINASE_COL).move_to(tube.inner_center + UP * 0.25)
-        t_sub = make_substrate(width=0.92, height=0.26, color=SUBSTRATE_COL).move_to(tube.inner_center + DOWN * 0.45)
-        self.add(tube, t_kin, t_sub)
-
-        # 1) Receptor tyrosine kinase crossing a membrane strip with AMBER tag on inner tail
-        self.at("receptor tyrosine")
-        mem = Line([-2.2, 0.35, 0], [-0.45, 0.35, 0], color=CROWD_COL, stroke_width=5.5)
-        rec = Line([-1.32, 1.05, 0], [-1.32, -0.45, 0], color=KINASE_COL, stroke_width=7.5)
-        rec_head = Circle(radius=0.18, color=KINASE_COL, stroke_width=2.5, fill_color=KINASE_COL, fill_opacity=0.85).move_to([-1.32, 1.12, 0])
-        rec_tag = make_phosphate_tag(radius=0.11, color=PHOS_COL).move_to([-1.08, -0.35, 0])
-        obj1 = VGroup(mem, rec, rec_head, rec_tag)
-        lbl1 = T("receptor tyrosine\nkinases", size=24, color=TEXT, weight=BOLD, line_spacing=0.9).move_to([-1.32, -1.20, 0])
-        arr1 = Arrow(tube.get_right() + RIGHT * 0.14, [-2.35, 0.25, 0], color=CROWD_COL, stroke_width=2.4, buff=0.05)
-        self.play(Create(arr1), FadeIn(obj1, shift=UP * 0.15), FadeIn(lbl1), run_time=0.55)
-
-        # 2) Three neutral WHITE-outlined nodes connected by directional arrows (brief outline emphasis)
-        self.at("signaling cascades")
-        n1 = Circle(radius=0.26, stroke_color=NEUTRAL_WHITE, stroke_width=2.8, fill_color=BG, fill_opacity=1.0).move_to([0.65, 0.35, 0])
-        n2 = Circle(radius=0.26, stroke_color=NEUTRAL_WHITE, stroke_width=2.8, fill_color=BG, fill_opacity=1.0).move_to([1.65, 0.35, 0])
-        n3 = Circle(radius=0.26, stroke_color=NEUTRAL_WHITE, stroke_width=2.8, fill_color=BG, fill_opacity=1.0).move_to([2.65, 0.35, 0])
-        a12 = Arrow(n1.get_right(), n2.get_left(), color=NEUTRAL_WHITE, stroke_width=2.5, buff=0.06)
-        a23 = Arrow(n2.get_right(), n3.get_left(), color=NEUTRAL_WHITE, stroke_width=2.5, buff=0.06)
-        lbl2 = T("signaling\ncascades", size=24, color=TEXT, weight=BOLD, line_spacing=0.9).move_to([1.65, -1.20, 0])
-        self.play(FadeIn(n1), FadeIn(n2), FadeIn(n3), Create(a12), Create(a23), FadeIn(lbl2), run_time=0.55)
-        for nd in (n1, n2, n3):
-            self.play(nd.animate.set_stroke(width=6.0), rate_func=there_and_back, run_time=0.28)
-
-        # 3) Neutral WHITE-outline blocker glyph fitting into BLUE kinase pocket
-        self.at("targeted kinase drugs")
-        k3 = make_kinase(scale=0.62, color=KINASE_COL).move_to([4.75, 0.35, 0])
-        blk = RoundedRectangle(corner_radius=0.06, width=0.38, height=0.22,
-                               stroke_color=NEUTRAL_WHITE, stroke_width=2.8,
-                               fill_color=BG, fill_opacity=1.0).move_to([5.45, 0.35, 0])
-        lbl3 = T("targeted kinase\ndrugs", size=24, color=TEXT, weight=BOLD, line_spacing=0.9).move_to([4.75, -1.20, 0])
-        self.play(FadeIn(k3), FadeIn(blk), FadeIn(lbl3), run_time=0.45)
-        self.play(blk.animate.move_to([4.92, 0.35, 0]), run_time=0.45)
+        self.at("confirm it in living cells")
+        self.play(
+            swap(neq_chip, q_chip, run_time=0.4),
+            FadeIn(conf_lbl, shift=UP * 0.1),
+            run_time=0.55,
+        )
 
         self.finish()
 
