@@ -1,0 +1,604 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {BrandTitle,BrandEnd,useScene,type SceneMap} from "../../engine/src";
+import {Frame,fade,type Mirror,type St} from "./Frame";
+
+const none:Mirror={empty:1,front:0,turned:0,doubt:0,label:0};
+const base:St={mirror:none,phone:1,screen:"draft",draft:1,bio:1,post:1,ring:null,press:0,zoom:0,chosen:0,other:1,
+  question:0,concept:0,heading:null,recap:[0,0,0]};
+// A warm light on the mirror glass moves to a new place every ~2.5 s (never the phone).
+const SPOTS:[number,number][]=[[160,150],[560,520],[200,560],[580,140],[380,330]];
+const glowAt=(f:number,on=1):[number,number,number]=>{
+  const k=Math.floor(f/75), t=Math.min(1,(f-k*75)/22), a=SPOTS[k%5], b=SPOTS[(k+1)%5], e=t*t*(3-2*t);
+  return [a[0]+(b[0]-a[0])*0,a[1]+(b[1]-a[1])*0,0].length?[SPOTS[(k+1)%5][0]*e+a[0]*(1-e),SPOTS[(k+1)%5][1]*e+a[1]*(1-e),.30*on]:[0,0,0];
+};
+const pulse=(f:number,e:number,len=26):[number,number]|null=>f<e||f>e+len?null:[0,(f-e)/len];
+const enter=(f:number,e:number)=>f<e?0:.72+.28*fade(f,e,7);
+
+const s01:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const type=at("types a joke"), send=at("about to post"), post=at("post it"), pic=at("pictures a classmate"), ask=at("whose judgment");
+  const r=pulse(f,post-4,30);
+  const c=.5*fade(f,pic,18)*(1-fade(f,ask-6,14));
+  return <Frame {...base} glow={glowAt(f)} mirror={{...none,front:c,label:Math.min(1,c*1.8)}} phone={fade(f,type-6,16)} post={fade(f,send-14)}
+    draft={f<type?0:Math.min(1,(f-type)/(send-type-8))}
+    ring={r?[0,r[1]]:null} press={f>=post-4?1:0}/>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+const s02:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const term=at("looking-glass self"), end=at("feel about yourself",{end:true}), open=at("profile"),
+    glass=at("a looking glass"), done=at("as the teen")+60;
+  const w=fade(f,glass,16)*(1-fade(f,done,16)), pov=fade(f,at("point of view"),14);
+  return <Frame {...base} glow={w>0?[377,362,.5*w]:glowAt(f)} mirror={{...none,doubt:.5*w*(1-pov),front:.5*w*pov,label:Math.min(1,.9*w*pov)}} screen={f>=open?"bio":"draft"}
+    heading={{text:"Looking-glass self: imagined judgments shape your self-view",op:enter(f,term)*(1-fade(f,end-10,10))}}/>;
+};
+const s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const step=at("step"), might=at("classmate might"), go=at("goes back");
+  const m:Mirror={...none,empty:1-fade(f,might,16),front:fade(f,might,16),label:fade(f,might,16)};
+  return <Frame {...base} glow={glowAt(f)} mirror={m} screen={f<go?"bio":"draft"} heading={{text:"Step 1: How I imagine I come across",op:enter(f,step)*(1-fade(f,n-11,10))}}/>;
+};
+const s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const step=at("step"), turn=at("turning away"), term=at("reflected appraisal"), joke=at("the joke");
+  const t=fade(f,turn,15);
+  const m:Mirror={...none,empty:0,front:1-t,turned:t,label:1};
+  const h=f<term?{text:"Step 2: How I imagine they judge me",op:enter(f,step)*(1-fade(f,term-6,8))}
+    :{text:"Reflected appraisal: imagined judgment",op:enter(f,term)*(1-fade(f,joke-10,10))};
+  return <Frame {...base} glow={glowAt(f)} mirror={m} heading={h}/>;
+};
+const turned:Mirror={...none,empty:0,turned:1,label:1};
+const s05:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const ask=at("which thought");
+  return <Frame {...base} glow={glowAt(f)} mirror={turned} screen={f<ask?"draft":"guess"} question={enter(f,ask)} other={enter(f,ask)}/>;
+};
+const s06_hold:React.FC=()=> <Frame {...base} mirror={turned} screen="guess" question={1} other={1}/>;
+const s07:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pick=at("maybe"), step=at("step"), move=at("moves a thumb"), erase=at("erases the joke");
+  const back=erase-18;
+  const er=f<erase?0:Math.min(1,(f-erase)/30);
+  const r:[number,number]|null=f>=erase-4&&f<erase+26?[1,(f-erase+4)/30]:null;
+  return <Frame {...base} glow={glowAt(f)} mirror={turned} screen={f<back?"guess":"draft"}
+    question={1} other={1-fade(f,pick,14)} chosen={fade(f,pick,14)}
+    draft={1-er} ring={r} press={f>=erase-4&&f<erase+30?1:0}
+    heading={{text:"Step 3: how I feel",op:enter(f,step)*(1-fade(f,move-14,10))}}/>;
+};
+const s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const open=at("opens the profile"), take=at("takes out"), who=at("less like"), concept=at("self-concept");
+  const er=f<take?0:Math.min(1,(f-take)/30);
+  const zin=fade(f,open+4,34), zout=fade(f,who-34,30);
+  const d=fade(f,who,16);
+  const m:Mirror={...none,empty:1-d,doubt:d,label:0};
+  const r:[number,number]|null=f>=take-4&&f<take+26?[1,(f-take+4)/30]:null;
+  return <Frame {...base} glow={glowAt(f)} mirror={m} screen={f<open?"draft":"bio"} draft={0} bio={1-er} zoom={zin*(1-zout)}
+    ring={r} press={f>=take-4&&f<take+30?1:0} concept={enter(f,concept)*(1-fade(f,n-13,10))}/>;
+};
+const s09:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const no=at("not the"), real=at("someone really is looking"), face=at("you see their face"),
+    fill=at("and you fill"), final=at("the rest");
+  const warm=fade(f,real,18), d=1-fade(f,no,14);
+  const m:Mirror={...none,empty:(1-d)*(1-warm),doubt:d*(1-warm),look:warm,label:0};
+  return <Frame {...base} glow={glowAt(f)} mirror={m} screen="bio" bio={0} phone={1-fade(f,final+20,40)}
+    recap={[enter(f,face),enter(f,fill),enter(f,final)]}/>;
+};
+const s10_end_card: React.FC = () => <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05,s06_hold,s07,s08,s09,s10_end_card};
+
+// ===== Frame.tsx =====
+import React from "react";
+import {Img} from "remotion";
+import {useScene} from "../../engine/src";
+
+// One fixed frame. The phone is drawn in code (no hand), right of the teen, left of the mirror.
+export const ease=(n:number)=>{const t=Math.min(1,Math.max(0,n));return t*t*(3-2*t)};
+export const fade=(f:number,event:number,duration=14)=>ease((f-event)/duration);
+const ink="#242632", teal="#115651";
+const pos=(left:number,top:number,width?:number,height?:number):React.CSSProperties=>
+  ({position:"absolute",left,top,width,height,transformOrigin:"0 0"});
+export const typed=(s:string,fraction:number)=>s.slice(0,Math.max(0,Math.min(s.length,Math.ceil(s.length*fraction-1e-6))));
+const FX=656, FY=60, SX=FX+14, SY=FY+14, SW=312, SH=922;
+const crop="inset(131px 110px 225px 1056px)";
+export type Mirror={empty:number;front:number;turned:number;doubt:number;label:number;look?:number};
+export type St={
+  mirror:Mirror; phone:number;
+  screen:"draft"|"bio"|"guess"; draft:number; bio:number;
+  post:number; ring:[number,number]|null; press:number;
+  zoom:number; chosen:number; other:number; question:number; concept:number;
+  heading:{text:string;op:number}|null; recap:number[]; glow?:[number,number,number]; warm?:number;
+};
+const Ring:React.FC<{x:number;y:number;r:number;t:number}>=({x,y,r,t})=>
+  <div style={{...pos(x-r-t*14,y-r-t*14,2*(r+t*14),2*(r+t*14)),borderRadius:"50%",
+    border:"5px solid "+teal,opacity:(1-t)*.9,boxSizing:"border-box"}}/>;
+const panel:React.CSSProperties={background:"#242632",color:"#fbf1de",fontSize:36,lineHeight:"44px",fontWeight:650,
+  padding:"8px 20px",borderRadius:14};
+export const Frame:React.FC<St>=(s)=>{
+  const {mediaSrc}=useScene();
+  const room=mediaSrc("room-mirror.jpg")!;
+  const m=s.mirror;
+  const zc:[number,number]=[SX+SW/2,SY+260];
+  const z=1+.8*s.zoom;
+  const tx=(960-zc[0])*s.zoom+zc[0]-z*zc[0], ty=(520-zc[1])*s.zoom+zc[1]-z*zc[1];
+  const field={...pos(6,96,SW-12,300),border:"3px solid #907350",borderRadius:21,boxSizing:"border-box" as const};
+  const del=(x:number,y:number)=><svg style={pos(x,y,56,42)} viewBox="0 0 70 52" fill={s.press?"#d9ac72":"none"} stroke={teal}
+    strokeWidth="4" strokeLinejoin="round"><path d="M4 26 L22 4 H64 V48 H22 Z M30 16 L48 36 M48 16 L30 36"/></svg>;
+  const card=(l1:string,l2:string|null,y:number,hi:number,op:number)=>
+    <div style={{...pos(4,y,SW-8,160),border:"4px solid "+(hi>0?teal:"#907350"),borderRadius:24,boxSizing:"border-box",
+      background:hi>0?"#f4dfb9":"transparent",opacity:op,display:"flex",flexDirection:"column",
+      justifyContent:"center",alignItems:"center",fontSize:36,letterSpacing:-.8,lineHeight:"44px",fontWeight:600,color:ink,textAlign:"center"}}>
+      <span>{l1}</span>{l2&&<span>{l2}</span>}</div>;
+  const para={fontSize:36,letterSpacing:-1.1,lineHeight:"48px",background:"#ffe9c7"};
+  return <div id="stemhop-stage" style={{...pos(0,0,1920,1080),overflow:"hidden",background:"#efbe89",
+    color:ink,fontFamily:"Arial, sans-serif"}}>
+    <div style={{...pos(0,0,1920,1080),transform:"translate("+tx+"px,"+ty+"px) scale("+z+")"}}>
+      <Img src={room} style={pos(0,0,1920)}/>
+      {m.front>0&&<Img src={mediaSrc("mirror-classmate.jpg")!} style={{...pos(0,0,1920),clipPath:crop,opacity:m.front,
+        filter:s.warm?"sepia("+.7*s.warm+") saturate("+(1+.5*s.warm)+") hue-rotate("+(-18*s.warm)+"deg) brightness("+(1+.12*s.warm)+")":undefined}}/>}
+      {(m.look??0)>0&&<Img src={mediaSrc("mirror-classmate-look.jpg")!} style={{...pos(0,0,1920),clipPath:crop,opacity:m.look,
+        filter:"sepia(.7) saturate(1.5) hue-rotate(-18deg) brightness(1.12)"}}/>}
+      {m.turned>0&&<Img src={mediaSrc("mirror-classmate-turned.jpg")!} style={{...pos(0,0,1920),clipPath:crop,opacity:m.turned}}/>}
+      {m.doubt>0&&<Img src={mediaSrc("mirror-teen-doubt.jpg")!} style={{...pos(0,0,1920),clipPath:crop,opacity:m.doubt}}/>}
+      {s.glow&&s.glow[2]>0&&<div style={{...pos(1056,131,754,724),
+        background:"radial-gradient(ellipse 330px 280px at "+s.glow[0]+"px "+s.glow[1]+"px, rgba(255,226,160,"+s.glow[2]+"), transparent)"}}/>}
+      {m.label>0&&<div style={{...pos(1433-138,148,276),fontSize:49,fontWeight:650,textAlign:"center",color:"#142936",
+        opacity:m.label}}>Imagined</div>}
+      <div style={{opacity:s.phone}}>
+        <div style={{...pos(FX,FY,SW+28,SH+28),background:"#23262e",borderRadius:46,boxShadow:"6px 10px 18px #3f1f0a77"}}/>
+        <div style={{...pos(SX,SY,SW,SH),background:"#ffe9c7",borderRadius:34,overflow:"hidden"}}>
+          {s.screen==="draft"&&<>
+            {s.post>0&&<div style={{...pos(152,16,152,56),border:"4px solid "+teal,borderRadius:34,opacity:s.post,
+              background:s.press&&s.ring?.[0]===0?"#d9ac72":"transparent",boxSizing:"border-box"}}>
+              <div style={{...pos(0,0,144,48),textAlign:"center",lineHeight:"48px",fontSize:36,fontWeight:650,color:teal}}>Post</div></div>}
+            <div style={field}/>
+            {(()=>{const a=Math.min(1,s.draft*(39/16)), b=Math.max(0,(s.draft*39-16)/23), t=typed("junk drawer with straps",b);
+              return <>
+              <div style={{...pos(20,112,280),...para,whiteSpace:"nowrap"}}>{typed("My backpack is a",a)}</div>
+              {t.length>0&&<div style={{...pos(20,172,280),...para,whiteSpace:"nowrap"}}>{t.slice(0,16)}</div>}
+              {t.length>17&&<div style={{...pos(20,232,280),...para,whiteSpace:"nowrap"}}>{t.slice(17)}</div>}</>})()}
+            {del(236,340)}
+          </>}
+          {s.screen==="bio"&&<>
+            <div style={{...pos(20,18,120),fontSize:46,fontWeight:700,color:teal}}>Bio</div>
+            <svg style={pos(244,22,48,48)} viewBox="0 0 60 60" fill="none" stroke={teal} strokeWidth="4" strokeLinejoin="round">
+              <path d="M10 50 L14 36 L40 10 L50 20 L24 46 Z M34 16 L44 26"/></svg>
+            <div style={{...field,top:96,height:150}}/>
+            <div style={{...pos(20,110,280),...para}}>{typed("class comedian",s.bio)}</div>
+            {del(236,196)}
+            {s.concept>0&&<div style={{...pos(10,280,292),fontSize:36,fontWeight:650,lineHeight:"44px",color:teal,
+              textAlign:"center",opacity:s.concept}}>Self-concept: view of yourself</div>}
+          </>}
+          {s.screen==="guess"&&<>
+            {s.question>0&&<div style={{...pos(6,16,300),textAlign:"center",fontSize:36,lineHeight:"44px",fontWeight:650,color:teal,
+              opacity:s.question}}>Which thought changes how they see themself?</div>}
+            {card("I’ll keep this joke","to myself",240,0,s.other*s.question)}
+            {card("Maybe I’m not funny",null,430,s.chosen,s.question)}
+          </>}
+          {s.ring&&<Ring x={s.ring[0]===0?228:264} y={s.ring[0]===0?44:s.screen==="bio"?217:361} r={34} t={s.ring[1]}/>}
+        </div>
+      </div>
+    </div>
+    {s.heading&&s.heading.op>0&&<div data-fixed-number="position in the three steps" style={{...pos(96,860,590),opacity:s.heading.op}}>
+      <div style={{...panel,textAlign:"center"}}>{s.heading.text}</div></div>}
+    {s.recap.some(o=>o>0)&&<div style={{...pos(96,700,590)}}>
+      {s.recap.map((op,i)=>op>0&&<div key={i} data-fixed-number="position in the three steps" style={{...panel,textAlign:"center",
+        marginBottom:12,opacity:op}}>{["Step 1: How I imagine I come across","Step 2: How I imagine they judge me","Step 3: how I feel"][i]}</div>)}</div>}
+  </div>;
+};
+
+// ===== World.tsx =====
+import React from "react";
+import {Img} from "remotion";
+import {useScene} from "../../engine/src";
+
+export const ease=(n:number)=>{const t=Math.min(1,Math.max(0,n));return t*t*(3-2*t)};
+const ink="#242632", teal="#115651";
+const pos=(left:number,top:number,width?:number,height?:number):React.CSSProperties=>
+  ({position:"absolute",left,top,width,height,transformOrigin:"0 0"});
+const steps=["Step 1: How I imagine I come across","Step 2: How I imagine they judge me","Step 3: how I feel"];
+const names=["Looking-glass self: imagined judgments shape your self-view",...steps,"Reflected appraisal: imagined judgment"];
+type State={
+  back?:number; reflection?:number; turned?:boolean; doubt?:boolean; light?:number; imagined?:number;
+  compose?:number; profile?:number; post?:number; bio?:number; bioOpacity?:number; draft?:number;
+  heading?:[number,number]; thoughts?:[number,number,number]; concept?:number;
+  recap?:number[]; editor?:number; question?:number; tab?:number; erase?:number; push?:number;
+};
+const centered=(x:number,y:number,width:number,size:number,opacity=1):React.CSSProperties=>({
+  ...pos(x-width/2,y,width),transform:"translateY(-50%)",fontSize:size,
+  textAlign:"center",lineHeight:1.15,fontWeight:650,opacity,
+});
+const textStyle=(x:number,y:number,width:number):React.CSSProperties=>({
+  ...pos(x,y-30,width,60),fontSize:52,lineHeight:"60px",whiteSpace:"nowrap"
+});
+const crop="inset(131px 110px 225px 1056px)";
+const firstLine="My backpack is a", secondLine="junk drawer with straps", identity="class comedian";
+const length=firstLine.length+secondLine.length;
+
+// Times are relative to contact. The same button stays depressed during backspacing.
+const Press:React.FC<{y:number;age:number;hold:number}>=({y,age,hold})=>{
+  if(age<0||age>hold+10)return null;
+  const t=ease(age/18);
+  return <g>
+    <circle cx="488" cy={y} r="49" fill={teal} stroke="none" opacity={.32*(1-ease((age-hold)/10))}/>
+    <circle cx="488" cy={y} r={42+t*28} opacity={1-t}/>
+  </g>;
+};
+
+export const World:React.FC<State>=({back=0,reflection=0,turned=false,doubt=false,light=0,imagined=1,
+  compose=1,profile=0,post=1,bio=1,bioOpacity=1,draft=1,heading,thoughts,concept=0,recap,editor=1,
+  question=0,tab=-1,erase=-1,push=0})=>{
+  const {mediaSrc}=useScene();
+  const room=mediaSrc("room-mirror.jpg")!;
+  const [first,second,answer]=thoughts??[0,0,0];
+  const count=Math.round(length*draft);
+  const line=(str:string,y:number)=>str&&<div style={{...textStyle(50,y,565),fontWeight:500,
+    transform:"scaleX(.82)"}}>{str}</div>;
+  const field={...pos(28,280,512,222),border:"3px solid #907350",borderRadius:21,boxSizing:"border-box" as const};
+  const zoom=.9+.4*push;
+  return <div id="stemhop-stage" style={{...pos(0,0,1920,1080),overflow:"hidden",background:"#efbe89",
+    color:ink,fontFamily:"Arial, sans-serif"}}>
+    {/* Extend the painted plaster behind the handset from the bare wall beside the plant. */}
+    <div style={{...pos(0,0,1920,1080),overflow:"hidden"}}>
+      <Img src={room} style={pos(-5840,0,15360,2410)}/>
+    </div>
+    <div style={pos(0,66,1920,1080)}>
+      {back>0&&<Img src={room} style={{...pos(0,0,1920),opacity:back,clipPath:"inset(0 936px 0 0)",
+        maskImage:"linear-gradient(transparent,black 30px)"}}/>}
+      <Img src={room} style={{...pos(0,0,1920),maskImage:"linear-gradient(to right,transparent 810px,black 982px),linear-gradient(transparent,black 42px)",maskComposite:"intersect",
+        clipPath:"inset(0 0 0 810px)"}}/>
+      {light>0&&<Img src={room} style={{...pos(0,0,1920),clipPath:crop,filter:"brightness(1.36)",opacity:light}}/>}
+      {reflection>0&&<Img src={mediaSrc(turned?"mirror-classmate-turned.jpg":"mirror-classmate.jpg")!}
+        style={{...pos(0,0,1920),clipPath:crop,opacity:reflection,
+          filter:imagined===0?"saturate(1.22) sepia(.09)":"none"}}/>}
+      {doubt&&<Img src={mediaSrc("mirror-teen-doubt.jpg")!} style={{...pos(0,0,1920),clipPath:crop}}/>}
+      {reflection*imagined>0&&<div style={{...centered(1433,181,276,49,reflection*imagined),color:"#142936"}}>Imagined</div>}
+    </div>
+    {/* The Bio push stays on the left of the fixed mirror. */}
+    <div style={{...pos(330-244*push,53-185*push,568,1060),transform:"scale("+zoom+")"}}>
+      <Img src={mediaSrc("phone.png")!} style={{...pos(-396,-35,1077),
+        clipPath:"path('M0 1351 V1050 H100 Q163 959 155 901 L149 699 C149 637 191 629 204 512 Q210 464 223 451 Q270 405 284 363 C296 315 309 261 333 263 Q355 263 369 293 V0 H1077 V1351 Z')"}}/>
+      {compose>0&&<div style={{opacity:compose}}>
+        <div style={{...pos(285,69,160,84),border:"4px solid "+teal,borderRadius:46,opacity:post}}>
+          <div style={{...centered(80,42,144,52),color:teal}}>Post</div>
+        </div>
+        {editor>0&&<div style={{opacity:editor}}>
+          <div style={field}/>
+          {line(firstLine.slice(0,count),350)}
+          {line(secondLine.slice(0,Math.max(0,count-firstLine.length)),428)}
+        </div>}
+      </div>}
+      {profile>0&&<div style={{opacity:profile}}>
+        <div style={{...textStyle(35,226,170),fontWeight:700,color:teal}}>Bio</div>
+        <div style={field}/>
+        {bio>0&&bioOpacity>0&&<div style={{...textStyle(55,386,435),opacity:bioOpacity}}>{identity.slice(0,Math.round(identity.length*bio))}</div>}
+      </div>}
+      <svg style={pos(0,0,568,760)} opacity={editor*(1-concept)} viewBox="0 0 568 760" fill="none" stroke={teal} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round">
+        <g opacity={compose}>{Array.from({length:8},(_,i)=>
+          <rect key={i} x={36+i*50} y={529} width={39} height={43} rx={6}
+            strokeWidth={3} fill={erase<0&&count>0&&count<length&&i===count%8?teal:"#e7c594"}/>)}</g>
+        <Press y={550} age={erase} hold={30}/>
+        <Press y={648} age={tab} hold={8}/>
+        <path d="M448 550 L472 525 H523 V575 H472 Z M482 540 L503 561 M503 540 L482 561"/>
+        <path d="M34 601 H534" stroke="#b69770" strokeWidth="2"/>
+        <g opacity={compose}><circle cx="488" cy="634" r="13"/><path d="M461 675 Q462 654 488 654 Q514 654 515 675 Z"/></g>
+        <path opacity={profile} d="M464 673 L468 655 L504 619 L518 633 L482 669 Z M496 627 L510 641"/>
+      </svg>
+      {heading&&heading[1]>0&&<div data-fixed-number="position in the three steps"
+        style={{...centered(284,864,530,52,heading[1]),color:teal}}>{names[heading[0]]}</div>}
+      {question>0&&<div data-fixed-number="position in the three steps"
+        style={{...centered(284,328,528,52,question),color:teal}}>
+        {names[3]}?
+      </div>}
+      {first>0&&<div style={centered(284,565+30*(1-first),532,57,first)}>
+        <div>I’ll keep this joke</div><div>to myself</div>
+      </div>}
+      {second>0&&<div style={{...centered(284,821+30*(1-second)-200*answer,515,57+6*answer,second),
+        color:answer>0?teal:ink}}>Maybe I’m not funny</div>}
+      {concept>0&&<div style={{...centered(284,691,522,52,concept),color:teal}}>Self-concept: view of yourself</div>}
+      {recap?.map((op,i)=>op>0&&<div key={i} data-fixed-number="position in the three steps"
+        style={{...centered(284,[620,802,967][i],610,52,op),transformOrigin:"center",
+          transform:"translateY(-50%) scaleX(.85)",color:teal}}>{steps[i]}</div>)}
+    </div>
+  </div>;
+};
+
+// ===== WorldFix1.tsx =====
+import React from "react";
+import {Img} from "remotion";
+import {useScene} from "../../engine/src";
+
+// Independent focus on the near phone and the wall behind it.
+export type View = [scale:number, left:number, top:number, wall:number, roomScale:number];
+export type Tip = [x:number,y:number,angle:number];
+export const hover:Tip=[516,108,0];
+export const edit:Tip=[476,542,0];
+export const tab:Tip=[475,650,0];
+export const rest:Tip=[536,521,3];
+export const pair:View=[1,320,183,142,1.025];
+export const guess:View=[1,320,615,215,1];
+export const close:View=[2.6,222,-435,15,1.2];
+export const ease=(n:number)=>{const t=Math.min(1,Math.max(0,n));return t*t*(3-2*t)};
+export function track<T extends number[]>(f:number, ...keys:[number,T][]):T {
+  for(let i=1;i<keys.length;i++){
+    const [a,p]=keys[i-1], [b,q]=keys[i];
+    if(f<=b) return p.map((v,j)=>v+(q[j]-v)*ease((f-a)/(b-a))) as T;
+  }
+  return keys[keys.length-1][1];
+}
+const ink="#242632", teal="#115651";
+const pos=(left:number,top:number,width?:number,height?:number):React.CSSProperties=>
+  ({position:"absolute",left,top,width,height,transformOrigin:"0 0"});
+const steps=["Step 1: How I imagine I come across","Step 2: How I imagine they judge me","Step 3: how I feel"];
+const names=["Looking-glass self: imagined judgments shape your self-view",...steps,"Reflected appraisal: imagined judgment"];
+type State={
+  view:View; tip:Tip; reflection?:number; turned?:boolean; doubt?:number; light?:number;
+  profile?:boolean; post?:number; bio?:number; draft?:number; strip?:number;
+  heading?:[number,number]; thoughts?:[number,number,number,number]; concept?:number;
+  recap?:number[]; pose?:number; press?:number; imagined?:number; keyIndex?:number;
+};
+const centered=(x:number,y:number,width:number,size:number,opacity=1):React.CSSProperties=>({
+  ...pos(x-width/2,y,width),transform:"translateY(-50%)",fontSize:size,
+  textAlign:"center",lineHeight:1.15,fontWeight:650,opacity,
+});
+const textStyle=(x:number,y:number,width:number):React.CSSProperties=>({
+  ...pos(x,y-28,width,56),fontSize:46,lineHeight:"56px",whiteSpace:"nowrap"
+});
+const crop="inset(131px 110px 225px 1056px)";
+const match="brightness(.81) saturate(1.15)";
+type Point=[number,number];
+// Keyboard contacts add or remove whole characters, even between cues.
+const typed=(str:string,fraction:number)=>str.slice(0,Math.max(1,Math.floor(str.length*fraction)));
+// Continue the cuff with the painted folds from the writer's sweatshirt.
+// Overlap both ends so a moving wrist never opens a seam.
+export const Sleeve:React.FC<{room:string;from:Point;to:Point;width:number}>=({room,from,to,width})=>{
+  const dx=to[0]-from[0],dy=to[1]-from[1],len=Math.hypot(dx,dy);
+  return <div style={{...pos(...from),transform:"rotate("+Math.atan2(dy,dx)+"rad)"}}>
+    <div style={{...pos(-width*.48,-width/2,len+width*.96,width),borderRadius:width/2,
+      overflow:"hidden",boxShadow:"inset 0 -10px 14px #53250055"}}>
+      <Img src={room} style={{...pos(-1.1*(len+width),-7.55*width,16*(len+width),16*width),
+        filter:"brightness(1.11)"}}/>
+      <div style={{...pos(0,0,len+width,width),background:"linear-gradient(#ffb45126,transparent 46%,#49180055)"}}/>
+    </div>
+  </div>
+};
+export const World:React.FC<State>=({view,tip,reflection=0,turned=false,doubt=0,light=0,
+  profile=false,post=1,bio=1,draft=1,heading,thoughts,concept=0,recap,strip=0,
+  pose=0,press=0,imagined=reflection,keyIndex=-1})=>{
+  const {mediaSrc}=useScene();
+  const [z,x,y,wall,r]=view, dx=1920*(1-r);
+  // Move the framed glass as a unit on the clear wall beside the desk.
+  const lift=Math.min(82,Math.max(0,918-(1068-wall)/r));
+  const room=mediaSrc("room-mirror.jpg")!;
+  const [question,first,second,answer]=thoughts??[0,0,0,0];
+  const line=(str:string,top:number,visible:number)=>visible>0&&
+    <div style={{...textStyle(50,top,536),width:"max-content",fontWeight:500,fontSize:Math.max(46,40/z),transform:"scaleX(.89)"}}>{typed(str,visible)}</div>;
+  const field={...pos(28,280,512,222),border:"3px solid #907350",borderRadius:21,boxSizing:"border-box" as const};
+  const shoulder:Point=[dx+285*r,wall+(516+pose*12)*r];
+  const a=tip[2]*Math.PI/180;
+  const handScale=.84;
+  const wrist:Point=[x+z*(tip[0]+handScale*(190*Math.cos(a)-340*Math.sin(a))),
+    y+z*(tip[1]+handScale*(340*Math.cos(a)+190*Math.sin(a)))];
+  // In the establishing view the painting already supplies the upper arms.
+  // Reach back along the painted forearm until the push takes the elbow below frame.
+  const near=ease((z-.4)/.57);
+  const elbow:Point=[457+(x+z*614-457)*near,716+(Math.max(y+z*890,wrist[1]+80*z)-716)*near];
+  const sleeve=166*z*handScale;
+  const toolbar=(1-ease((z-1.26)/.32))*(1-ease((y+z*680-1020)/60));
+  return <div id="stemhop-stage" style={{...pos(0,0,1920,1080),overflow:"hidden",background:"#efbe89",
+    color:ink,fontFamily:"Arial, sans-serif"}}>
+    <div style={{...pos(0,wall-610,1920,611),overflow:"hidden"}}>
+      <Img src={room} style={pos(-1160,0,6144,4320)}/>
+      <Img src={room} style={{...pos(dx,610,1920*r,1080*r),transform:"scaleY(-1)",
+        maskImage:"linear-gradient(black,transparent 18px)"}}/>
+    </div>
+    <div style={{...pos(dx,wall,1920,1080),transform:"scale("+r+")"}}>
+      <Img src={room} style={pos(0,0,1920)}/>
+      {pose!==0&&<div style={{...pos(0,0,445,636),overflow:"hidden",
+        maskImage:"radial-gradient(ellipse 440px 600px at 60px 112px,black 73%,transparent 87%)"}}>
+        <div style={{...pos(0,0,1920),transformOrigin:"145px 550px",
+          transform:"translateY("+pose*26+"px) rotate("+pose*4+"deg) scaleX("+(1-.035*pose)+")"}}>
+          {/* Extend the top edge of the wall with the moving layer so the
+              stationary curls and a diagonal strip of trim cannot show through. */}
+          <Img src={room} style={{...pos(0,1,1920),transform:"scaleY(-4)",clipPath:"inset(0 0 1060px 0)"}}/>
+          <Img src={room} style={pos(0,0,1920)}/>
+        </div>
+      </div>}
+      <div style={{...pos(0,-lift,1920,1080),clipPath:"inset(0 0 0 982px)"}}>
+      {lift>0&&<Img src={room} style={{...pos(0,0,1920),
+        maskImage:"linear-gradient(transparent,black 52px,black 938px,transparent 974px)"}}/>}
+      {light>0&&<Img src={room} style={{...pos(0,0,1920),clipPath:crop,filter:"brightness(1.46)",opacity:light}}/>}
+      {reflection>0&&<Img src={mediaSrc(turned?"mirror-classmate-turned.jpg":"mirror-classmate.jpg")!}
+        style={{...pos(0,0,1920),clipPath:crop,opacity:reflection}}/>}
+      {doubt>0&&<Img src={mediaSrc("mirror-teen-doubt.jpg")!} style={{...pos(0,0,1920),clipPath:crop,opacity:doubt}}/>}
+      </div>
+    </div>
+    {imagined>0&&<div style={{...centered(1433*r+dx,wall+(181-lift)*r,276,49,imagined),color:"#142936"}}>Imagined</div>}
+    <div style={{...pos(0,0),opacity:near}}>
+      <Sleeve room={room} from={shoulder} to={[x-190*z,y+853*z]} width={sleeve}/>
+      <Sleeve room={room} from={shoulder} to={elbow} width={sleeve}/>
+    </div>
+    <div style={{...pos(x,y,568,1060),transform:"scale("+z+")"}}>
+      {/* Trim the contaminated matte along the nail, in original plate coordinates. */}
+      <Img src={mediaSrc("phone.png")!} style={{...pos(-396,-26,1016,1274),transform:"scale(1.06,.79)",
+        maskImage:near<1?"linear-gradient(to right,transparent,black 112px),linear-gradient(to top,transparent,black 110px)":undefined,
+        maskComposite:"intersect",
+        filter:match,clipPath:"path('M0 1274 V990 H108 L153 907 L146 650 Q201 503 210 440 L274 347 Q300 267 320 256 L348 285 V0 H1016 V1274 Z')"}}/>
+      {!profile?<>
+        {post>0&&<div style={{...pos(285,69,160,84),border:"4px solid "+teal,borderRadius:46,opacity:post}}>
+          <div style={{...centered(80,42,144,48),color:teal}}>Post</div>
+        </div>}
+        {strip<1&&<div style={{...pos(0,0,568,728),overflow:"hidden",clipPath:"inset(0 0 "+(strip*490)+"px 0)"}}>
+          <div style={field}/>
+          {line("My backpack is a",350,Math.min(1,2*draft))}
+          {line("junk drawer with straps",428,Math.max(0,2*draft-1))}
+        </div>}
+      </>:<>
+        <div style={{...textStyle(35,226,170),fontWeight:700,fontSize:52,color:teal}}>Bio</div>
+        <div style={field}/>
+        {bio>0&&<div style={{...textStyle(55,386,435),width:"max-content",fontSize:51}}>{typed("class comedian",bio)}</div>}
+      </>}
+      <svg style={pos(0,0,568,720)} opacity={1-strip} viewBox="0 0 568 720" fill="none" stroke={teal} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round">
+        {!profile&&Array.from({length:8},(_,i)=><rect key={i} x={36+i*50} y={529} width={39} height={43} rx={6}
+          strokeWidth={3} fill={keyIndex===i?teal:"#e7c594"}/>)}
+        <path fill={press?"#d9ac72":"none"} d="M448 550 L472 525 H523 V575 H472 Z M482 540 L503 561 M503 540 L482 561"/>
+        <g opacity={toolbar}>
+          <path d="M34 601 H534" stroke="#b69770" strokeWidth="2"/>
+          {profile?<path d="M464 650 H516 M483 631 L464 650 L483 669"/>:
+            <g><circle cx="488" cy="634" r="13"/><path d="M461 675 Q462 654 488 654 Q514 654 515 675 Z"/></g>}
+        </g>
+        {profile&&<path d="M464 254 L468 236 L504 200 L518 214 L482 250 Z M496 208 L510 222"/>}
+      </svg>
+    </div>
+    <Sleeve room={room} from={elbow} to={wrist} width={sleeve}/>
+    <div style={{...pos(x+tip[0]*z,y+tip[1]*z),transform:"scale("+z*handScale+") rotate("+tip[2]+"deg)"}}>
+      <Img src={mediaSrc("phone-hand.png")!} style={{...pos(-6,-6,334),filter:match,
+        maskImage:"radial-gradient(ellipse 135px 110px at 193px 309px,black 55%,transparent 81%),linear-gradient(black 75%,transparent 83%)"}}/>
+    </div>
+    {concept>0&&<div style={{...centered(x+282*z,y+222*z,846,52,concept),color:teal}}>Self-concept: view of yourself</div>}
+    {heading&&heading[1]>0&&<div data-fixed-number="position in the three steps"
+      style={centered(944,94,1660,heading[0]===0?50:58,heading[1])}>{names[heading[0]]}</div>}
+    {question>0&&<div data-fixed-number="position in the three steps"
+      style={centered(950,86,1680,48,question)}>{names[3]}?</div>}
+    {first>0&&<div style={centered(524,168+24*(1-first),840,60,first)}>
+      <span>I’ll keep this joke</span>{" "}<span>to myself</span>
+    </div>}
+    {second>0&&<div style={{...centered(1396-436*answer,168+24*(1-second)-34*answer,840,60+12*answer,second),
+      color:answer>0?teal:ink}}>Maybe I’m not funny</div>}
+    {recap?.map((op,i)=>op>0&&<div key={i} data-fixed-number="position in the three steps"
+      style={centered(392+i*561,115,518,46,op)}>{steps[i]}</div>)}
+  </div>;
+};
+
+// ===== scenes_old_fix2.tsx =====
+import React from "react";
+import {BrandTitle,BrandEnd,useScene,type SceneMap} from "../../engine/src";
+import {World,track,ease,pair,guess,close,tab,edit,hover,rest,type Tip,type View} from "./WorldFix1";
+
+const fade=(f:number,event:number,duration=10)=>ease((f-event)/duration);
+// Let the first voiced frame already show the incoming label.
+const enter=(f:number,event:number)=>f<event?0:.72+.28*fade(f,event,7);
+const intro:View=[1.09,312,125,65,1.035];
+const draftView:View=[1.045,300,170,137,1.04];
+const erased:View=[1.09,289,140,99,1.03];
+const tight:View=[1.13,273,161,134,1.05];
+const s01:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const type=at("types a joke"), bag=at("their backpack"), send=at("about to post"),
+    picture=at("pictures a classmate"), ask=at("whose judgment");
+  return <World view={track<View>(f,[0,[.35,486,403,0,1]],[type,[.39,478,374,0,1]],
+    [bag,intro],[send,[1.16,302,86,58,1.045]],[picture,[1.07,339,136,70,1.03]],
+    [ask,[1,350,169,79,1]],[n-1,intro])}
+    tip={track<Tip>(f,[0,rest],[type,[290,539,-5]],[type+9,[309,496,-6]],
+      [bag,[390,539,-2]],[bag+9,[530,504,-5]],[send-1,hover],[picture,hover],[ask,[523,111,2]],[n-1,hover])}
+    keyIndex={f>=type&&f<type+6?5:f>=bag&&f<bag+6?7:-1}
+    draft={f<type?0:f<bag?.055+.445*fade(f,type,25):.55+.45*fade(f,bag,25)}
+    post={fade(f,send-13)} pose={-.9*fade(f,picture,36)}/>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+const s02:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const open=at("profile"), page=at("the page"), name=at("class comedian"),
+    clear=at("sociologists"), term=at("looking-glass self"), imagine=at("imagining how"),
+    judge=at("judges you"), feel=at("shapes how"), end=at("feel about yourself",{end:true}),
+    mirror=at("a mirror"),other=at("point of view"), back=at("as the teen"), steps=at("three steps"),
+    look=at("imagine you look"), judged=at("are judged"), grip=at("then feel");
+  return <World view={track<View>(f,[0,intro],[open,[1.13,305,98,62,1.04]],[page,[1.17,300,81,49,1.05]],
+    [name,[1.38,284,11,30,1.08]],[clear,[1.51,277,-38,10,1.1]],[term,tight],
+    [imagine,draftView],[judge,pair],[feel,[1.08,298,170,130,1.04]],[end,tight],
+    [mirror,[1,327,165,107,1.02]],[other,[1.02,279,180,58,1.06]],[back,[1.03,285,175,82,1.05]],
+    [steps,pair],[look,tight],[judged,[1,290,190,123,1.03]],[grip,draftView],[n-1,pair])}
+    tip={track<Tip>(f,[0,hover],[open-10,[544,502,-3]],[open,tab],[page,[521,622,-2]],
+      [name,rest],[clear,[549,478,0]],[judge,rest],[steps,[550,538,2]],[grip,[540,595,1]],[n-1,rest])}
+    profile={f>=open} heading={[0,enter(f,term)*(1-fade(f,end-10))]}
+    light={fade(f,mirror-10,18)} pose={-.8*fade(f,mirror,44)*(1-fade(f,grip,42))}/>;
+};
+const s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const step=at("step"),go=at("goes back"),draft=at("the draft"),
+    read=at("reads the joke"),might=at("classmate might"),sound=at("sounding like"),
+    laugh=at("get a laugh"),real=at("real classmate"),unseen=at("hasn't seen");
+  return <World view={track<View>(f,[0,pair],[go,draftView],[draft,tight],
+    [might,pair],[sound,[1.025,288,175,124,1.05]],[laugh,tight],[real,draftView],
+    [unseen,[1,323,180,135,1]],[n-1,draftView])}
+    tip={track<Tip>(f,[0,rest],[go-17,[535,608,1]],[go,tab],[draft,[553,474,-3]],
+      [read,hover],[laugh,[528,123,1]],[unseen,[522,117,1]],[n-1,hover])}
+    profile={f<go} heading={[1,enter(f,step)*(1-fade(f,n-11))]}
+    pose={.65*fade(f,go,47)*(1-fade(f,real,66))}
+    light={1-fade(f,read-5,14)} reflection={fade(f,read-5,14)}/>;
+};
+const s04:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const step=at("step"),teen=at("the teen"),turn=at("turning away"),
+    hard=at("trying too hard"),guessAt=at("that guess"),name=at("has a name"),
+    term=at("reflected appraisal"),still=at("still a draft");
+  return <World view={track<View>(f,[0,draftView],[teen,pair],[turn,[1,299,164,114,1.05]],
+    [hard,[1.02,275,160,98,1.075]],[guessAt,draftView],[name,pair],
+    [term,[1.04,315,176,133,1.04]],[still,tight],[n-1,guess])}
+    tip={track<Tip>(f,[0,hover],[turn,[525,118,2]],[guessAt,[520,131,1]],[still,hover])}
+    reflection={1} turned={f>=turn} strip={fade(f,still+8,n-still-10)}
+    heading={f<term?[2,enter(f,step)*(1-fade(f,name))]:[4,enter(f,term)*(1-fade(f,at("the joke")-10))]}/>;
+};
+const s05:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=at("step"),ask=at("which thought"),end=at("sees themself"),left=at("I'll keep"),right=at("maybe");
+  const view=track<View>(f,[start,guess],[ask,[1.025,312,623,218,1.004]],[end,[1.046,300,638,216,1.006]],
+    [left,[1.04,302,633,215,1.007]],[right,[1.018,316,625,216,1.005]],[right+43,guess]);
+  return <World view={view} reflection={1} turned tip={hover} strip={1}
+    thoughts={[enter(f,ask),enter(f,left),enter(f,right),0]}/>;
+};
+const s06_hold:React.FC=()=> <World view={guess} reflection={1} turned tip={hover} strip={1} thoughts={[1,1,1,0]}/>;
+const s07:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const pick=at("maybe"),change=at("that is the change"),feel=at("feels embarrassed"),
+    doubt=at("starts to doubt"),step=at("step"),self=at("feeling about yourself"),
+    move=at("moves a thumb"),away=at("away from post"),erase=at("erases the joke");
+  const view=track<View>(f,[0,guess],[change,[1.035,305,597,208,1.01]],[feel,[1.055,284,572,193,1.02]],
+    [doubt,[1.07,272,560,186,1.025]],[step,[1.09,266,533,163,1.036]],[self,[1.1,253,517,153,1.04]],
+    [move-16,[1.11,248,500,145,1.045]],[away,draftView],[erase,[1.06,300,156,119,1.034]],[n-1,erased]);
+  return <World view={view} reflection={1} turned pose={.65*fade(f,feel,33)+.55*fade(f,doubt,53)}
+    tip={track<Tip>(f,[0,hover],[move,hover],[away,[556,295,-3]],[erase-8,[539,498,0]],
+      [erase,edit],[erase+20,edit],[n-1,[513,573,2]])}
+    thoughts={[1-fade(f,pick),1-fade(f,pick,14),1-fade(f,step-10),f<pick?0:.06+.94*fade(f,pick,43)]}
+    heading={[3,enter(f,step)*(1-fade(f,move-14))]} strip={1-fade(f,move-16,16)}
+    press={f>=erase&&f<erase+24?1:0}
+    draft={f<erase?1:f<erase+14?.94-.44*fade(f,erase,13):.5*(1-fade(f,erase+14,14))}/>;
+};
+const s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const open=at("opens the profile"),take=at("takes out"),name=at("class comedian"),
+    funny=at("being the funny"),who=at("who they are"),follow=at("the way you see"),
+    concept=at("self-concept"),changed=at("just changed"),word=at("a word");
+  const leave=fade(f,open+3,14);
+  return <World view={track<View>(f,[0,erased],[open,[1.19,273,89,79,1.05]],
+    [take,[2.51,206,-438,30,1.16]],[name,[2.54,216,-437,29,1.16]],
+    [name+24,[2.56,220,-441,25,1.16]],[funny,[1.17,262,101,77,1.05]],
+    [who,[1.04,280,146,94,1.025]],[follow,[1.18,260,95,77,1.05]],
+    [concept,[2.51,240,-420,23,1.15]],[changed,[2.55,233,-429,20,1.17]],
+    [word,[2.58,226,-433,16,1.19]],[n-1,close])}
+    tip={track<Tip>(f,[0,[513,573,2]],[open,tab],[open+17,[525,593,1]],[take,edit],
+      [name+24,edit],[funny,rest],[who,[551,568,1]],[follow,rest],
+      [concept,[592,622,0]],[changed,[629,641,-2]],[n-1,[650,654,0]])}
+    pose={1.2} draft={0} profile={f>=open} press={f>=take&&f<name+24?1:0}
+    bio={1-fade(f,name,24)}
+    reflection={1-leave} turned doubt={fade(f,name+5,13)*(1-fade(f,follow,20))}
+    concept={enter(f,concept)*(1-fade(f,n-13))}/>;
+};
+const s09:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const no=at("not the"),one=at("the one"),imagined=at("imagined"),real=at("when someone"),
+    too=at("you too"),face=at("you see their face"),fill=at("and you fill"),final=at("the rest");
+  const pullback=at("not the classmates",{end:true});
+  return <World view={track<View>(f,[0,close],[no,[2.55,233,-429,20,1.17]],
+    [pullback,[2.52,236,-421,20,1.15]],[one,[1.25,279,132,84,1.04]],[imagined,[1,321,175,98,1]],
+    [real,[1.04,286,153,93,1.04]],[too,[1,307,181,142,1.025]],[face,[1,309,201,187,1.012]],
+    [fill,[1.02,297,208,194,1.01]],[n-1,[1.035,290,218,199,1.006]])}
+    tip={track<Tip>(f,[0,[650,654,0]],[pullback,[592,622,0]],[one,[553,533,0]],[real,[541,555,2]],[too,rest],[n-1,[543,583,1]])}
+    profile bio={0} pose={1.2*(1-fade(f,pullback,75))}
+    reflection={fade(f,one,imagined-one)} turned
+    recap={[enter(f,face),enter(f,fill),enter(f,final)]}/>;
+};
+const s10_end_card: React.FC = () => <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05,s06_hold,s07,s08,s09,s10_end_card};

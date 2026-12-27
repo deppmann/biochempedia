@@ -1,0 +1,565 @@
+// ===== scenes.tsx =====
+import React from 'react';
+import {SvgImg} from './svgimg';
+import {BrandTitle,BrandEnd,SceneFrame,useScene,type SceneMap} from '../../engine/src';
+import {Room,Pencil,Paper,answerX,testOrigin,testScale,between,draw,mix,rise,sides,type Point} from './art';
+
+type View=[number,number,number]; // zoom, world center x, top
+// The guess looks down to the strip of floor between the two chairs.
+const guess:View=[1.08,960,338];
+const wide:View=[1,960,0], close:View=[1.18,960,32], recall:View=[1.09,960,18];
+const toward=(a:View,b:View,p:number):View=>[mix(a[0],b[0],p),mix(a[1],b[1],p),mix(a[2],b[2],p)];
+type Sheet=[number,number,number,number];
+const delivery:Sheet=[759,329,196,35], desk:Sheet=[755,592,324,209], parked:Sheet=[300,938,265,124];
+const slide=(a:Sheet,b:Sheet,p:number)=>a.map((v,i)=>mix(v,b[i],p)) as Sheet;
+const fade=(t:number,start:number,end=1e5)=>rise(t,start,start+10)*(1-rise(t,end,end+10));
+const poised:Point=[786,807];
+const test:Sheet=[762,613,310,273];
+// Project the same skew, equation transform and paper scale as Paper.
+// Pencil works in reflected desk coordinates, while the writing reads left to right.
+const testTip=(r:boolean,p:number):Point=>{
+  const [dx,dy]=draw(p).tip;
+  const x=testOrigin[0]+testScale[0]*(answerX+dx-Math.tan(4*Math.PI/180)*dy);
+  return [test[0]+(r?-1:1)*x*test[2]/300,test[1]+(testOrigin[1]+testScale[1]*dy)*test[3]/200];
+};
+const finished:Point=[799,792];
+const rest:Point=[893,889];
+const stopped:Point=between(testTip(true,0),[653,753],.55);
+type Label=[string,number,number,number,number?];
+type WorldProps={
+  view:View,example?:number,names?:Point,choices?:number,labels?:Label[],sit?:number,
+  starter?:Sheet,practice?:[number[],number[]],light?:number,exam?:number,ink?:number,
+  tip?:(r:boolean)=>Point,pencils?:number,release?:number|((r:boolean)=>number)
+};
+const full:[number[],number[]]=[[1,1,1],[1,1,1]];
+const restingTips=(r:boolean)=>r?stopped:finished;
+const forecast='Teacher expectancy:\na teacher’s forecast';
+const panelLabels=new Set(['Made-up example',forecast,'Harder\nfraction sheets','Easy\nreview sheets']);
+// Keep the incoming equations clear of the captions on both deliveries and the test.
+const assignments=(harder=1,easy=1):Label[]=>[
+  ['Harder\nfraction sheets',266,150,harder,.83],['Easy\nreview sheets',1654,150,easy,.83]
+];
+function Caption({label,choice=false,option=false}:{label:Label,choice?:boolean,option?:boolean}){
+  const [text,x,y,opacity,widthScale=1]=label;
+  if(opacity<=0)return null;
+  const day=text.startsWith('Day ');
+  const panel=choice||day||panelLabels.has(text);
+  return <div
+    style={{position:'absolute',left:x,top:y,width:option?116:undefined,transform:`translate(-50%,-50%) scaleX(${widthScale})`,opacity,
+      font:'bold 46px/1.13 Arial, sans-serif',whiteSpace:'pre',textAlign:'center',
+      color:panel?'#21242b':'#fff9e8',textShadow:panel?'none':'0 2px 4px #161614'}}>
+    {panel&&<div style={{position:'absolute',inset:option?'-8px 0':choice?'-8px -20px':'-12px -24px',
+      borderRadius:16,background:'rgba(255,249,232,0.96)',zIndex:-1}}/>}
+    {!panel&&<div style={{position:'absolute',inset:'-49px -87px',zIndex:-1,
+      background:'radial-gradient(ellipse closest-side,#172224f5 15%,#172224cc 67%,transparent 100%)'}}/>}
+    {day?<>Day <span data-counter="mia-practice-sheets">{text.slice(4)}</span></>:text}
+  </div>;
+}
+function World({view,example=1,names=[1,1],choices=0,labels=assignments(),sit=1,starter,practice=full,light=1,exam=1,ink=1,tip=restingTips,pencils=1,release=0}:WorldProps){
+  const [zoom,cx,top]=view;
+  const {mediaSrc}=useScene();
+  const sx=(x:number)=>960+(x-cx)*zoom;
+  const sy=(y:number)=>(y-top)*zoom;
+  return <SceneFrame>
+    <svg width={1920} height={1080} style={{position:'absolute',inset:0}}>
+      <g transform={`translate(960 0) scale(${zoom}) translate(${-cx} ${-top})`}>
+        <Room sit={sit} light={light}/>
+        {sides.map(r=>{
+          const pages=practice[+r];
+          const landed=pages.filter(p=>p===1).length;
+          if(landed>3||pages.some((v,i)=>v<0||v>1||(i<landed)!==(v===1)))throw Error('Out of order stack');
+          const [tx,ty,tw,th]=slide(delivery,test,exam);
+          return <g key={+r}>
+            {starter&&<Paper x={starter[0]} y={starter[1]} w={starter[2]} h={starter[3]} r={r} kind="starter"/>}
+            {pages.map((p,i)=>{
+              if(!p)return null;
+              const [x,y,w,h]=slide([756,332,180,32],[498-9*i,571-10*i,284,172],p);
+              return <Paper key={i} {...{x,y,w,h,r}} day={i} kind="practice" landed={p===1} alpha={Math.min(1,p*6)}/>;
+            })}
+            {exam>0&&<Paper r={r} x={tx} y={ty} w={tw} h={th} ink={r?0:ink} kind="test" alpha={Math.min(1,exam*6)}/>}
+            {pencils>0&&<Pencil r={r} tip={tip(r)} alpha={pencils} release={typeof release==='function'?release(r):release}/>}
+            {/* Keep sliding sheets behind the painted pupils. */}
+            <g transform={`translate(0 ${258-7*sit})`}>
+              <clipPath id={'portrait'+Number(r)}>
+                <path d={r
+                  ? 'M1299 664 Q1295 582 1360 573 Q1421 551 1455 611 Q1486 661 1450 696 Q1446 744 1417 747 L1413 803 Q1464 814 1480 837 L1280 837 Q1292 812 1339 800 L1332 751 Q1300 730 1299 664Z'
+                  : 'M468 685 Q456 608 523 589 Q599 575 616 639 Q624 677 615 707 Q611 739 588 738 L584 795 Q621 808 646 826 L459 826 Q469 809 503 798 L506 749 Q471 731 468 685Z'}/>
+              </clipPath>
+              <SvgImg href={mediaSrc('classroom.jpg')!} width={1920} height={1080} clipPath={`url(#portrait${Number(r)})`}/>
+            </g>
+          </g>;
+        })}
+      </g>
+    </svg>
+    <Caption label={['Made-up example',sx(680),96,example,.86]}/>
+    {labels.map(label=><Caption key={label[0]} label={label}/>)}
+    {sides.map(r=><Caption choice key={+r} label={[r?'Nora':'Mia',sx(r?1455:465),sy(777),names[+r]]}/>)}
+    <Caption choice label={['Who will be ready?',960,124,choices]}/>
+    {['Mia','Nora','Both'].map((word,i)=>
+      <Caption key={word} choice option label={[word,816+144*i,986,choices,.9]}/> )}
+  </SceneFrame>;
+}
+const early={practice:[[],[]] as [number[],number[]],light:0,exam:0,ink:0,pencils:0,labels:[]};
+const title_card: React.FC = () => <BrandTitle />;
+const s01:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const push=rise(t,at('hand in'),at('both get'));
+  const pass=rise(t,at('every answer'),at('harder math'));
+  const starter=slide(slide(desk,[759,502,315,193],push),delivery,pass);
+  let view=toward(wide,[1.11,960,36],rise(t,0,at('every answer')));
+  view=toward(view,[1.16,1025,22],rise(t,at('their teacher'),at('harder math')+21));
+  view=toward(view,[1.09,1034,38],rise(t,at('can a guess'),417));
+  return <World {...early} view={view} sit={0} starter={starter}
+    example={fade(t,at('made-up classroom'))}
+    names={[fade(t,at('Mia')),fade(t,at('Nora'))]}/>;
+};
+const s02:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const back=rise(t,0,at('will do')+12);
+  const show=rise(t,at('both pupils added'),at('got')+12);
+  const sit=rise(t,at('equally ready'),at('fractions'));
+  const clear=rise(t,at('different bottom'),at('both listen'));
+  const square=rise(t,at('both finish'),at('their teacher'));
+  let starter=slide(delivery,[758,551,302,191],back);
+  starter=slide(starter,desk,show);
+  starter=slide(starter,[786,938,257,124],clear);
+  starter=slide(starter,parked,square);
+  let view=toward(wide,[1.12,960,22],rise(t,0,at('expectancy')));
+  view=toward(view,[1.2,960,32],rise(t,at('here'),at('in this story')));
+  view=toward(view,[1.13,960,23],rise(t,at('equally ready'),at('both listen')));
+  view=toward(view,wide,rise(t,at('both finish'),at('likes both')+32));
+  return <World {...early} {...{view,sit,starter}}
+    labels={[[forecast,960-525*view[0],(326-view[2])*view[0],fade(t,at('teacher expectancy'),at('got')-10),.82]]}/>;
+};
+
+const practiceView=recall;
+const working:Point=[596,680];
+const s03:React.FC=()=>{
+  const {at,frame:t,durationInFrames}=useScene();
+  const flight=30;
+  const first=at('for three days'),second=at('Nora gets')-flight,third=at('work she')-flight;
+  const starter=slide(parked,[-150,938,265,124],rise(t,at('expects'),first));
+  let view=toward(wide,[1.04,960,34],rise(t,0,at('planning')));
+  view=toward(view,[1.05,960,28],rise(t,at('planning'),at('expects')));
+  view=toward(view,[1.12,985,32],rise(t,at('expects'),at('for three days')));
+  view=toward(view,practiceView,rise(t,first,at('harder fraction')));
+  const light=.45*rise(t,second,second+26)+.55*rise(t,third,third+26);
+  const days=[first,second,third];
+  const pages=days.map(start=>rise(t,start,start+flight));
+  const day=pages.filter(p=>p===1).length;
+  const labels=assignments(fade(t,at('harder fraction')),fade(t,at('easy review')));
+  if(day)labels.push([`Day ${day}`,1120,106,fade(t,first+29,durationInFrames-11)]);
+  const follow=days.reduce((p,start)=>p+rise(t,start+30,start+47)-rise(t,start+47,start+62),0);
+  const tip=()=>between([702,847],[working[0]-21*follow,working[1]-17*follow],rise(t,first+12,first+30));
+  return <World {...{view,light,tip,starter,labels}} practice={[pages,pages]} exam={0} ink={0}
+    pencils={rise(t,first+12,first+30)}/>;
+};
+const s04:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const exam=rise(t,0,at('same new problem')+12);
+  const question=at('who will be ready');
+  const floorReady=question-10;
+  const view=toward(toward(practiceView,close,rise(t,0,at('same new problem'))),guess,rise(t,at('one half'),floorReady));
+  const keep=1-rise(t,floorReady-10,floorReady);
+  const down=rise(t,0,at('one fourth')+12);
+  const tip=between(working,rest,down);
+  return <World view={view} exam={exam} ink={0} tip={()=>tip} release={down} example={keep} names={[keep,keep]} choices={fade(t,floorReady)}/>;
+};
+const s05_hold:React.FC=()=> <World view={guess} ink={0} tip={()=>rest} release={1} example={0} names={[0,0]} choices={1}/>;
+const s06:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const written=at('three fourths',{end:true});
+  const ink=rise(t,at('writes'),written);
+  const keep=1-rise(t,0,10);
+  const lift=rise(t,at('writes')-20,at('writes')), land=rise(t,written,written+22);
+  const tip=(r:boolean):Point=>{
+    if(r)return rest;
+    return between(between(rest,testTip(false,ink),lift),rest,land);
+  };
+  const release=(r:boolean)=>r?1:1-lift+land;
+  const pullback=at('lazy')-20;
+  let view=toward(guess,close,rise(t,10,written));
+  view=toward(view,[1.14,960,26],rise(t,at('little practice'),pullback));
+  view=toward(view,wide,rise(t,pullback,at('her work')));
+  view=toward(view,close,rise(t,at('at the start',{end:true}),390));
+  const restore=rise(t,10,20);
+  return <World {...{view,ink,tip,release}} choices={keep} example={restore} names={[restore,restore]}/>;
+};
+const lifted:Point=[722,787];
+const open:View=[1.035,960,29];
+const s07:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const tip=()=>rest;
+  let view=toward(close,[1.20,960,35],rise(t,at('changed the practice'),at('result')));
+  view=toward(view,recall,rise(t,at('when a'),at('people')));
+  view=toward(view,[1.01,960,8],rise(t,at('people'),at('come true')+13));
+  view=toward(view,[1.05,960,28],rise(t,at('that is called'),at('teacher expectancy')));
+  view=toward(view,open,rise(t,at('teacher expectancy'),441));
+  return <World {...{view,tip}} release={1} example={1-rise(t,0,12)} labels={[...assignments(),
+    ['Self-fulfilling prophecy:\nbelief shapes behavior,\nmaking itself true',960-284*view[0],134,fade(t,at('self-fulfilling prophecy'),at('this way',{end:true})),.67]]}/>;
+};
+const s08:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const tip=()=>rest;
+  const release=1;
+  let view=toward(open,wide,rise(t,0,at('usually small')));
+  view=toward(view,recall,rise(t,at('this made-up example'),at('often')));
+  view=toward(view,wide,rise(t,at('often'),at('cruel')+16));
+  view=toward(view,[1.11,960,24],rise(t,at('a guess'),at('changes')));
+  view=toward(view,[1.17,960,32],rise(t,at('changes'),519));
+  return <World {...{view,tip,release}} example={0}
+    labels={[...assignments(),[ 'Real classrooms:\nusually small effect',960-284*view[0],135,fade(t,at('real classrooms'),at('usually small',{end:true})),.77]]}/>;
+};
+const s09_end_card: React.FC = () => <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09_end_card};
+
+// ===== art.tsx =====
+import React from 'react';
+import {useScene} from '../../engine/src';
+import {SvgImg} from './svgimg';
+
+export const mix=(a:number,b:number,p:number)=>a+(b-a)*p;
+export function rise(t:number,a:number,b:number){
+  const u=Math.max(0,Math.min(1,(t-a)/(b-a)));
+  return u*u*(3-2*u);
+}
+export type Point=[number,number];
+export const between=(a:Point,b:Point,p:number):Point=>[mix(a[0],b[0],p),mix(a[1],b[1],p)];
+export const sides=[false,true];
+export const flip=(right:boolean)=>right?'translate(1920 0) scale(-1 1)':'';
+export function Room({light,sit}:{light:number,sit:number}){
+  const {mediaSrc}=useScene();
+  const photo=<SvgImg href={mediaSrc('classroom.jpg')!} width={1920} height={1080}/>;
+  // Extend the table plane only. Replace the stretched pupils with unscaled
+  // crops from the source, including the surrounding grain at the silhouette.
+  return <>
+    <defs>
+      <linearGradient id="day"><stop stopColor="#723b23"/><stop offset="1" stopColor="#c97421"/></linearGradient>
+      <linearGradient id="falloff" x2="0" y2="1"><stop stopColor="white"/><stop offset=".72" stopColor="white"/><stop offset="1" stopColor="black"/></linearGradient>
+      <mask id="deskLight"><rect x="170" y="530" width="760" height="263" fill="url(#falloff)"/></mask>
+      <linearGradient id="zip" x2="0" y2="1"><stop stopColor="#fff" stopOpacity=".28"/><stop offset=".44" stopOpacity="0"/><stop offset="1" stopOpacity=".34"/></linearGradient>
+      <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+      <mask id="oak"><rect x="357" y="581" width="383" height="533" fill="white" filter="url(#soft)"/></mask>
+      <mask id="seat"><rect x="350" y="560" width="387" height="331" fill="white" filter="url(#soft)"/></mask>
+    </defs>
+    {photo}
+    <svg y={529} width={1920} height={601} viewBox="0 529 1920 343" preserveAspectRatio="none">{photo}</svg>
+    <svg y={1129} width={1920} height={209} viewBox="0 871 1920 209">{photo}</svg>
+    {sides.map(r=><g key={+r} transform={flip(r)}>
+      <g mask="url(#oak)">
+        <svg x={330} y={550} width={430} height={590} viewBox="640 545 272 314" preserveAspectRatio="none">{photo}</svg>
+      </g>
+      <g transform={`translate(0 ${258-7*sit})`} mask="url(#seat)">
+        <g transform={flip(r)}>{photo}</g>
+      </g>
+      <path d="M280 534H926L922 793H180Z" fill="url(#day)" mask="url(#deskLight)" opacity={light*.13}/>
+      <g transform="translate(219 875) rotate(-8)" style={{filter:'drop-shadow(1px 5px 3px #57331577)'}}>
+        <rect width="145" height="52" rx="17" fill={r?'#255b87':'#a33c31'} stroke={r?'#123654':'#712c1c'} strokeWidth="3"/>
+        <rect width="145" height="52" rx="17" fill="url(#zip)"/>
+        <path d="M2 23Q72 19 143 23" stroke="#332b29" strokeWidth="5" fill="none"/>
+        <path d="M3 22Q72 18 142 22" stroke="#eac899" strokeWidth="2" strokeDasharray="2 2" fill="none"/>
+        <path d="M123 21l11 10-6 4-9-12Z" fill="#e8c48a" stroke="#553e34"/>
+      </g>
+    </g>)}
+    <path d="M1230 0H1410V320H1230Z M435 0H475V401H435Z" fill="#995027" filter="url(#soft)" opacity={light*.12}/>
+  </>;
+}
+
+// Graphite is part of the paper. Use the same strokes to guide the tip.
+const digits:Record<string,string>={
+ '1':'M3 6L10 1L9 25M3 25H15',
+ '2':'M1 7Q4 -2 12 2Q19 7 11 15L1 25L17 24',
+ '3':'M1 4Q16 -4 15 6Q14 11 7 12Q18 11 16 19Q13 29 0 23',
+ '4':'M11 0L0 17L18 16M13 7L13 26',
+ '5':'M16 1L3 1L2 12Q17 6 16 19Q14 28 0 23',
+ '6':'M14 1Q3 5 2 17C1 28 16 28 16 18Q15 8 3 15',
+ '8':'M8 12C-9 3 15 -5 15 6C15 13 -2 14 1 22C5 30 24 24 8 12Z'
+};
+function Fraction({value,x}:{value:string,x:number}){
+  return <g transform={`translate(${x} 0) skewX(-4)`}>
+    <path d={digits[value[0]]}/><path d="M-6 33L24 32"/>
+    <path transform="translate(0 40)" d={digits[value[1]]}/>
+  </g>;
+}
+// Same local coordinates as Fraction, including the 40-unit denominator offset.
+const answer:Point[][]=[
+ [[1,4],[6,2],[11,1],[14,2],[15,6],[13,9],[10,11],[7,12],[12,12],[15,14],[16,19],[14,23],[11,25],[6,25],[0,23]],
+ [[-6,33],[24,32]],[[11,40],[0,57],[18,56]],[[13,47],[13,66]]
+];
+export const testOrigin:Point=[-103,48];
+export const testScale:Point=[1.08,1.18];
+export const answerX=169;
+const lengths=[0,.43,.59,.86,1];
+export function draw(p:number){
+  const lines=answer.map((line,i)=>{
+    const u=Math.max(0,Math.min(1,(p-lengths[i])/(lengths[i+1]-lengths[i])));
+    const pos=u*(line.length-1),j=Math.min(line.length-2,Math.floor(pos));
+    if(u===0&&i>0)return [];
+    return [...line.slice(0,j+1),between(line[j],line[j+1],pos-j)];
+  });
+  const i=lengths.slice(1).filter(v=>p>v).length;
+  const active=lines[Math.min(3,i)];
+  return {tip:active[active.length-1],lines};
+}
+
+type PaperProps={x:number,y:number,w:number,h:number,r:boolean,kind:'starter'|'practice'|'test',day?:number,ink?:number,alpha?:number,landed?:boolean};
+export function Paper({x,y,w,h,r,kind,day=0,ink=0,alpha=1,landed}:PaperProps){
+  const {mediaSrc}=useScene();
+  const starter=kind==='starter', practice=kind==='practice';
+  const pair=starter?['14','24']:practice?(r?['15','25']:[['13','16'],['12','18'],['13','14']][day]):['12','14'];
+  const tally=(r?'nora':'mia')+'-practice-sheets';
+  return <g opacity={alpha} transform={`translate(${r?1920-x:x} ${y}) scale(${w/300} ${h/200})`}
+    data-counted={practice?(landed?tally:tally+'-rest'):undefined}>
+    <path d="M-110 5H110L150 204H-150Z" fill="#532d17" opacity=".36" style={{filter:'blur(2px)'}}/>
+    <SvgImg href={mediaSrc('worksheet.png')!} x={-150} width="300" height="200" preserveAspectRatio="none"/>
+    <g fill="none" stroke="#38383b" strokeWidth="3.7" strokeLinecap="round" strokeLinejoin="round" opacity=".94">
+      <g transform={starter?'translate(-102 54) scale(1.04 1.38)':practice?'translate(-65 42) scale(1.25 1.12)':
+        `translate(${testOrigin.join(' ')}) scale(${testScale.join(' ')})`}>
+        <Fraction value={pair[0]} x={0}/><path d="M40 32L66 31M53 19L52 45"/><Fraction value={pair[1]} x={87}/>
+        {!practice&&<path d="M124 27L148 26M124 39L148 38"/>}
+        {starter&&<Fraction value="34" x={answerX}/>}
+        {kind==='test'&&<g transform={`translate(${answerX} 0)`}>
+          {/* Center the blank under the fraction bar, including the handwriting slant. */}
+          <path d="M-12 73H26" strokeWidth="2.6"/>
+          {ink>0&&<g transform="skewX(-4)">{draw(ink).lines.map((l,i)=>l.length>0&&<polyline key={i} points={l.map(p=>p.join(',')).join(' ')}/>)}</g>}
+        </g>}
+      </g>
+    </g>
+  </g>;
+}
+
+export function Pencil({r,tip,alpha=1,release=0}:{r:boolean,tip:Point,alpha?:number,release?:number}){
+  const {mediaSrc}=useScene();
+  // Anchor the painted point (608, 30 in the 638 x 629 crop).
+  return <g transform={flip(r)} opacity={alpha}>
+    <SvgImg href={mediaSrc('pencil.png')!} width={638} height={629}
+      transform={`translate(${tip.join(' ')}) rotate(${-30+57*release}) scale(.16) translate(-608 -30)`}
+      style={{filter:'drop-shadow(1px 3px 2px #57371e66)'}}/>
+  </g>;
+}
+
+// ===== scenes_before_pencil.tsx =====
+import React from 'react';
+import {SvgImg} from './svgimg';
+import {BrandTitle,BrandEnd,SceneFrame,useScene,type SceneMap} from '../../engine/src';
+import {Room,Pencil,Paper,answerX,testOrigin,testScale,between,draw,mix,rise,sides,type Point} from './art';
+
+type View=[number,number,number]; // zoom, world center x, top
+// The guess looks down to the strip of floor between the two chairs.
+const guess:View=[1.08,960,338];
+const wide:View=[1,960,0], close:View=[1.18,960,32], recall:View=[1.09,960,18];
+const toward=(a:View,b:View,p:number):View=>[mix(a[0],b[0],p),mix(a[1],b[1],p),mix(a[2],b[2],p)];
+type Sheet=[number,number,number,number];
+const delivery:Sheet=[759,329,196,35], desk:Sheet=[755,592,324,209], parked:Sheet=[300,938,265,124];
+const slide=(a:Sheet,b:Sheet,p:number)=>a.map((v,i)=>mix(v,b[i],p)) as Sheet;
+const fade=(t:number,start:number,end=1e5)=>rise(t,start,start+10)*(1-rise(t,end,end+10));
+const poised:Point=[786,807];
+const test:Sheet=[762,613,310,273];
+// Project the same skew, equation transform and paper scale as Paper.
+// Pencil works in reflected desk coordinates, while the writing reads left to right.
+const testTip=(r:boolean,p:number):Point=>{
+  const [dx,dy]=draw(p).tip;
+  const x=testOrigin[0]+testScale[0]*(answerX+dx-Math.tan(4*Math.PI/180)*dy);
+  return [test[0]+(r?-1:1)*x*test[2]/300,test[1]+(testOrigin[1]+testScale[1]*dy)*test[3]/200];
+};
+const finished:Point=[799,792];
+const stopped:Point=between(testTip(true,0),[653,753],.55);
+type Label=[string,number,number,number,number?];
+type WorldProps={
+  view:View,example?:number,names?:Point,choices?:number,labels?:Label[],sit?:number,
+  starter?:Sheet,practice?:[number[],number[]],light?:number,exam?:number,ink?:number,
+  tip?:(r:boolean)=>Point,pencils?:number,release?:number
+};
+const full:[number[],number[]]=[[1,1,1],[1,1,1]];
+const restingTips=(r:boolean)=>r?stopped:finished;
+const forecast='Teacher expectancy:\na teacher’s forecast';
+const panelLabels=new Set(['Made-up example',forecast,'Harder\nfraction sheets','Easy\nreview sheets']);
+// Keep the incoming equations clear of the captions on both deliveries and the test.
+const assignments=(harder=1,easy=1):Label[]=>[
+  ['Harder\nfraction sheets',266,150,harder,.83],['Easy\nreview sheets',1654,150,easy,.83]
+];
+function Caption({label,choice=false,option=false}:{label:Label,choice?:boolean,option?:boolean}){
+  const [text,x,y,opacity,widthScale=1]=label;
+  if(opacity<=0)return null;
+  const day=text.startsWith('Day ');
+  const panel=choice||day||panelLabels.has(text);
+  return <div
+    style={{position:'absolute',left:x,top:y,width:option?116:undefined,transform:`translate(-50%,-50%) scaleX(${widthScale})`,opacity,
+      font:'bold 46px/1.13 Arial, sans-serif',whiteSpace:'pre',textAlign:'center',
+      color:panel?'#21242b':'#fff9e8',textShadow:panel?'none':'0 2px 4px #161614'}}>
+    {panel&&<div style={{position:'absolute',inset:option?'-8px 0':choice?'-8px -20px':'-12px -24px',
+      borderRadius:16,background:'rgba(255,249,232,0.96)',zIndex:-1}}/>}
+    {!panel&&<div style={{position:'absolute',inset:'-49px -87px',zIndex:-1,
+      background:'radial-gradient(ellipse closest-side,#172224f5 15%,#172224cc 67%,transparent 100%)'}}/>}
+    {day?<>Day <span data-counter="mia-practice-sheets">{text.slice(4)}</span></>:text}
+  </div>;
+}
+function World({view,example=1,names=[1,1],choices=0,labels=assignments(),sit=1,starter,practice=full,light=1,exam=1,ink=1,tip=restingTips,pencils=1,release=0}:WorldProps){
+  const [zoom,cx,top]=view;
+  const {mediaSrc}=useScene();
+  const sx=(x:number)=>960+(x-cx)*zoom;
+  const sy=(y:number)=>(y-top)*zoom;
+  return <SceneFrame>
+    <svg width={1920} height={1080} style={{position:'absolute',inset:0}}>
+      <g transform={`translate(960 0) scale(${zoom}) translate(${-cx} ${-top})`}>
+        <Room sit={sit} light={light}/>
+        {sides.map(r=>{
+          const pages=practice[+r];
+          const landed=pages.filter(p=>p===1).length;
+          if(landed>3||pages.some((v,i)=>v<0||v>1||(i<landed)!==(v===1)))throw Error('Out of order stack');
+          const [tx,ty,tw,th]=slide(delivery,test,exam);
+          return <g key={+r}>
+            {starter&&<Paper x={starter[0]} y={starter[1]} w={starter[2]} h={starter[3]} r={r} kind="starter"/>}
+            {pages.map((p,i)=>{
+              if(!p)return null;
+              const [x,y,w,h]=slide([756,332,180,32],[498-9*i,571-10*i,284,172],p);
+              return <Paper key={i} {...{x,y,w,h,r}} day={i} kind="practice" landed={p===1} alpha={Math.min(1,p*6)}/>;
+            })}
+            {exam>0&&<Paper r={r} x={tx} y={ty} w={tw} h={th} ink={r?0:ink} kind="test" alpha={Math.min(1,exam*6)}/>}
+            {pencils>0&&<Pencil r={r} tip={tip(r)} alpha={pencils} release={release}/>}
+            {/* Keep sliding sheets behind the painted pupils. */}
+            <g transform={`translate(0 ${258-7*sit})`}>
+              <clipPath id={'portrait'+Number(r)}>
+                <path d={r
+                  ? 'M1299 664 Q1295 582 1360 573 Q1421 551 1455 611 Q1486 661 1450 696 Q1446 744 1417 747 L1413 803 Q1464 814 1480 837 L1280 837 Q1292 812 1339 800 L1332 751 Q1300 730 1299 664Z'
+                  : 'M468 685 Q456 608 523 589 Q599 575 616 639 Q624 677 615 707 Q611 739 588 738 L584 795 Q621 808 646 826 L459 826 Q469 809 503 798 L506 749 Q471 731 468 685Z'}/>
+              </clipPath>
+              <SvgImg href={mediaSrc('classroom.jpg')!} width={1920} height={1080} clipPath={`url(#portrait${Number(r)})`}/>
+            </g>
+          </g>;
+        })}
+      </g>
+    </svg>
+    <Caption label={['Made-up example',sx(680),96,example,.86]}/>
+    {labels.map(label=><Caption key={label[0]} label={label}/>)}
+    {sides.map(r=><Caption choice key={+r} label={[r?'Nora':'Mia',sx(r?1455:465),sy(777),names[+r]]}/>)}
+    <Caption choice label={['Who will be ready?',960,124,choices]}/>
+    {['Mia','Nora','Both'].map((word,i)=>
+      <Caption key={word} choice option label={[word,816+144*i,986,choices,.9]}/> )}
+  </SceneFrame>;
+}
+const early={practice:[[],[]] as [number[],number[]],light:0,exam:0,ink:0,pencils:0,labels:[]};
+const title_card: React.FC = () => <BrandTitle />;
+const s01:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const push=rise(t,at('hand in'),at('both get'));
+  const pass=rise(t,at('every answer'),at('harder math'));
+  const starter=slide(slide(desk,[759,502,315,193],push),delivery,pass);
+  let view=toward(wide,[1.11,960,36],rise(t,0,at('every answer')));
+  view=toward(view,[1.16,1025,22],rise(t,at('their teacher'),at('harder math')+21));
+  view=toward(view,[1.09,1034,38],rise(t,at('can a guess'),417));
+  return <World {...early} view={view} sit={0} starter={starter}
+    example={fade(t,at('made-up classroom'))}
+    names={[fade(t,at('Mia')),fade(t,at('Nora'))]}/>;
+};
+const s02:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const back=rise(t,0,at('will do')+12);
+  const show=rise(t,at('both pupils added'),at('got')+12);
+  const sit=rise(t,at('equally ready'),at('fractions'));
+  const clear=rise(t,at('different bottom'),at('both listen'));
+  const square=rise(t,at('both finish'),at('their teacher'));
+  let starter=slide(delivery,[758,551,302,191],back);
+  starter=slide(starter,desk,show);
+  starter=slide(starter,[786,938,257,124],clear);
+  starter=slide(starter,parked,square);
+  let view=toward(wide,[1.12,960,22],rise(t,0,at('expectancy')));
+  view=toward(view,[1.2,960,32],rise(t,at('here'),at('in this story')));
+  view=toward(view,[1.13,960,23],rise(t,at('equally ready'),at('both listen')));
+  view=toward(view,wide,rise(t,at('both finish'),at('likes both')+32));
+  return <World {...early} {...{view,sit,starter}}
+    labels={[[forecast,960-525*view[0],(326-view[2])*view[0],fade(t,at('teacher expectancy'),at('got')-10),.82]]}/>;
+};
+
+const practiceView=recall;
+const working:Point=[596,680];
+const s03:React.FC=()=>{
+  const {at,frame:t,durationInFrames}=useScene();
+  const flight=30;
+  const first=at('for three days'),second=at('Nora gets')-flight,third=at('work she')-flight;
+  const starter=slide(parked,[-150,938,265,124],rise(t,at('expects'),first));
+  let view=toward(wide,[1.04,960,34],rise(t,0,at('planning')));
+  view=toward(view,[1.05,960,28],rise(t,at('planning'),at('expects')));
+  view=toward(view,[1.12,985,32],rise(t,at('expects'),at('for three days')));
+  view=toward(view,practiceView,rise(t,first,at('harder fraction')));
+  const light=.45*rise(t,second,second+26)+.55*rise(t,third,third+26);
+  const days=[first,second,third];
+  const pages=days.map(start=>rise(t,start,start+flight));
+  const day=pages.filter(p=>p===1).length;
+  const labels=assignments(fade(t,at('harder fraction')),fade(t,at('easy review')));
+  if(day)labels.push([`Day ${day}`,1120,106,fade(t,first+29,durationInFrames-11)]);
+  const follow=days.reduce((p,start)=>p+rise(t,start+30,start+47)-rise(t,start+47,start+62),0);
+  const tip=()=>between([702,847],[working[0]-21*follow,working[1]-17*follow],rise(t,first+12,first+30));
+  return <World {...{view,light,tip,starter,labels}} practice={[pages,pages]} exam={0} ink={0}
+    pencils={rise(t,first+12,first+30)}/>;
+};
+const s04:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const exam=rise(t,0,at('same new problem')+12);
+  const question=at('who will be ready');
+  const floorReady=question-10;
+  const view=toward(toward(practiceView,close,rise(t,0,at('same new problem'))),guess,rise(t,at('one half'),floorReady));
+  const keep=1-rise(t,floorReady-10,floorReady);
+  const tip=between(working,poised,rise(t,0,at('one fourth')+12));
+  return <World view={view} exam={exam} ink={0} tip={()=>tip} example={keep} names={[keep,keep]} choices={fade(t,floorReady)}/>;
+};
+const s05_hold:React.FC=()=> <World view={guess} ink={0} tip={()=>poised} example={0} names={[0,0]} choices={1}/>;
+const s06:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const written=at('three fourths',{end:true});
+  const ink=rise(t,at('writes'),written);
+  const keep=1-rise(t,0,10);
+  const tip=(r:boolean):Point=>{
+    if(r)return between(poised,stopped,rise(t,at('Nora starts'),at('stops')));
+    return between(between(poised,testTip(false,ink),rise(t,0,at('writes'))),
+      finished,rise(t,written,written+22));
+  };
+  const pullback=at('lazy')-20;
+  let view=toward(guess,close,rise(t,10,written));
+  view=toward(view,[1.14,960,26],rise(t,at('little practice'),pullback));
+  view=toward(view,wide,rise(t,pullback,at('her work')));
+  view=toward(view,close,rise(t,at('at the start',{end:true}),390));
+  const restore=rise(t,10,20);
+  return <World {...{view,ink,tip}} choices={keep} example={restore} names={[restore,restore]}/>;
+};
+const lifted:Point=[722,787];
+const open:View=[1.035,960,29];
+const s07:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const tip=(r:boolean)=>r?stopped:between(finished,lifted,rise(t,at('changed the result'),at('when a')));
+  let view=toward(close,[1.20,960,35],rise(t,at('changed the practice'),at('result')));
+  view=toward(view,recall,rise(t,at('when a'),at('people')));
+  view=toward(view,[1.01,960,8],rise(t,at('people'),at('come true')+13));
+  view=toward(view,[1.05,960,28],rise(t,at('that is called'),at('teacher expectancy')));
+  view=toward(view,open,rise(t,at('teacher expectancy'),441));
+  return <World {...{view,tip}} example={1-rise(t,0,12)} labels={[...assignments(),
+    ['Self-fulfilling prophecy:\nbelief shapes behavior,\nmaking itself true',960-284*view[0],134,fade(t,at('self-fulfilling prophecy'),at('this way',{end:true})),.67]]}/>;
+};
+const s08:React.FC=()=>{
+  const {at,frame:t}=useScene();
+  const lower=rise(t,at('real classrooms'),at('what teachers'));
+  const release=rise(t,at('what teachers'),at('usually small')+12);
+  const tip=(r:boolean)=>between(r?stopped:lifted,[893,889],lower);
+  let view=toward(open,wide,rise(t,0,at('usually small')));
+  view=toward(view,recall,rise(t,at('this made-up example'),at('often')));
+  view=toward(view,wide,rise(t,at('often'),at('cruel')+16));
+  view=toward(view,[1.11,960,24],rise(t,at('a guess'),at('changes')));
+  view=toward(view,[1.17,960,32],rise(t,at('changes'),519));
+  return <World {...{view,tip,release}} example={0}
+    labels={[...assignments(),[ 'Real classrooms:\nusually small effect',960-284*view[0],135,fade(t,at('real classrooms'),at('usually small',{end:true})),.77]]}/>;
+};
+const s09_end_card: React.FC = () => <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09_end_card};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
