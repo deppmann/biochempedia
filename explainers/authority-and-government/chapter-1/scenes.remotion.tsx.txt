@@ -1,0 +1,1595 @@
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic } from "../../engine/src";
+
+export const FILM_WIDTH = 1920;
+export const FILM_HEIGHT = 1080;
+
+export const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'Avenir Next', 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+/**
+ * One color, one meaning for the whole film:
+ * - terracotta = the umpire's / authority's side (a decision or request from office)
+ * - teal = the people's side (accepting, refusing, shouting, or disagreeing)
+ * - neutral = hold-question choice tags and neutral context tags
+ */
+export const PALETTE = {
+  bgDark: "#1C1916",
+  terracotta: "#B85A3A",
+  teal: "#2E6E6E",
+  cream: "#F6EFE0",
+  seam: "#EDE4D0",
+  ink: "#26211B",
+  inkBrown: "#5C4632",
+  neutralBorder: "#8C8272",
+  ballFill: "#F8F4EC",
+  ballStroke: "#6E6557",
+} as const;
+
+export function rangeProgress(frame: number, startFrame: number, endFrame: number): number {
+  if (endFrame <= startFrame) return frame >= endFrame ? 1 : 0;
+  return clamp((frame - startFrame) / (endFrame - startFrame));
+}
+
+export function easeSmooth(t: number): number {
+  return easeInOutCubic(clamp(t));
+}
+
+export function easeArrive(t: number): number {
+  return easeOutCubic(clamp(t));
+}
+
+export interface CameraSpec {
+  /** Scale multiplier (>= 1.06; >= 1.12 for podium.jpg). */
+  scale: number;
+  /** Focus point in source image pixels (1920x1080) pulled toward center. */
+  focusX?: number;
+  focusY?: number;
+}
+
+export interface ResolvedCamera {
+  scale: number;
+  /** Offset in screen pixels applied AFTER scaling around (0, 0). */
+  tx: number;
+  ty: number;
+}
+
+/**
+ * Computes a scale + translation (origin 0,0) centering (focusX, focusY) on
+ * screen while mathematically clamping tx/ty so NO image border can ever enter
+ * the 1920x1080 viewport.
+ */
+export function resolveCamera(cam: CameraSpec, minScale = 1.06): ResolvedCamera {
+  const scale = Math.max(minScale, cam.scale);
+  const fx = cam.focusX ?? FILM_WIDTH / 2;
+  const fy = cam.focusY ?? FILM_HEIGHT / 2;
+  const rawTx = FILM_WIDTH / 2 - fx * scale;
+  const rawTy = FILM_HEIGHT / 2 - fy * scale;
+  const minTx = FILM_WIDTH - FILM_WIDTH * scale;
+  const minTy = FILM_HEIGHT - FILM_HEIGHT * scale;
+  const tx = clamp(rawTx, minTx, 0);
+  const ty = clamp(rawTy, minTy, 0);
+  return { scale, tx, ty };
+}
+
+/**
+ * Resolves a camera transform for a pane viewport inside a split frame,
+ * keeping the painted 1920x1080 plate at scale >= minScale with zero exposed borders.
+ */
+export function resolveHalfCamera(
+  focusX: number,
+  focusY: number,
+  scale = 1.06,
+  halfWidth = FILM_WIDTH / 2,
+  targetX = halfWidth / 2,
+  targetY = FILM_HEIGHT / 2,
+  minScale = 1.06
+): ResolvedCamera {
+  const s = Math.max(minScale, scale);
+  const rawTx = targetX - focusX * s;
+  const rawTy = targetY - focusY * s;
+  const minTx = halfWidth - FILM_WIDTH * s;
+  const minTy = FILM_HEIGHT - FILM_HEIGHT * s;
+  return {
+    scale: s,
+    tx: clamp(rawTx, minTx, 0),
+    ty: clamp(rawTy, minTy, 0),
+  };
+}
+
+export interface PlateProps {
+  src: string;
+  camera: ResolvedCamera;
+  opacity?: number;
+  /** Subtle darkening only — never brighten, bleach, glow, or white-overlay people. */
+  brightness?: number;
+  /** Slight saturation tweak for dusk/shift scenes without graying out living people. */
+  saturate?: number;
+  children?: React.ReactNode;
+}
+
+/**
+ * Full-bleed painted plate locked inside the camera transform container.
+ * Uses Remotion <Img> so headless rendering always waits for the JPEG.
+ */
+export const Plate: React.FC<PlateProps> = ({
+  src,
+  camera,
+  opacity = 1,
+  brightness = 1,
+  saturate = 1,
+  children,
+}) => {
+  if (opacity <= 0.002) return null;
+  const filter =
+    brightness !== 1 || saturate !== 1
+      ? `brightness(${brightness.toFixed(3)}) saturate(${saturate.toFixed(3)})`
+      : undefined;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FILM_WIDTH,
+        height: FILM_HEIGHT,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FILM_WIDTH,
+          height: FILM_HEIGHT,
+          transformOrigin: "0 0",
+          transform: `translate(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px) scale(${camera.scale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FILM_WIDTH,
+            height: FILM_HEIGHT,
+            display: "block",
+            filter,
+          }}
+        />
+        {children}
+      </div>
+    </div>
+  );
+};
+
+export interface HalfPlateProps {
+  src: string;
+  x: number;
+  width: number;
+  camera: ResolvedCamera;
+  opacity?: number;
+  brightness?: number;
+  saturate?: number;
+  /** Optional edge-only inner vignette (e.g. s05 left-pane teal border); transparent over center. */
+  edgeVignette?: string;
+  background?: string;
+  /** World-locked elements rendered inside the camera-transformed 1920x1080 plate space. */
+  worldChildren?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+/**
+ * Clipped split-frame painted plate locked inside its own camera transform.
+ * Uses Remotion <Img> so headless rendering always waits for the JPEG.
+ */
+export const HalfPlate: React.FC<HalfPlateProps> = ({
+  src,
+  x,
+  width,
+  camera,
+  opacity = 1,
+  brightness = 1,
+  saturate = 1,
+  edgeVignette,
+  background,
+  worldChildren,
+  children,
+}) => {
+  const parts: string[] = [];
+  if (brightness !== 1) parts.push(`brightness(${brightness.toFixed(3)})`);
+  if (saturate !== 1) parts.push(`saturate(${saturate.toFixed(3)})`);
+  const filter = parts.length > 0 ? parts.join(" ") : undefined;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: 0,
+        width,
+        height: FILM_HEIGHT,
+        overflow: "hidden",
+        background,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FILM_WIDTH,
+          height: FILM_HEIGHT,
+          opacity,
+          transformOrigin: "0 0",
+          transform: `translate(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px) scale(${camera.scale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FILM_WIDTH,
+            height: FILM_HEIGHT,
+            display: "block",
+            filter,
+          }}
+        />
+        {worldChildren}
+      </div>
+      {edgeVignette ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            boxShadow: edgeVignette,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {children}
+    </div>
+  );
+};
+
+/** Clean cream seam divider between split-frame halves. */
+export const SplitSeam: React.FC<{ x?: number; width?: number; opacity?: number }> = ({
+  x = FILM_WIDTH / 2,
+  width = 4,
+  opacity = 1,
+}) => (
+  <div
+    style={{
+      position: "absolute",
+      left: x - width / 2,
+      top: 0,
+      width,
+      height: FILM_HEIGHT,
+      backgroundColor: PALETTE.seam,
+      boxShadow: "0 0 10px rgba(20, 16, 12, 0.22)",
+      opacity,
+      pointerEvents: "none",
+    }}
+  />
+);
+
+export type TagTone = "authority" | "people" | "neutral";
+
+export interface PaperTagProps {
+  text: string;
+  tone?: TagTone;
+  opacity?: number;
+  /** Horizontal positioning: centerX centers horizontally; left pins left edge; right pins right edge. */
+  centerX?: number;
+  left?: number;
+  right?: number;
+  top: number;
+  fontSize?: number;
+  /** Optional explicit maxWidth for clean two-line wrapping if needed. */
+  maxWidth?: number;
+  /** Explicit text alignment override (defaults to left when maxWidth is set, else center). */
+  textAlign?: "left" | "center";
+  /** Required on any text containing digits (calendar years spoken by narrator). */
+  fixedNumber?: string;
+  /** Subtle speech tail pointing toward the speaker (never crosses a face). */
+  tail?: "left" | "down-left" | null;
+  /** Vertical offset from tag top for a "left" tail. */
+  tailTop?: number;
+  /** Horizontal offset from tag left for a "down-left" tail. */
+  tailLeft?: number;
+  /** Inline flow mode for flex rows (e.g., hold choice pills). */
+  inline?: boolean;
+  /** Gentle upward settle on arrival (px). */
+  shiftY?: number;
+}
+
+/**
+ * Cream paper tag (#F6EFE0) with dark ink (#26211B), crisp 46px typography,
+ * subtle shadow, and thin left accent bar matching the film's color key.
+ * Rendered outside the camera transform so text never scales below size.
+ */
+export const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  tone = "neutral",
+  opacity = 1,
+  centerX,
+  left,
+  right,
+  top,
+  fontSize = 46,
+  maxWidth,
+  textAlign,
+  fixedNumber,
+  tail = null,
+  tailTop = 26,
+  tailLeft = 40,
+  inline = false,
+  shiftY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const isNeutral = tone === "neutral";
+  const barColor =
+    tone === "authority" ? PALETTE.terracotta : tone === "people" ? PALETTE.teal : undefined;
+
+  const posStyle: React.CSSProperties = inline
+    ? {
+        position: "relative",
+        transform: shiftY !== 0 ? `translateY(${shiftY.toFixed(1)}px)` : undefined,
+      }
+    : centerX !== undefined
+      ? {
+          position: "absolute",
+          left: centerX,
+          top,
+          transform: `translate(-50%, ${shiftY.toFixed(1)}px)`,
+        }
+      : right !== undefined
+        ? {
+            position: "absolute",
+            right: FILM_WIDTH - right,
+            top,
+            transform: shiftY !== 0 ? `translateY(${shiftY.toFixed(1)}px)` : undefined,
+          }
+        : {
+            position: "absolute",
+            left: left ?? 96,
+            top,
+            transform: shiftY !== 0 ? `translateY(${shiftY.toFixed(1)}px)` : undefined,
+          };
+
+  const borderStyle: React.CSSProperties = isNeutral
+    ? {
+        border: `2px solid ${PALETTE.neutralBorder}`,
+      }
+    : {
+        borderTop: "1px solid rgba(38, 33, 27, 0.14)",
+        borderRight: "1px solid rgba(38, 33, 27, 0.14)",
+        borderBottom: "1px solid rgba(38, 33, 27, 0.14)",
+        borderLeft: `7px solid ${barColor}`,
+      };
+
+  const dataAttrs: Record<string, string | undefined> = {
+    "data-safe-check": "true",
+    ...(fixedNumber ? { "data-fixed-number": fixedNumber } : {}),
+  };
+
+  return (
+    <div
+      {...dataAttrs}
+      style={{
+        ...posStyle,
+        display: "inline-block",
+        backgroundColor: PALETTE.cream,
+        color: PALETTE.ink,
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.16,
+        letterSpacing: "-0.01em",
+        padding: "10px 24px",
+        borderRadius: 6,
+        boxShadow: "0 4px 14px rgba(20, 16, 12, 0.24)",
+        whiteSpace: maxWidth ? "pre-line" : "nowrap",
+        maxWidth,
+        textAlign: textAlign ?? (maxWidth ? "left" : "center"),
+        opacity,
+        pointerEvents: "none",
+        ...borderStyle,
+      }}
+    >
+      {tail === "left" ? (
+        <svg
+          width={24}
+          height={24}
+          viewBox="0 0 24 24"
+          style={{
+            position: "absolute",
+            left: -26,
+            top: tailTop,
+            overflow: "visible",
+            pointerEvents: "none",
+          }}
+        >
+          <polygon
+            points="24,2 0,13 24,22"
+            fill={isNeutral ? PALETTE.cream : (barColor ?? PALETTE.cream)}
+          />
+          <rect
+            x={21}
+            y={2}
+            width={6}
+            height={20}
+            fill={isNeutral ? PALETTE.cream : (barColor ?? PALETTE.cream)}
+          />
+        </svg>
+      ) : null}
+      {tail === "down-left" ? (
+        <svg
+          width={30}
+          height={28}
+          viewBox="0 0 30 28"
+          style={{
+            position: "absolute",
+            left: tailLeft,
+            bottom: -24,
+            overflow: "visible",
+            pointerEvents: "none",
+          }}
+        >
+          <polygon points="6,0 0,26 24,0" fill={PALETTE.cream} />
+          <rect x={4} y={-4} width={22} height={8} fill={PALETTE.cream} />
+        </svg>
+      ) : null}
+      {text}
+    </div>
+  );
+};
+
+/**
+ * World-locked thrown baseball (~40 px diameter) flying across ballpark.jpg infield in s01.
+ * No trail text; thin translucent arc and subtle stitch marks only.
+ */
+export const ThrownBaseball: React.FC<{ t: number; opacity: number }> = ({ t, opacity }) => {
+  if (opacity <= 0.01) return null;
+  const u = clamp(t);
+  const p0 = { x: 958, y: 665 };
+  const p1 = { x: 1165, y: 530 };
+  const p2 = { x: 1364, y: 665 };
+  const bx = (1 - u) * (1 - u) * p0.x + 2 * (1 - u) * u * p1.x + u * u * p2.x;
+  const by = (1 - u) * (1 - u) * p0.y + 2 * (1 - u) * u * p1.y + u * u * p2.y;
+  const spin = u * 280;
+
+  return (
+    <svg
+      width={FILM_WIDTH}
+      height={FILM_HEIGHT}
+      viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <path
+        d={`M ${p0.x} ${p0.y} Q ${p1.x} ${p1.y} ${p2.x} ${p2.y}`}
+        fill="none"
+        stroke="rgba(248, 244, 236, 0.45)"
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        pathLength={1}
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - u}
+      />
+      <g transform={`translate(${bx.toFixed(1)}, ${by.toFixed(1)}) rotate(${spin.toFixed(1)})`}>
+        <circle
+          cx={0}
+          cy={0}
+          r={20}
+          fill={PALETTE.ballFill}
+          stroke={PALETTE.ballStroke}
+          strokeWidth={2.4}
+        />
+        <path
+          d="M -10 -15 Q -3 0 -10 15"
+          fill="none"
+          stroke="rgba(168, 72, 54, 0.62)"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeDasharray="4 4"
+        />
+        <path
+          d="M 10 -15 Q 3 0 10 15"
+          fill="none"
+          stroke="rgba(168, 72, 54, 0.62)"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeDasharray="4 4"
+        />
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Solid 8 px ink-brown SVG path with a crisp filled triangular arrowhead pointing
+ * FROM the open right-hand page of rulebook.jpg TO the umpire's outstretched left hand (s04).
+ * Zero dashes.
+ */
+export const RuleToHandArrow: React.FC<{
+  progress: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  cx?: number;
+  cy?: number;
+  opacity?: number;
+}> = ({
+  progress,
+  x1 = 740,
+  y1 = 580,
+  x2 = 1080,
+  y2 = 305,
+  cx = 860,
+  cy = 370,
+  opacity = 1,
+}) => {
+  const p = clamp(progress);
+  if (p <= 0.005 || opacity <= 0.005) return null;
+
+  // Stop the stroke slightly short of the tip so the triangular arrowhead sits flush and crisp
+  const tx = x2 - cx;
+  const ty = y2 - cy;
+  const tLen = Math.hypot(tx, ty) || 1;
+  const ux = tx / tLen;
+  const uy = ty / tLen;
+  const headLen = 26;
+  const headHalfW = 12;
+
+  const lineEndX = x2 - ux * (headLen - 4);
+  const lineEndY = y2 - uy * (headLen - 4);
+  const pathD = `M ${x1} ${y1} Q ${cx} ${cy} ${lineEndX.toFixed(1)} ${lineEndY.toFixed(1)}`;
+
+  // Filled triangular arrowhead aligned with the exact curve tangent at (x2, y2)
+  const baseX = x2 - ux * headLen;
+  const baseY = y2 - uy * headLen;
+  const nx = -uy;
+  const ny = ux;
+  const tipPts = [
+    `${x2.toFixed(1)},${y2.toFixed(1)}`,
+    `${(baseX + nx * headHalfW).toFixed(1)},${(baseY + ny * headHalfW).toFixed(1)}`,
+    `${(baseX - nx * headHalfW).toFixed(1)},${(baseY - ny * headHalfW).toFixed(1)}`,
+  ].join(" ");
+
+  const headOp = clamp((p - 0.84) / 0.16);
+
+  return (
+    <svg
+      width={FILM_WIDTH}
+      height={FILM_HEIGHT}
+      viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <path
+        d={pathD}
+        fill="none"
+        stroke={PALETTE.inkBrown}
+        strokeWidth={7}
+        strokeLinecap="round"
+        pathLength={1}
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - p}
+      />
+      {headOp > 0.01 ? (
+        <polygon points={tipPts} fill={PALETTE.inkBrown} opacity={headOp} />
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * World-locked terracotta ink highlighter wash sweeping left-to-right across
+ * the painted rule paragraph on the right-hand open page of rulebook.jpg (s04).
+ * Rendered in multiply blend mode so the painted paper texture and faint line
+ * marks remain visible underneath.
+ */
+export const RuleHighlight: React.FC<{ progress: number }> = ({ progress }) => {
+  const p = clamp(progress);
+  if (p <= 0.005) return null;
+
+  const bands = [
+    { x: 1020, y: 446, w: 340, h: 36, start: 0.0, end: 0.42 },
+    { x: 1020, y: 494, w: 344, h: 36, start: 0.28, end: 0.72 },
+    { x: 1020, y: 542, w: 332, h: 36, start: 0.56, end: 1.0 },
+  ];
+  const barP = clamp(p / 0.75);
+
+  return (
+    <svg
+      width={FILM_WIDTH}
+      height={FILM_HEIGHT}
+      viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        mixBlendMode: "multiply",
+        pointerEvents: "none",
+      }}
+    >
+      <g transform="rotate(2.4 1190 510)">
+        <rect
+          x={1004}
+          y={446}
+          width={6}
+          height={132 * barP}
+          rx={3}
+          fill={PALETTE.terracotta}
+          fillOpacity={0.78}
+        />
+        {bands.map((b, i) => {
+          const bp = easeSmooth(clamp((p - b.start) / (b.end - b.start)));
+          if (bp <= 0.005) return null;
+          return (
+            <rect
+              key={i}
+              x={b.x}
+              y={b.y}
+              width={b.w * bp}
+              height={b.h}
+              rx={5}
+              fill={PALETTE.terracotta}
+              fillOpacity={0.36}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  FILM_HEIGHT,
+  FILM_WIDTH,
+  HalfPlate,
+  PALETTE,
+  PaperTag,
+  Plate,
+  SplitSeam,
+  ThrownBaseball,
+  easeSmooth,
+  rangeProgress,
+  resolveCamera,
+  resolveHalfCamera,
+} from "./shared";
+
+// ---------------------------------------------------------------------------
+// s01 — Hook (17.5 s): ballpark wide -> ball throw -> first_base -> replay -> first_base still
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, fps } = useScene();
+
+  const fDetroit = at("Detroit");
+  const fThrow = at("throw");
+  const fCallSafe = at("The umpire calls him safe");
+  const fReplay = at("The replay shows it was wrong");
+  const fWhyStand = at("So why does the call stand");
+
+  // Hard cuts matching binding STAGING.md order (no replay before "The replay shows it was wrong")
+  const showWide = frame < fCallSafe;
+  const showFirstBase1 = frame >= fCallSafe && frame < fReplay;
+  const showReplay = frame >= fReplay && frame < fWhyStand;
+  const showFirstBase2 = frame >= fWhyStand;
+
+  // Wide ballpark slow push-in toward infield/first-base area (1.06 -> 1.18)
+  const wideScale = lerp(1.06, 1.18, easeSmooth(rangeProgress(frame, 0, fCallSafe)));
+  const wideFocusX = lerp(980, 1090, easeSmooth(rangeProgress(frame, 0, fCallSafe)));
+  const wideFocusY = lerp(620, 665, easeSmooth(rangeProgress(frame, 0, fCallSafe)));
+  const wideCam = resolveCamera({ scale: wideScale, focusX: wideFocusX, focusY: wideFocusY });
+
+  // Thrown baseball across infield (1.2 s arc, ~40 px diameter)
+  const throwDur = Math.round(1.2 * fps);
+  const throwT = rangeProgress(frame, fThrow, fThrow + throwDur);
+  const throwOp = frame >= fThrow && frame < fCallSafe ? fadeIn(frame, fThrow, 4) : 0;
+
+  // First-base close push-in on umpire's safe call (no zoom on faces)
+  const fb1Cam = resolveCamera({
+    scale: lerp(1.06, 1.13, easeSmooth(rangeProgress(frame, fCallSafe, fReplay))),
+    focusX: lerp(1040, 1120, easeSmooth(rangeProgress(frame, fCallSafe, fReplay))),
+    focusY: lerp(610, 620, easeSmooth(rangeProgress(frame, fCallSafe, fReplay))),
+  });
+
+  // Replay close push-in framing ball in glove on bag + runner's foot short of bag
+  const replayCam = resolveCamera({
+    scale: lerp(1.06, 1.18, easeSmooth(rangeProgress(frame, fReplay, fWhyStand))),
+    focusX: lerp(950, 920, easeSmooth(rangeProgress(frame, fReplay, fWhyStand))),
+    focusY: lerp(550, 560, easeSmooth(rangeProgress(frame, fReplay, fWhyStand))),
+  });
+
+  // Final beat: return to first_base.jpg, held still
+  const fb2Cam = resolveCamera({ scale: 1.08, focusX: 1060, focusY: 610 });
+
+  // Single label in wide sky ("Detroit, June 2010")
+  const detroitOp = fadeWindow(frame, fDetroit, fCallSafe - 10, 10, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {showWide ? (
+        <Plate src={mediaSrc("ballpark.jpg")} camera={wideCam}>
+          <ThrownBaseball t={throwT} opacity={throwOp} />
+        </Plate>
+      ) : null}
+
+      {showFirstBase1 ? <Plate src={mediaSrc("first_base.jpg")} camera={fb1Cam} /> : null}
+      {showReplay ? <Plate src={mediaSrc("replay.jpg")} camera={replayCam} /> : null}
+      {showFirstBase2 ? <Plate src={mediaSrc("first_base.jpg")} camera={fb2Cam} /> : null}
+
+      <PaperTag
+        text="Detroit, June 2010"
+        tone="neutral"
+        centerX={960}
+        top={78}
+        opacity={detroitOp}
+        fixedNumber="calendar year spoken by narrator, not a counted quantity"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card (3.8 s) — shared BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Apology and moving on (12.225 s)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fApologizes = at("apologizes");
+  const fOnField = at("On the field");
+  const fNextBatter = at("The next batter");
+
+  const ballparkFade = fadeIn(frame, fOnField, 14);
+  const showFirstBase = frame < fOnField + 18;
+
+  // Slightly darkened first_base.jpg (NO white/glow overlay over people)
+  const fbCam = resolveCamera({
+    scale: lerp(1.08, 1.11, easeSmooth(rangeProgress(frame, 0, fOnField + 14))),
+    focusX: 1000,
+    focusY: 460,
+  });
+
+  // Ballpark wide dusk shift + short slow push-in on "The next batter came up"
+  const bpPush = easeSmooth(rangeProgress(frame, fNextBatter, durationInFrames));
+  const bpCam = resolveCamera({
+    scale: lerp(1.06, 1.15, bpPush),
+    focusX: 960,
+    focusY: lerp(540, 720, bpPush),
+  });
+
+  const apologyOp = fadeWindow(frame, fApologizes, fOnField - 4, 10, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {showFirstBase ? (
+        <Plate src={mediaSrc("first_base.jpg")} camera={fbCam} brightness={0.84} />
+      ) : null}
+
+      <Plate
+        src={mediaSrc("ballpark.jpg")}
+        camera={bpCam}
+        opacity={ballparkFade}
+        brightness={0.92}
+      />
+
+      <PaperTag
+        text={"Umpire Jim Joyce apologized\nafter the game"}
+        tone="authority"
+        right={1772}
+        top={58}
+        maxWidth={700}
+        opacity={apologyOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — The question (11.7 s)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fWhy = at("So why did the call still count");
+  const fAgree = at("agree");
+  const fAfraid = at("afraid");
+  const fRight = at("right");
+
+  // Smooth cross-fade in from s02 ballpark.jpg so there is no hard jump
+  const fanFade = fadeIn(frame, 0, 12);
+  const bpCam = resolveCamera({ scale: 1.15, focusX: 960, focusY: 720 });
+
+  // Slow push-in ending at scale 1.12 so s03_hold matches seamlessly
+  const fanPush = easeSmooth(rangeProgress(frame, 0, durationInFrames - 6));
+  const fanCam = resolveCamera({
+    scale: lerp(1.06, 1.12, fanPush),
+    focusX: lerp(960, 910, fanPush),
+    focusY: lerp(540, 580, fanPush),
+  });
+
+  const qOp = fadeIn(frame, fWhy, 10);
+  const c1Op = fadeIn(frame, fAgree, 10);
+  const c2Op = fadeIn(frame, fAfraid, 10);
+  const c3Op = fadeIn(frame, fRight, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {frame < 16 ? (
+        <Plate src={mediaSrc("ballpark.jpg")} camera={bpCam} brightness={0.92} />
+      ) : null}
+      <Plate src={mediaSrc("fan.jpg")} camera={fanCam} opacity={fanFade} />
+
+      <PaperTag
+        text="Why did the call count?"
+        tone="neutral"
+        centerX={960}
+        top={74}
+        opacity={qOp}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 96,
+          right: 96,
+          top: 194,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 52,
+          pointerEvents: "none",
+        }}
+      >
+        <PaperTag text="Agreed after all" tone="neutral" top={0} inline opacity={c1Op} />
+        <PaperTag text="Afraid of him" tone="neutral" top={0} inline opacity={c2Op} />
+        <PaperTag text="Had the right to decide" tone="neutral" top={0} inline opacity={c3Op} />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03_hold — Silent guess hold (5.0 s)
+// ---------------------------------------------------------------------------
+const s03_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+
+  // Exact match of s03 final frame, completely still, zero highlights or hints
+  const fanCam = resolveCamera({ scale: 1.12, focusX: 910, focusY: 580 });
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <Plate src={mediaSrc("fan.jpg")} camera={fanCam} />
+
+      <PaperTag text="Why did the call count?" tone="neutral" centerX={960} top={74} />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 96,
+          right: 96,
+          top: 194,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 52,
+          pointerEvents: "none",
+        }}
+      >
+        <PaperTag text="Agreed after all" tone="neutral" top={0} inline />
+        <PaperTag text="Afraid of him" tone="neutral" top={0} inline />
+        <PaperTag text="Had the right to decide" tone="neutral" top={0} inline />
+      </div>
+
+      <CountdownRing
+        color={PALETTE.cream}
+        trackColor="rgba(246, 239, 224, 0.28)"
+        size={72}
+        strokeWidth={6}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Full-frame clean cuts (15.95 s):
+//   "He had the right to decide" -> umpire_safe.jpg full frame
+//   "On the field, the rules made it his call" -> CLEAN CUT to rulebook.jpg
+//     full frame with warm terracotta highlights drawn across the open page lines
+//   "The next day, baseball's commissioner let it stand" -> CLEAN CUT back to
+//     umpire_safe.jpg full frame with "The commissioner let it stand"
+//   "That's authority" -> slow camera push toward the umpire with
+//     "Authority: power people see as rightful"
+//   NO split screen, NO letterbox bands, NO blurred fill, NO cross-fades,
+//   NO arrow/line between book and umpire.
+// ---------------------------------------------------------------------------
+const RULEBOOK_LINES: ReadonlyArray<{ d: string; start: number; end: number }> = [
+  { d: "M 1012 482 Q 1105 462 1372 508", start: 0.0, end: 0.34 },
+  { d: "M 1013 512 Q 1106 493 1396 540", start: 0.16, end: 0.5 },
+  { d: "M 1014 542 Q 1108 524 1408 571", start: 0.32, end: 0.66 },
+  { d: "M 1016 572 Q 1110 555 1390 600", start: 0.48, end: 0.84 },
+  { d: "M 1018 602 Q 1112 586 1352 627", start: 0.64, end: 1.0 },
+];
+
+const RulePageHighlights: React.FC<{ progress: number }> = ({ progress }) => {
+  const p = Math.max(0, Math.min(1, progress));
+  if (p <= 0.005) return null;
+
+  return (
+    <svg
+      width={FILM_WIDTH}
+      height={FILM_HEIGHT}
+      viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        mixBlendMode: "multiply",
+        pointerEvents: "none",
+      }}
+    >
+      {RULEBOOK_LINES.map((line, i) => {
+        const bp = easeSmooth(
+          Math.max(0, Math.min(1, (p - line.start) / (line.end - line.start)))
+        );
+        if (bp <= 0.005) return null;
+        return (
+          <path
+            key={i}
+            d={line.d}
+            fill="none"
+            stroke={PALETTE.terracotta}
+            strokeWidth={16}
+            strokeLinecap="round"
+            strokeOpacity={0.44}
+            pathLength={1}
+            strokeDasharray="1 1"
+            strokeDashoffset={1 - bp}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc, fps, durationInFrames } = useScene();
+
+  const fOnField = at("On the field");
+  const fRules = at("the rules made it his call");
+  const fNextDay = at("The next day");
+  const fComm = at("commissioner");
+  const fAuthority = at("That's authority");
+
+  const showUmpire1 = frame < fOnField;
+  const showRulebook = frame >= fOnField && frame < fNextDay;
+  const showUmpire2 = frame >= fNextDay;
+
+  // Beat 1: umpire_safe.jpg full frame, subtle steady push keeping both figures whole
+  const ump1Cam = resolveCamera({
+    scale: lerp(1.06, 1.09, easeSmooth(rangeProgress(frame, 0, fOnField))),
+    focusX: 880,
+    focusY: 540,
+  });
+
+  // Beat 2: rulebook.jpg full frame, gentle push toward the open right-hand page
+  const bookP = easeSmooth(rangeProgress(frame, fOnField, fNextDay));
+  const bookCam = resolveCamera({
+    scale: lerp(1.06, 1.15, bookP),
+    focusX: lerp(980, 1140, bookP),
+    focusY: lerp(540, 560, bookP),
+  });
+
+  // Warm terracotta highlighter strokes draw across the painted lines on the open page
+  const highlightDur = Math.round(1.35 * fps);
+  const highlightP = rangeProgress(frame, fRules, fRules + highlightDur);
+
+  // Beat 3 -> 4: clean cut back to umpire_safe.jpg full frame, then slow camera move
+  // toward the umpire starting on "That's authority"
+  const pushToUmp = easeSmooth(
+    rangeProgress(frame, fAuthority, Math.max(fAuthority + 1, durationInFrames - 18))
+  );
+  const ump2Cam = resolveCamera({
+    scale: lerp(1.06, 1.24, pushToUmp),
+    focusX: lerp(880, 620, pushToUmp),
+    focusY: lerp(540, 445, pushToUmp),
+  });
+
+  const commOp = frame >= fNextDay ? fadeIn(frame, fComm, 10) : 0;
+  const authOp = frame >= fNextDay ? fadeIn(frame, fAuthority, 12) : 0;
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {showUmpire1 ? <Plate src={mediaSrc("umpire_safe.jpg")} camera={ump1Cam} /> : null}
+
+      {showRulebook ? (
+        <Plate src={mediaSrc("rulebook.jpg")} camera={bookCam}>
+          <RulePageHighlights progress={highlightP} />
+        </Plate>
+      ) : null}
+
+      {showUmpire2 ? <Plate src={mediaSrc("umpire_safe.jpg")} camera={ump2Cam} /> : null}
+
+      <PaperTag
+        text={"The commissioner\nlet it stand"}
+        tone="authority"
+        left={96}
+        top={60}
+        maxWidth={430}
+        opacity={commOp}
+      />
+
+      <PaperTag
+        text={"Authority: power people\nsee as rightful"}
+        tone="authority"
+        centerX={1170}
+        top={60}
+        maxWidth={600}
+        textAlign="center"
+        opacity={authOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Full-frame clean cuts (11.675 s):
+//   "Now take away that right" -> fan_view.jpg full frame (fan + tiny umpire/runner)
+//   "he's out!" -> speech tag "A fan: he's out!" at the fan
+//   "Nothing happens" -> CLEAN CUT to umpire_safe.jpg full frame (held still;
+//     5.4x zoom into fan_view.jpg became too soft/coarse to hold sharp linework)
+//   "Being right isn't the same as having authority" -> CLEAN CUT back to
+//     fan_view.jpg full frame with "Being right is not authority"
+// ---------------------------------------------------------------------------
+const S05Content: React.FC<{
+  mediaSrc: (file: string) => string;
+  shoutOp: number;
+  takeAwayOp: number;
+  opacity?: number;
+}> = ({ mediaSrc, shoutOp, takeAwayOp, opacity = 1 }) => {
+  const fanEndCam = resolveCamera({ scale: 1.09, focusX: 960, focusY: 540 });
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Plate src={mediaSrc("fan_view.jpg")} camera={fanEndCam} />
+
+      <PaperTag
+        text="A fan: he's out!"
+        tone="people"
+        centerX={620}
+        top={345}
+        tail="down-left"
+        tailLeft={58}
+        opacity={shoutOp}
+      />
+
+      <PaperTag
+        text="Being right is not authority"
+        tone="people"
+        centerX={1060}
+        top={92}
+        opacity={takeAwayOp}
+      />
+    </div>
+  );
+};
+
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fHesOut = at("He's out");
+  const fNothing = at("Nothing happens");
+  const fBeingRight = at("Being right isn't the same");
+
+  const showFan1 = frame < fNothing;
+  const showUmpireStill = frame >= fNothing && frame < fBeingRight;
+  const showFan2 = frame >= fBeingRight;
+
+  // Beat 1: fan_view.jpg full frame, subtle steady push before cutting to the field
+  const fan1Cam = resolveCamera({
+    scale: lerp(1.06, 1.1, easeSmooth(rangeProgress(frame, 0, fNothing))),
+    focusX: 960,
+    focusY: 540,
+  });
+
+  // Beat 2: clean cut to crisp umpire_safe.jpg full frame, completely still ("Nothing happens")
+  const umpStillCam = resolveCamera({ scale: 1.06, focusX: 880, focusY: 540 });
+
+  // Beat 3: clean cut back to fan_view.jpg full frame, gentle settle to 1.09 matching S05Content
+  const fan2Cam = resolveCamera({
+    scale: lerp(1.06, 1.09, easeSmooth(rangeProgress(frame, fBeingRight, durationInFrames))),
+    focusX: 960,
+    focusY: 540,
+  });
+
+  const shoutOp = showFan1 ? fadeIn(frame, fHesOut, 8) : 0;
+  const takeAwayOp = showFan2 ? fadeIn(frame, fBeingRight, 10) : 0;
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {showFan1 ? <Plate src={mediaSrc("fan_view.jpg")} camera={fan1Cam} /> : null}
+      {showUmpireStill ? <Plate src={mediaSrc("umpire_safe.jpg")} camera={umpStillCam} /> : null}
+      {showFan2 ? <Plate src={mediaSrc("fan_view.jpg")} camera={fan2Cam} /> : null}
+
+      <PaperTag
+        text="A fan: he's out!"
+        tone="people"
+        centerX={620}
+        top={345}
+        tail="down-left"
+        tailLeft={58}
+        opacity={shoutOp}
+      />
+
+      <PaperTag
+        text="Being right is not authority"
+        tone="people"
+        centerX={1060}
+        top={92}
+        opacity={takeAwayOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Beyond baseball: December 2000 (17.025 s)
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fDec = at("In December");
+  const fSaid = at("said");
+
+  const podiumFade = fadeIn(frame, 0, 14);
+  const oldTagOut = fadeOut(frame, 0, 10);
+
+  // Mandatory minimum scale >= 1.12 to hide soft watercolor margins on all four sides
+  const podPush = easeSmooth(rangeProgress(frame, 0, durationInFrames));
+  const podCam = resolveCamera(
+    {
+      scale: lerp(1.12, 1.19, podPush),
+      focusX: lerp(1100, 1160, podPush),
+      focusY: lerp(540, 550, podPush),
+    },
+    1.12
+  );
+
+  const decOp = fadeIn(frame, fDec, 12);
+  const goreOp = fadeIn(frame, fSaid, 12);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {frame < 18 ? (
+        <S05Content mediaSrc={mediaSrc} shoutOp={0} takeAwayOp={oldTagOut} />
+      ) : null}
+      <Plate src={mediaSrc("podium.jpg")} camera={podCam} opacity={podiumFade} />
+
+      <PaperTag
+        text={"Florida recount ended,\nDecember 2000"}
+        tone="authority"
+        left={124}
+        top={136}
+        maxWidth={680}
+        opacity={decOp}
+        fixedNumber="calendar year spoken by narrator, not a counted quantity"
+      />
+
+      <PaperTag text="Gore conceded" tone="people" left={124} top={310} opacity={goreOp} />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Limits of authority (10.45 s) — Round 3 two_worlds.jpg horizontal pan
+//   NO dashed circle, NO ring, NO cutouts, NO ballpark.jpg
+//   Scale 2.04 crops cleanly inside each half so the painted white seam at x=960
+//   is completely off-frame at both start and end rests.
+// ---------------------------------------------------------------------------
+const TWO_WORLDS_SCALE = 2.04;
+const TWO_WORLDS_END_X = FILM_WIDTH - FILM_WIDTH / TWO_WORLDS_SCALE;
+const TWO_WORLDS_TY = -132; // source y ~ 65..594
+
+const TwoWorldsPan: React.FC<{
+  src: string;
+  /** Source x origin (0 = full left baseball half, TWO_WORLDS_END_X = full right sidewalk half). */
+  sourceX: number;
+  opacity?: number;
+}> = ({ src, sourceX, opacity = 1 }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      overflow: "hidden",
+      opacity,
+      pointerEvents: "none",
+    }}
+  >
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FILM_WIDTH,
+        height: FILM_HEIGHT,
+        transformOrigin: "0 0",
+        transform: `translate(${(-sourceX * TWO_WORLDS_SCALE).toFixed(2)}px, ${TWO_WORLDS_TY}px) scale(${TWO_WORLDS_SCALE})`,
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FILM_WIDTH,
+          height: FILM_HEIGHT,
+          display: "block",
+        }}
+      />
+    </div>
+  </div>
+);
+
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc, fps } = useScene();
+
+  const fLimits = at("limits");
+  const fVote = at("He can't tell you how to vote");
+
+  const twFade = fadeIn(frame, 0, 14);
+  const oldTagOut = fadeOut(frame, 0, 10);
+  const podCam = resolveCamera({ scale: 1.19, focusX: 1160, focusY: 550 }, 1.12);
+
+  // Smooth eased horizontal pan LEFT -> RIGHT across seam (~2.0 s)
+  const panDur = Math.round(2.0 * fps);
+  const panP = easeSmooth(rangeProgress(frame, fVote, fVote + panDur));
+  const sourceX = lerp(0, TWO_WORLDS_END_X, panP);
+
+  const limitsOp = fadeIn(frame, fLimits, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {frame < 18 ? <Plate src={mediaSrc("podium.jpg")} camera={podCam} /> : null}
+
+      <TwoWorldsPan src={mediaSrc("two_worlds.jpg")} sourceX={sourceX} opacity={twFade} />
+
+      {oldTagOut > 0.01 ? (
+        <>
+          <PaperTag
+            text={"Florida recount ended,\nDecember 2000"}
+            tone="authority"
+            left={124}
+            top={136}
+            maxWidth={680}
+            opacity={oldTagOut}
+            fixedNumber="calendar year spoken by narrator, not a counted quantity"
+          />
+          <PaperTag
+            text="Gore conceded"
+            tone="people"
+            left={124}
+            top={310}
+            opacity={oldTagOut}
+          />
+        </>
+      ) : null}
+
+      <PaperTag
+        text="Authority has limits"
+        tone="authority"
+        left={96}
+        top={60}
+        opacity={limitsOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Transfer case: manager at the break-room door (15.15 s)
+//   Hard guard: ONLY breakroom.jpg appears in s08 and s08_hold
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fStay = at("stay late");
+  const fCar = at("wash her car on Sunday");
+  const fSame = at("Same manager");
+  const fHow = at("how she asked");
+  const fWhat = at("or what she has the right to ask");
+
+  const brFade = fadeIn(frame, 0, 14);
+  const oldTagOut = fadeOut(frame, 0, 10);
+
+  // Gentle push-in anchored toward upper-mid room so staff heads sit cleanly below tags;
+  // settles to exact scale 1.07 for seamless match-cut into s08_hold.
+  const inPush = easeSmooth(rangeProgress(frame, 0, fSame));
+  const settle = easeSmooth(rangeProgress(frame, fSame, Math.max(fSame + 1, durationInFrames - 8)));
+  const brScale = lerp(lerp(1.06, 1.1, inPush), 1.07, settle);
+  const brCam = resolveCamera({
+    scale: brScale,
+    focusX: lerp(980, 1040, inPush),
+    focusY: lerp(420, 440, inPush),
+  });
+
+  const stayOp = fadeIn(frame, fStay, 10);
+  const carOp = fadeIn(frame, fCar, 10);
+  const howOp = fadeIn(frame, fHow, 10);
+  const whatOp = fadeIn(frame, fWhat, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {frame < 18 ? <TwoWorldsPan src={mediaSrc("two_worlds.jpg")} sourceX={TWO_WORLDS_END_X} /> : null}
+
+      <Plate src={mediaSrc("breakroom.jpg")} camera={brCam} opacity={brFade} />
+
+      {oldTagOut > 0.01 ? (
+        <PaperTag
+          text="Authority has limits"
+          tone="authority"
+          left={96}
+          top={60}
+          opacity={oldTagOut}
+        />
+      ) : null}
+
+      <PaperTag
+        text="Stay late"
+        tone="authority"
+        left={820}
+        top={58}
+        tail="left"
+        tailTop={26}
+        opacity={stayOp}
+      />
+
+      <PaperTag
+        text="Wash my car on Sunday"
+        tone="authority"
+        left={820}
+        top={146}
+        tail="left"
+        tailTop={26}
+        opacity={carOp}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 820,
+          top: 238,
+          display: "flex",
+          alignItems: "center",
+          gap: 44,
+          pointerEvents: "none",
+        }}
+      >
+        <PaperTag text="How she asked" tone="neutral" top={0} inline opacity={howOp} />
+        <PaperTag text="What she may ask" tone="neutral" top={0} inline opacity={whatOp} />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08_hold — Silent guess hold (5.0 s) — day room ONLY
+// ---------------------------------------------------------------------------
+const s08_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+
+  // Exact match of s08 end frame, completely still, zero highlights or hints
+  const brCam = resolveCamera({ scale: 1.07, focusX: 1040, focusY: 440 });
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <Plate src={mediaSrc("breakroom.jpg")} camera={brCam} />
+
+      <PaperTag text="Stay late" tone="authority" left={820} top={58} tail="left" tailTop={26} />
+
+      <PaperTag
+        text="Wash my car on Sunday"
+        tone="authority"
+        left={820}
+        top={146}
+        tail="left"
+        tailTop={26}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 820,
+          top: 238,
+          display: "flex",
+          alignItems: "center",
+          gap: 44,
+          pointerEvents: "none",
+        }}
+      >
+        <PaperTag text="How she asked" tone="neutral" top={0} inline />
+        <PaperTag text="What she may ask" tone="neutral" top={0} inline />
+      </div>
+
+      <CountdownRing
+        color={PALETTE.ink}
+        trackColor="rgba(38, 33, 27, 0.24)"
+        size={72}
+        strokeWidth={6}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Answer & ending picture (7.25 s) — side-by-side plates
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fAcceptShift = at("They accept that she runs the shift");
+  const fRefuseSunday = at("They don't accept that she runs their Sunday");
+
+  // Crops matching TASK.md:
+  // - Left half: breakroom_night.jpg centered on source x=1260 (all 3 working staff)
+  // - Right half: driveway.jpg centered on source x=1370 (car + bucket + sponge + hose)
+  const nightCam = resolveHalfCamera(1260, 540, 1.06, 960, 480, 540, 1.06);
+  const driveCam = resolveHalfCamera(1370, 540, 1.06, 960, 480, 540, 1.06);
+
+  // Smooth plate brightness transitions (NO white/glow overlay over people!)
+  const leftBrightIn = easeSmooth(rangeProgress(frame, fAcceptShift, fAcceptShift + 14));
+  const leftDimBack = easeSmooth(rangeProgress(frame, fRefuseSunday, fRefuseSunday + 14));
+  const leftBrightness = lerp(lerp(0.74, 1.0, leftBrightIn), 0.78, leftDimBack);
+
+  const rightBrightIn = easeSmooth(rangeProgress(frame, fRefuseSunday, fRefuseSunday + 14));
+  const rightBrightness = lerp(0.74, 1.0, rightBrightIn);
+
+  // Fade out all 4 s08_hold tags cleanly over first 10 frames
+  const oldTagsOut = fadeOut(frame, 0, 10);
+
+  const stayedOp = fadeIn(frame, fAcceptShift, 12);
+  const refusedOp = fadeIn(frame, fRefuseSunday, 12);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <HalfPlate
+        src={mediaSrc("breakroom_night.jpg")}
+        x={0}
+        width={960}
+        camera={nightCam}
+        brightness={leftBrightness}
+      />
+
+      <HalfPlate
+        src={mediaSrc("driveway.jpg")}
+        x={960}
+        width={960}
+        camera={driveCam}
+        brightness={rightBrightness}
+      />
+
+      <SplitSeam x={960} width={6} />
+
+      {oldTagsOut > 0.01 ? (
+        <>
+          <PaperTag
+            text="Stay late"
+            tone="authority"
+            left={820}
+            top={58}
+            tail="left"
+            tailTop={26}
+            opacity={oldTagsOut}
+          />
+          <PaperTag
+            text="Wash my car on Sunday"
+            tone="authority"
+            left={820}
+            top={146}
+            tail="left"
+            tailTop={26}
+            opacity={oldTagsOut}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 820,
+              top: 238,
+              display: "flex",
+              alignItems: "center",
+              gap: 44,
+              pointerEvents: "none",
+            }}
+          >
+            <PaperTag text="How she asked" tone="neutral" top={0} inline opacity={oldTagsOut} />
+            <PaperTag text="What she may ask" tone="neutral" top={0} inline opacity={oldTagsOut} />
+          </div>
+        </>
+      ) : null}
+
+      <PaperTag text="Stayed late" tone="people" centerX={480} top={82} opacity={stayedOp} />
+
+      <PaperTag
+        text="Refused to wash the car"
+        tone="people"
+        centerX={1440}
+        top={82}
+        opacity={refusedOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card (3.9 s) — shared BrandEnd
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
