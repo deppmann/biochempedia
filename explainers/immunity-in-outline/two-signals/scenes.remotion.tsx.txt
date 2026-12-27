@@ -1,0 +1,3449 @@
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp, easeOutCubic, lerp, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// =====================================================================
+// PALETTE — strictly one color, one meaning, for the entire film
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.042)",
+  gridMajor: "rgba(148, 163, 184, 0.082)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  inkDim: "#6E7B91",
+
+  // Guard cell (dendritic cell) — matched to painted dendritic.png
+  dcRim: "#8BB466",
+  dcWash: "#A6C87F",
+  dcDeep: "#638948",
+  dcEdge: "#3C5430",
+  dcNucleus: "#598042",
+
+  // Killer T cell — matched to painted tblue.png
+  tBlueRim: "#5589CF",
+  tBlueRimBright: "#72A8F0",
+  tBlueEdge: "#2A4C85",
+  tBlueNucleus: "#1F3170",
+  tBlueNucleusLight: "#2C4596",
+
+  // Helper T cell — matched to painted tgold.png
+  tGoldRim: "#F2CA6B",
+  tGoldEdge: "#A87424",
+  tGoldNucleus: "#BA822F",
+
+  // Virus & virus pieces — red-orange (used for NOTHING else!)
+  virus: "#E8743B",
+  virusLight: "#F79B6E",
+  virusDark: "#A84118",
+
+  // Body's own healthy piece — teal (used for NOTHING else!)
+  selfPiece: "#3FB8AF",
+  selfLight: "#76D8D0",
+  selfDark: "#1F756F",
+
+  // Signals
+  sig1: "#FFD166", // Signal 1 (yellow)
+  sig2: "#4CC9F0", // Signal 2 / B7 (cyan)
+  lightCore: "#E4FAFF", // Light running into the T cell (white-cyan)
+  lightGlow: "#4CC9F0",
+
+  // Structural / MHC / neutral
+  mhc: "#D4DCE8",
+  mhcEdge: "#5C6B82",
+  mhcDark: "#98A5B8",
+  receptorBlue: "#6CA0E6",
+  receptorGold: "#F2CA6B",
+  receptorMuted: "#7E899E",
+  blocked: "#6E788A",
+  neutralDrop: "#C9D0E2",
+  infectedCell: "#4B5268",
+  infectedEdge: "#7A829B",
+  immuneOther: "#7C8AA8",
+} as const;
+
+// Native media asset aspect ratios (NEVER scaled above native size)
+export const MEDIA = {
+  dendritic: { file: "dendritic.png", w: 1300, h: 1174, bodyFrac: 0.345 },
+  node: { file: "node.png", w: 1500, h: 1145 },
+  tblue: { file: "tblue.png", w: 1250, h: 1239 },
+  tgold: { file: "tgold.png", w: 1250, h: 1246 },
+} as const;
+
+// Deterministic PRNG (no Math.random anywhere)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =====================================================================
+// BACKDROP (flat #0f1015 + very faint schematic grid; quiet for text)
+// =====================================================================
+export const Stage: React.FC<{
+  children?: React.ReactNode;
+  bgTint?: string;
+}> = ({ children, bgTint }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: bgTint ?? PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="immGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="immGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#immGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.4" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#immGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// ON-SCREEN LABEL (drawn OUTSIDE camera transform, >= 46 px, quiet bg)
+// =====================================================================
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  fixedNumber?: string;
+  targetX?: number;
+  targetY?: number;
+  leaderColor?: string;
+  maxWidth?: number;
+  lineHeight?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  bgPad?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 46,
+  opacity = 1,
+  align = "left",
+  fixedNumber,
+  targetX,
+  targetY,
+  leaderColor,
+  maxWidth,
+  lineHeight = 1.15,
+  leaderStartX,
+  leaderStartY,
+  bgPad = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.65;
+  const lc = leaderColor ?? color;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={8.5} fill={lc} stroke={PAL.bg} strokeWidth={3} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.01em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          backgroundColor: bgPad ? "rgba(15, 16, 21, 0.86)" : undefined,
+          padding: bgPad ? "6px 14px" : undefined,
+          borderRadius: bgPad ? 10 : undefined,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED CUT-OUT WRAPPERS (NEVER dimmed, tinted, or upscaled!)
+// =====================================================================
+export const PaintedDendritic: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+  rotate?: number;
+}> = ({ cx, cy, width, opacity = 1, rotate = 0 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.dendritic.w);
+  const h = w * (MEDIA.dendritic.h / MEDIA.dendritic.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        transform: rotate ? `rotate(${rotate}deg)` : undefined,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 12px 24px rgba(0, 0, 0, 0.55))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.dendritic.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+export const PaintedNode: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ cx, cy, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.node.w);
+  const h = w * (MEDIA.node.h / MEDIA.node.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 16px 32px rgba(0, 0, 0, 0.6))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.node.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+export const PaintedTCell: React.FC<{
+  kind: "blue" | "gold";
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+  counted?: string;
+  receptorShape?: ReceptorKind;
+  receptorAngle?: number;
+  glowRing?: string;
+  ringWidth?: number;
+  scale?: number;
+}> = ({
+  kind,
+  cx,
+  cy,
+  size,
+  opacity = 1,
+  counted,
+  receptorShape,
+  receptorAngle = 180,
+  glowRing,
+  ringWidth = 6,
+  scale = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const meta = kind === "blue" ? MEDIA.tblue : MEDIA.tgold;
+  const d = Math.min(size * scale, meta.w);
+  const h = d * (meta.h / meta.w);
+  const pad = receptorShape ? d * 0.35 : 0;
+  const col = kind === "blue" ? PAL.receptorBlue : PAL.receptorGold;
+
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: cx - d / 2 - pad,
+        top: cy - h / 2 - pad,
+        width: d + pad * 2,
+        height: h + pad * 2,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {glowRing ? (
+        <svg
+          width={d + pad * 2}
+          height={h + pad * 2}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <circle
+            cx={d / 2 + pad}
+            cy={h / 2 + pad}
+            r={d / 2 + 8}
+            fill="none"
+            stroke={glowRing}
+            strokeWidth={ringWidth}
+          />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          left: pad,
+          top: pad,
+          width: d,
+          height: h,
+          filter: "drop-shadow(0 8px 16px rgba(0, 0, 0, 0.55))",
+        }}
+      >
+        <Img
+          src={mediaSrc(meta.file)}
+          style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+        />
+      </div>
+      {receptorShape ? (
+        <svg
+          width={d + pad * 2}
+          height={h + pad * 2}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <g
+            transform={`translate(${d / 2 + pad} ${h / 2 + pad}) rotate(${receptorAngle}) translate(${d / 2 - 4} 0) scale(${Math.max(0.28, d / 320)})`}
+          >
+            <MiniReceptorHead kind={receptorShape} color={col} />
+          </g>
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =====================================================================
+// DRAWN VIRUS, GERM, PIECES & SMALL RECEPTORS
+// =====================================================================
+export type ReceptorKind = "match" | "round" | "flat" | "square" | "prong" | "wave" | "self";
+
+const MiniReceptorHead: React.FC<{ kind: ReceptorKind; color: string }> = ({ kind, color }) => {
+  // Draws extending right (+x) from x=0
+  const stem = (
+    <line x1={0} y1={0} x2={34} y2={0} stroke={color} strokeWidth={12} strokeLinecap="round" />
+  );
+  if (kind === "match") {
+    return (
+      <g>
+        {stem}
+        <path
+          d="M 32 -34 L 78 -34 L 46 0 L 78 34 L 32 34 Z"
+          fill={color}
+          stroke={PAL.bg}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  if (kind === "self") {
+    return (
+      <g>
+        {stem}
+        <path
+          d="M 32 -34 Q 76 -34 76 0 Q 76 34 32 34 L 52 0 Z"
+          fill={color}
+          stroke={PAL.bg}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  if (kind === "round") {
+    return (
+      <g>
+        {stem}
+        <circle cx={56} cy={0} r={28} fill={color} stroke={PAL.bg} strokeWidth={4} />
+      </g>
+    );
+  }
+  if (kind === "flat") {
+    return (
+      <g>
+        {stem}
+        <rect x={34} y={-34} width={28} height={68} rx={8} fill={color} stroke={PAL.bg} strokeWidth={4} />
+      </g>
+    );
+  }
+  if (kind === "square") {
+    return (
+      <g>
+        {stem}
+        <path
+          d="M 32 -34 L 72 -34 L 72 -14 L 50 -14 L 50 14 L 72 14 L 72 34 L 32 34 Z"
+          fill={color}
+          stroke={PAL.bg}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  if (kind === "prong") {
+    return (
+      <g>
+        {stem}
+        <path
+          d="M 32 -36 L 78 -20 L 42 -6 L 42 6 L 78 20 L 32 36 Z"
+          fill={color}
+          stroke={PAL.bg}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  return (
+    <g>
+      {stem}
+      <path
+        d="M 32 -32 C 68 -32 48 -8 74 0 C 48 8 68 32 32 32 Z"
+        fill={color}
+        stroke={PAL.bg}
+        strokeWidth={4}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+// Spiky red-orange virus particle (drawn in code)
+export const DrawnVirus: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  rotation?: number;
+  opacity?: number;
+}> = ({ cx, cy, r, rotation = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const spikes = 10;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotation})`} opacity={opacity}>
+      {Array.from({ length: spikes }).map((_, i) => {
+        const a = (i / spikes) * Math.PI * 2;
+        const x1 = Math.cos(a) * (r * 0.85);
+        const y1 = Math.sin(a) * (r * 0.85);
+        const x2 = Math.cos(a) * (r * 1.38);
+        const y2 = Math.sin(a) * (r * 1.38);
+        return (
+          <g key={i}>
+            <line
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke={PAL.virusDark}
+              strokeWidth={Math.max(3, r * 0.17)}
+              strokeLinecap="round"
+            />
+            <circle cx={x2} cy={y2} r={Math.max(3, r * 0.15)} fill={PAL.virusLight} />
+          </g>
+        );
+      })}
+      <circle cx={0} cy={0} r={r} fill={PAL.virus} stroke={PAL.virusDark} strokeWidth={Math.max(3, r * 0.12)} />
+      <circle cx={-r * 0.25} cy={-r * 0.25} r={r * 0.28} fill={PAL.virusLight} opacity={0.75} />
+    </g>
+  );
+};
+
+// Distinctive virus piece (red-orange rightward wedge/chevron)
+export const VirusPieceSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  rotation?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, rotation = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotation}) scale(${scale})`} opacity={opacity}>
+      <path
+        d="M -26 -38 L 40 0 L -26 38 L -26 16 L -40 16 L -40 -16 L -26 -16 Z"
+        fill={PAL.virus}
+        stroke={PAL.virusDark}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -16 -18 L 16 0 L -16 18 Z"
+        fill={PAL.virusLight}
+        opacity={0.45}
+      />
+    </g>
+  );
+};
+
+// Distinctive body's own healthy piece (teal rounded dome pointing right)
+export const SelfPieceSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <path
+        d="M -38 -20 L -22 -20 L -22 -36 C 24 -36 42 -20 42 0 C 42 20 24 36 -22 36 L -22 20 L -38 20 Z"
+        fill={PAL.selfPiece}
+        stroke={PAL.selfDark}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+      <circle cx={6} cy={-8} r={10} fill={PAL.selfLight} opacity={0.5} />
+    </g>
+  );
+};
+
+// =====================================================================
+// THE CARRYING PICTURE (s03, s04, s04_hold, s05, s06, s10)
+// Near view: widened green dendritic arm tip (LEFT), curved blue/gold T cell rim (RIGHT),
+// gap in MIDDLE (~1/5 frame width), two large drawn molecule pairs across the gap.
+// =====================================================================
+export interface CarryingProps {
+  /** Frame-local or global clock for subtle idle/pulse */
+  tSec: number;
+  /** Gap closure offset for T cell (0 = normal open crowd gap ~420px, 1 = close docking ~340px) */
+  dockProgress?: number;
+  /** T cell color & receptor shape */
+  tColor?: "blue" | "gold";
+  receptorKind?: ReceptorKind;
+  /** Horizontal offset (px) to slide T cell in/out from right */
+  tOffsetX?: number;
+  /** Vertical offset (px) to slide T cell through crowd */
+  tOffsetY?: number;
+  /** Opacity of T cell */
+  tOpacity?: number;
+  /** Piece held in MHC cup */
+  pieceKind?: "virus" | "self" | "vaccine" | "none";
+  /** Is MHC cup showing yellow Signal 1 highlight? (0..1) */
+  sig1Glow?: number;
+  /** Is Signal 2 (B7 + partner receptor) engaged/closed? (0..1) */
+  sig2Close?: number;
+  /** Is Signal 2 lit cyan? (0..1) */
+  sig2Glow?: number;
+  /** White-cyan light running deep into T cell (0..1) */
+  activationLight?: number;
+  /** Is B7 shown missing/blocked (gray with diagonal stroke)? (s06) */
+  b7Blocked?: boolean;
+  /** Extra B7 stems along dendritic rim (0..1, used in s05 "sense trouble" & s10) */
+  extraB7?: number;
+  /** Should B7 knob be shown at all on the carrying picture? (false in s09 before hold!) */
+  showB7?: boolean;
+  /** Should the lower T cell partner receptor be shown? */
+  showPartnerReceptor?: boolean;
+  /** Highlight shared dendritic membrane edge (s05 "from the same cell") */
+  highlightSameCell?: number;
+  /** Camera zoom & pan */
+  camScale?: number;
+  camX?: number;
+  camY?: number;
+  /** Draw red-orange germs near left edge (s05 "sense trouble") */
+  troubleGerms?: number;
+  /** Dim interior of T cell gently (s06 "stays quiet", still looks blue & alive) */
+  tQuiet?: number;
+  /** Draw small neutral mystery droplets arriving on dendritic arm (s10) */
+  vaccineDrops?: number;
+  /** Subtle scale-emphasis on the B7 knob + stem ("called B7", s05) */
+  b7Pulse?: number;
+  /** Offset Y for presenting MHC + piece up into place (s03 opening) */
+  mhcPresentOffset?: number;
+  /** Draw subtle yellow/cyan mismatch bump flash */
+  mismatchFlash?: number;
+  /** Animate diagonal slash across blocked B7 (0..1, default 1) */
+  b7SlashProgress?: number;
+  /** Optional healthy teal self pieces traveling inside the dendritic arm */
+  selfPiecesInArm?: { x: number; y: number; scale?: number; opacity?: number }[];
+}
+
+// Geometry constants for carrying picture (1920x1080)
+export const CARRY = {
+  // Left green dendritic arm tip membrane edge reaches x ≈ 690 at center
+  dcTipX: 690,
+  // Right T cell rim curves in from x ≈ 1210 (open) down to x ≈ 1140 (docked)
+  tRimOpenX: 1210,
+  tRimDockedX: 1125,
+  // Upper pair center Y (MHC + Virus piece + TCR)
+  pair1Y: 400,
+  // Lower pair center Y (B7 + Partner receptor)
+  pair2Y: 675,
+} as const;
+
+export const CarryingPicture: React.FC<CarryingProps> = ({
+  tSec,
+  dockProgress = 1,
+  tColor = "blue",
+  receptorKind = "match",
+  tOffsetX = 0,
+  tOffsetY = 0,
+  tOpacity = 1,
+  pieceKind = "virus",
+  sig1Glow = 0,
+  sig2Close = 0,
+  sig2Glow = 0,
+  activationLight = 0,
+  b7Blocked = false,
+  extraB7 = 0,
+  showB7 = true,
+  showPartnerReceptor = true,
+  highlightSameCell = 0,
+  camScale = 1,
+  camX = 960,
+  camY = 540,
+  troubleGerms = 0,
+  tQuiet = 0,
+  vaccineDrops = 0,
+  b7Pulse = 0,
+  mhcPresentOffset = 0,
+  mismatchFlash = 0,
+  b7SlashProgress = 1,
+  selfPiecesInArm,
+}) => {
+  const { mediaSrc } = useScene();
+  const dcX = CARRY.dcTipX;
+  const tRimX = lerp(CARRY.tRimOpenX, CARRY.tRimDockedX, dockProgress) + tOffsetX;
+  const tRimY = tOffsetY;
+
+  const isGold = tColor === "gold";
+  const rimFill = isGold ? PAL.tGoldRim : PAL.tBlueRim;
+  const rimEdge = isGold ? PAL.tGoldEdge : PAL.tBlueEdge;
+  const tcrColor = isGold ? PAL.receptorGold : PAL.receptorBlue;
+  const tcrEdge = isGold ? "#9E6B1E" : "#21447C";
+
+  // Big circle center far right so rim curves cleanly across middle-right
+  const tRad = 860;
+  const tCx = tRimX + tRad;
+  const tCy = 540 + tRimY;
+
+  // Slightly irregular organic outline for the widened dendritic arm tip (no pickle/capsule!)
+  const dcArmPath = `M -420 250
+    C -260 228, -90 246, 80 232
+    C 230 220, 385 240, 495 236
+    C 590 232, 668 308, 692 405
+    C 706 462, 696 518, 698 565
+    C 700 638, 682 722, 636 782
+    C 592 838, 520 854, 430 850
+    C 285 844, 155 868, -20 848
+    C -180 830, -310 852, -420 836 Z`;
+
+  // Extra B7 positions along the curved dendritic arm membrane (clear of Signal 1 leader line!)
+  const extraB7Specs = [
+    { x: 666, y: 344, ang: -14 },
+    { x: 694, y: 488, ang: -4 },
+    { x: 696, y: 558, ang: 2 },
+    { x: 666, y: 738, ang: 18 },
+    { x: 628, y: 796, ang: 32 },
+    { x: 558, y: 836, ang: 48 },
+    { x: 440, y: 848, ang: 76 },
+    { x: 355, y: 232, ang: -82 },
+  ];
+
+  // Lower pair (B7 & Partner receptor) extension when closing
+  // Closed geometry: b7BaseX = 678, b7Len = 222 -> knob center x = 900, r = 34 (right edge 934).
+  // Partner inner concave arc center sits at (900, 0) with radius 34 when sig2Close = 1 -> ZERO gap!
+  const b7BaseX = dcX - 12;
+  const b7Len = lerp(115, 222, sig2Close);
+  const b7KnobCx = b7BaseX + (b7Blocked ? 105 : b7Len);
+  const partnerCupCx = tRimX - lerp(105, 225, sig2Close);
+  const b7StemColor = b7Blocked
+    ? PAL.blocked
+    : sig2Glow > 0.05
+      ? PAL.sig2
+      : "#68B9C7";
+  const b7EdgeColor = b7Blocked
+    ? "#4E5766"
+    : sig2Glow > 0.05
+      ? "#0E7490"
+      : "#367885";
+
+  const partnerColor = b7Blocked
+    ? PAL.blocked
+    : sig2Glow > 0.05
+      ? PAL.sig2
+      : tcrColor;
+  const partnerEdgeColor = b7Blocked
+    ? "#4E5766"
+    : sig2Glow > 0.05
+      ? "#0E7490"
+      : tcrEdge;
+
+  // Upper MHC holder & piece (pulled slightly forward out of cup so wedge/dome interlocks cleanly)
+  const mhcBaseX = dcX - 12;
+  const mhcCupX = 794;
+  const pieceX = 845;
+  const pieceScale = 1.18;
+  // Exact tips in world coords: virus wedge tip = 845 + 40*1.18 = 892.2; self dome apex = 845 + 42*1.18 = 894.56
+  const isExactMatch = receptorKind === "match" || receptorKind === "self";
+  // Anchored to tRimX so receptor ALWAYS rides with the T cell membrane during slide-in!
+  // When docked (tRimX = 1125, dockProgress = 1): match notch = 892.2 (EXACT), self notch = 894.56 (EXACT)!
+  // Mismatching receptors stop clearly apart (>= 34 px clearance from piece tip).
+  const tcrTargetReach = pieceKind === "self" ? 230.44 : 232.8;
+  const tcrReach = isExactMatch
+    ? lerp(135, tcrTargetReach, dockProgress)
+    : lerp(120, 178, dockProgress);
+  const tcrTipX = tRimX - tcrReach;
+
+  // White-cyan activation pulse coordinates running INSIDE the T cell
+  const pulsePos = (tSec * 260) % 520;
+
+  // Painted watercolor crop for dendritic arm tip (100% opaque top_mid region, NO nucleus!)
+  // Source box (600, 405)..(760, 520) mapped uniformly by 7.1x to cover arm [-420..710] x [215..865]
+  const dcTexScale = 7.1;
+  const dcTexW = MEDIA.dendritic.w * dcTexScale;
+  const dcTexH = MEDIA.dendritic.h * dcTexScale;
+  const dcTexX = 150 - 680 * dcTexScale;
+  const dcTexY = 540 - 462 * dcTexScale;
+
+  // Painted watercolor T cell rim & nucleus alignment (tblue.png: 1250x1239, tgold.png: 1250x1246)
+  const tMeta = isGold ? MEDIA.tgold : MEDIA.tblue;
+  const tTexScale = tRad / (isGold ? 611 : 612);
+  const tTexW = tMeta.w * tTexScale;
+  const tTexH = tMeta.h * tTexScale;
+  const tTexX = tCx - (isGold ? 624 : 626) * tTexScale;
+  const tTexY = tCy - (isGold ? 623 : 620) * tTexScale;
+
+  return (
+    <svg
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, overflow: "hidden" }}
+    >
+      <defs>
+        <clipPath id="dcArmClip">
+          <path d={dcArmPath} />
+        </clipPath>
+        <clipPath id="tCellClip">
+          <circle cx={tCx} cy={tCy} r={tRad} />
+        </clipPath>
+        <linearGradient id="dcRimShade" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#3F5C2D" stopOpacity="0.22" />
+          <stop offset="72%" stopColor="#8BB466" stopOpacity="0.0" />
+          <stop offset="100%" stopColor="#3B542B" stopOpacity="0.30" />
+        </linearGradient>
+        <linearGradient id="dcTopShade" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#3B542B" stopOpacity="0.26" />
+          <stop offset="22%" stopColor="#8BB466" stopOpacity="0.0" />
+          <stop offset="78%" stopColor="#8BB466" stopOpacity="0.0" />
+          <stop offset="100%" stopColor="#2F4622" stopOpacity="0.32" />
+        </linearGradient>
+        <radialGradient id="lightRushGrad" cx="0%" cy="50%" r="100%">
+          <stop offset="0%" stopColor={PAL.lightCore} stopOpacity="0.95" />
+          <stop offset="42%" stopColor={PAL.lightGlow} stopOpacity="0.62" />
+          <stop offset="100%" stopColor={PAL.lightGlow} stopOpacity="0" />
+        </radialGradient>
+        <filter id="softCyanGlow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="8" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id="softYellowGlow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="7" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+
+      <g
+        transform={`translate(${FRAME.width / 2} ${FRAME.height / 2}) scale(${camScale}) translate(${-camX} ${-camY})`}
+      >
+        {/* === DENDRITIC ARM TIP (LEFT, painted watercolor crop + slightly irregular membrane outline) === */}
+        <g>
+          <g clipPath="url(#dcArmClip)">
+            {/* Base fallback green matching painted cell */}
+            <rect x={-460} y={200} width={1200} height={700} fill={PAL.dcRim} />
+            {/* Enlarged watercolor green texture cropped from media/dendritic.png (NO nucleus, NO pale oval!) */}
+            <SvgImg
+              href={mediaSrc(MEDIA.dendritic.file)}
+              x={dcTexX}
+              y={dcTexY}
+              width={dcTexW}
+              height={dcTexH}
+              preserveAspectRatio="none"
+              opacity={0.72}
+            />
+            {/* Gentle membrane edge shading for soft rounded volume (no oval blobs!) */}
+            <rect x={-460} y={200} width={1200} height={700} fill="url(#dcRimShade)" />
+            <rect x={-460} y={200} width={1200} height={700} fill="url(#dcTopShade)" />
+            {/* Optional healthy teal self pieces moving inside the dendritic arm (s06) */}
+            {selfPiecesInArm
+              ? selfPiecesInArm.map((sp, i) => (
+                  <SelfPieceSVG
+                    key={`arm-sp-${i}`}
+                    cx={sp.x}
+                    cy={sp.y}
+                    scale={sp.scale ?? 0.72}
+                    opacity={sp.opacity ?? 0.88}
+                  />
+                ))
+              : null}
+          </g>
+          {/* Slightly irregular organic membrane outline */}
+          <path
+            d={dcArmPath}
+            fill="none"
+            stroke={PAL.dcEdge}
+            strokeWidth={9}
+            strokeLinejoin="round"
+          />
+
+          {/* Shared-membrane highlight ("from the same cell", s05) */}
+          {highlightSameCell > 0.02 ? (
+            <path
+              d={`M ${dcX + 12} ${CARRY.pair1Y - 45}
+                  C ${dcX + 26} 480, ${dcX + 26} 600, ${dcX + 12} ${CARRY.pair2Y + 45}`}
+              fill="none"
+              stroke={PAL.sig1}
+              strokeWidth={12}
+              strokeLinecap="round"
+              opacity={highlightSameCell * 0.85}
+            />
+          ) : null}
+        </g>
+
+        {/* === TROUBLE GERMS OUTSIDE THE ARM, TOUCHING ITS MEMBRANE (s05 "sense trouble") === */}
+        {troubleGerms > 0.02 ? (
+          <g opacity={troubleGerms}>
+            <DrawnVirus
+              cx={225}
+              cy={lerp(95, 188, easeOutCubic(troubleGerms))}
+              r={34}
+              rotation={tSec * 22}
+            />
+            <DrawnVirus
+              cx={472}
+              cy={lerp(100, 196, easeOutCubic(troubleGerms))}
+              r={30}
+              rotation={-tSec * 19 + 65}
+            />
+            <DrawnVirus
+              cx={165}
+              cy={lerp(995, 896, easeOutCubic(troubleGerms))}
+              r={36}
+              rotation={-tSec * 18 + 40}
+            />
+            <DrawnVirus
+              cx={360}
+              cy={lerp(985, 892, easeOutCubic(troubleGerms))}
+              r={28}
+              rotation={tSec * 15 + 110}
+            />
+          </g>
+        ) : null}
+
+        {/* === VACCINE ADJUVANT DROPLETS (s10, neutral white-lavender arriving on arm) === */}
+        {vaccineDrops > 0.02 ? (
+          <g opacity={clamp(vaccineDrops * 1.4)}>
+            {[
+              { x0: 120, y0: 110, x1: 365, y1: 255, r: 18 },
+              { x0: 60, y0: 165, x1: 455, y1: 290, r: 15 },
+              { x0: 210, y0: 950, x1: 390, y1: 820, r: 17 },
+              { x0: 140, y0: 880, x1: 495, y1: 795, r: 14 },
+              { x0: 260, y0: 140, x1: 530, y1: 325, r: 16 },
+            ].map((d, i) => {
+              const p = easeOutCubic(clamp((vaccineDrops - i * 0.08) / 0.65));
+              return (
+                <circle
+                  key={i}
+                  cx={lerp(d.x0, d.x1, p)}
+                  cy={lerp(d.y0, d.y1, p)}
+                  r={d.r}
+                  fill={PAL.neutralDrop}
+                  stroke="#7D88A8"
+                  strokeWidth={3.5}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* === EXTRA B7 STEMS SPROUTING ALONG THE RIM (s05 & s10) === */}
+        {showB7 && extraB7 > 0.02
+          ? extraB7Specs.map((spec, i) => {
+              const delay = i * 0.08;
+              const grow = easeOutCubic(clamp((extraB7 - delay) / 0.35));
+              if (grow <= 0.02) return null;
+              const stemL = 62 * grow;
+              return (
+                <g
+                  key={i}
+                  transform={`translate(${spec.x} ${spec.y}) rotate(${spec.ang})`}
+                >
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={stemL}
+                    y2={0}
+                    stroke={PAL.bg}
+                    strokeWidth={18}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={stemL}
+                    y2={0}
+                    stroke={PAL.sig2}
+                    strokeWidth={10}
+                    strokeLinecap="round"
+                  />
+                  <circle
+                    cx={stemL + 10 * grow}
+                    cy={0}
+                    r={16 * grow}
+                    fill={PAL.sig2}
+                    stroke={PAL.bg}
+                    strokeWidth={4}
+                  />
+                </g>
+              );
+            })
+          : null}
+
+        {/* === T CELL RIM (RIGHT, huge blue or gold arc) === */}
+        {tOpacity > 0.01 ? (
+          <g opacity={tOpacity}>
+            {/* Subtle outer aura when activated */}
+            {activationLight > 0.05 ? (
+              <circle
+                cx={tCx}
+                cy={tCy}
+                r={tRad + 16}
+                fill="none"
+                stroke={PAL.lightGlow}
+                strokeWidth={18}
+                opacity={activationLight * 0.38}
+              />
+            ) : null}
+            {/* Painted watercolor T cell rim + nucleus from media/tblue.png or tgold.png */}
+            <g clipPath="url(#tCellClip)">
+              <circle cx={tCx} cy={tCy} r={tRad} fill={rimFill} />
+              <SvgImg
+                href={mediaSrc(tMeta.file)}
+                x={tTexX}
+                y={tTexY}
+                width={tTexW}
+                height={tTexH}
+                preserveAspectRatio="none"
+              />
+              {/* Gently quieter blue when no second signal comes (s06) — stays vividly blue! */}
+              {tQuiet > 0.01 ? (
+                <circle
+                  cx={tCx}
+                  cy={tCy}
+                  r={tRad}
+                  fill="#101D4A"
+                  opacity={tQuiet * 0.34}
+                />
+              ) : null}
+            </g>
+            {/* Outer membrane border */}
+            <circle
+              cx={tCx}
+              cy={tCy}
+              r={tRad}
+              fill="none"
+              stroke={rimEdge}
+              strokeWidth={10}
+            />
+
+            {/* White-cyan activation pulse coordinates running INSIDE the T cell */}
+            {activationLight > 0.02 ? (
+              <g opacity={activationLight}>
+                {/* Broad white-cyan fan pouring in from both receptors */}
+                <path
+                  d={`M ${tRimX - 4} ${CARRY.pair1Y - 14}
+                      L ${tRimX + 640} ${CARRY.pair1Y - 130}
+                      L ${tRimX + 640} ${CARRY.pair2Y + 130}
+                      L ${tRimX - 4} ${CARRY.pair2Y + 14}
+                      Z`}
+                  fill="url(#lightRushGrad)"
+                  opacity={0.78}
+                />
+                {/* Crisp white-cyan streaming bars & bold traveling pulses moving rightward into the cell */}
+                {[CARRY.pair1Y, CARRY.pair1Y + 75, 540, CARRY.pair2Y - 75, CARRY.pair2Y].map(
+                  (yy, i) => {
+                    const yFan = yy + (yy - 540) * 0.45;
+                    const offset = (pulsePos + i * 110) % 520;
+                    const xA = tRimX + offset * 0.9;
+                    const xB = Math.min(tRimX + 620, xA + 150);
+                    return (
+                      <g key={i}>
+                        <line
+                          x1={xA}
+                          y1={lerp(yy, yFan, offset / 520)}
+                          x2={xB}
+                          y2={lerp(yy, yFan, (offset + 150) / 520)}
+                          stroke={PAL.lightCore}
+                          strokeWidth={11}
+                          strokeLinecap="round"
+                          opacity={0.92}
+                        />
+                        <circle
+                          cx={xB}
+                          cy={lerp(yy, yFan, (offset + 150) / 520)}
+                          r={12}
+                          fill={PAL.lightCore}
+                          opacity={0.95}
+                        />
+                      </g>
+                    );
+                  }
+                )}
+                {/* Expanding bright wave arc advancing into the blue cell */}
+                {(() => {
+                  const waveP = (tSec * 0.72) % 1;
+                  const wx = tRimX + 35 + waveP * 540;
+                  const wySpread = lerp(140, 260, waveP);
+                  return (
+                    <path
+                      d={`M ${wx - 35} ${540 - wySpread}
+                          Q ${wx + 55} 540, ${wx - 35} ${540 + wySpread}`}
+                      fill="none"
+                      stroke={PAL.lightCore}
+                      strokeWidth={12}
+                      strokeLinecap="round"
+                      opacity={(1 - waveP) * 0.78}
+                    />
+                  );
+                })()}
+                {/* Bright entry points on T cell membrane */}
+                <circle
+                  cx={tRimX + 12}
+                  cy={CARRY.pair1Y}
+                  r={24}
+                  fill={PAL.lightCore}
+                  filter="url(#softCyanGlow)"
+                />
+                <circle
+                  cx={tRimX + 12}
+                  cy={CARRY.pair2Y}
+                  r={24}
+                  fill={PAL.lightCore}
+                  filter="url(#softCyanGlow)"
+                />
+              </g>
+            ) : null}
+
+            {/* Small signal-1-only stub inside T cell (stops at membrane — no attack!) */}
+            {sig1Glow > 0.05 && activationLight < 0.05 ? (
+              <circle
+                cx={tRimX + 18}
+                cy={CARRY.pair1Y}
+                r={14}
+                fill={PAL.sig1}
+                opacity={sig1Glow * 0.65}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* === UPPER PAIR: MHC HOLDER + PIECE + TCR === */}
+        <g transform={`translate(0 ${CARRY.pair1Y})`}>
+          {/* Signal 1 glow halo around upper locked pair */}
+          {sig1Glow > 0.05 ? (
+            <rect
+              x={mhcCupX - 58}
+              y={-76}
+              width={tRimX - mhcCupX + 70}
+              height={152}
+              rx={38}
+              fill="none"
+              stroke={PAL.sig1}
+              strokeWidth={10}
+              opacity={sig1Glow * 0.9}
+              filter="url(#softYellowGlow)"
+            />
+          ) : null}
+
+          {/* Mismatch bump ring (s03) */}
+          {mismatchFlash > 0.02 ? (
+            <circle
+              cx={pieceX + 46}
+              cy={0}
+              r={68}
+              fill="none"
+              stroke="#E8743B"
+              strokeWidth={8}
+              opacity={mismatchFlash * 0.7}
+            />
+          ) : null}
+
+          {/* MHC stem anchored into dendritic membrane */}
+          <g transform={`translate(${mhcPresentOffset} 0)`}>
+          <rect
+            x={mhcBaseX - 18}
+            y={-22}
+            width={mhcCupX - mhcBaseX + 24}
+            height={44}
+            rx={12}
+            fill={PAL.mhcDark}
+            stroke={PAL.bg}
+            strokeWidth={5}
+          />
+          {/* MHC cup (C-shaped holder facing right; shorter lips so piece extends cleanly) */}
+          <path
+            d={`M ${mhcCupX - 24} -64
+                L ${mhcCupX + 40} -64
+                L ${mhcCupX + 40} -40
+                L ${mhcCupX + 4} -40
+                L ${mhcCupX + 4} 40
+                L ${mhcCupX + 40} 40
+                L ${mhcCupX + 40} 64
+                L ${mhcCupX - 24} 64 Z`}
+            fill={sig1Glow > 0.2 ? "#F2E9CF" : PAL.mhc}
+            stroke={sig1Glow > 0.2 ? PAL.sig1 : PAL.mhcEdge}
+            strokeWidth={6}
+            strokeLinejoin="round"
+          />
+
+          {/* Held piece inside MHC cup (drawn cleanly so tip mates flush with NO black gap!) */}
+          {pieceKind === "virus" || pieceKind === "vaccine" ? (
+            <VirusPieceSVG cx={pieceX} cy={0} scale={pieceScale} />
+          ) : pieceKind === "self" ? (
+            <SelfPieceSVG cx={pieceX} cy={0} scale={pieceScale} />
+          ) : null}
+          </g>
+
+          {/* T cell receptor (TCR) facing LEFT — mathematically flush notch for match/self! */}
+          {tOpacity > 0.01 ? (
+            <g transform={`translate(0 ${tRimY})`}>
+              {/* Receptor stalk reaching left from tRimX to back of head */}
+              <rect
+                x={tcrTipX + 26}
+                y={-18}
+                width={tRimX + 20 - (tcrTipX + 26)}
+                height={36}
+                rx={8}
+                fill={sig1Glow > 0.2 && isExactMatch ? PAL.sig1 : tcrColor}
+                stroke={sig1Glow > 0.2 && isExactMatch ? "#C48E1A" : tcrEdge}
+                strokeWidth={5}
+              />
+              {/* Receptor head anchored directly at notch vertex tcrTipX */}
+              <g transform={`translate(${tcrTipX} 0)`}>
+                <ExactReceptorHead
+                  kind={receptorKind}
+                  color={sig1Glow > 0.2 && isExactMatch ? PAL.sig1 : tcrColor}
+                  edgeColor={sig1Glow > 0.2 && isExactMatch ? "#C48E1A" : tcrEdge}
+                />
+              </g>
+            </g>
+          ) : null}
+        </g>
+
+        {/* === LOWER PAIR: B7 STEM & KNOB + PARTNER RECEPTOR === */}
+        {showB7 || showPartnerReceptor ? (
+          <g transform={`translate(0 ${CARRY.pair2Y})`}>
+            {/* Signal 2 cyan glow halo around closed lower pair */}
+            {sig2Glow > 0.05 ? (
+              <rect
+                x={dcX - 18}
+                y={-64}
+                width={tRimX - dcX + 36}
+                height={128}
+                rx={36}
+                fill="none"
+                stroke={PAL.sig2}
+                strokeWidth={10}
+                opacity={sig2Glow * 0.92}
+                filter="url(#softCyanGlow)"
+              />
+            ) : null}
+
+            {/* B7 on dendritic side */}
+            {showB7 ? (
+              <g>
+                {/* Stem */}
+                <rect
+                  x={b7BaseX}
+                  y={-16}
+                  width={b7Blocked ? 105 : b7Len}
+                  height={32}
+                  rx={10}
+                  fill={b7StemColor}
+                  stroke={b7EdgeColor}
+                  strokeWidth={5}
+                />
+                {/* Rounded knob (with subtle pulse ring when "called B7" is spoken) */}
+                {b7Pulse > 0.02 && !b7Blocked ? (
+                  <circle
+                    cx={b7KnobCx}
+                    cy={0}
+                    r={34 + b7Pulse * 34}
+                    fill="none"
+                    stroke={PAL.sig2}
+                    strokeWidth={7}
+                    opacity={(1 - b7Pulse) * 0.9}
+                  />
+                ) : null}
+                {/* Draw knob fill flush with cup; crisp colored rim (no dark trench gap!) */}
+                <circle
+                  cx={b7KnobCx}
+                  cy={0}
+                  r={34}
+                  fill={b7StemColor}
+                  stroke={b7EdgeColor}
+                  strokeWidth={4}
+                />
+                {/* Blocked / missing indicator (gray with thin stroke through it) */}
+                {b7Blocked && b7SlashProgress > 0.01 ? (
+                  <g opacity={clamp(b7SlashProgress * 4)}>
+                    <line
+                      x1={dcX + 18}
+                      y1={-56}
+                      x2={lerp(dcX + 18, dcX + 150, clamp(b7SlashProgress))}
+                      y2={lerp(-56, 56, clamp(b7SlashProgress))}
+                      stroke={PAL.inkMuted}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Partner receptor on T cell side (snug curved cup centered on partnerCupCx!) */}
+            {showPartnerReceptor && tOpacity > 0.01 ? (
+              <g transform={`translate(0 ${tRimY})`}>
+                {/* Stalk from cup back (partnerCupCx + 42) into T cell rim */}
+                <rect
+                  x={partnerCupCx + 38}
+                  y={-16}
+                  width={Math.max(20, tRimX + 20 - (partnerCupCx + 38))}
+                  height={32}
+                  rx={8}
+                  fill={partnerColor}
+                  stroke={partnerEdgeColor}
+                  strokeWidth={5}
+                />
+                {/* Exact semicircular cup wrapping the right half of the r=34 knob — ZERO black gap! */}
+                <path
+                  d={`M ${partnerCupCx} -50
+                      A 50 50 0 0 1 ${partnerCupCx} 50
+                      L ${partnerCupCx} 34
+                      A 34 34 0 0 0 ${partnerCupCx} -34 Z`}
+                  fill={partnerColor}
+                />
+                {/* Outer edge only (NOT along inner mating semicircle!) */}
+                <path
+                  d={`M ${partnerCupCx} -50 A 50 50 0 0 1 ${partnerCupCx} 50`}
+                  fill="none"
+                  stroke={partnerEdgeColor}
+                  strokeWidth={5}
+                />
+                <line x1={partnerCupCx} y1={-50} x2={partnerCupCx} y2={-34} stroke={partnerEdgeColor} strokeWidth={5} strokeLinecap="round" />
+                <line x1={partnerCupCx} y1={34} x2={partnerCupCx} y2={50} stroke={partnerEdgeColor} strokeWidth={5} strokeLinecap="round" />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </g>
+    </svg>
+  );
+};
+
+// Exact screen-space receptor heads facing LEFT from origin (0, 0).
+// For "match" and "self", (0, 0) IS the exact inner notch apex so it mates flush with ZERO black gap!
+const ExactReceptorHead: React.FC<{ kind: ReceptorKind; color: string; edgeColor: string }> = ({
+  kind,
+  color,
+  edgeColor,
+}) => {
+  if (kind === "match") {
+    // Exact slope dy/dx = 38/66 matching VirusPieceSVG at scale=1.18!
+    // Jaws reach (-50, ±28.8) -> 8 px clear of MHC cup lip, notch vertex sits at EXACT (0, 0).
+    return (
+      <g>
+        <path
+          d="M 38 -48 L -50 -48 L -50 -28.8 L 0 0 L -50 28.8 L -50 48 L 38 48 Z"
+          fill={color}
+        />
+        {/* Outer border only — NO black stroke along the mating V-notch! */}
+        <path
+          d="M -50 -28.8 L -50 -48 L 38 -48 L 38 48 L -50 48 L -50 28.8"
+          fill="none"
+          stroke={edgeColor}
+          strokeWidth={5}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  if (kind === "self") {
+    // Exact mirrored Bezier points of SelfPieceSVG upper/lower dome (scale=1.18) relative to apex (0,0)!
+    const innerCurve = `M -20.44 -31.87
+      L -13.34 -27.2 L -7.83 -21.88 L -3.83 -15.98 L -1.28 -9.6 L -0.23 -4.19
+      L 0 0
+      L -0.23 4.19 L -1.28 9.6 L -3.83 15.98 L -7.83 21.88 L -13.34 27.2
+      L -20.44 31.87`;
+    return (
+      <g>
+        <path
+          d={`${innerCurve} L -20.44 48 L 38 48 L 38 -48 L -20.44 -48 Z`}
+          fill={color}
+        />
+        {/* Outer border only — NO black stroke along the concave mating curve! */}
+        <path
+          d="M -20.44 -31.87 L -20.44 -48 L 38 -48 L 38 48 L -20.44 48 L -20.44 31.87"
+          fill="none"
+          stroke={edgeColor}
+          strokeWidth={5}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  if (kind === "round") {
+    // Solid convex ball — visibly cannot fit the wedge!
+    return (
+      <circle cx={-6} cy={0} r={40} fill={color} stroke={edgeColor} strokeWidth={5} />
+    );
+  }
+  if (kind === "flat") {
+    // Flat vertical wall — visibly cannot receive the wedge!
+    return (
+      <rect x={-16} y={-50} width={44} height={100} rx={10} fill={color} stroke={edgeColor} strokeWidth={5} />
+    );
+  }
+  if (kind === "square") {
+    // Narrow square fork — wrong geometry!
+    return (
+      <path
+        d="M 38 -48 L -28 -48 L -28 -18 L 6 -18 L 6 18 L -28 18 L -28 48 L 38 48 Z"
+        fill={color}
+        stroke={edgeColor}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (kind === "prong") {
+    // Outward prongs — clash with wedge!
+    return (
+      <path
+        d="M 38 -48 L -34 -28 L -4 0 L -34 28 L 38 48 Z"
+        fill={color}
+        stroke={edgeColor}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+    );
+  }
+  // Wave
+  return (
+    <path
+      d="M 38 -46 C -6 -46 6 -16 -26 0 C 6 16 -6 46 38 46 Z"
+      fill={color}
+      stroke={edgeColor}
+      strokeWidth={5}
+      strokeLinejoin="round"
+    />
+  );
+};
+
+// Simple infected body cell (drawn in code for s07)
+export const InfectedCellSVG: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  lysis?: number; // 0 = intact, 1 = destroyed
+}> = ({ cx, cy, r, lysis = 0 }) => {
+  if (lysis >= 0.99) return null;
+  const sc = 1 - lysis * 0.25;
+  const op = 1 - lysis;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${sc})`} opacity={op}>
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill={PAL.infectedCell}
+        stroke={lysis > 0.25 ? PAL.virusLight : PAL.infectedEdge}
+        strokeWidth={6}
+        strokeDasharray={lysis > 0.2 ? "18 14" : undefined}
+      />
+      {/* Internal virus dots showing it is infected */}
+      <circle cx={-r * 0.28} cy={-r * 0.22} r={r * 0.16} fill={PAL.virus} />
+      <circle cx={r * 0.24} cy={-r * 0.1} r={r * 0.14} fill={PAL.virus} />
+      <circle cx={-r * 0.08} cy={r * 0.3} r={r * 0.15} fill={PAL.virus} />
+      {/* Expanding lysis ring as it breaks apart */}
+      {lysis > 0.1 && lysis < 0.95 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r * (1 + lysis * 0.5)}
+          fill="none"
+          stroke={PAL.sig2}
+          strokeWidth={5}
+          opacity={1 - lysis}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Simple other immune cell (drawn in code for s07 helper T cell signaling)
+export const OtherImmuneCellSVG: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  lit?: number; // 0 = quiet, 1 = activated by helper T cell signal
+  kind?: "bcell" | "macro" | "dc";
+}> = ({ cx, cy, r, lit = 0, kind = "bcell" }) => {
+  const fill =
+    kind === "dc" ? PAL.dcRim : kind === "macro" ? "#6D7C9C" : "#7D88B8";
+  const edge = lit > 0.2 ? PAL.tGoldRim : "#3C465C";
+  return (
+    <g transform={`translate(${cx} ${cy})`}>
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill={fill}
+        stroke={edge}
+        strokeWidth={lit > 0.2 ? 9 : 6}
+      />
+      <circle
+        cx={r * 0.08}
+        cy={r * 0.06}
+        r={r * 0.45}
+        fill={kind === "dc" ? PAL.dcNucleus : "#465270"}
+      />
+      {lit > 0.2 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r + 12 + lit * 10}
+          fill="none"
+          stroke={PAL.tGoldRim}
+          strokeWidth={5}
+          opacity={clamp((1 - lit) * 1.4)}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Choice pill for silent holds (s04_hold & s09_hold) — NO highlight hinting!
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  opacity?: number;
+  accent?: string;
+  fontSize?: number;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  opacity = 1,
+  accent,
+  fontSize = 48,
+  centered = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translate(-50%, -50%)" : "translateY(-50%)",
+        width,
+        padding: "22px 38px",
+        borderRadius: 20,
+        backgroundColor: accent ? "rgba(76, 201, 240, 0.14)" : "rgba(25, 30, 44, 0.94)",
+        border: `4px solid ${accent ?? "rgba(188, 199, 218, 0.52)"}`,
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        color: accent ?? PAL.ink,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CARRY,
+  CarryingPicture,
+  ChoicePill,
+  DrawnVirus,
+  InfectedCellSVG,
+  Label,
+  OtherImmuneCellSVG,
+  PAL,
+  PaintedDendritic,
+  PaintedNode,
+  PaintedTCell,
+  SelfPieceSVG,
+  Stage,
+  VirusPieceSVG,
+  seeded,
+  type ReceptorKind,
+} from "./shared";
+
+// =====================================================================
+// s01 — Hook (11.625 s)
+// "A virus gets into your body. Somewhere among your billions of T cells,
+//  only a few fit a piece of this virus. How do they find it?
+//  And how do they know it's time to attack?"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tVirus = at("virus gets");
+  const tBillions = at("billions");
+  const tFew = at("only a few fit");
+  const tFind = at("How do they find");
+  const tAttack = at("time to attack");
+
+  // Stream of diverse T cells moving across the right/center of the frame
+  const crowdSpecs: {
+    kind: "blue" | "gold";
+    yBase: number;
+    speed: number;
+    offset: number;
+    size: number;
+    shape: ReceptorKind;
+    amp: number;
+  }[] = [
+    { kind: "gold", yBase: 315, speed: 120, offset: 0.1, size: 112, shape: "round", amp: 14 },
+    { kind: "blue", yBase: 425, speed: 105, offset: 0.45, size: 116, shape: "flat", amp: 16 },
+    { kind: "gold", yBase: 565, speed: 130, offset: 0.28, size: 114, shape: "square", amp: 20 },
+    { kind: "blue", yBase: 710, speed: 115, offset: 0.72, size: 110, shape: "prong", amp: 18 },
+    { kind: "gold", yBase: 855, speed: 108, offset: 0.58, size: 106, shape: "wave", amp: 16 },
+    { kind: "blue", yBase: 355, speed: 125, offset: 0.88, size: 104, shape: "round", amp: 14 },
+    { kind: "gold", yBase: 640, speed: 118, offset: 0.02, size: 108, shape: "flat", amp: 20 },
+    { kind: "blue", yBase: 790, speed: 134, offset: 0.35, size: 102, shape: "square", amp: 16 },
+    { kind: "gold", yBase: 480, speed: 112, offset: 0.64, size: 108, shape: "prong", amp: 18 },
+  ];
+
+  // Entering red-orange virus particles from the left
+  const virusTravel = easeOutCubic(progress(frame, Math.max(0, tVirus - 4), 100));
+  const virusDrift = progress(frame, tFind, 120);
+
+  // Featured virus piece & the ONE matching blue T cell that fits
+  const pieceEnter = fadeIn(frame, tFew - 14, 18);
+  const matchArrive = easeInOutCubic(progress(frame, tFew - 18, 52));
+  const matchX = lerp(1640, 748, matchArrive);
+  const matchY = lerp(520, 540, matchArrive);
+  const labelFewOp = fadeIn(frame, tFew, 12);
+
+  // Subtle focus ring around the matching pair once fitted
+  const fitPulse = fadeIn(frame, tFew + 24, 16);
+
+  // Crowd starts around "billions" and continues gliding past so motion stays rich
+  const crowdEnter = fadeIn(frame, Math.max(0, tBillions - 24), 22);
+  const lateSweep = progress(frame, tAttack - 20, 90);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle left tissue entry curve (warm barrier, not a person) */}
+        <path
+          d="M 190 -40 C 260 280, 140 520, 230 780 C 265 890, 220 1000, 200 1120"
+          fill="none"
+          stroke="rgba(232, 116, 59, 0.28)"
+          strokeWidth={8}
+          strokeDasharray="18 14"
+        />
+
+        {/* Virus particles entering from the left */}
+        {[
+          { y: 245, r: 44, xEnd: 340, delay: 0 },
+          { y: 465, r: 52, xEnd: 415, delay: 0.1 },
+          { y: 715, r: 40, xEnd: 315, delay: 0.2 },
+          { y: 865, r: 34, xEnd: 265, delay: 0.3 },
+          { y: 365, r: 36, xEnd: 255, delay: 0.38 },
+        ].map((v, i) => {
+          const p = easeOutCubic(clamp((virusTravel - v.delay) / 0.65));
+          const x = lerp(-80, v.xEnd, p) + virusDrift * (35 + i * 8);
+          const y = v.y + Math.sin(sec * 1.4 + i * 1.7) * 10;
+          return <DrawnVirus key={i} cx={x} cy={y} r={v.r} rotation={sec * 18 + i * 35} />;
+        })}
+
+        {/* Floating virus piece displayed for the matching moment */}
+        <g opacity={pieceEnter}>
+          <circle
+            cx={618}
+            cy={540}
+            r={66}
+            fill="rgba(232, 116, 59, 0.12)"
+            stroke={PAL.sig1}
+            strokeWidth={fitPulse > 0.1 ? 6 : 0}
+            opacity={0.9}
+          />
+          <VirusPieceSVG cx={608} cy={540} scale={1.15} />
+        </g>
+
+        {/* Faint travel loop lines indicating circulation */}
+        <g opacity={crowdEnter * 0.26}>
+          <path
+            d="M 1960 270 C 1480 250, 1160 270, 880 300"
+            fill="none"
+            stroke="#5D6F8F"
+            strokeWidth={4}
+            strokeDasharray="10 14"
+          />
+          <path
+            d="M 1960 790 C 1500 810, 1180 790, 900 760"
+            fill="none"
+            stroke="#5D6F8F"
+            strokeWidth={4}
+            strokeDasharray="10 14"
+          />
+        </g>
+      </svg>
+
+      {/* Circulating T cell crowd */}
+      {crowdSpecs.map((c, i) => {
+        const travel = ((sec * c.speed + c.offset * 1650) % 1920);
+        const cx = 2020 - travel - lateSweep * 120;
+        const cy = c.yBase + Math.sin(sec * 1.1 + i) * c.amp;
+        // Keep clear of the featured matching zone in the center when piece is shown
+        const nearMatch =
+          pieceEnter > 0.1 && Math.hypot(cx - 670, cy - 540) < 265 ? 0 : 1;
+        return (
+          <PaintedTCell
+            key={i}
+            kind={c.kind}
+            cx={cx}
+            cy={cy}
+            size={c.size}
+            receptorShape={c.shape}
+            receptorAngle={180}
+            opacity={crowdEnter * nearMatch}
+          />
+        );
+      })}
+
+      {/* The ONE matching blue T cell */}
+      {pieceEnter > 0.01 ? (
+        <PaintedTCell
+          kind="blue"
+          cx={matchX}
+          cy={matchY}
+          size={142}
+          receptorShape="match"
+          receptorAngle={180}
+          glowRing={fitPulse > 0.1 ? PAL.sig1 : undefined}
+          ringWidth={7}
+          opacity={pieceEnter}
+        />
+      ) : null}
+
+      {/* Allowed label: "Only a few fit" */}
+      <Label
+        text="Only a few fit"
+        x={680}
+        y={92}
+        align="center"
+        fontSize={58}
+        color={PAL.sig1}
+        opacity={labelFewOp}
+        leaderStartX={680}
+        leaderStartY={176}
+        targetX={680}
+        targetY={450}
+        leaderColor={PAL.sig1}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop title card (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Whole story at small scale (11.7 s)
+// "Near the place where the virus got in, a guard called a dendritic cell
+//  picks up pieces of it. It carries them to a lymph node, a small meeting
+//  place that T cells pass through all day long."
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tDendritic = at("dendritic cell");
+  const tPicksUp = at("picks up pieces");
+  const tCarries = at("carries them");
+  const tNode = at("lymph node");
+  const tPass = at("pass through");
+
+  // Painted dendritic cell width ~440 px -> body diameter ≈ 152 px.
+  // T cells strictly <= dendritic body! So use size = 96..112 px.
+  const dcEnter = easeOutCubic(progress(frame, Math.max(0, tDendritic - 24), 40));
+  const dcCarry = easeInOutCubic(progress(frame, tCarries, 72));
+  const dcCx = lerp(lerp(180, 440, dcEnter), 1165, dcCarry);
+  const dcCy = lerp(550, 395, dcCarry);
+
+  const nodeEnter = fadeIn(frame, Math.max(0, tNode - 28), 22);
+  const nodeSlide = easeOutCubic(progress(frame, Math.max(0, tNode - 28), 44));
+  const nodeCx = lerp(1520, 1340, nodeSlide);
+  const nodeCy = 528;
+
+  // Pieces detaching from virus and entering the dendritic cell
+  const pickupP = easeInOutCubic(progress(frame, tPicksUp - 8, 42));
+
+  // Passing T cells flowing through the lymph node
+  const passOp = fadeIn(frame, tPass - 30, 18);
+  const passingCells: {
+    kind: "blue" | "gold";
+    delay: number;
+    lane: number;
+    shape: ReceptorKind;
+  }[] = [
+    { kind: "blue", delay: 0.0, lane: -38, shape: "round" },
+    { kind: "gold", delay: 0.2, lane: 24, shape: "flat" },
+    { kind: "blue", delay: 0.42, lane: -10, shape: "square" },
+    { kind: "gold", delay: 0.65, lane: 52, shape: "prong" },
+    { kind: "blue", delay: 0.85, lane: -58, shape: "wave" },
+  ];
+
+  // Label timing
+  const dcLabelOp = fadeIn(frame, tDendritic, 12) * fadeOut(frame, tCarries + 16, 12);
+  const nodeLabelOp = fadeIn(frame, tNode, 12);
+
+  return (
+    <Stage>
+      {/* Background path linking entry site to lymph node */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <path
+          d="M 450 540 C 700 500, 820 350, 1060 320"
+          fill="none"
+          stroke="rgba(139, 180, 102, 0.32)"
+          strokeWidth={10}
+          strokeDasharray="16 14"
+          opacity={fadeIn(frame, tCarries - 10, 20)}
+        />
+        {/* Virus particles near entry site on the left */}
+        <DrawnVirus cx={155} cy={350} r={42} rotation={sec * 16} />
+        <DrawnVirus cx={185} cy={670} r={36} rotation={-sec * 14 + 50} />
+        <DrawnVirus cx={135} cy={520} r={30} rotation={sec * 12 + 110} />
+      </svg>
+
+      {/* Painted lymph node (right side, vessels at bottom dent) */}
+      <PaintedNode cx={nodeCx} cy={nodeCy} width={790} opacity={nodeEnter} />
+
+      {/* T cells passing through the lymph node (strictly smaller than DC body!) */}
+      {passingCells.map((cell, i) => {
+        const localT = clamp(((sec - (tPass / 30 - 1.0) + cell.delay * 3.8) % 3.6) / 3.6);
+        if (passOp <= 0.01) return null;
+        // Enter through upper vessel curve -> sweep across node body past DC -> exit downward through hilum vessels
+        const x =
+          localT < 0.55
+            ? lerp(1640, 1340 + cell.lane, localT / 0.55)
+            : lerp(1340 + cell.lane, 1320 + cell.lane * 0.4, (localT - 0.55) / 0.45);
+        const y =
+          localT < 0.55
+            ? lerp(225 + cell.lane * 0.4, 545, localT / 0.55)
+            : lerp(545, 845, (localT - 0.55) / 0.45);
+        const edgeFade =
+          localT < 0.12 ? localT / 0.12 : localT > 0.78 ? clamp((1 - localT) / 0.22) : 1;
+        return (
+          <PaintedTCell
+            key={i}
+            kind={cell.kind}
+            cx={x}
+            cy={y}
+            size={92}
+            receptorShape={cell.shape}
+            receptorAngle={180}
+            opacity={passOp * edgeFade}
+          />
+        );
+      })}
+
+      {/* Painted dendritic cell (whole body + arms, carrying virus pieces) */}
+      <PaintedDendritic
+        cx={dcCx}
+        cy={dcCy}
+        width={420}
+        opacity={fadeIn(frame, Math.max(0, tDendritic - 24), 16)}
+      />
+
+      {/* Virus pieces moving from left viruses onto the dendritic cell and riding with it */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {[
+          { sx: 215, sy: 385, dx: 24, dy: -22 },
+          { sx: 230, sy: 625, dx: -18, dy: 28 },
+          { sx: 195, sy: 515, dx: 74, dy: 8 },
+        ].map((p, i) => {
+          const t = easeInOutCubic(clamp((pickupP - i * 0.12) / 0.65));
+          const px = lerp(p.sx, dcCx + p.dx, t);
+          const py = lerp(p.sy, dcCy + p.dy, t);
+          return (
+            <VirusPieceSVG
+              key={i}
+              cx={px}
+              cy={py}
+              scale={0.62}
+              opacity={fadeIn(frame, tPicksUp - 16, 12)}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Allowed labels */}
+      <Label
+        text="Dendritic cell"
+        x={440}
+        y={180}
+        align="center"
+        fontSize={52}
+        color={PAL.dcWash}
+        opacity={dcLabelOp}
+        leaderStartX={440}
+        leaderStartY={252}
+        targetX={440}
+        targetY={345}
+        leaderColor={PAL.dcWash}
+      />
+      <Label
+        text="Lymph node: where T cells pass through"
+        x={960}
+        y={940}
+        align="center"
+        fontSize={46}
+        color={PAL.ink}
+        opacity={nodeLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Carrying Picture: MHC + Receptor mismatching & match (20.75 s)
+// "There, the dendritic cell holds up a small piece of the virus on its surface,
+//  in a kind of holder, a protein called MHC. T cell after T cell touches it
+//  and moves on. Each one carries its own kind of receptor, a protein that fits
+//  only certain pieces. Almost none of them fit this one. Then one does."
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tMhc = at("MHC");
+  const tHolder = at("holder");
+  const tParade = at("T cell after T cell");
+  const tReceptor = at("receptor");
+  const tOneDoes = at("Then one does");
+
+  // === WHERE WE ARE: smooth zoom from whole painted dendritic cell into upper-right arm tip ===
+  // Whole dendritic.png at w=820, centered (590,540): upper-right prong tip (1289,419) -> screen (993,434).
+  // One painted blue T cell (size 196, clearly <= DC body ~300 px) sits right beside that arm tip.
+  const zoomP = easeInOutCubic(progress(frame, 0, 32));
+  // Short crisp crossfade (4 frames = 0.13 s) to avoid ghosting the painted arm over the drawn tip.
+  const wholeFade = fadeOut(frame, 28, 4);
+  const carryFade = fadeIn(frame, 28, 4);
+  const carryZoom = lerp(0.9, 1.0, easeOutCubic(progress(frame, 28, 18)));
+
+  // Schedule of 7 T cells approaching from the right (6 mismatches + 1 blue match!)
+  const parade: {
+    start: number;
+    dur: number;
+    color: "blue" | "gold";
+    shape: ReceptorKind;
+    match?: boolean;
+  }[] = [
+    { start: 2.3, dur: 2.55, color: "blue", shape: "square" },
+    { start: 4.85, dur: 2.55, color: "gold", shape: "round" },
+    { start: 7.4, dur: 2.5, color: "blue", shape: "flat" },
+    { start: 9.9, dur: 2.45, color: "gold", shape: "square" },
+    { start: 12.35, dur: 2.55, color: "blue", shape: "prong" },
+    { start: 14.9, dur: 3.1, color: "gold", shape: "wave" },
+    { start: tOneDoes / 30 - 0.95, dur: 3.0, color: "blue", shape: "match", match: true },
+  ];
+
+  // MHC cup & virus piece smoothly slide out from the arm membrane once zoom lands
+  const mhcPresentOffset = lerp(-75, 0, easeOutCubic(progress(frame, 30, 34)));
+
+  let active = parade[parade.length - 1];
+  let activeLocal = 1;
+  let tOffsetX = 0;
+  let tOffsetY = 0;
+  let dockP = 0;
+  let mismatchFlash = 0;
+  let tOpacity = 0;
+
+  for (const item of parade) {
+    if (sec >= item.start && sec < item.start + item.dur) {
+      active = item;
+      activeLocal = (sec - item.start) / item.dur;
+      break;
+    }
+  }
+
+  if (sec < parade[0].start) {
+    active = parade[0];
+    tOffsetX = 680;
+    tOpacity = 0;
+  } else if (active.match) {
+    const p = easeOutCubic(clamp((sec - active.start) / 1.15));
+    tOffsetX = lerp(520, 0, p);
+    dockP = p;
+    tOpacity = fadeIn(frame, Math.round(active.start * 30), 10);
+  } else {
+    // Approach close enough to see the shape clash clearly (NO overlap!) -> bounce back -> exit
+    if (activeLocal < 0.38) {
+      const p = easeOutCubic(activeLocal / 0.38);
+      tOffsetX = lerp(540, 0, p);
+      tOffsetY = lerp(-40, 0, p);
+      dockP = lerp(0, 0.85, p);
+    } else if (activeLocal < 0.56) {
+      const p = (activeLocal - 0.38) / 0.18;
+      const bounce = Math.sin(p * Math.PI);
+      tOffsetX = bounce * 68;
+      dockP = 0.85 - bounce * 0.25;
+      mismatchFlash = bounce;
+    } else {
+      const p = easeInOutCubic((activeLocal - 0.56) / 0.44);
+      tOffsetX = lerp(0, 560, p);
+      tOffsetY = lerp(0, 120, p);
+      dockP = lerp(0.85, 0, p);
+    }
+    tOpacity = activeLocal > 0.88 ? (1 - activeLocal) / 0.12 : 1;
+  }
+
+  // Exact screen coordinates of the active T cell's receptor stalk (matches CarryingPicture geometry)
+  const camOffX = (FRAME.width / 2 - 940) * carryZoom;
+  const camOffY = (FRAME.height / 2 - 520) * carryZoom;
+  const activeTRimX = lerp(CARRY.tRimOpenX, CARRY.tRimDockedX, dockP) + tOffsetX;
+  const activeIsExactMatch = active.shape === "match" || active.shape === "self";
+  const activeTcrReach = activeIsExactMatch
+    ? lerp(135, 232.8, dockP)
+    : lerp(120, 178, dockP);
+  const activeTcrTipX = activeTRimX - activeTcrReach;
+  const recScreenX = (activeTcrTipX + 26 + activeTRimX) / 2 + camOffX;
+  const recScreenY = CARRY.pair1Y + tOffsetY - 16 + camOffY;
+  // Only show the receptor label once spoken AND while a T cell's receptor is actually in frame
+  const recOnScreen =
+    tOpacity *
+    clamp((1480 - recScreenX) / 140) *
+    clamp((recScreenY - 280) / 80) *
+    clamp((680 - recScreenY) / 80);
+  const recColor = active.color === "gold" ? PAL.receptorGold : PAL.receptorBlue;
+
+  const mhcLabelOp = fadeIn(frame, Math.min(tHolder, tMhc), 12);
+  const recLabelOp = fadeIn(frame, tReceptor, 12) * recOnScreen;
+
+  // Transform whole cell around upper-right arm tip (993, 434) -> shifts toward carrying picture gap
+  const wholeScale = lerp(1.0, 5.8, zoomP);
+  const wholeShiftX = lerp(0, -140, zoomP);
+  const wholeShiftY = lerp(0, 106, zoomP);
+
+  return (
+    <Stage>
+      {/* Layer A: Whole painted dendritic cell zooming continuously into upper-right arm tip */}
+      {wholeFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: wholeFade,
+            transformOrigin: "993px 434px",
+            transform: `translate(${wholeShiftX}px, ${wholeShiftY}px) scale(${wholeScale})`,
+            pointerEvents: "none",
+          }}
+        >
+          <PaintedDendritic cx={590} cy={540} width={820} />
+          <PaintedTCell
+            kind="blue"
+            cx={1165}
+            cy={434}
+            size={196}
+            receptorShape="match"
+            receptorAngle={180}
+          />
+        </div>
+      ) : null}
+
+      {/* Layer B: Close-up carrying picture of that exact arm tip (cross-zooms cleanly in!) */}
+      {carryFade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: carryFade }}>
+          <CarryingPicture
+            tSec={sec}
+            dockProgress={dockP}
+            tColor={active.color}
+            receptorKind={active.shape}
+            tOffsetX={tOffsetX}
+            tOffsetY={tOffsetY}
+            tOpacity={tOpacity}
+            pieceKind="virus"
+            showB7={true}
+            showPartnerReceptor={true}
+            camScale={carryZoom}
+            camX={940}
+            camY={520}
+            mhcPresentOffset={mhcPresentOffset}
+            mismatchFlash={mismatchFlash}
+          />
+        </div>
+      ) : null}
+      {tParade < 0 ? null : null}
+
+      {/* Labels sit strictly on flat quiet #0f1015 above the dendritic arm & gap */}
+      <Label
+        text="MHC: the holder"
+        x={140}
+        y={104}
+        fontSize={48}
+        color={PAL.mhc}
+        opacity={mhcLabelOp}
+        leaderStartX={535}
+        leaderStartY={138}
+        targetX={800}
+        targetY={336}
+        leaderColor={PAL.mhc}
+      />
+      <Label
+        text="Receptor: fits one kind of piece"
+        x={710}
+        y={74}
+        maxWidth={510}
+        fontSize={46}
+        color={recColor}
+        opacity={recLabelOp}
+        leaderStartX={985}
+        leaderStartY={192}
+        targetX={clamp(recScreenX, 980, 1520)}
+        targetY={clamp(recScreenY, 310, 620)}
+        leaderColor={recColor}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — Matched T cell sits closed, nothing happens (4.575 s)
+// "The T cell has found its target. Is that enough to make it attack?"
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tEnough = at("enough to make it attack");
+  const settle = easeOutCubic(progress(frame, 0, 24));
+  // Subtle calm camera push-in to examine the two pairs (never hints at Signal 2!)
+  const camScale = lerp(1.0, 1.07, easeInOutCubic(progress(frame, 0, 130)));
+  const testNudge =
+    frame >= tEnough - 8
+      ? Math.sin(clamp((frame - (tEnough - 8)) / 42) * Math.PI) * 14
+      : 0;
+
+  return (
+    <Stage>
+      <CarryingPicture
+        tSec={sec}
+        dockProgress={1}
+        tColor="blue"
+        receptorKind="match"
+        tOffsetX={testNudge}
+        tOpacity={1}
+        pieceKind="virus"
+        sig1Glow={0}
+        sig2Close={0}
+        sig2Glow={0}
+        activationLight={0}
+        showB7={true}
+        showPartnerReceptor={true}
+        camScale={camScale}
+        camX={lerp(940, 960, settle)}
+        camY={530}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04_hold — Silent hold (5.0 s)
+// Labels: "Yes", "Not yet" (NO hint!)
+// =====================================================================
+const s04_hold: React.FC = () => {
+  const { frame, sec } = useScene();
+  const op = fadeIn(frame, 0, 10);
+  return (
+    <Stage>
+      <CarryingPicture
+        tSec={sec}
+        dockProgress={1}
+        tColor="blue"
+        receptorKind="match"
+        tOpacity={1}
+        pieceKind="virus"
+        sig1Glow={0}
+        sig2Close={0}
+        sig2Glow={0}
+        activationLight={0}
+        showB7={true}
+        showPartnerReceptor={true}
+        camScale={1.07}
+        camX={960}
+        camY={530}
+      />
+      <ChoicePill text="Yes" x={580} y={934} width={280} centered opacity={op} fontSize={50} />
+      <ChoicePill text="Not yet" x={1180} y={934} width={300} centered opacity={op} fontSize={50} />
+      <CountdownRing durationSec={5} startFrame={0} x={1716} y={910} size={96} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — Two signals, B7, Costimulation, Sense trouble (29.4 s)
+// "Not yet. The first time a T cell meets its target, it needs two signals.
+//  They must come together, from the same cell. The first says: this is your target.
+//  The second says: go. The dendritic cell gives the second one with another protein,
+//  called B7, which fits another receptor on the T cell. This second signal is called
+//  costimulation. And dendritic cells show more B7 when they sense trouble,
+//  such as an infection."
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tTwo = at("two signals");
+  const tSame = at("same cell");
+  const tFirst = at("first says");
+  const tSecond = at("second says");
+  const tProtein = at("another protein");
+  const tCostim = at("costimulation");
+  const tTrouble = at("sense trouble");
+
+  // Zoom smoothly back from s04_hold's 1.07 to 1.0, then smoothly out as trouble arrives outside the arm
+  const zoomBack = easeOutCubic(progress(frame, 0, 28));
+  const troubleZoom = easeInOutCubic(progress(frame, tTrouble - 105, 95));
+  const camScale = lerp(lerp(1.07, 1.0, zoomBack), 0.86, troubleZoom);
+  const camX = lerp(960, 865, troubleZoom);
+
+  // Highlight same dendritic cell membrane edge ("two signals ... from the same cell")
+  const sameCellHighlight =
+    frame >= tTwo - 24 && frame < tFirst + 12
+      ? Math.sin(clamp((frame - (tTwo - 24)) / 90) * Math.PI) * 0.95 +
+        (frame >= tSame - 8 && frame < tFirst + 12 ? 0.6 : 0)
+      : 0;
+  // Subtle opening pulse of the lower B7 pair (stays OPEN & unlit, just moves alive during "two signals")
+  const introB7Nudge =
+    frame >= tTwo - 18 && frame < tSecond - 4
+      ? Math.sin(clamp((frame - (tTwo - 18)) / 56) * Math.PI) * 0.14
+      : 0;
+
+  // Signal 1 lights yellow
+  const sig1Glow = fadeIn(frame, tFirst, 18);
+
+  // Signal 2 (B7 + partner receptor) closes & lights cyan, white-cyan light pours into T cell!
+  const sig2Close = Math.max(introB7Nudge, easeInOutCubic(progress(frame, tSecond - 4, 32)));
+  const sig2Glow = fadeIn(frame, tSecond + 8, 18);
+  const activationLight = fadeIn(frame, tSecond + 24, 28);
+
+  // Crisp cyan pulse wave on B7 knob when "another protein, called B7" and "costimulation" are spoken
+  const b7Pulse =
+    frame >= tProtein && frame < tProtein + 48
+      ? (frame - tProtein) / 48
+      : frame >= tCostim && frame < tCostim + 48
+        ? (frame - tCostim) / 48
+        : 0;
+
+  // Trouble germs arrive slightly ahead of "sense trouble" and trigger many B7 stems sprouting!
+  const troubleGerms = fadeIn(frame, tTrouble - 120, 95);
+  const extraB7 = progress(frame, tTrouble - 72, 130);
+
+  // Labels (all on flat quiet #0f1015, max 3 visible at once, zero overlaps, NO crossing leaders!)
+  const l1Op = fadeIn(frame, tFirst, 12);
+  const l2Op = fadeIn(frame, tSecond, 12) * fadeOut(frame, tCostim - 14, 10);
+  const lB7Op = fadeIn(frame, tProtein, 12);
+  const lCostimOp = fadeIn(frame, tCostim - 2, 12);
+
+  return (
+    <Stage>
+      <CarryingPicture
+        tSec={sec}
+        dockProgress={1}
+        tColor="blue"
+        receptorKind="match"
+        tOpacity={1}
+        pieceKind="virus"
+        sig1Glow={sig1Glow}
+        sig2Close={sig2Close}
+        sig2Glow={sig2Glow}
+        activationLight={activationLight}
+        showB7={true}
+        showPartnerReceptor={true}
+        highlightSameCell={sameCellHighlight}
+        b7Pulse={b7Pulse}
+        troubleGerms={troubleGerms}
+        extraB7={extraB7}
+        camScale={camScale}
+        camX={camX}
+        camY={540}
+      />
+
+      {/* Labels live strictly in flat quiet dark bands above & below, with zero crossing leaders */}
+      <Label
+        text="Signal 1: your target"
+        fixedNumber="signal label"
+        x={132}
+        y={74}
+        fontSize={46}
+        color={PAL.sig1}
+        opacity={l1Op}
+        leaderStartX={612}
+        leaderStartY={108}
+        targetX={815}
+        targetY={336}
+        leaderColor={PAL.sig1}
+      />
+      <Label
+        text="B7"
+        fixedNumber="protein name"
+        x={565}
+        y={916}
+        fontSize={52}
+        color={PAL.sig2}
+        opacity={lB7Op}
+        leaderStartX={612}
+        leaderStartY={904}
+        targetX={765}
+        targetY={692}
+        leaderColor={PAL.sig2}
+      />
+      <Label
+        text="Signal 2: go"
+        fixedNumber="signal label"
+        x={915}
+        y={916}
+        align="center"
+        fontSize={50}
+        color={PAL.sig2}
+        opacity={l2Op}
+        leaderStartX={915}
+        leaderStartY={904}
+        targetX={915}
+        targetY={736}
+        leaderColor={PAL.sig2}
+      />
+      <Label
+        text="Costimulation: the second signal"
+        x={915}
+        y={868}
+        maxWidth={470}
+        align="center"
+        fontSize={44}
+        color={PAL.sig2}
+        opacity={lCostimOp}
+        leaderStartX={915}
+        leaderStartY={856}
+        targetX={915}
+        targetY={736}
+        leaderColor={PAL.sig2}
+      />
+      {/* Suppress unused variable lint if needed */}
+      {tTwo < 0 ? null : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — Safety check: body's own piece (teal) + NO second signal (13.8 s)
+// "Why two? It's a safety check. Pieces of your own healthy body are shown
+//  to T cells too. If a T cell happens to fit one of those, but no second
+//  signal comes, it usually stays quiet."
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSelf = at("Pieces of your own");
+  const tFit = at("happens to fit");
+  const tNoSig = at("no second signal");
+  const tQuiet = at("stays quiet");
+
+  // Reset cleanly from right: blocked B7 slash draws in, healthy self pieces move inside the arm,
+  // MHC extends with a self piece, then the blue T cell glides in and docks on the upper pair.
+  const b7SlashProgress = easeOutCubic(progress(frame, 10, 32));
+  const mhcPresentOffset = lerp(-86, 0, easeOutCubic(progress(frame, 72, 60)));
+
+  const sp1P = easeInOutCubic(progress(frame, 18, 92));
+  const sp2P = easeInOutCubic(progress(frame, 42, 92));
+  const sp3P = easeInOutCubic(progress(frame, 70, 90));
+  const selfPiecesInArm = [
+    {
+      x: lerp(60, 510, sp1P),
+      y: lerp(470, 412, sp1P),
+      scale: 0.78,
+      opacity: fadeIn(frame, 14, 14) * 0.9,
+    },
+    {
+      x: lerp(10, 460, sp2P),
+      y: lerp(610, 650, sp2P),
+      scale: 0.72,
+      opacity: fadeIn(frame, 38, 14) * 0.88,
+    },
+    {
+      x: lerp(-30, 310, sp3P),
+      y: lerp(520, 535, sp3P),
+      scale: 0.65,
+      opacity: fadeIn(frame, 66, 14) * 0.84,
+    },
+  ];
+
+  // Two-stage arrival of the blue T cell: glide in during "shown to T-cells too", dock on "happens to fit"
+  const approach = easeInOutCubic(progress(frame, 134, 84));
+  const dockPhase = easeInOutCubic(progress(frame, Math.max(215, tFit - 34), 48));
+  const dock = clamp(approach * 0.5 + dockPhase * 0.5);
+  const tOffsetX = lerp(450, 170, approach) - lerp(0, 170, dockPhase);
+
+  // Upper pair briefly highlights softly when it fits, but NO cyan signal 2 ever fires!
+  const upperFitNote = fadeIn(frame, tFit + 10, 14) * 0.45;
+  const selfLabelOp = fadeIn(frame, tSelf, 12);
+  const noSigLabelOp = fadeIn(frame, tNoSig, 12);
+
+  // Quiet dim interior once no second signal arrives
+  const quiet = fadeIn(frame, tQuiet - 18, 32);
+
+  return (
+    <Stage>
+      <CarryingPicture
+        tSec={sec}
+        dockProgress={dock}
+        tColor="blue"
+        receptorKind="self"
+        tOffsetX={tOffsetX}
+        tOpacity={1}
+        pieceKind="self"
+        sig1Glow={upperFitNote}
+        sig2Close={0}
+        sig2Glow={0}
+        activationLight={0}
+        b7Blocked={true}
+        b7SlashProgress={b7SlashProgress}
+        selfPiecesInArm={selfPiecesInArm}
+        mhcPresentOffset={mhcPresentOffset}
+        extraB7={0}
+        showB7={true}
+        showPartnerReceptor={true}
+        tQuiet={quiet}
+        camScale={lerp(1.0, 1.04, easeInOutCubic(progress(frame, 0, 180)))}
+        camX={940}
+        camY={535}
+      />
+
+      {/* Allowed labels strictly on flat quiet #0f1015 */}
+      <Label
+        text="A piece of your own body"
+        x={140}
+        y={104}
+        fontSize={48}
+        color={PAL.selfLight}
+        opacity={selfLabelOp}
+        leaderStartX={660}
+        leaderStartY={160}
+        targetX={842}
+        targetY={370}
+        leaderColor={PAL.selfLight}
+      />
+      <Label
+        text="No second signal"
+        x={960}
+        y={914}
+        align="center"
+        fontSize={52}
+        color={PAL.inkMuted}
+        opacity={noSigLabelOp}
+        leaderStartX={920}
+        leaderStartY={904}
+        targetX={808}
+        targetY={718}
+        leaderColor={PAL.blocked}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — Activated, divides 1 -> 2 -> 4 -> 8 -> many;
+//       Killer T cell (BLUE) vs Helper T cell (GOLD), TWO separate lineages (23.375 s)
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tAct = at("activated");
+  const tDivide = at("begins to divide");
+  const tOneTwo = at("One becomes two");
+  const tTwoFour = at("two become four");
+  const tThousands = at("thousands of copies");
+  const tKind = at("kind of");
+  const tKiller = at("killer");
+  const tDestroy = at("destroy infected");
+  const tHelper = at("helper");
+  const tTell = at("tell other immune");
+
+  // Phase 1 (0 .. phase2Start): Carrying picture with BOTH signals lit white-cyan.
+  // Push camera gently into the activated T cell as it prepares to divide, then cut cleanly
+  // to the large single cell right after "It begins to divide." so 1 -> 2 -> 4 -> 8 runs briskly (~0.9 s each).
+  const phase2Start = tDivide + 26; // ~4.57 s (f 137)
+  const phase1Fade = fadeOut(frame, phase2Start, 10);
+  const phase2Fade = fadeIn(frame, phase2Start, 10);
+  const p1ZoomP = easeInOutCubic(progress(frame, tAct, Math.max(1, phase2Start - tAct + 10)));
+  const p1CamScale = lerp(1.0, 1.08, p1ZoomP);
+  const p1CamX = lerp(940, 960, p1ZoomP);
+
+  // Split transition for killer/helper side-by-side comparison
+  const splitMode = easeInOutCubic(progress(frame, tKind - 8, 34));
+
+  // Counted division stages (1 -> 2 -> 4 -> 8) strictly matching drawn data-counted="copies"!
+  // Cadence ~0.87-0.90 s per stage, synchronized to "One becomes two, two become four."
+  const tTwoStart = tOneTwo - 2; // ~5.47 s (f 164) -> 1 lasts 0.90 s
+  const tFourStart = tTwoFour - 6; // ~6.36 s (f 191) -> 2 lasts 0.89 s
+  const tEightStart = tTwoFour + 20; // ~7.23 s (f 217) -> 4 lasts 0.87 s
+
+  const isTwo = frame >= tTwoStart;
+  const isFour = frame >= tFourStart;
+  const isEight = frame >= tEightStart;
+  const isSwarm = frame >= tThousands;
+
+  const baseCount = isEight ? 8 : isFour ? 4 : isTwo ? 2 : 1;
+
+  // Smooth camera pullback & division easing for 1 -> 2 -> 4 -> 8 -> swarm
+  const p1to2 = easeOutCubic(progress(frame, tTwoStart, 12));
+  const p2to4 = easeOutCubic(progress(frame, tFourStart, 12));
+  const p4to8 = easeOutCubic(progress(frame, tEightStart, 12));
+  const swarmMove = easeInOutCubic(progress(frame, tThousands, 30));
+
+  // Deterministic non-overlapping blue cell positions for 1 -> 2 -> 4 -> 8
+  // Stage 1: LARGE cell (~360 px = 1/3 frame height) visually centered incl. right-facing receptor.
+  const div1Pos: [number, number][] = [[890, 610]];
+  // Stage 2: 2 large cells (310 px), 219 px horizontal clearance past left receptor.
+  const div2Pos: [number, number][] = [
+    [640, 610],
+    [1240, 610],
+  ];
+  // Stage 4: 4 bold cells (250 px) in 2x2 grid, 273 px H gap & 100 px V gap.
+  const div4Pos: [number, number][] = [
+    [640, 435],
+    [1240, 435],
+    [640, 785],
+    [1240, 785],
+  ];
+  // Stage 8: 8 bold cells (200 px) in 4x2 grid spanning x=290..1615, y=355..835.
+  // Indices 0..3 keep the middle 4 slots so parents slide smoothly; indices 4..7 emerge in the outer 4 slots!
+  const cloneTargets8: [number, number][] = [
+    [750, 455], // parent 0 -> swarmCore8[1]
+    [1110, 455], // parent 1 -> swarmCore8[2]
+    [750, 735], // parent 2 -> swarmCore8[5]
+    [1110, 735], // parent 3 -> swarmCore8[6]
+    [390, 455], // daughter 4 -> swarmCore8[0]
+    [1470, 455], // daughter 5 -> swarmCore8[3]
+    [390, 735], // daughter 6 -> swarmCore8[4]
+    [1470, 735], // daughter 7 -> swarmCore8[7]
+  ];
+  // Parent slot each newly spawned daughter emerges slightly outward from (zero overlap on any frame!)
+  const div8ToSwarmIdx = [1, 2, 5, 6, 0, 3, 4, 7];
+
+  // Swarm positions for the 8 core cells (slightly left, clean 4x2 grid so Gold enters far right!)
+  const swarmCore8: [number, number][] = [
+    [455, 445],
+    [615, 445],
+    [775, 445],
+    [935, 445],
+    [455, 605],
+    [615, 605],
+    [775, 605],
+    [935, 605],
+  ];
+
+  // Split targets when blue killer lineage moves to the LEFT zone (margins >= 28 px everywhere!)
+  const blueSplitTargets: [number, number][] = [
+    [588, 365], // attacks infected cell 0
+    [588, 565], // attacks infected cell 1
+    [588, 765], // attacks infected cell 2
+    [452, 290],
+    [452, 412],
+    [452, 534],
+    [452, 656],
+    [452, 778],
+  ];
+
+  // Extra 12 blue swarm cells in dedicated non-overlapping slots (NO overlaps in swarm OR split!)
+  const extraBlueSwarm: [number, number][] = [
+    [295, 335],
+    [455, 310],
+    [615, 310],
+    [775, 310],
+    [935, 310],
+    [1085, 335],
+    [295, 735],
+    [455, 740],
+    [615, 740],
+    [775, 740],
+    [935, 740],
+    [1085, 735],
+  ];
+  const extraBlueSplit: [number, number][] = [
+    [150, 295],
+    [246, 295],
+    [342, 295],
+    [150, 398],
+    [246, 398],
+    [342, 398],
+    [150, 501],
+    [246, 501],
+    [342, 501],
+    [150, 604],
+    [246, 604],
+    [342, 604],
+  ];
+  const swarmFade = fadeIn(frame, tThousands + 12, 18);
+  const counterOpacity =
+    fadeIn(frame, phase2Start + 4, 8) * fadeOut(frame, tThousands - 6, 12);
+
+  // Separate GOLD helper lineage (strictly enters on the RIGHT, never transformed from blue!)
+  const helperEnter = fadeIn(frame, tKind - 4, 18);
+  const helperDivide = easeOutCubic(progress(frame, tHelper - 22, 42));
+  const goldOrigin: [number, number] = [1230, 555];
+  const goldCells: [number, number][] = [
+    [1145, 385],
+    [1315, 455],
+    [1145, 565],
+    [1315, 665],
+    [1145, 750],
+  ];
+
+  // Infected body cells destroyed by blue killer copies (LEFT zone, margins >= 12 px)
+  const infectedEnter = fadeIn(frame, tKiller - 18, 16);
+  const lysis1 = easeInOutCubic(progress(frame, tDestroy, 42));
+  const lysis2 = easeInOutCubic(progress(frame, tDestroy + 16, 42));
+  const lysis3 = easeInOutCubic(progress(frame, tDestroy + 30, 42));
+
+  // Other immune cells signaled by gold helper copies (RIGHT zone)
+  const otherEnter = fadeIn(frame, tHelper - 10, 18);
+  const signalP = progress(frame, tTell - 6, 52);
+
+  const showCounter = counterOpacity > 0.02 && !isSwarm;
+  const visibleBlueCounted = Math.min(baseCount, cloneTargets8.length);
+  const blueCellSpecs = cloneTargets8.slice(0, visibleBlueCounted).map((c8, i) => {
+    const swarmIdx = div8ToSwarmIdx[i];
+    let stageX = div1Pos[0][0];
+    let stageY = div1Pos[0][1];
+    let emergeScale = 1;
+    let cellOp = 1;
+
+    if (isEight) {
+      if (i < 4) {
+        stageX = lerp(div4Pos[i][0], c8[0], p4to8);
+        stageY = lerp(div4Pos[i][1], c8[1], p4to8);
+      } else {
+        // Daughters emerge slightly outward into their dedicated outer slots (no overlap)
+        const dirX = c8[0] < 960 ? -1 : 1;
+        stageX = c8[0] + dirX * 40 * (1 - p4to8);
+        stageY = c8[1];
+        emergeScale = lerp(0.65, 1.0, p4to8);
+        cellOp = Math.round(progress(frame, tEightStart, 9) * 1000) / 1000;
+      }
+    } else if (isFour) {
+      if (i < 2) {
+        stageX = lerp(div2Pos[i][0], div4Pos[i][0], p2to4);
+        stageY = lerp(div2Pos[i][1], div4Pos[i][1], p2to4);
+      } else {
+        stageX = div4Pos[i][0];
+        stageY = div4Pos[i][1] + 85 * (1 - p2to4);
+        emergeScale = lerp(0.65, 1.0, p2to4);
+        cellOp = Math.round(progress(frame, tFourStart, 9) * 1000) / 1000;
+      }
+    } else if (isTwo) {
+      if (i === 0) {
+        stageX = lerp(div1Pos[0][0], div2Pos[0][0], p1to2);
+        stageY = lerp(div1Pos[0][1], div2Pos[0][1], p1to2);
+      } else {
+        stageX = div2Pos[1][0] + 135 * (1 - p1to2);
+        stageY = div2Pos[1][1];
+        emergeScale = lerp(0.65, 1.0, p1to2);
+        cellOp = Math.round(progress(frame, tTwoStart, 9) * 1000) / 1000;
+      }
+    }
+
+    const [swX, swY] = swarmCore8[swarmIdx];
+    const preSplitX = lerp(stageX, swX, swarmMove);
+    const preSplitY = lerp(stageY, swY, swarmMove);
+    const [sx, sy] = blueSplitTargets[swarmIdx];
+    const attackPull =
+      swarmIdx < 3 && frame >= tDestroy - 20
+        ? easeInOutCubic(progress(frame, tDestroy - 20, 32))
+        : 0;
+    const attackTarget: [number, number] =
+      swarmIdx === 0 ? [664, 365] : swarmIdx === 1 ? [694, 565] : [644, 765];
+    const baseX = lerp(preSplitX, sx, splitMode);
+    const baseY = lerp(preSplitY, sy, splitMode);
+    const cx = lerp(baseX, attackTarget[0], attackPull);
+    const cy = lerp(baseY, attackTarget[1], attackPull);
+
+    // Continuous camera pullback size: 360 (1) -> 310 (2) -> 250 (4) -> 200 (8) -> 86 (swarm) -> 78 (split)
+    const divSize = isEight
+      ? lerp(250, 200, p4to8)
+      : isFour
+        ? lerp(310, 250, p2to4)
+        : isTwo
+          ? lerp(360, 310, p1to2)
+          : 360;
+    const cellSize = lerp(lerp(divSize, 86, swarmMove), 78, splitMode);
+    return { cx, cy, cellSize, emergeScale, cellOp };
+  });
+
+  // Compute displayed counter strictly from the drawn cells visible at >= 0.5 effective opacity
+  const visibleCopyCount = blueCellSpecs.filter((c) => phase2Fade * c.cellOp >= 0.5).length;
+  if (showCounter && phase2Fade * counterOpacity >= 0.5 && visibleCopyCount < 1) {
+    throw new Error(`s07 counter mismatch: visibleCopyCount=${visibleCopyCount}`);
+  }
+
+  return (
+    <Stage>
+      {/* Phase 1: Activated carrying picture (both signals closed & white-cyan light) */}
+      {phase1Fade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phase1Fade }}>
+          <CarryingPicture
+            tSec={sec}
+            dockProgress={1}
+            tColor="blue"
+            receptorKind="match"
+            tOpacity={1}
+            pieceKind="virus"
+            sig1Glow={1}
+            sig2Close={1}
+            sig2Glow={1}
+            activationLight={1}
+            showB7={true}
+            showPartnerReceptor={true}
+            camScale={p1CamScale}
+            camX={p1CamX}
+            camY={540}
+          />
+        </div>
+      ) : null}
+
+      {/* Phase 2: Whole-cell division & two separate lineages */}
+      {phase2Fade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phase2Fade }}>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Subtle vertical divider once split into Killer vs Helper lineages */}
+            {splitMode > 0.02 ? (
+              <line
+                x1={960}
+                y1={205}
+                x2={960}
+                y2={940}
+                stroke="rgba(188, 199, 218, 0.25)"
+                strokeWidth={5}
+                strokeDasharray="14 14"
+                opacity={splitMode}
+              />
+            ) : null}
+
+            {/* Infected cells (LEFT zone — destroyed by Killer T cells) */}
+            {infectedEnter > 0.01 ? (
+              <g opacity={infectedEnter}>
+                <InfectedCellSVG cx={788} cy={365} r={54} lysis={lysis1} />
+                <InfectedCellSVG cx={818} cy={565} r={54} lysis={lysis2} />
+                <InfectedCellSVG cx={768} cy={765} r={54} lysis={lysis3} />
+              </g>
+            ) : null}
+
+            {/* Other immune cells (RIGHT zone — signaled by Helper T cells) */}
+            {otherEnter > 0.01 ? (
+              <g opacity={otherEnter}>
+                <OtherImmuneCellSVG cx={1625} cy={375} r={56} kind="bcell" lit={signalP} />
+                <OtherImmuneCellSVG cx={1695} cy={575} r={54} kind="macro" lit={clamp(signalP * 1.1 - 0.1)} />
+                <OtherImmuneCellSVG cx={1605} cy={775} r={58} kind="dc" lit={clamp(signalP * 1.2 - 0.2)} />
+
+                {/* Gold signal pulses traveling from gold helper T cells to other immune cells */}
+                {signalP > 0.02
+                  ? [
+                      [1315, 455, 1625, 375],
+                      [1315, 665, 1695, 575],
+                      [1145, 750, 1605, 775],
+                      [1145, 385, 1625, 375],
+                    ].map(([x1, y1, x2, y2], idx) => {
+                      const t = (signalP * 1.8 + idx * 0.2) % 1;
+                      const px = lerp(x1 + 52, x2 - 62, t);
+                      const py = lerp(y1, y2, t);
+                      return (
+                        <g key={idx}>
+                          <line
+                            x1={x1 + 52}
+                            y1={y1}
+                            x2={x2 - 62}
+                            y2={y2}
+                            stroke={PAL.tGoldRim}
+                            strokeWidth={4}
+                            strokeDasharray="10 12"
+                            opacity={0.45}
+                          />
+                          <circle cx={px} cy={py} r={11} fill={PAL.tGoldRim} />
+                        </g>
+                      );
+                    })
+                  : null}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Counted blue clone cells (1 -> 2 -> 4 -> 8 -> swarm -> split) */}
+          {blueCellSpecs.map((c, i) => (
+            <PaintedTCell
+              key={`b-${i}`}
+              kind="blue"
+              cx={c.cx}
+              cy={c.cy}
+              size={c.cellSize}
+              scale={c.emergeScale}
+              opacity={c.cellOp}
+              receptorShape="match"
+              receptorAngle={0}
+              counted={showCounter ? "copies" : undefined}
+            />
+          ))}
+
+          {/* Additional 12 blue swarm cells (only when counter is hidden, ZERO overlap!) */}
+          {swarmFade > 0.01
+            ? extraBlueSwarm.map(([ex, ey], i) => {
+                const [sx, sy] = extraBlueSplit[i];
+                const x = lerp(ex, sx, splitMode);
+                const y = lerp(ey, sy, splitMode);
+                return (
+                  <PaintedTCell
+                    key={`bs-${i}`}
+                    kind="blue"
+                    cx={x}
+                    cy={y}
+                    size={68}
+                    opacity={clamp(swarmFade * 1.35)}
+                  />
+                );
+              })
+            : null}
+
+          {/* Separate GOLD helper T cell lineage (RIGHT zone, outward division, ZERO overlap on ANY frame!) */}
+          {helperEnter > 0.01
+            ? goldCells.map(([gx, gy], i) => {
+                const p = helperDivide;
+                if (i === 0) {
+                  return (
+                    <PaintedTCell
+                      key={`g-${i}`}
+                      kind="gold"
+                      cx={lerp(goldOrigin[0], gx, p)}
+                      cy={lerp(goldOrigin[1], gy, p)}
+                      size={86}
+                      receptorShape="match"
+                      receptorAngle={0}
+                      opacity={helperEnter}
+                    />
+                  );
+                }
+                const lp = easeOutCubic(clamp((p - i * 0.06) / 0.65));
+                if (lp <= 0.01) return null;
+                const dx = gx - goldOrigin[0];
+                const dy = gy - goldOrigin[1];
+                const dist = Math.hypot(dx, dy) || 1;
+                return (
+                  <PaintedTCell
+                    key={`g-${i}`}
+                    kind="gold"
+                    cx={gx - (dx / dist) * 20 * (1 - lp)}
+                    cy={gy - (dy / dist) * 20 * (1 - lp)}
+                    size={86}
+                    scale={lerp(0.6, 1.0, lp)}
+                    receptorShape="match"
+                    receptorAngle={0}
+                    opacity={helperEnter * clamp(lp * 2.4)}
+                  />
+                );
+              })
+            : null}
+
+          {/* REAL counter (only the number inside data-counter, no unit!) */}
+          {showCounter ? (
+            <div
+              data-counter="copies"
+              style={{
+                position: "absolute",
+                left: 960,
+                top: 154,
+                transform: "translateX(-50%)",
+                fontFamily: FONT.family,
+                fontSize: 80,
+                fontWeight: 700,
+                color: PAL.tBlueRimBright,
+                opacity: counterOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              {visibleCopyCount}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Allowed labels strictly from script.json */}
+      <Label
+        text="Activated"
+        x={960}
+        y={68}
+        align="center"
+        fontSize={60}
+        color={PAL.lightCore}
+        opacity={fadeIn(frame, tAct, 12) * fadeOut(frame, tThousands, 14)}
+      />
+      <Label
+        text="Killer T cell"
+        x={480}
+        y={110}
+        align="center"
+        fontSize={56}
+        color={PAL.tBlueRimBright}
+        opacity={fadeIn(frame, tKiller, 12)}
+      />
+      <Label
+        text="Helper T cell"
+        x={1440}
+        y={110}
+        align="center"
+        fontSize={56}
+        color={PAL.tGoldRim}
+        opacity={fadeIn(frame, tHelper, 12)}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Memory cells & faster, larger return response (14.25 s)
+// "When the virus is gone, most of these cells die. A few stay behind,
+//  often for years. They are memory cells. If the same virus comes back,
+//  they respond faster, and more of them are ready than the first time."
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tDie = at("most of these cells die");
+  const tMemory = at("memory cells");
+  const tBack = at("comes back");
+  const tFaster = at("respond faster");
+
+  // Initial fading crowd of effector copies (blue + gold)
+  const dieP = easeInOutCubic(progress(frame, tDie - 6, 62));
+
+  // 5 surviving memory cells — separated cleanly into BLUE (upper) and GOLD (lower) lineages!
+  const memoryCells: { kind: "blue" | "gold"; x: number; y: number }[] = [
+    { kind: "blue", x: 870, y: 275 },
+    { kind: "blue", x: 1015, y: 410 },
+    { kind: "blue", x: 725, y: 410 },
+    { kind: "gold", x: 870, y: 700 },
+    { kind: "gold", x: 1015, y: 835 },
+  ];
+
+  // Initial fading effector crowd placed in clean non-overlapping outer slots (margin >= 72 px!)
+  const fadingSlots: { kind: "blue" | "gold"; x: number; y: number }[] = [
+    { kind: "blue", x: 360, y: 260 },
+    { kind: "blue", x: 540, y: 260 },
+    { kind: "blue", x: 1210, y: 260 },
+    { kind: "blue", x: 1400, y: 260 },
+    { kind: "blue", x: 360, y: 415 },
+    { kind: "blue", x: 530, y: 415 },
+    { kind: "blue", x: 1220, y: 415 },
+    { kind: "blue", x: 1400, y: 415 },
+    { kind: "blue", x: 360, y: 565 },
+    { kind: "blue", x: 540, y: 565 },
+    { kind: "blue", x: 1220, y: 565 },
+    { kind: "blue", x: 1400, y: 565 },
+    { kind: "gold", x: 360, y: 730 },
+    { kind: "gold", x: 540, y: 730 },
+    { kind: "gold", x: 1220, y: 730 },
+    { kind: "gold", x: 1400, y: 730 },
+  ];
+
+  // New copies spawned OUTWARD from each memory cell into dedicated open grid slots (margins >= 55 px!)
+  const blueDaughters: { x: number; y: number; parent: [number, number] }[] = [
+    { x: 580, y: 275, parent: [725, 410] },
+    { x: 725, y: 275, parent: [870, 275] },
+    { x: 1015, y: 275, parent: [870, 275] },
+    { x: 1160, y: 275, parent: [1015, 410] },
+    { x: 580, y: 410, parent: [725, 410] },
+    { x: 870, y: 410, parent: [870, 275] },
+    { x: 1160, y: 410, parent: [1015, 410] },
+    { x: 725, y: 545, parent: [725, 410] },
+    { x: 870, y: 545, parent: [1015, 410] },
+  ];
+  const goldDaughters: { x: number; y: number; parent: [number, number] }[] = [
+    { x: 580, y: 700, parent: [870, 700] },
+    { x: 725, y: 700, parent: [870, 700] },
+    { x: 1015, y: 700, parent: [870, 700] },
+    { x: 1160, y: 700, parent: [1015, 835] },
+    { x: 725, y: 835, parent: [870, 700] },
+    { x: 870, y: 835, parent: [1015, 835] },
+  ];
+
+  // Returning virus particles from left (clear > 105 px left of x=580!)
+  const virusReturn = easeOutCubic(progress(frame, tBack - 12, 42));
+  const virusCleared = fadeOut(frame, tFaster + 40, 28);
+
+  // Rapid massive outward second response!
+  const surgeP = easeOutCubic(progress(frame, tFaster - 6, 46));
+  const ringOp = fadeIn(frame, tMemory - 6, 14) * fadeOut(frame, tBack - 4, 14);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle lineage bands around surviving blue & gold memory cells */}
+        {ringOp > 0.01 ? (
+          <g opacity={ringOp * 0.72}>
+            <rect
+              x={615}
+              y={200}
+              width={485}
+              height={295}
+              rx={140}
+              fill="none"
+              stroke={PAL.tBlueRimBright}
+              strokeWidth={5}
+              strokeDasharray="16 14"
+            />
+            <rect
+              x={760}
+              y={625}
+              width={340}
+              height={295}
+              rx={140}
+              fill="none"
+              stroke={PAL.tGoldRim}
+              strokeWidth={5}
+              strokeDasharray="16 14"
+            />
+          </g>
+        ) : null}
+
+        {/* Returning virus particles */}
+        {virusReturn > 0.01 && virusCleared > 0.01
+          ? [
+              { y: 350, r: 44, xEnd: 295 },
+              { y: 555, r: 48, xEnd: 345 },
+              { y: 760, r: 44, xEnd: 295 },
+            ].map((v, i) => (
+              <DrawnVirus
+                key={i}
+                cx={lerp(-90, v.xEnd, virusReturn)}
+                cy={v.y}
+                r={v.r}
+                rotation={sec * 24 + i * 50}
+                opacity={virusCleared}
+              />
+            ))
+          : null}
+      </svg>
+
+      {/* Most copies fade away (clean non-overlapping outer slots!) */}
+      {fadingSlots.map((f, i) => (
+        <PaintedTCell
+          key={`f-${i}`}
+          kind={f.kind}
+          cx={f.x}
+          cy={f.y}
+          size={78}
+          opacity={(1 - dieP) * 0.92}
+        />
+      ))}
+
+      {/* 5 surviving memory cells (stay anchored in their own clean grid slots!) */}
+      {memoryCells.map((m, i) => (
+        <PaintedTCell
+          key={`m-${i}`}
+          kind={m.kind}
+          cx={m.x}
+          cy={m.y}
+          size={lerp(96, 80, surgeP)}
+          receptorShape="match"
+          receptorAngle={180}
+          glowRing={ringOp > 0.1 || surgeP > 0.1 ? (m.kind === "blue" ? PAL.tBlueRimBright : PAL.tGoldRim) : undefined}
+          ringWidth={5}
+        />
+      ))}
+
+      {/* Blue daughter copies emerge outward into their own dedicated slots (ZERO overlap on ANY frame!) */}
+      {surgeP > 0.01
+        ? blueDaughters.map((d, i) => {
+            const p = easeOutCubic(clamp((surgeP - i * 0.03) / 0.65));
+            if (p <= 0.01) return null;
+            const dx = d.x - d.parent[0];
+            const dy = d.y - d.parent[1];
+            const dist = Math.hypot(dx, dy) || 1;
+            const ox = d.x - (dx / dist) * 18 * (1 - p);
+            const oy = d.y - (dy / dist) * 18 * (1 - p);
+            return (
+              <PaintedTCell
+                key={`bd-${i}`}
+                kind="blue"
+                cx={ox}
+                cy={oy}
+                size={80}
+                scale={lerp(0.6, 1.0, p)}
+                receptorShape="match"
+                receptorAngle={180}
+                opacity={clamp(p * 2.4)}
+              />
+            );
+          })
+        : null}
+
+      {/* Gold daughter copies emerge outward into their own dedicated slots (separate lower band, ZERO overlap!) */}
+      {surgeP > 0.01
+        ? goldDaughters.map((d, i) => {
+            const p = easeOutCubic(clamp((surgeP - i * 0.04) / 0.65));
+            if (p <= 0.01) return null;
+            const dx = d.x - d.parent[0];
+            const dy = d.y - d.parent[1];
+            const dist = Math.hypot(dx, dy) || 1;
+            const ox = d.x - (dx / dist) * 18 * (1 - p);
+            const oy = d.y - (dy / dist) * 18 * (1 - p);
+            return (
+              <PaintedTCell
+                key={`gd-${i}`}
+                kind="gold"
+                cx={ox}
+                cy={oy}
+                size={80}
+                scale={lerp(0.6, 1.0, p)}
+                receptorShape="match"
+                receptorAngle={180}
+                opacity={clamp(p * 2.4)}
+              />
+            );
+          })
+        : null}
+
+      {/* Allowed label */}
+      <Label
+        text="Memory cells"
+        x={960}
+        y={88}
+        align="center"
+        fontSize={60}
+        color={PAL.sig1}
+        opacity={fadeIn(frame, tMemory, 12)}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09 — Vaccine pieces + guard cell, NO HINT (16.15 s)
+// "Now try one. Some vaccines bring in only harmless pieces of a germ.
+//  Many of these also contain something that stirs up the guard cells a little.
+//  Why add that: to kill the germ, to help bring the second signal,
+//  or to help the T cells fit?"
+// STRICTLY: NO germ, NO B7, NO cyan glow, NO second signal, NO labels!
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tPieces = at("harmless pieces");
+  const tStirs = at("stirs up");
+  const tWhy = at("Why add that");
+
+  const piecesP = easeOutCubic(progress(frame, Math.max(0, tPieces - 24), 76));
+  const latePiecesP = easeOutCubic(progress(frame, Math.max(0, tStirs + 30), 110));
+  const dropsP = easeOutCubic(progress(frame, Math.max(0, tStirs - 32), 140));
+  const qOp = fadeIn(frame, tWhy - 8, 16);
+  // Neutral bystander T cells glide smoothly across the right half (no hint!)
+  const glide = progress(frame, 0, Math.max(1, tWhy + 135));
+  const cellExit = fadeOut(frame, tWhy + 95, 22);
+
+  return (
+    <Stage>
+      {/* Calm painted dendritic cell (no B7 surge, no cyan signal!) */}
+      <PaintedDendritic cx={540} cy={550} width={520} />
+
+      {/* Harmless red-orange pieces & neutral white-lavender extra-ingredient droplets */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Harmless vaccine pieces arriving gently from the left */}
+        {[
+          { y: 310, xEnd: 330 },
+          { y: 460, xEnd: 365 },
+          { y: 610, xEnd: 315 },
+          { y: 745, xEnd: 375 },
+        ].map((p, i) => (
+          <VirusPieceSVG
+            key={i}
+            cx={lerp(-70, p.xEnd, easeOutCubic(clamp((piecesP - i * 0.1) / 0.65)))}
+            cy={p.y + Math.sin(sec * 1.1 + i) * 7}
+            scale={0.78}
+            rotation={i * 22 - 20}
+          />
+        ))}
+        {/* Late harmless pieces arriving calmly to maintain continuous motion */}
+        {latePiecesP > 0.01
+          ? [
+              { y: 380, xEnd: 240 },
+              { y: 690, xEnd: 230 },
+            ].map((p, i) => (
+              <VirusPieceSVG
+                key={`lp-${i}`}
+                cx={lerp(-70, p.xEnd, easeOutCubic(clamp((latePiecesP - i * 0.35) / 0.55)))}
+                cy={p.y}
+                scale={0.74}
+                rotation={i * 30 - 10}
+              />
+            ))
+          : null}
+
+        {/* Neutral mystery droplets ("something that stirs up the guard cells a little") */}
+        {dropsP > 0.01
+          ? [
+              { x0: 150, y0: 180, x1: 425, y1: 350, r: 19 },
+              { x0: 90, y0: 255, x1: 485, y1: 395, r: 16 },
+              { x0: 180, y0: 890, x1: 430, y1: 720, r: 18 },
+              { x0: 110, y0: 810, x1: 505, y1: 695, r: 15 },
+              { x0: 60, y0: 540, x1: 355, y1: 530, r: 17 },
+              { x0: 220, y0: 130, x1: 525, y1: 300, r: 15 },
+            ].map((d, i) => {
+              const p = easeOutCubic(clamp((dropsP - i * 0.14) / 0.36));
+              return (
+                <circle
+                  key={i}
+                  cx={lerp(d.x0, d.x1, p)}
+                  cy={lerp(d.y0, d.y1, p)}
+                  r={d.r}
+                  fill={PAL.neutralDrop}
+                  stroke="#7D88A8"
+                  strokeWidth={4}
+                />
+              );
+            })
+          : null}
+      </svg>
+
+      {/* Subtle neutral T cells gliding steadily across the right side (no hint!) */}
+      <PaintedTCell
+        kind="blue"
+        cx={lerp(1740, 1060, glide)}
+        cy={285}
+        size={132}
+        receptorShape="match"
+        receptorAngle={180}
+        opacity={cellExit}
+      />
+      <PaintedTCell
+        kind="gold"
+        cx={lerp(1060, 1740, glide)}
+        cy={765}
+        size={128}
+        receptorShape="round"
+        receptorAngle={180}
+        opacity={cellExit}
+      />
+
+      {/* Quiet centered "?" mark beside the guard cell (no words, no answer hint) */}
+      {qOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1290,
+            top: 430,
+            fontFamily: FONT.family,
+            fontSize: 168,
+            fontWeight: 700,
+            color: PAL.inkMuted,
+            opacity: qOp,
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09_hold — Silent hold with the 3 choices (5.0 s)
+// Labels: "Kill the germ", "Help bring the second signal", "Help T cells fit"
+// =====================================================================
+const s09_hold: React.FC = () => {
+  const { frame, sec } = useScene();
+  const op = fadeIn(frame, 0, 10);
+  return (
+    <Stage>
+      <PaintedDendritic cx={490} cy={550} width={500} />
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {[
+          { x: 300, y: 340 },
+          { x: 330, y: 490 },
+          { x: 285, y: 635 },
+        ].map((p, i) => (
+          <VirusPieceSVG
+            key={i}
+            cx={p.x}
+            cy={p.y + Math.sin(sec * 0.9 + i) * 5}
+            scale={0.74}
+            rotation={i * 22 - 20}
+          />
+        ))}
+        {[
+          { x: 385, y: 375, r: 17 },
+          { x: 445, y: 415, r: 15 },
+          { x: 390, y: 705, r: 16 },
+        ].map((d, i) => (
+          <circle
+            key={i}
+            cx={d.x}
+            cy={d.y}
+            r={d.r}
+            fill={PAL.neutralDrop}
+            stroke="#7D88A8"
+            strokeWidth={4}
+          />
+        ))}
+      </svg>
+
+      {/* Three identical neutral choice pills (zero highlight hinting!) */}
+      <ChoicePill text="Kill the germ" x={950} y={335} width={770} opacity={op} fontSize={48} />
+      <ChoicePill
+        text="Help bring the second signal"
+        x={950}
+        y={525}
+        width={770}
+        opacity={op}
+        fontSize={48}
+      />
+      <ChoicePill
+        text="Help T cells fit"
+        x={950}
+        y={715}
+        width={770}
+        opacity={op}
+        fontSize={48}
+      />
+      <CountdownRing durationSec={5} startFrame={0} x={1716} y={910} size={96} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s10 — Answer: vaccine raises Signal 2 (B7) and closed pair lights (8.7 s)
+// "To help bring the second signal. The pieces say what the target is.
+//  The extra ingredient can help the dendritic cells say go."
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSig2 = at("second signal");
+  const tPieces = at("pieces say");
+  const tExtra = at("extra ingredient");
+  const tGo = at("say go");
+
+  // Smooth zoom into carrying picture right after revealing the chosen pill
+  const carryEnter = fadeIn(frame, 18, 22);
+  const sig1Glow = fadeIn(frame, tPieces, 16);
+  const dropsP = progress(frame, tExtra - 12, 46);
+  const extraB7 = progress(frame, tExtra + 6, 48);
+  const sig2Close = easeInOutCubic(progress(frame, tGo - 28, 30));
+  const sig2Glow = fadeIn(frame, tGo - 8, 16);
+  const activationLight = fadeIn(frame, tGo - 4, 22);
+
+  return (
+    <Stage>
+      {/* Carrying picture reveals the dendritic arm raising B7 & lighting the pair */}
+      <div style={{ position: "absolute", inset: 0, opacity: carryEnter }}>
+        <CarryingPicture
+          tSec={sec}
+          dockProgress={1}
+          tColor="blue"
+          receptorKind="match"
+          tOpacity={1}
+          pieceKind="vaccine"
+          sig1Glow={sig1Glow}
+          sig2Close={sig2Close}
+          sig2Glow={sig2Glow}
+          activationLight={activationLight}
+          showB7={true}
+          showPartnerReceptor={true}
+          vaccineDrops={dropsP}
+          extraB7={extraB7}
+          camScale={lerp(0.95, 1.0, easeOutCubic(progress(frame, 18, 36)))}
+          camX={940}
+          camY={540}
+        />
+      </div>
+
+      {/* Allowed label: "Signal 2: go" */}
+      <Label
+        text="Signal 2: go"
+        fixedNumber="signal label"
+        x={960}
+        y={914}
+        align="center"
+        fontSize={58}
+        color={PAL.sig2}
+        opacity={fadeIn(frame, tSig2, 12)}
+        leaderStartX={920}
+        leaderStartY={904}
+        targetX={920}
+        targetY={735}
+        leaderColor={PAL.sig2}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11_end_card — shared STEMhop end card (3.9 s)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09,
+  s09_hold,
+  s10,
+  s11_end_card,
+};
