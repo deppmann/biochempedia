@@ -1,0 +1,2972 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AtpToken,
+  ChoicePill,
+  DyneinSVG,
+  KinesinSVG,
+  Label,
+  MEDIA,
+  MicrotubuleTrack,
+  PAL,
+  PaintedNerve,
+  PaintedVesicle,
+  Stage,
+  StoppedMotorDot,
+  computeKinesinStep,
+  seeded,
+} from "./shared";
+
+// Shared geometry helpers so feet ALWAYS touch the exact top of cream beads
+function getTrackMetrics(trackY: number, spacing: number, beadRadius?: number, tubeRows = 3) {
+  const r = beadRadius ?? Math.max(20, spacing * 0.23);
+  const rowGap = r * 0.96;
+  const topBeadCenterY = trackY - ((tubeRows - 1) / 2) * rowGap;
+  const trackTopY = topBeadCenterY - r + 1;
+  return { r, rowGap, topBeadCenterY, trackTopY };
+}
+
+// Consistent wide-track constants shared across s02, s03, s04, s06
+const WIDE_TRACK_Y = 795;
+const WIDE_SP = 170;
+const WIDE_STALK_H = 300;
+const WIDE_VESICLE_SIZE = 320;
+const WIDE_M = getTrackMetrics(WIDE_TRACK_Y, WIDE_SP);
+const WIDE_VESICLE_OFFSET_Y = WIDE_M.trackTopY - WIDE_STALK_H - WIDE_VESICLE_SIZE * 0.44;
+
+// Native nerve cell placement (1700 x 455 centered horizontally, never upscaled)
+const NERVE_CX = 960;
+const NERVE_CY = 525;
+const NERVE_LEFT = NERVE_CX - MEDIA.nerve.w / 2; // 110
+const NERVE_TOP = NERVE_CY - MEDIA.nerve.h / 2; // 297.5
+const NERVE_AXON_Y = NERVE_TOP + MEDIA.nerve.axonY; // 524.5
+const NERVE_SOMA_X = NERVE_LEFT + MEDIA.nerve.somaX; // 365
+const NERVE_AXON_START_X = NERVE_LEFT + MEDIA.nerve.axonStartX; // 510
+const NERVE_AXON_END_X = NERVE_LEFT + MEDIA.nerve.axonEndX; // 1610
+
+// Shared nerve axon traffic helper (bidirectional motors along painted nerve.png)
+const AxonTrafficSVG: React.FC<{
+  tSec: number;
+  kinStopped: boolean;
+  kinFreezeT?: number;
+  dynFreeze?: boolean;
+  dynFreezeT?: number;
+  slashFade?: number;
+  opacity?: number;
+}> = ({ tSec, kinStopped, kinFreezeT = 0, dynFreeze = false, dynFreezeT = 0, slashFade = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const span = NERVE_AXON_END_X - NERVE_AXON_START_X;
+  const kt = kinStopped ? kinFreezeT : tSec;
+  const dt = dynFreeze ? dynFreezeT : tSec;
+
+  const kinOffsets = [0.06, 0.25, 0.46, 0.67, 0.85];
+  const dynOffsets = [0.16, 0.40, 0.63, 0.88];
+
+  return (
+    <g opacity={opacity}>
+      {/* Faint inner track rail */}
+      <line
+        x1={NERVE_AXON_START_X - 30}
+        y1={NERVE_AXON_Y}
+        x2={NERVE_AXON_END_X + 30}
+        y2={NERVE_AXON_Y}
+        stroke={PAL.track}
+        strokeWidth={4}
+        opacity={0.42}
+      />
+
+      {/* Kinesin traffic (teal, moving RIGHT -> toward axon terminal / plus end) */}
+      {kinOffsets.map((off, i) => {
+        const u = ((off + kt * 0.075) % 1 + 1) % 1;
+        const x = NERVE_AXON_START_X + u * span;
+        const y = NERVE_AXON_Y - 38;
+        if (kinStopped) {
+          return (
+            <g key={`k-${i}`}>
+              <line x1={x} y1={y + 12} x2={x} y2={NERVE_AXON_Y - 2} stroke={PAL.stopped} strokeWidth={4} />
+              <StoppedMotorDot x={x} y={y} r={16} opacity={slashFade > 0.05 ? 1 : 0.9} />
+            </g>
+          );
+        }
+        return (
+          <g key={`k-${i}`}>
+            <line x1={x} y1={y + 12} x2={x} y2={NERVE_AXON_Y - 2} stroke={PAL.kinStalk} strokeWidth={4} />
+            <circle cx={x} cy={y} r={14} fill={PAL.kinFoot} stroke={PAL.kinFootDeep} strokeWidth={3.5} />
+            <circle cx={x - 4} cy={y - 4} r={4} fill={PAL.kinFootLight} opacity={0.85} />
+            <path
+              d={`M ${x + 20} ${y} L ${x + 36} ${y}`}
+              stroke={PAL.kinFootLight}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${x + 31} ${y - 6} L ${x + 38} ${y} L ${x + 31} ${y + 6}`}
+              fill="none"
+              stroke={PAL.kinFootLight}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      })}
+
+      {/* Dynein traffic (orange-brown, moving LEFT -> toward cell body / minus end) */}
+      {dynOffsets.map((off, i) => {
+        const u = ((off - dt * 0.072) % 1 + 1) % 1;
+        const x = NERVE_AXON_START_X + u * span;
+        const y = NERVE_AXON_Y + 38;
+        return (
+          <g key={`d-${i}`}>
+            <line x1={x} y1={y - 12} x2={x} y2={NERVE_AXON_Y + 2} stroke={PAL.dynStalk} strokeWidth={4} />
+            <circle cx={x} cy={y} r={14} fill={PAL.dynCargo} stroke={PAL.dynHeadDeep} strokeWidth={3.5} />
+            <circle cx={x} cy={y} r={6} fill={PAL.dynHead} />
+            <path
+              d={`M ${x - 20} ${y} L ${x - 36} ${y}`}
+              stroke={PAL.dynHeadLight}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${x - 31} ${y - 6} L ${x - 38} ${y} L ${x - 31} ${y + 6}`}
+              fill="none"
+              stroke={PAL.dynHeadLight}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// =====================================================================
+// s01 — Hook (11.875 s)
+// Whole painted nerve cell, vesicle at cell body, 'Not to scale'.
+// Drifting takes far too long -> smooth zoom (no cut!) into the arm.
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const tMade = at("made at one end");
+  const tNeeded = at("needed at the other");
+  const tDrift = at("Just drifting");
+  const tHow = at("So how does");
+
+  // Zoom smoothly from whole nerve cell into middle stretch of the axon (no cut!)
+  const zoomP = easeInOutCubic(progress(frame, tHow - 10, durationInFrames - (tHow - 10)));
+  const scale = lerp(1, 7.2, zoomP);
+  const zoomTargetX = 960;
+  const zoomTargetY = NERVE_AXON_Y;
+
+  // Fade out nerve cell smoothly in the second half of zoom while drawn track fades in
+  const nerveFade = 1 - easeInOutCubic(progress(zoomP, 0.45, 0.55));
+  const trackFade = easeInOutCubic(progress(zoomP, 0.42, 0.52));
+
+  // Sweep the axon out from the cell body across the frame over the first ~2.6 s
+  // to dramatize "about a meter long" (cell body is already visible at frame 0).
+  const axonRevealP = easeInOutCubic(progress(frame, 2, 74));
+  const axonRevealClipRight = lerp(NERVE_LEFT + 345, NERVE_LEFT + MEDIA.nerve.w + 30, axonRevealP);
+
+  // Freshly made cargo vesicles emerge sequentially in the cell body ("made at one end")
+  const madeStart = Math.max(0, tMade - 24);
+  const madeVesicles = [
+    { x: NERVE_SOMA_X - 42, y: NERVE_AXON_Y - 58, size: 78, delay: 0 },
+    { x: NERVE_SOMA_X - 18, y: NERVE_AXON_Y + 56, size: 84, delay: 13 },
+    { x: NERVE_SOMA_X + 36, y: NERVE_AXON_Y + 42, size: 74, delay: 26 },
+    { x: NERVE_SOMA_X + 68, y: NERVE_AXON_Y - 38, size: 108, delay: 38 }, // lead cargo vesicle
+  ];
+
+  const driftTry = easeOutCubic(progress(frame, tDrift - 6, 62));
+  const driftWiggle = frame >= tDrift - 6 ? Math.sin(sec * 7.5) * 5 : 0;
+  const leadVesX = NERVE_SOMA_X + 68 + driftTry * 135 + driftWiggle;
+  const leadVesY = NERVE_AXON_Y - 38 + Math.cos(sec * 5.2) * 4;
+
+  // Empty waiting vesicle-docks appear at the far right terminals ("needed at the other")
+  const termHaloOp = fadeIn(frame, tNeeded - 14, 24) * fadeOut(frame, tHow - 14, 14);
+  const termSlots = [
+    { x: NERVE_AXON_END_X + 62, y: NERVE_AXON_Y - 82, r: 34, delay: 0 },
+    { x: NERVE_AXON_END_X + 104, y: NERVE_AXON_Y + 4, r: 38, delay: 12 },
+    { x: NERVE_AXON_END_X + 58, y: NERVE_AXON_Y + 86, r: 34, delay: 24 },
+  ];
+
+  // Slow dotted drift path showing it barely crosses the axon
+  const driftArrowOp = fadeIn(frame, tDrift - 4, 14) * fadeOut(frame, tHow - 18, 12);
+  const notScaleOp = fadeIn(frame, 18, 14) * fadeOut(frame, tHow - 16, 14);
+
+  // Destination track pose visible as we finish zooming in
+  const pose = {
+    anchorX: 875,
+    freeX: 705,
+    freeLift: 24,
+    bodyX: 790,
+    anchorFuel: "none" as const,
+    freeFuel: "split" as const,
+    freeSplit: 1,
+    anchorInFront: true,
+  };
+
+  return (
+    <Stage>
+      {/* Zooming world layer (nerve cell) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${zoomTargetX}px ${zoomTargetY}px`,
+          transform: `scale(${scale})`,
+          opacity: nerveFade,
+        }}
+      >
+        {/* Soft teal destination aura drawn BEHIND the far axon terminals (never dims/bleaches art) */}
+        {termHaloOp > 0.01 ? (
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <circle
+              cx={NERVE_AXON_END_X + 55}
+              cy={NERVE_AXON_Y}
+              r={lerp(60, 170, easeOutCubic(progress(frame, tNeeded - 14, 28)))}
+              fill="rgba(46, 196, 182, 0.22)"
+              opacity={termHaloOp}
+            />
+          </svg>
+        ) : null}
+
+        {/* Painted nerve cell revealed smoothly from soma out along the long axon */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: `inset(0px ${Math.max(0, FRAME.width - axonRevealClipRight)}px 0px 0px)`,
+          }}
+        >
+          <PaintedNerve cx={NERVE_CX} cy={NERVE_CY} width={MEDIA.nerve.w} />
+        </div>
+
+        {/* Cargo vesicles made at the cell body (left end); lead vesicle tries drifting */}
+        {madeVesicles.map((v, i) => {
+          const isLead = i === madeVesicles.length - 1;
+          const enter = easeOutCubic(progress(frame, madeStart + v.delay, 18));
+          if (enter <= 0.01) return null;
+          const vx = isLead ? leadVesX : v.x;
+          const vy = isLead ? leadVesY : v.y + Math.sin(sec * 2.4 + i * 1.9) * 3;
+          return (
+            <PaintedVesicle
+              key={i}
+              cx={vx}
+              cy={vy}
+              size={v.size * lerp(0.45, 1, enter)}
+              opacity={enter * (1 - zoomP * 0.9)}
+            />
+          );
+        })}
+
+        {/* SVG cues attached to nerve cell space */}
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Empty dashed vesicle-dock outlines at the far axon terminals ("needed at the other") */}
+          {termSlots.map((slot, i) => {
+            const slotP = easeOutCubic(progress(frame, tNeeded - 10 + slot.delay, 16));
+            const slotOp = slotP * fadeOut(frame, tHow - 14, 14);
+            if (slotOp <= 0.01) return null;
+            return (
+              <circle
+                key={`slot-${i}`}
+                cx={slot.x}
+                cy={slot.y}
+                r={slot.r * lerp(0.55, 1, slotP)}
+                fill="rgba(46, 196, 182, 0.14)"
+                stroke={PAL.kinFootLight}
+                strokeWidth={5}
+                strokeDasharray="10 8"
+                opacity={slotOp}
+              />
+            );
+          })}
+
+          {/* Highlight lens on middle stretch of axon just before zoom */}
+          {zoomP > 0.01 ? (
+            <rect
+              x={840}
+              y={NERVE_AXON_Y - 38}
+              width={240}
+              height={76}
+              rx={20}
+              fill="none"
+              stroke={PAL.trackLight}
+              strokeWidth={4}
+              opacity={fadeOut(zoomP, 0.25, 0.25) * 0.75}
+            />
+          ) : null}
+
+          {/* Slow sluggish drift dotted path advancing only a tiny fraction */}
+          {driftArrowOp > 0.01 ? (
+            <g opacity={driftArrowOp}>
+              <line
+                x1={NERVE_SOMA_X + 112}
+                y1={NERVE_AXON_Y - 38}
+                x2={NERVE_SOMA_X + 112 + driftTry * 195}
+                y2={NERVE_AXON_Y - 38}
+                stroke={PAL.adpLight}
+                strokeWidth={7}
+                strokeDasharray="12 14"
+                strokeLinecap="round"
+              />
+              {/* Faint remaining huge distance across the axon */}
+              <line
+                x1={NERVE_SOMA_X + 330}
+                y1={NERVE_AXON_Y - 38}
+                x2={NERVE_AXON_END_X + 12}
+                y2={NERVE_AXON_Y - 38}
+                stroke={PAL.inkDim}
+                strokeWidth={4}
+                strokeDasharray="10 18"
+                strokeLinecap="round"
+                opacity={0.6}
+              />
+            </g>
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Drawn microtubule track + kinesin appearing seamlessly at end of zoom */}
+      {trackFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: trackFade,
+            transformOrigin: "960px 640px",
+            transform: `scale(${lerp(0.55, 1, trackFade)})`,
+          }}
+        >
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <MicrotubuleTrack y={WIDE_TRACK_Y} spacing={WIDE_SP} beadOffset={195} />
+            <KinesinSVG pose={pose} trackTopY={WIDE_M.trackTopY} stalkHeight={WIDE_STALK_H} />
+          </svg>
+          <PaintedVesicle cx={pose.bodyX} cy={WIDE_VESICLE_OFFSET_Y} size={WIDE_VESICLE_SIZE} />
+        </div>
+      ) : null}
+
+      {/* Allowed label: "Not to scale" */}
+      <Label
+        text="Not to scale"
+        x={960}
+        y={840}
+        align="center"
+        fontSize={60}
+        color={PAL.ink}
+        opacity={notScaleOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop title card (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Microtubule & Kinesin anatomy (14.3 s)
+// Full picture right away, already moving in the first second!
+// Labels: "Microtubule: the track", "Kinesin"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const tTracks = at("tracks");
+  const tMicro = at("called microtubules");
+  const tWalk = at("proteins that walk");
+  const tKinesin = at("called kinesin");
+  const tTwoFeet = at("two feet");
+  const tStalk = at("long stalk");
+  const tGrip = at("grip for the cargo");
+
+  // Track sweeps briskly across frame in first 1.2 s so opening second moves immediately!
+  const trackReveal = easeOutCubic(progress(frame, 0, Math.max(24, tTracks + 10)));
+  const kinEnter = easeOutCubic(progress(frame, tWalk - 16, 32));
+
+  // Kinesin arrives on the left (bead 0/1) and walks 3 clear steps across s02
+  // so it stays continuously in motion and finishes on bead 3/4 (exact match for s03)!
+  const step1 = easeInOutCubic(progress(frame, tWalk, 56));
+  const step2 = easeInOutCubic(progress(frame, tKinesin - 20, 62));
+  const step3 = easeInOutCubic(progress(frame, tTwoFeet - 6, 70));
+  const totalWalk = step1 + step2 + step3;
+  const basePose = computeKinesinStep({
+    beadOriginX: 195,
+    spacing: WIDE_SP,
+    steps: totalWalk,
+    arcHeight: 82,
+  });
+
+  // Settle softly into exact opening pose for s03 (front foot bead 4, back foot gently lifted at bead 3)
+  const settleLift = easeOutCubic(progress(frame, tGrip + 6, 22)) * 28;
+  const pose =
+    step3 >= 0.999
+      ? {
+          anchorX: 195 + 4 * WIDE_SP, // 875
+          freeX: 195 + 3 * WIDE_SP, // 705
+          freeLift: settleLift,
+          bodyX: 195 + 3.5 * WIDE_SP, // 790
+          anchorFuel: "none" as const,
+          freeFuel: "split" as const,
+          freeSplit: 1,
+          anchorInFront: true,
+        }
+      : basePose;
+
+  // Vesicle descends cleanly into the top grip cradle as kinesin arrives
+  const vesDrop = easeOutCubic(progress(frame, tWalk - 6, 34));
+  const vesCy = lerp(WIDE_VESICLE_OFFSET_Y - 120, WIDE_VESICLE_OFFSET_Y, vesDrop);
+
+  // Anatomy highlight rings synced to narration
+  const footRing = frame >= tTwoFeet - 4 && frame < tStalk + 6;
+  const stalkRing = frame >= tStalk - 4 && frame < tGrip + 4;
+  const gripRing = frame >= tGrip - 4;
+
+  // Labels
+  const trackLabelOp = fadeIn(frame, tMicro - 8, 12);
+  const kinLabelOp = fadeIn(frame, tKinesin - 6, 12);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <MicrotubuleTrack
+          y={WIDE_TRACK_Y}
+          spacing={WIDE_SP}
+          beadOffset={195}
+          reveal={trackReveal}
+          showEndCaps={fadeIn(frame, tTracks + 18, 18)}
+        />
+
+        <g transform={`translate(0 ${(1 - kinEnter) * -90})`} opacity={kinEnter}>
+          <KinesinSVG
+            pose={pose}
+            trackTopY={WIDE_M.trackTopY}
+            stalkHeight={WIDE_STALK_H}
+            footRing={footRing}
+            stalkRing={stalkRing}
+            gripRing={gripRing}
+          />
+        </g>
+      </svg>
+
+      {/* Painted vesicle cargo seated in the top grip */}
+      <PaintedVesicle
+        cx={pose.bodyX}
+        cy={vesCy}
+        size={WIDE_VESICLE_SIZE}
+        opacity={kinEnter}
+      />
+
+      {/* Allowed labels */}
+      <Label
+        text="Microtubule: the track"
+        x={960}
+        y={920}
+        align="center"
+        fontSize={60}
+        color={PAL.track}
+        opacity={trackLabelOp}
+      />
+
+      <Label
+        text="Kinesin"
+        x={1240}
+        y={420}
+        align="left"
+        fontSize={60}
+        color={PAL.kinFootLight}
+        opacity={kinLabelOp}
+        leaderStartX={1224}
+        leaderStartY={456}
+        targetX={pose.bodyX + 26}
+        targetY={500}
+        leaderColor={PAL.kinFootLight}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — One complete step, 8 nm (29.65 s)
+// Front foot holds track, back foot free; green ATP lands in gripping foot;
+// shape change + swing past to bead 5 (2 spacings!); rear ATP splits -> lifts.
+// Labels: "ATP", "8 nm"
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const tHolds = at("One foot holds");
+  const tFree = at("other is free");
+  const tFuel = at("fuel arrives");
+  const tCalledAtp = at("called ATP");
+  const tLands = at("lands in the foot");
+  const tShape = at("changes shape");
+  const tSwing = at("free foot swings");
+  const tTakesHold = at("takes hold one spot");
+  const tBehind = at("foot behind");
+  const tSplit = at("been split");
+  const tLoosens = at("loosens its grip");
+  const tLetsGo = at("lets go");
+  const tCargoMoves = at("cargo moves");
+
+  // Bead positions (spacing = 170 px, bead 3 = 705, bead 4 = 875, bead 5 = 1045)
+  const b3 = 195 + 3 * WIDE_SP; // 705
+  const b4 = 195 + 4 * WIDE_SP; // 875
+  const b5 = 195 + 5 * WIDE_SP; // 1045
+
+  // Swing progress: back foot leaves bead 3 -> swings in arc past bead 4 -> locks on bead 5
+  const swingP = easeInOutCubic(progress(frame, tSwing - 4, tTakesHold - tSwing + 18));
+  // Front foot neck-linker cocking forward when ATP arrives & binds
+  const cockP = easeOutCubic(progress(frame, tShape - 6, 22));
+  // ATP flight from top-left into front gripping foot pocket (at b4 - 8, trackTopY - 24)
+  const atpFlightP = easeInOutCubic(progress(frame, tFuel - 4, tLands + 14 - (tFuel - 4)));
+  const atpStartX = 480;
+  const atpStartY = 390;
+  const atpDockX = b4 - 8;
+  const atpDockY = WIDE_M.trackTopY - 24;
+  const atpX = lerp(atpStartX, atpDockX, atpFlightP);
+  const atpY = lerp(atpStartY, atpDockY, atpFlightP) - Math.sin(Math.PI * atpFlightP) * 45;
+  const atpDocked = frame >= tLands + 10;
+
+  // After landing on bead 5, the old front foot (now rear at b4!) has its ATP split into grey ADP+Pi
+  const splitP = easeInOutCubic(progress(frame, tSplit - 18, 36));
+  const adpExitP = easeInOutCubic(progress(frame, tLoosens - 8, 48));
+  const loosenLiftP = easeOutCubic(progress(frame, tLoosens - 4, 30));
+  const rearLiftP = easeOutCubic(progress(frame, tLetsGo - 4, 32));
+  const rearTilt = easeOutCubic(progress(frame, tLoosens - 6, 22)) * -12;
+
+  // Hover lift of back foot during intro ("other is free")
+  const introHover =
+    frame < tSwing - 4
+      ? 28 + easeOutCubic(progress(frame, tFree - 6, 18)) * 34 + Math.sin(frame * 0.14) * 5
+      : 0;
+
+  // Body/cargo glides EVENLY forward by 1 spacing (b3.5 -> b4.5 = 170 px!)
+  const bodyX = lerp(195 + 3.5 * WIDE_SP, 195 + 4.5 * WIDE_SP, swingP);
+
+  // Subtle camera ease slightly closer during step, then easing back slightly for 8 nm bracket
+  const camOriginX = lerp(875, 960, swingP);
+  const camOriginY = 690;
+  const camScale = lerp(1.06, 1.18, easeInOutCubic(progress(frame, tHolds, 40))) -
+    0.1 * easeInOutCubic(progress(frame, tCargoMoves - 18, 30));
+
+  // Pose computation
+  const foot3To5X = lerp(b3, b5, swingP);
+  const foot3To5Lift =
+    frame < tSwing - 4
+      ? introHover
+      : Math.sin(Math.PI * swingP) * 108;
+
+  const isAfterLand = swingP >= 0.999;
+
+  // Build KinesinPose seamlessly: bead 4 stays on track until its ATP splits & loosens grip!
+  const pose = {
+    anchorX: isAfterLand ? b5 : b4,
+    freeX: isAfterLand ? b4 : foot3To5X,
+    freeLift: isAfterLand ? loosenLiftP * 20 + rearLiftP * 56 : foot3To5Lift,
+    bodyX,
+    cock: isAfterLand ? 0 : cockP * 0.85,
+    anchorFuel: isAfterLand ? ("none" as const) : atpDocked ? ("atp" as const) : ("none" as const),
+    anchorSplit: 0,
+    freeFuel: isAfterLand ? ("split" as const) : ("split" as const),
+    freeSplit: isAfterLand ? splitP : 1,
+    anchorInFront: !isAfterLand,
+    freeTilt: isAfterLand ? rearTilt : -Math.sin(Math.PI * swingP) * 16,
+  };
+
+  // Rear-foot magnifier inset (same visual language as s05!) showing ATP splitting -> ADP + Pi leaving
+  const insetStart = tBehind - 60; // ~18.0 s, right after foot lands on bead 5
+  const insetEnter = easeOutCubic(progress(frame, insetStart, 20));
+  const insetOp = insetEnter * fadeOut(frame, tLetsGo + 14, 16);
+  const insetCx = 360;
+  const insetCy = 300;
+  const insetR = 165;
+  const pocketWorldX = b4 - 8;
+  const pocketWorldY = WIDE_M.trackTopY - 24 - (isAfterLand ? loosenLiftP * 20 + rearLiftP * 56 : 0);
+  const pocketScreenX = camOriginX + (pocketWorldX - camOriginX) * camScale;
+  const pocketScreenY = camOriginY + (pocketWorldY - camOriginY) * camScale;
+
+  // Faint arc trail tracing the 2-spacing swing (b3 -> b5)
+  const arcTrailOp = fadeIn(frame, tSwing, 12) * fadeOut(frame, tBehind - 10, 14);
+
+  // Bracket showing ONE spacing ("8 nm") between b4 and b5 + matching cargo advance bracket!
+  const bracketOp = fadeIn(frame, tCargoMoves - 18, 16);
+  const atpLabelOp = fadeIn(frame, tCalledAtp - 6, 12) * fadeOut(frame, tShape - 8, 12);
+
+  // Extra subtle visual continuity: a new green ATP token arrives near bead 5 in the final 2 s
+  const nextAtpOp = fadeIn(frame, tCargoMoves - 6, 12);
+  const nextAtpP = easeInOutCubic(progress(frame, tCargoMoves - 6, 52));
+  const nextAtpX = lerp(b5 + 210, b5 - 8, nextAtpP);
+  const nextAtpY = lerp(520, WIDE_M.trackTopY - 24, nextAtpP);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${camOriginX}px ${camOriginY}px`,
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          <MicrotubuleTrack y={WIDE_TRACK_Y} spacing={WIDE_SP} beadOffset={195} />
+
+          {/* Ghost markers showing old cargo center -> new cargo center (1 spacing = 8 nm!) */}
+          {bracketOp > 0.01 ? (
+            <g opacity={bracketOp}>
+              <line
+                x1={195 + 3.5 * WIDE_SP}
+                y1={WIDE_VESICLE_OFFSET_Y - 12}
+                x2={195 + 3.5 * WIDE_SP}
+                y2={WIDE_VESICLE_OFFSET_Y + 90}
+                stroke={PAL.inkMuted}
+                strokeWidth={4}
+                strokeDasharray="10 10"
+              />
+              <line
+                x1={195 + 4.5 * WIDE_SP}
+                y1={WIDE_VESICLE_OFFSET_Y - 12}
+                x2={195 + 4.5 * WIDE_SP}
+                y2={WIDE_VESICLE_OFFSET_Y + 90}
+                stroke={PAL.trackLight}
+                strokeWidth={4}
+                strokeDasharray="10 10"
+              />
+              {/* Cargo shift horizontal double arrow */}
+              <line
+                x1={195 + 3.5 * WIDE_SP + 8}
+                y1={WIDE_VESICLE_OFFSET_Y - 2}
+                x2={195 + 4.5 * WIDE_SP - 8}
+                y2={WIDE_VESICLE_OFFSET_Y - 2}
+                stroke={PAL.trackLight}
+                strokeWidth={6}
+              />
+              {/* Track 1-spacing bracket underneath b4 -> b5 */}
+              <path
+                d={`M ${b4} ${WIDE_TRACK_Y + 94} L ${b4} ${WIDE_TRACK_Y + 124} L ${b5} ${WIDE_TRACK_Y + 124} L ${b5} ${WIDE_TRACK_Y + 94}`}
+                fill="none"
+                stroke={PAL.trackLight}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Dashed arc showing free foot swinging 2 spacings past gripping foot */}
+          {arcTrailOp > 0.01 ? (
+            <path
+              d={`M ${b3} ${WIDE_M.trackTopY - 26} Q ${b4} ${WIDE_M.trackTopY - 195} ${b5} ${WIDE_M.trackTopY - 26}`}
+              fill="none"
+              stroke={PAL.kinFootLight}
+              strokeWidth={5}
+              strokeDasharray="12 12"
+              opacity={arcTrailOp * 0.75}
+            />
+          ) : null}
+
+          <KinesinSVG pose={pose} trackTopY={WIDE_M.trackTopY} stalkHeight={WIDE_STALK_H} />
+
+          {/* Flying green ATP before it locks into front foot */}
+          {!atpDocked && frame >= tFuel - 8 ? (
+            <AtpToken cx={atpX} cy={atpY} scale={1.15} opacity={fadeIn(frame, tFuel - 8, 10)} />
+          ) : null}
+
+          {/* Next green ATP arriving for continuous motion at end of s03 */}
+          {nextAtpOp > 0.01 && nextAtpP < 0.99 ? (
+            <AtpToken cx={nextAtpX} cy={nextAtpY} scale={1.0} opacity={nextAtpOp} />
+          ) : null}
+        </svg>
+
+        <PaintedVesicle cx={pose.bodyX} cy={WIDE_VESICLE_OFFSET_Y} size={WIDE_VESICLE_SIZE} />
+      </div>
+
+      {/* Rear-foot magnifier inset (screen space, outside camera transform!) */}
+      {insetOp > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: insetOp }}
+        >
+          {/* Dashed connector from rear foot ATP pocket edge to magnifier rim */}
+          {(() => {
+            const dx = insetCx - pocketScreenX;
+            const dy = insetCy - pocketScreenY;
+            const dist = Math.hypot(dx, dy) || 1;
+            const sx = pocketScreenX + (dx / dist) * 34;
+            const sy = pocketScreenY + (dy / dist) * 34;
+            const ex = insetCx - (dx / dist) * (insetR + 4);
+            const ey = insetCy - (dy / dist) * (insetR + 4);
+            return (
+              <>
+                <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={PAL.bg} strokeWidth={10} />
+                <line
+                  x1={sx}
+                  y1={sy}
+                  x2={ex}
+                  y2={ey}
+                  stroke={splitP > 0.25 ? PAL.adpLight : PAL.atpLight}
+                  strokeWidth={4.5}
+                  strokeDasharray="10 10"
+                />
+              </>
+            );
+          })()}
+          <circle
+            cx={pocketScreenX}
+            cy={pocketScreenY}
+            r={30}
+            fill="none"
+            stroke={splitP > 0.25 ? PAL.adpLight : PAL.atpLight}
+            strokeWidth={5}
+          />
+
+          {/* Magnifier disc scaled smoothly open */}
+          <g
+            transform={`translate(${insetCx} ${insetCy}) scale(${lerp(0.35, 1, insetEnter)}) translate(${-insetCx} ${-insetCy})`}
+          >
+            <circle cx={insetCx} cy={insetCy} r={insetR} fill="#171B26" stroke={PAL.ink} strokeWidth={7} />
+            {/* Curved docking pocket rim inside inset — relaxes downward as grip loosens */}
+            <path
+              d={`M ${insetCx - 104} ${insetCy + 58 + adpExitP * 10} Q ${insetCx} ${insetCy + 114 - adpExitP * 18} ${insetCx + 104} ${insetCy + 58 + adpExitP * 10}`}
+              fill="none"
+              stroke={PAL.kinFoot}
+              strokeWidth={16}
+              strokeLinecap="round"
+            />
+            {/* Intact green ATP splits cleanly into grey ADP + Pi and rises slightly out of the relaxed pocket */}
+            <AtpToken
+              cx={insetCx}
+              cy={insetCy - 26 - adpExitP * 44}
+              scale={2.55}
+              split={splitP + adpExitP * 0.45}
+              strokeWidth={4}
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Allowed labels (outside camera transform!) */}
+      <Label
+        text="ATP"
+        x={380}
+        y={250}
+        align="center"
+        fontSize={64}
+        color={PAL.atpLight}
+        opacity={atpLabelOp}
+        leaderStartX={410}
+        leaderStartY={330}
+        targetX={clamp(atpX - 18, 200, 1700)}
+        targetY={clamp(atpY - 18, 150, 900)}
+        leaderColor={PAL.atp}
+      />
+
+      <Label
+        text="8 nm"
+        x={960}
+        y={940}
+        align="center"
+        fontSize={64}
+        color={PAL.trackLight}
+        opacity={bracketOp}
+        fixedNumber="8 nm step size spoken by narrator"
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — ATP chips run out one by one -> push UP off feet & track! (9.95 s)
+// NO grip or pose shown after last ATP chip disappears!
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tNoMore = at("no more ATP");
+  const tWhatDoes = at("What does");
+
+  // 3 ATP chips in a clean top-left tray; consumed one per step!
+  const stepDur = Math.max(28, Math.floor((tNoMore - 10) / 3));
+  const c0Start = 6;
+  const c1Start = c0Start + stepDur;
+  const c2Start = c1Start + stepDur;
+
+  const s0 = easeInOutCubic(progress(frame, c0Start + 8, stepDur - 8));
+  const s1 = easeInOutCubic(progress(frame, c1Start + 8, stepDur - 8));
+  const s2 = easeInOutCubic(progress(frame, c2Start + 8, stepDur - 8));
+  const totalSteps = 3 + s0 + s1 + s2;
+
+  const pose = computeKinesinStep({
+    beadOriginX: 195,
+    spacing: WIDE_SP,
+    steps: totalSteps,
+    arcHeight: 82,
+  });
+
+  // Shift camera subtly with walker, then PAN/ZOOM UP onto cargo + upper stalk ONLY
+  // so feet & track move completely OUT of frame (y > 1180) before s04_hold!
+  const hideFeetP = easeInOutCubic(progress(frame, tNoMore - 4, Math.max(24, tWhatDoes - tNoMore + 26)));
+  const camYShift = hideFeetP * 690;
+  const camScale = lerp(1, 1.38, hideFeetP);
+  const trackXFollow = lerp(0, -(pose.bodyX - 960) * 0.65, 1 - hideFeetP * 0.5);
+
+  const chipTrayX = 160;
+  const chipTrayY = 128;
+  const chipGap = 104;
+
+  // Each chip flies from tray -> gripping foot and disappears as consumed
+  const chips = [c0Start, c1Start, c2Start].map((st, idx) => {
+    const flight = easeInOutCubic(progress(frame, st, 20));
+    const gone = frame >= st + 20;
+    const tx = chipTrayX + idx * chipGap;
+    const ty = chipTrayY;
+    const fx = lerp(tx, pose.anchorX + trackXFollow, flight);
+    const fy = lerp(ty, WIDE_M.trackTopY - 24, flight);
+    return { idx, tx, ty, fx, fy, active: frame >= st && !gone, used: frame >= st };
+  });
+
+  const trayFade = fadeOut(frame, tWhatDoes - 6, 16);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${960}px ${WIDE_VESICLE_OFFSET_Y}px`,
+          transform: `translate(0px, ${camYShift}px) scale(${camScale})`,
+        }}
+      >
+        <div style={{ position: "absolute", inset: 0, transform: `translateX(${trackXFollow}px)` }}>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, overflow: "visible" }}
+          >
+            <MicrotubuleTrack
+              y={WIDE_TRACK_Y}
+              spacing={WIDE_SP}
+              beadOffset={195}
+              xStart={-400}
+              xEnd={2600}
+            />
+            <KinesinSVG pose={pose} trackTopY={WIDE_M.trackTopY} stalkHeight={WIDE_STALK_H} />
+          </svg>
+          <PaintedVesicle cx={pose.bodyX} cy={WIDE_VESICLE_OFFSET_Y} size={WIDE_VESICLE_SIZE} />
+        </div>
+      </div>
+
+      {/* ATP chip tray (top-left, outside camera zoom) */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: trayFade }}
+      >
+        {/* Empty slot outlines always remain so depletion reads clearly */}
+        {[0, 1, 2].map((i) => (
+          <polygon
+            key={`slot-${i}`}
+            points="-34,0 -17,-26 17,-26 34,0 17,26 -17,26"
+            transform={`translate(${chipTrayX + i * chipGap} ${chipTrayY})`}
+            fill="rgba(99, 199, 106, 0.08)"
+            stroke={PAL.atpDeep}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+          />
+        ))}
+        {/* Remaining unused green chips in tray */}
+        {chips.map((c) =>
+          !c.used ? <AtpToken key={`chip-${c.idx}`} cx={c.tx} cy={c.ty} scale={1.25} /> : null
+        )}
+        {/* Flying chip being consumed (hidden once feet drop out of frame) */}
+        {hideFeetP < 0.2 &&
+          chips.map((c) =>
+            c.active ? <AtpToken key={`fly-${c.idx}`} cx={c.fx} cy={c.fy} scale={1.1} /> : null
+          )}
+      </svg>
+
+      {/* Keep reference variable clean */}
+      <div style={{ display: "none" }}>{durationInFrames}</div>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04_hold — SILENT 5 s HOLD
+// Exact cargo + upper stalk only; feet & track OUT of frame; NO answer!
+// Three choice labels + CountdownRing. Nothing else moves.
+// =====================================================================
+const s04_hold: React.FC = () => {
+  const { durationSec } = useScene();
+  // Match zoomed end frame of s04 cleanly (cargo centered upper-left/mid, stalk extending down off bottom edge)
+  const vesCx = 660;
+  const vesCy = 390;
+  const vesSize = 440;
+  const gripY = vesCy + vesSize * 0.44;
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Upper stalk running cleanly off the bottom edge — feet & track completely out of frame */}
+        <path
+          d={`M ${vesCx} ${gripY + 26} L ${vesCx} 1120`}
+          fill="none"
+          stroke={PAL.kinStalkDeep}
+          strokeWidth={32}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${vesCx} ${gripY + 26} L ${vesCx} 1120`}
+          fill="none"
+          stroke={PAL.kinStalk}
+          strokeWidth={20}
+          strokeLinecap="round"
+        />
+        {/* Top cargo grip cradle */}
+        <path
+          d={`M ${vesCx - 110} ${gripY - 34} Q ${vesCx} ${gripY + 46} ${vesCx + 110} ${gripY - 34}`}
+          fill="none"
+          stroke={PAL.kinStalkDeep}
+          strokeWidth={30}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${vesCx - 110} ${gripY - 34} Q ${vesCx} ${gripY + 46} ${vesCx + 110} ${gripY - 34}`}
+          fill="none"
+          stroke={PAL.kinStalk}
+          strokeWidth={18}
+          strokeLinecap="round"
+        />
+        <circle cx={vesCx - 110} cy={gripY - 34} r={14} fill={PAL.kinStalkLight} stroke={PAL.kinStalkDeep} strokeWidth={4} />
+        <circle cx={vesCx + 110} cy={gripY - 34} r={14} fill={PAL.kinStalkLight} stroke={PAL.kinStalkDeep} strokeWidth={4} />
+      </svg>
+
+      <PaintedVesicle cx={vesCx} cy={vesCy} size={vesSize} />
+
+      {/* Front wrap tips of the cargo grip cradling the painted vesicle */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d={`M ${vesCx - 122} ${vesCy + vesSize * 0.34} Q ${vesCx} ${gripY + 48} ${vesCx + 122} ${vesCy + vesSize * 0.34}`}
+          fill="none"
+          stroke={PAL.kinStalkDeep}
+          strokeWidth={28}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${vesCx - 122} ${vesCy + vesSize * 0.34} Q ${vesCx} ${gripY + 48} ${vesCx + 122} ${vesCy + vesSize * 0.34}`}
+          fill="none"
+          stroke={PAL.kinStalk}
+          strokeWidth={16}
+          strokeLinecap="round"
+        />
+        <circle cx={vesCx - 122} cy={vesCy + vesSize * 0.34} r={13} fill={PAL.kinStalkLight} stroke={PAL.kinStalkDeep} strokeWidth={4} />
+        <circle cx={vesCx + 122} cy={vesCy + vesSize * 0.34} r={13} fill={PAL.kinStalkLight} stroke={PAL.kinStalkDeep} strokeWidth={4} />
+      </svg>
+
+      {/* Three choices (equal visual weight, zero hint of answer) */}
+      <ChoicePill text="Fall off" x={1350} y={280} width={590} fontSize={60} />
+      <ChoicePill text="Keep walking" x={1350} y={455} width={590} fontSize={60} />
+      <ChoicePill text="Stop and hold on" x={1350} y={630} width={590} fontSize={60} />
+
+      <CountdownRing durationSec={durationSec} startFrame={0} color={PAL.trackLight} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — Answer reveal: enlarged feet filling the frame! (11.05 s)
+// One foot grips, other hovers -> green ATP lands -> inset shows ATP split!
+// Free foot swings past & grips -> old gripping foot (split ATP) lifts.
+// Zero unauthorized text labels (script.json labels: []).
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const tGrips = at("grips the track");
+  const tAtpLands = at("ATP lands");
+  const tSplit = at("gets split");
+  const tWithout = at("without ATP");
+  const tSwing = at("swings forward");
+  const tLetsGo = at("lets go");
+
+  // HUGE close-up feet filling the frame!
+  const sp = 360;
+  const trackY = 855;
+  const m = getTrackMetrics(trackY, sp, 66, 2);
+  const footScale = 2.05;
+  const beadOrigin = 960 - 1.5 * sp; // bead 0=420, bead 1=780, bead 2=1140, bead 3=1500
+  const b0 = beadOrigin;
+  const b1 = beadOrigin + sp;
+  const b2 = beadOrigin + 2 * sp;
+
+  // Replay sequence synced tightly to narration
+  const atpFlightP = easeInOutCubic(progress(frame, tAtpLands - 16, 26));
+  const atpDocked = frame >= tAtpLands + 10;
+  const insetOp = fadeIn(frame, tAtpLands - 4, 14) * fadeOut(frame, tWithout + 20, 14);
+  const splitP = easeInOutCubic(progress(frame, tSplit - 8, 28));
+
+  const swingP = easeInOutCubic(progress(frame, tSwing - 24, 40));
+  const oldFootLiftP = easeOutCubic(progress(frame, tLetsGo - 6, 28));
+
+  const isAfterSwing = swingP >= 0.999;
+
+  // Slight gentle settle at start ("It stops and holds on" — feet locked completely still!)
+  const hoverLift =
+    frame < tGrips ? 54 : frame < tSwing - 24 ? 54 : Math.sin(Math.PI * swingP) * 165;
+
+  const pose = {
+    anchorX: isAfterSwing ? b2 : b1,
+    freeX: isAfterSwing ? b1 : lerp(b0, b2, swingP),
+    freeLift: isAfterSwing ? oldFootLiftP * 115 : hoverLift,
+    bodyX: lerp(beadOrigin + 0.5 * sp, beadOrigin + 1.5 * sp, swingP),
+    cock: isAfterSwing ? 0 : easeOutCubic(progress(frame, tAtpLands + 8, 18)) * 0.75,
+    anchorFuel: isAfterSwing ? ("none" as const) : atpDocked ? ("atp" as const) : ("none" as const),
+    anchorSplit: 0,
+    freeFuel: isAfterSwing ? ("split" as const) : ("none" as const),
+    freeSplit: isAfterSwing ? splitP : 1,
+    anchorInFront: !isAfterSwing,
+    freeTilt: isAfterSwing ? -oldFootLiftP * 14 : -Math.sin(Math.PI * swingP) * 16,
+  };
+
+  // Magnifier inset showing green ATP splitting into grey ADP + Pi inside the foot
+  const insetCx = 1480;
+  const insetCy = 290;
+  const insetR = 175;
+  const pocketScreenX = b1 - 8 * footScale;
+  const pocketScreenY = m.trackTopY - 24 * footScale;
+
+  // Flying green ATP token before docking
+  const flyX = lerp(310, pocketScreenX, atpFlightP);
+  const flyY = lerp(260, pocketScreenY, atpFlightP);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <MicrotubuleTrack
+          y={trackY}
+          spacing={sp}
+          beadOffset={beadOrigin}
+          beadRadius={66}
+          tubeRows={2}
+        />
+
+        {/* Enlarged kinesin feet filling the frame */}
+        <KinesinSVG
+          pose={pose}
+          trackTopY={m.trackTopY}
+          scale={footScale}
+          stalkHeight={900}
+          showGrip={false}
+        />
+
+        {/* Flying ATP token */}
+        {!atpDocked && frame >= tAtpLands - 18 ? (
+          <AtpToken cx={flyX} cy={flyY} scale={2.1} opacity={fadeIn(frame, tAtpLands - 18, 10)} />
+        ) : null}
+
+        {/* Separate magnifier inset showing ATP splitting inside the gripping foot */}
+        {insetOp > 0.01 ? (
+          <g opacity={insetOp}>
+            {/* Leader cone linking gripping foot pocket EDGE to inset circle */}
+            {(() => {
+              const dx = insetCx - pocketScreenX;
+              const dy = insetCy - pocketScreenY;
+              const dist = Math.hypot(dx, dy) || 1;
+              const sx = pocketScreenX + (dx / dist) * 42;
+              const sy = pocketScreenY + (dy / dist) * 42;
+              const ex = insetCx - (dx / dist) * (insetR + 4);
+              const ey = insetCy - (dy / dist) * (insetR + 4);
+              return (
+                <>
+                  <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={PAL.bg} strokeWidth={10} />
+                  <line
+                    x1={sx}
+                    y1={sy}
+                    x2={ex}
+                    y2={ey}
+                    stroke={PAL.atpLight}
+                    strokeWidth={4.5}
+                    strokeDasharray="10 10"
+                  />
+                </>
+              );
+            })()}
+            <circle cx={pocketScreenX} cy={pocketScreenY} r={40} fill="none" stroke={PAL.atpLight} strokeWidth={5} />
+
+            {/* Inset disc */}
+            <circle cx={insetCx} cy={insetCy} r={insetR} fill="#171B26" stroke={PAL.ink} strokeWidth={7} />
+            {/* Curved docking pocket rim inside inset */}
+            <path
+              d={`M ${insetCx - 108} ${insetCy + 46} Q ${insetCx} ${insetCy + 114} ${insetCx + 108} ${insetCy + 46}`}
+              fill="none"
+              stroke={PAL.kinFoot}
+              strokeWidth={16}
+              strokeLinecap="round"
+            />
+            {/* HUGE ATP splitting cleanly into grey ADP + Pi, centered above pocket */}
+            <AtpToken
+              cx={insetCx}
+              cy={insetCy - 16}
+              scale={3.0}
+              split={splitP}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+      </svg>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — Polarity (plus/minus), Dynein opposite direction -> zoom OUT! (34.175 s)
+// Labels: "Plus end", "Minus end", "Dynein", "Motor protein: turns ATP into steps"
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tTwoEnds = at("two different ends");
+  const tPlus = at("called plus");
+  const tMinus = at("and minus");
+  const tBatteries = at("batteries");
+  const tMostKin = at("Most kinesin");
+  const tAnother = at("Another motor");
+  const tDynein = at("dynein");
+  const tLongArm = at("long arm");
+  const tPlusAway = at("plus ends point away");
+  const tMotorProt = at("motor proteins");
+
+  // Zoom OUT smoothly from track view into the whole painted nerve cell!
+  const zoomOutP = easeInOutCubic(progress(frame, tLongArm - 14, 72));
+  const trackFade = 1 - easeInOutCubic(progress(zoomOutP, 0.35, 0.55));
+  const nerveFade = easeInOutCubic(progress(zoomOutP, 0.28, 0.58));
+
+  // Track phase: polarity chevrons highlight structural difference (not batteries!)
+  const endCapsOp = fadeIn(frame, tTwoEnds - 8, 16);
+  const chevronOp = fadeIn(frame, tPlus - 4, 14) * (1 + 0.2 * Math.sin(sec * 3) * (frame < tBatteries + 30 ? 1 : 0));
+
+  // Kinesin steadily walks RIGHT toward Plus end
+  const kinWalkRate = frame >= tMostKin - 18 ? (frame - (tMostKin - 18)) / 52 : (frame / 160);
+  const kinPose = computeKinesinStep({
+    beadOriginX: 195,
+    spacing: WIDE_SP,
+    steps: 0.4 + Math.min(7.5, kinWalkRate),
+    arcHeight: 80,
+  });
+
+  // Dynein walks LEFT toward Minus end on the SAME track!
+  const dynEnterOp = fadeIn(frame, tAnother - 10, 14);
+  const dynSteps = Math.max(0, (frame - (tAnother - 10)) / 56);
+
+  // Labels
+  const minusOp = fadeIn(frame, tMinus - 8, 12) * fadeOut(frame, tLongArm - 18, 14);
+  const plusOp = fadeIn(frame, tPlus - 6, 12) * fadeOut(frame, tLongArm - 18, 14);
+  const dyneinOp = fadeIn(frame, tDynein - 6, 12) * fadeOut(frame, tLongArm - 18, 14);
+  const motorProtOp = fadeIn(frame, tMotorProt - 8, 14);
+
+  // Small polarity label over whole nerve cell axon after zoom out
+  const nerveMinusOp = fadeIn(frame, tPlusAway - 6, 14) * fadeOut(frame, tMotorProt - 24, 14);
+  const nervePlusOp = fadeIn(frame, tPlusAway - 6, 14) * fadeOut(frame, tMotorProt - 24, 14);
+
+  return (
+    <Stage>
+      {/* CLOSE-UP TRACK LAYER (fades smoothly during zoom out) */}
+      {trackFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: trackFade,
+            transformOrigin: "960px 660px",
+            transform: `scale(${lerp(1, 0.24, zoomOutP)})`,
+          }}
+        >
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <MicrotubuleTrack
+              y={WIDE_TRACK_Y}
+              spacing={WIDE_SP}
+              beadOffset={195}
+              showEndCaps={endCapsOp}
+              showPolarityChevrons={chevronOp}
+            />
+
+            {/* Dynein drawn slightly behind kinesin stalk as they cross paths cleanly */}
+            {dynEnterOp > 0.01 ? (
+              <DyneinSVG
+                beadOriginX={195}
+                spacing={WIDE_SP}
+                stepsLeft={dynSteps}
+                startBead={9.2}
+                trackTopY={WIDE_M.trackTopY}
+                scale={1.0}
+                opacity={dynEnterOp}
+              />
+            ) : null}
+
+            {/* Kinesin walking RIGHT */}
+            <KinesinSVG pose={kinPose} trackTopY={WIDE_M.trackTopY} stalkHeight={WIDE_STALK_H} />
+          </svg>
+
+          <PaintedVesicle cx={kinPose.bodyX} cy={WIDE_VESICLE_OFFSET_Y} size={WIDE_VESICLE_SIZE} />
+        </div>
+      ) : null}
+
+      {/* WHOLE PAINTED NERVE CELL LAYER (zooms in from huge -> native 1700 x 455) */}
+      {nerveFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: nerveFade,
+            transformOrigin: `${960}px ${NERVE_AXON_Y}px`,
+            transform: `scale(${lerp(2.6, 1.0, zoomOutP)})`,
+          }}
+        >
+          <PaintedNerve cx={NERVE_CX} cy={NERVE_CY} width={MEDIA.nerve.w} />
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <AxonTrafficSVG
+              tSec={sec}
+              kinStopped={false}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Allowed labels on close-up track (placed cleanly clear of end symbols & dynein bubble!) */}
+      <Label
+        text="Minus end"
+        x={120}
+        y={926}
+        align="left"
+        fontSize={60}
+        color={PAL.trackLight}
+        opacity={minusOp}
+      />
+      <Label
+        text="Plus end"
+        x={1800}
+        y={926}
+        align="right"
+        fontSize={60}
+        color={PAL.trackLight}
+        opacity={plusOp}
+      />
+      <Label
+        text="Dynein"
+        x={clamp(195 + (9.2 - Math.floor(dynSteps) - 0.5 - (dynSteps - Math.floor(dynSteps))) * WIDE_SP, 260, 1660)}
+        y={162}
+        align="center"
+        fontSize={60}
+        color={PAL.dynHeadLight}
+        opacity={dyneinOp}
+      />
+
+      {/* Polarity labels on whole nerve cell */}
+      <Label
+        text="Minus end"
+        x={495}
+        y={315}
+        align="left"
+        fontSize={58}
+        color={PAL.trackLight}
+        opacity={nerveMinusOp}
+      />
+      <Label
+        text="Plus end"
+        x={1590}
+        y={315}
+        align="right"
+        fontSize={58}
+        color={PAL.trackLight}
+        opacity={nervePlusOp}
+      />
+
+      {/* Closing key definition label */}
+      <Label
+        text="Motor protein: turns ATP into steps"
+        x={960}
+        y={845}
+        align="center"
+        fontSize={60}
+        color={PAL.ink}
+        opacity={motorProtOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — Muscle lifting a cup -> smooth zoom into UPPER ARM (biceps) ->
+// drawn muscle fiber (thick rose-brown myosin, thin cream-gold actin).
+// Many myosin heads pull asynchronously — NOT two feet taking turns!
+// Labels: "Myosin", "Actin"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, sec, at, mediaSrc } = useScene();
+  const tSameIdea = at("same idea");
+  const tMyosin = at("called myosin");
+  const tActin = at("made of actin");
+  const tHugeNum = at("huge numbers");
+
+  // Zoom smoothly from arm.png upper arm (bicep) into the drawn muscle fiber!
+  const zoomStart = Math.max(24, tSameIdea + 12);
+  const zoomP = easeInOutCubic(progress(frame, zoomStart, 46));
+  const armFade = 1 - easeInOutCubic(progress(zoomP, 0.42, 0.58));
+  const fiberFade = easeInOutCubic(progress(zoomP, 0.36, 0.6));
+
+  // arm.png placed at scale = 0.98 (1006 x 1100 -> 986 x 1078, never upscaled!)
+  // Shifted left by 125 px so the torn shoulder cut edge runs cleanly off the left edge of the screen
+  // while keeping the bare upper-arm biceps visible for the upper-arm zoom (NOT forearm!).
+  const armW = 986;
+  const armH = 1078;
+  const armLeft = -125;
+  const armTop = 2;
+  const bicepScreenX = armLeft + MEDIA.arm.bicepX * (armW / MEDIA.arm.w); // ~218
+  const bicepScreenY = armTop + MEDIA.arm.bicepY * (armH / MEDIA.arm.h); // ~732
+
+  // Muscle fiber sliding kinematics:
+  // Thick myosin filament stays stationary in the center (x = 340..1580, y = 540).
+  // Two thin actin filaments (top y = 345, bottom y = 735) slide smoothly INWARD toward center!
+  const pullActive = frame >= tMyosin;
+  const pullProgress = easeInOutCubic(progress(frame, tHugeNum - 18, 86));
+  const slideOffset = pullProgress * 108;
+
+  // Brief kinesin contrast in opening right half before zoom
+  const kinCompareOp = fadeIn(frame, 4, 12) * fadeOut(frame, zoomStart + 8, 14);
+  const kinStepDemo = computeKinesinStep({
+    beadOriginX: 1090,
+    spacing: 145,
+    steps: 0.2 + (frame / 48),
+    arcHeight: 62,
+  });
+
+  // 8 myosin head pairs along EACH side (left/right pointing inward toward sarcomere middle!)
+  const leftHeads = [0, 1, 2, 3, 4];
+  const rightHeads = [0, 1, 2, 3, 4];
+
+  const myosinLabelOp = fadeIn(frame, tMyosin - 6, 12);
+  const actinLabelOp = fadeIn(frame, tActin - 6, 12);
+
+  return (
+    <Stage>
+      {/* PAINTED ARM LIFTING CUP (runs off left edge, never upscaled or tinted) */}
+      {armFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: armFade,
+            transformOrigin: `${bicepScreenX}px ${bicepScreenY}px`,
+            transform: `scale(${lerp(1, 3.6, zoomP)})`,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: armLeft,
+              top: armTop,
+              width: armW,
+              height: armH,
+            }}
+          >
+            <Img
+              src={mediaSrc(MEDIA.arm.file)}
+              style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            />
+          </div>
+          {/* Clean target lens ring on the bare upper-arm biceps muscle (NOT forearm!) */}
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <circle
+              cx={bicepScreenX}
+              cy={bicepScreenY}
+              r={72}
+              fill="rgba(184, 104, 95, 0.14)"
+              stroke={PAL.myosinLight}
+              strokeWidth={6}
+              opacity={fadeIn(frame, 8, 12)}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Brief side comparison of kinesin walking (fills empty right side of opening) */}
+      {kinCompareOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: kinCompareOp }}>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <MicrotubuleTrack
+              y={710}
+              spacing={145}
+              beadOffset={1090}
+              xStart={1000}
+              xEnd={1810}
+              beadRadius={28}
+              tubeRows={2}
+            />
+            <KinesinSVG
+              pose={kinStepDemo}
+              trackTopY={getTrackMetrics(710, 145, 28, 2).trackTopY}
+              scale={0.85}
+              stalkHeight={210}
+            />
+          </svg>
+          <PaintedVesicle
+            cx={kinStepDemo.bodyX}
+            cy={getTrackMetrics(710, 145, 28, 2).trackTopY - 210 - 94}
+            size={215}
+          />
+        </div>
+      ) : null}
+
+      {/* FULL-WIDTH DRAWN MUSCLE FIBER (sarcomere) */}
+      {fiberFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: fiberFade,
+            transformOrigin: "960px 540px",
+            transform: `scale(${lerp(0.55, 1, fiberFade)})`,
+          }}
+        >
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Left and Right actin thin filaments sliding INWARD past stationary thick myosin! */}
+            {[340, 740].map((fy, rowIdx) => {
+              const beadR = 17;
+              const leftEnd = 740 + slideOffset;
+              const rightStart = 1180 - slideOffset;
+              const leftStart = 120 + slideOffset * 0.45;
+              const rightEnd = 1800 - slideOffset * 0.45;
+              const beadsL = [];
+              for (let x = leftStart; x <= leftEnd; x += 34) beadsL.push(x);
+              const beadsR = [];
+              for (let x = rightStart; x <= rightEnd; x += 34) beadsR.push(x);
+
+              return (
+                <g key={`actin-${rowIdx}`}>
+                  {/* Subtle inward sliding arrows once pulling starts */}
+                  {pullProgress > 0.05 ? (
+                    <g opacity={Math.min(1, pullProgress * 2.5)} stroke={PAL.actinLight} strokeWidth={6} strokeLinecap="round">
+                      <line x1={leftEnd + 20} y1={fy} x2={leftEnd + 82} y2={fy} />
+                      <path d={`M ${leftEnd + 66} ${fy - 14} L ${leftEnd + 84} ${fy} L ${leftEnd + 66} ${fy + 14}`} fill="none" />
+                      <line x1={rightStart - 20} y1={fy} x2={rightStart - 82} y2={fy} />
+                      <path d={`M ${rightStart - 66} ${fy - 14} L ${rightStart - 84} ${fy} L ${rightStart - 66} ${fy + 14}`} fill="none" />
+                    </g>
+                  ) : null}
+
+                  {/* Left Z-disc anchor bar */}
+                  <rect x={leftStart - 16} y={fy - 44} width={16} height={88} rx={6} fill={PAL.zDisc} />
+                  {/* Right Z-disc anchor bar */}
+                  <rect x={rightEnd} y={fy - 44} width={16} height={88} rx={6} fill={PAL.zDisc} />
+
+                  {/* Thin actin filament bead chain (LEFT) */}
+                  {beadsL.map((bx, i) => (
+                    <circle
+                      key={`l-${i}`}
+                      cx={bx}
+                      cy={fy + (i % 2 === 0 ? -5 : 5)}
+                      r={beadR}
+                      fill={i % 2 === 0 ? PAL.actin : PAL.actinLight}
+                      stroke={PAL.actinDeep}
+                      strokeWidth={3.5}
+                    />
+                  ))}
+                  {/* Thin actin filament bead chain (RIGHT) */}
+                  {beadsR.map((bx, i) => (
+                    <circle
+                      key={`r-${i}`}
+                      cx={bx}
+                      cy={fy + (i % 2 === 0 ? -5 : 5)}
+                      r={beadR}
+                      fill={i % 2 === 0 ? PAL.actin : PAL.actinLight}
+                      stroke={PAL.actinDeep}
+                      strokeWidth={3.5}
+                    />
+                  ))}
+                </g>
+              );
+            })}
+
+            {/* STATIONARY Thick Myosin Filament Bundle (centered at y = 540!) */}
+            <rect
+              x={360}
+              y={496}
+              width={1200}
+              height={88}
+              rx={44}
+              fill={PAL.myosin}
+              stroke={PAL.myosinDeep}
+              strokeWidth={6}
+            />
+            <line
+              x1={408}
+              y1={522}
+              x2={1512}
+              y2={522}
+              stroke={PAL.myosinLight}
+              strokeWidth={8}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            <line
+              x1={408}
+              y1={556}
+              x2={1512}
+              y2={556}
+              stroke={PAL.myosinDeep}
+              strokeWidth={7}
+              strokeLinecap="round"
+              opacity={0.6}
+            />
+
+            {/* MANY MYOSIN HEADS reaching & pulling asynchronously toward center! */}
+            {leftHeads.map((idx) => {
+              const bx = 430 + idx * 96;
+              return [-1, 1].map((dir) => {
+                // Async staggered cycle (deterministic phase offset per head!)
+                const phase = seeded(idx * 13 + (dir > 0 ? 7 : 3));
+                const cycle = pullActive ? (sec * 1.45 + phase) % 1 : 0;
+                // Reach out (0..0.3), pull INWARD toward center x=960 (0.3..0.7), release & reset (0.7..1)
+                const tilt =
+                  cycle < 0.3
+                    ? lerp(-18, -28, cycle / 0.3)
+                    : cycle < 0.7
+                    ? lerp(-28, 34, (cycle - 0.3) / 0.4)
+                    : lerp(34, -18, (cycle - 0.7) / 0.3);
+                const reach =
+                  cycle < 0.3
+                    ? lerp(0.55, 1, cycle / 0.3)
+                    : cycle < 0.7
+                    ? 1
+                    : lerp(1, 0.55, (cycle - 0.7) / 0.3);
+
+                const baseY = 540 + dir * 42;
+                const tipX = bx + tilt * 1.1;
+                const tipY = 540 + dir * (42 + reach * 124);
+
+                return (
+                  <g key={`lh-${idx}-${dir}`}>
+                    <line
+                      x1={bx}
+                      y1={baseY}
+                      x2={tipX}
+                      y2={tipY}
+                      stroke={PAL.myosinDeep}
+                      strokeWidth={16}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={bx}
+                      y1={baseY}
+                      x2={tipX}
+                      y2={tipY}
+                      stroke={PAL.myosinLight}
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                    <ellipse
+                      cx={tipX + 6}
+                      cy={tipY}
+                      rx={22}
+                      ry={14}
+                      transform={`rotate(${tilt * dir * 0.4} ${tipX + 6} ${tipY})`}
+                      fill={PAL.myosin}
+                      stroke={PAL.myosinDeep}
+                      strokeWidth={4}
+                    />
+                  </g>
+                );
+              });
+            })}
+
+            {rightHeads.map((idx) => {
+              const bx = 1490 - idx * 96;
+              return [-1, 1].map((dir) => {
+                const phase = seeded(idx * 19 + (dir > 0 ? 11 : 5));
+                const cycle = pullActive ? (sec * 1.45 + phase) % 1 : 0;
+                // Right-side heads pull LEFTWARD (toward sarcomere center x=960!)
+                const tilt =
+                  cycle < 0.3
+                    ? lerp(18, 28, cycle / 0.3)
+                    : cycle < 0.7
+                    ? lerp(28, -34, (cycle - 0.3) / 0.4)
+                    : lerp(-34, 18, (cycle - 0.7) / 0.3);
+                const reach =
+                  cycle < 0.3
+                    ? lerp(0.55, 1, cycle / 0.3)
+                    : cycle < 0.7
+                    ? 1
+                    : lerp(1, 0.55, (cycle - 0.7) / 0.3);
+
+                const baseY = 540 + dir * 42;
+                const tipX = bx + tilt * 1.1;
+                const tipY = 540 + dir * (42 + reach * 124);
+
+                return (
+                  <g key={`rh-${idx}-${dir}`}>
+                    <line
+                      x1={bx}
+                      y1={baseY}
+                      x2={tipX}
+                      y2={tipY}
+                      stroke={PAL.myosinDeep}
+                      strokeWidth={16}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={bx}
+                      y1={baseY}
+                      x2={tipX}
+                      y2={tipY}
+                      stroke={PAL.myosinLight}
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                    <ellipse
+                      cx={tipX - 6}
+                      cy={tipY}
+                      rx={22}
+                      ry={14}
+                      transform={`rotate(${tilt * dir * 0.4} ${tipX - 6} ${tipY})`}
+                      fill={PAL.myosin}
+                      stroke={PAL.myosinDeep}
+                      strokeWidth={4}
+                    />
+                  </g>
+                );
+              });
+            })}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Allowed labels */}
+      <Label
+        text="Actin"
+        x={960}
+        y={180}
+        align="center"
+        fontSize={62}
+        color={PAL.actinLight}
+        opacity={actinLabelOp}
+      />
+      <Label
+        text="Myosin"
+        x={960}
+        y={890}
+        align="center"
+        fontSize={62}
+        color={PAL.myosinLight}
+        opacity={myosinLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — New case: kinesins stopped, dyneins fine! (11.95 s)
+// NO cargo piles drawn before the answer! Equal "?" marks at both ends.
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tStop = at("stop working");
+  const tWhere = at("Where does new cargo");
+  const kinStopped = frame >= tStop - 4;
+  const kinFreezeT = (tStop - 4) / 30;
+  const qOp = fadeIn(frame, tWhere - 8, 14);
+
+  return (
+    <Stage>
+      <PaintedNerve cx={NERVE_CX} cy={NERVE_CY} width={MEDIA.nerve.w} />
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AxonTrafficSVG
+          tSec={sec}
+          kinStopped={kinStopped}
+          kinFreezeT={kinFreezeT}
+          slashFade={fadeIn(frame, tStop - 4, 12)}
+        />
+
+        {/* Equal symmetric "?" rings at both candidate locations (zero hint of answer!) */}
+        {qOp > 0.01 ? (
+          <g opacity={qOp}>
+            <circle cx={NERVE_SOMA_X} cy={225} r={54} fill="rgba(24, 28, 38, 0.9)" stroke={PAL.ink} strokeWidth={5} />
+            <circle cx={NERVE_AXON_END_X + 68} cy={225} r={54} fill="rgba(24, 28, 38, 0.9)" stroke={PAL.ink} strokeWidth={5} />
+          </g>
+        ) : null}
+      </svg>
+
+      {qOp > 0.01 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: NERVE_SOMA_X,
+              top: 186,
+              transform: "translateX(-50%)",
+              fontFamily: FONT.family,
+              fontSize: 66,
+              fontWeight: 700,
+              color: PAL.ink,
+              opacity: qOp,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: NERVE_AXON_END_X + 68,
+              top: 186,
+              transform: "translateX(-50%)",
+              fontFamily: FONT.family,
+              fontSize: 66,
+              fontWeight: 700,
+              color: PAL.ink,
+              opacity: qOp,
+            }}
+          >
+            ?
+          </div>
+        </>
+      ) : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08_hold — SILENT 5 s HOLD
+// Exact still: stopped grey slashed kinesins, frozen orange-brown dyneins.
+// NO cargo piles drawn! Two choices + CountdownRing.
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <Stage>
+      <PaintedNerve cx={NERVE_CX} cy={NERVE_CY} width={MEDIA.nerve.w} />
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AxonTrafficSVG
+          tSec={0}
+          kinStopped={true}
+          kinFreezeT={3.4}
+          dynFreeze={true}
+          dynFreezeT={11.5}
+          slashFade={1}
+        />
+      </svg>
+
+      <ChoicePill text="Near the cell body" x={420} y={795} width={600} fontSize={60} />
+      <ChoicePill text="At the far end" x={1440} y={795} width={540} fontSize={60} />
+
+      <CountdownRing durationSec={durationSec} startFrame={0} color={PAL.trackLight} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09 — Answer reveal: new cargo piles up near the cell body! (4.375 s)
+// Dynein carries older bubbles back toward the cell body.
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tNear = at("near the cell body");
+  const tLost = at("lost its ride");
+
+  // New blue-green vesicles cluster right inside/around the cell body (left)
+  const pileCoords = [
+    { x: NERVE_SOMA_X - 58, y: NERVE_AXON_Y - 52, size: 78, delay: 0 },
+    { x: NERVE_SOMA_X + 22, y: NERVE_AXON_Y - 64, size: 72, delay: 5 },
+    { x: NERVE_SOMA_X + 82, y: NERVE_AXON_Y - 24, size: 76, delay: 10 },
+    { x: NERVE_SOMA_X - 20, y: NERVE_AXON_Y + 56, size: 74, delay: 14 },
+    { x: NERVE_SOMA_X + 60, y: NERVE_AXON_Y + 46, size: 72, delay: 18 },
+    { x: NERVE_SOMA_X - 88, y: NERVE_AXON_Y + 12, size: 68, delay: 22 },
+  ];
+
+  // Keep dyneins visibly carrying older bubbles back toward the cell body
+  const returnOp = fadeIn(frame, Math.max(0, tLost - 24), 12);
+
+  return (
+    <Stage>
+      <PaintedNerve cx={NERVE_CX} cy={NERVE_CY} width={MEDIA.nerve.w} />
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AxonTrafficSVG
+          tSec={11.5 + sec * 1.1}
+          kinStopped={true}
+          kinFreezeT={3.4}
+          slashFade={1}
+        />
+
+        {/* Highlight ring drawing the eye cleanly to the crowded cell body */}
+        <circle
+          cx={NERVE_SOMA_X}
+          cy={NERVE_AXON_Y}
+          r={156}
+          fill="none"
+          stroke={PAL.kinFootLight}
+          strokeWidth={6}
+          opacity={fadeIn(frame, tNear, 14) * (0.65 + 0.2 * returnOp)}
+        />
+      </svg>
+
+      {/* New cargo vesicles accumulating right near the cell body */}
+      {pileCoords.map((p, i) => {
+        const pop = easeOutCubic(progress(frame, tNear + p.delay, 16));
+        return (
+          <PaintedVesicle
+            key={i}
+            cx={p.x}
+            cy={p.y}
+            size={p.size * lerp(0.4, 1, pop)}
+            opacity={pop}
+          />
+        );
+      })}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s12_end_card — shared STEMhop end card (3.9 s)
+// =====================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
+
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+
+// =====================================================================
+// PALETTE — strictly one color, one meaning, for the entire film
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.036)",
+  gridMajor: "rgba(148, 163, 184, 0.072)",
+  ink: "#F6F8FC",
+  inkMuted: "#BAC4D6",
+  inkDim: "#687285",
+
+  // Microtubule track (cream beads)
+  track: "#EDE4D0",
+  trackLight: "#FBF6EA",
+  trackMid: "#D8CEB6",
+  trackShadow: "#9E947E",
+  trackCore: "#232734",
+
+  // Kinesin (teal feet, darker teal stalk/grip)
+  kinFoot: "#2EC4B6",
+  kinFootLight: "#6BE3D7",
+  kinFootDeep: "#167B72",
+  kinStalk: "#1D7F76",
+  kinStalkLight: "#2FA89D",
+  kinStalkDeep: "#104F4A",
+
+  // Dynein (orange-brown, distinctly different shape)
+  dynHead: "#D9783B",
+  dynHeadLight: "#F2A572",
+  dynHeadDeep: "#8E4316",
+  dynStalk: "#B05A25",
+  dynCargo: "#D7C2A3",
+  dynCargoLight: "#EFE2CE",
+  dynCargoEdge: "#8C7556",
+
+  // Fuel: ATP (green) vs split ADP + Pi (grey)
+  atp: "#63C76A",
+  atpLight: "#A0EA9F",
+  atpDeep: "#2A7A32",
+  adp: "#8D96A6",
+  adpLight: "#B8C0CE",
+  adpDeep: "#4F5766",
+
+  // Blocked / stopped kinesin
+  stopped: "#788090",
+  stoppedDark: "#464C59",
+  slash: "#FC6255",
+
+  // Muscle fiber (s07): myosin rose-brown, actin cream-gold
+  myosin: "#B8685F",
+  myosinLight: "#DE8E85",
+  myosinDeep: "#763831",
+  actin: "#E6D5A8",
+  actinLight: "#F8EFCF",
+  actinDeep: "#9D8B5F",
+  zDisc: "#7A879C",
+} as const;
+
+// Native PNG dimensions (NEVER upscale above these!)
+export const MEDIA = {
+  nerve: { file: "nerve.png", w: 1700, h: 455, axonY: 227, somaX: 255, axonStartX: 400, axonEndX: 1500 },
+  vesicle: { file: "vesicle.png", w: 896, h: 900 },
+  arm: { file: "arm.png", w: 1006, h: 1100, bicepX: 350, bicepY: 745 },
+} as const;
+
+// Deterministic PRNG (no Math.random anywhere)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =====================================================================
+// STAGE (flat #0f1015 + faint schematic grid)
+// =====================================================================
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="mmGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="mmGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#mmGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.4" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#mmGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// LABEL (>= 60 px bold default, drawn outside camera transforms)
+// =====================================================================
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  fixedNumber?: string;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  targetX?: number;
+  targetY?: number;
+  leaderColor?: string;
+  maxWidth?: number;
+  bgPad?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 60,
+  opacity = 1,
+  align = "left",
+  fixedNumber,
+  leaderStartX,
+  leaderStartY,
+  targetX,
+  targetY,
+  leaderColor,
+  maxWidth,
+  bgPad = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.6;
+  const lc = leaderColor ?? color;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={11}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={10} fill={lc} stroke={PAL.bg} strokeWidth={3.5} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1.12,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.015em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          backgroundColor: bgPad ? "rgba(15, 16, 21, 0.88)" : undefined,
+          padding: bgPad ? "8px 18px" : undefined,
+          borderRadius: bgPad ? 12 : undefined,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// CHOICE PILL (used only during silent holds — zero hint of answer)
+// =====================================================================
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center";
+}> = ({ text, x, y, width, fontSize = 60, opacity = 1, align = "center" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: align === "center" ? "translateX(-50%)" : undefined,
+        width,
+        padding: "18px 36px",
+        borderRadius: 18,
+        border: `4px solid rgba(246, 248, 252, 0.55)`,
+        backgroundColor: "rgba(24, 28, 38, 0.92)",
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.12,
+        color: PAL.ink,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED VESICLE (NEVER dimmed, tinted, or upscaled!)
+// =====================================================================
+export const PaintedVesicle: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+  rotation?: number;
+}> = ({ cx, cy, size, opacity = 1, rotation = 0 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const s = Math.min(size, MEDIA.vesicle.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - s / 2,
+        top: cy - s / 2,
+        width: s,
+        height: s,
+        opacity,
+        transform: rotation ? `rotate(${rotation}deg)` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.vesicle.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED NERVE CELL (native 1700 x 455 — NEVER upscaled or dimmed!)
+// =====================================================================
+export const PaintedNerve: React.FC<{
+  cx: number;
+  cy: number;
+  width?: number;
+  opacity?: number;
+}> = ({ cx, cy, width = MEDIA.nerve.w, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.nerve.w);
+  const h = w * (MEDIA.nerve.h / MEDIA.nerve.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.nerve.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// MICROTUBULE TRACK (drawn tube of equal-spaced cream beads, 8 nm apart)
+// =====================================================================
+export const MicrotubuleTrack: React.FC<{
+  y: number;
+  spacing: number;
+  beadOffset?: number; // shifts pattern horizontally
+  xStart?: number;
+  xEnd?: number;
+  reveal?: number; // 0..1 sweeps track in left -> right
+  showPolarityChevrons?: number; // 0..1 highlights plus direction chevrons
+  showEndCaps?: number; // 0..1 shows distinct minus (left) & plus (right) end caps
+  beadRadius?: number;
+  tubeRows?: number;
+  opacity?: number;
+}> = ({
+  y,
+  spacing,
+  beadOffset = 0,
+  xStart = -spacing,
+  xEnd = FRAME.width + spacing,
+  reveal = 1,
+  showPolarityChevrons = 0,
+  showEndCaps = 0,
+  beadRadius,
+  tubeRows = 3,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01 || reveal <= 0.01) return null;
+  const r = beadRadius ?? Math.max(20, spacing * 0.23);
+  const rowGap = r * 0.96;
+  const clipW = lerp(0, xEnd - xStart, clamp(reveal));
+
+  // Build integer bead indices covering [xStart, xEnd]
+  const minI = Math.floor((xStart - beadOffset) / spacing) - 1;
+  const maxI = Math.ceil((xEnd - beadOffset) / spacing) + 1;
+  const indices: number[] = [];
+  for (let i = minI; i <= maxI; i++) indices.push(i);
+
+  const tubeHalfH = ((tubeRows - 1) / 2) * rowGap + r + 10;
+
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={`mtReveal-${Math.round(y)}-${Math.round(spacing)}`}>
+          <rect x={xStart} y={y - tubeHalfH - 40} width={clipW} height={tubeHalfH * 2 + 80} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#mtReveal-${Math.round(y)}-${Math.round(spacing)})`}>
+        {/* Solid cylindrical tube core behind beads */}
+        <rect
+          x={xStart - 20}
+          y={y - tubeHalfH}
+          width={xEnd - xStart + 40}
+          height={tubeHalfH * 2}
+          rx={14}
+          fill={PAL.trackCore}
+          stroke={PAL.trackShadow}
+          strokeWidth={4.5}
+        />
+        {/* Subtle horizontal protofilament guide bands */}
+        {Array.from({ length: tubeRows }, (_, row) => {
+          const ry = y + (row - (tubeRows - 1) / 2) * rowGap;
+          return (
+            <line
+              key={`rail-${row}`}
+              x1={xStart - 20}
+              y1={ry}
+              x2={xEnd + 20}
+              y2={ry}
+              stroke={PAL.trackShadow}
+              strokeWidth={Math.max(4, r * 0.22)}
+              opacity={0.28}
+            />
+          );
+        })}
+
+        {/* Recessed back rows first, crisp top foreground row last */}
+        {Array.from({ length: tubeRows }, (_, rev) => {
+          const row = tubeRows - 1 - rev;
+          const ry = y + (row - (tubeRows - 1) / 2) * rowGap;
+          const isTop = row === 0;
+          const rowOpacity = isTop ? 1 : row === 1 ? 0.8 : 0.62;
+          return (
+            <g key={row} opacity={rowOpacity}>
+              {indices.map((i) => {
+                const bx = i * spacing + beadOffset;
+                const isAlt = ((i % 2) + 2) % 2 === 1;
+                return (
+                  <g key={i}>
+                    <circle
+                      cx={bx}
+                      cy={ry}
+                      r={r}
+                      fill={isAlt ? PAL.trackMid : PAL.track}
+                      stroke={PAL.trackShadow}
+                      strokeWidth={3.5}
+                    />
+                    {/* Top specular highlight for 3D bead feel */}
+                    <ellipse
+                      cx={bx - r * 0.24}
+                      cy={ry - r * 0.3}
+                      rx={r * 0.4}
+                      ry={r * 0.2}
+                      fill={PAL.trackLight}
+                      opacity={0.75}
+                    />
+                    {/* Optional subtle polarity chevron pointing RIGHT (+) */}
+                    {showPolarityChevrons > 0.01 && isTop ? (
+                      <path
+                        d={`M ${bx - r * 0.22} ${ry - r * 0.32} L ${bx + r * 0.26} ${ry} L ${bx - r * 0.22} ${ry + r * 0.32}`}
+                        fill="none"
+                        stroke="#5C533F"
+                        strokeWidth={Math.max(3, r * 0.14)}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        opacity={showPolarityChevrons * 0.85}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })}
+
+        {/* Crisp top contact rail guide dots at exact top edge where feet dock */}
+        {indices.map((i) => {
+          const bx = i * spacing + beadOffset;
+          const topBeadY = y - ((tubeRows - 1) / 2) * rowGap;
+          return (
+            <circle
+              key={`dot-${i}`}
+              cx={bx}
+              cy={topBeadY - r + 1}
+              r={4.5}
+              fill={PAL.trackLight}
+              opacity={0.9}
+            />
+          );
+        })}
+      </g>
+
+      {/* Optional Minus (left) and Plus (right) end-cap indicators */}
+      {showEndCaps > 0.01 ? (
+        <g opacity={showEndCaps}>
+          {/* Left (-) cap: flat blunt collar */}
+          <rect
+            x={82}
+            y={y - tubeHalfH - 12}
+            width={22}
+            height={tubeHalfH * 2 + 24}
+            rx={6}
+            fill={PAL.trackShadow}
+            stroke={PAL.trackLight}
+            strokeWidth={3}
+          />
+          {/* Minus sign drawn as bar */}
+          <line x1={124} y1={y - tubeHalfH - 36} x2={164} y2={y - tubeHalfH - 36} stroke={PAL.ink} strokeWidth={7} strokeLinecap="round" />
+
+          {/* Right (+) cap: outward-pointing chevron tip */}
+          <path
+            d={`M ${FRAME.width - 108} ${y - tubeHalfH - 14} L ${FRAME.width - 70} ${y} L ${FRAME.width - 108} ${y + tubeHalfH + 14}`}
+            fill="none"
+            stroke={PAL.trackLight}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Plus sign drawn as two bars */}
+          <g stroke={PAL.ink} strokeWidth={7} strokeLinecap="round">
+            <line x1={FRAME.width - 164} y1={y - tubeHalfH - 36} x2={FRAME.width - 124} y2={y - tubeHalfH - 36} />
+            <line x1={FRAME.width - 144} y1={y - tubeHalfH - 56} x2={FRAME.width - 144} y2={y - tubeHalfH - 16} />
+          </g>
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =====================================================================
+// ATP MOLECULE TOKEN (green hexagon capsule) & SPLIT ADP + Pi (grey)
+// =====================================================================
+export const AtpToken: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  split?: number; // 0 = intact green ATP, 1 = split grey ADP + Pi separated
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ cx, cy, scale = 1, split = 0, opacity = 1, strokeWidth = 3.5 }) => {
+  if (opacity <= 0.01) return null;
+  const s = clamp(split);
+  const sep = s * 22 * scale;
+  const rot = s * 18;
+  // Color blends from ATP green -> grey ADP once split starts (>0.25)
+  const useGrey = s > 0.25;
+  const fill = useGrey ? PAL.adp : PAL.atp;
+  const light = useGrey ? PAL.adpLight : PAL.atpLight;
+  const deep = useGrey ? PAL.adpDeep : PAL.atpDeep;
+
+  if (s < 0.02) {
+    // Crisp intact green ATP chip (rounded hex + three bright phosphate dots)
+    return (
+      <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+        <polygon
+          points="-26,0 -13,-20 13,-20 26,0 13,20 -13,20"
+          fill={fill}
+          stroke={deep}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+        <circle cx={-10} cy={0} r={5.5} fill={light} />
+        <circle cx={1} cy={0} r={5.5} fill={light} />
+        <circle cx={12} cy={0} r={5.5} fill={light} />
+      </g>
+    );
+  }
+
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      {/* Left fragment (ADP — two dots) */}
+      <g transform={`translate(${-sep * 0.72} ${-sep * 0.25}) rotate(${-rot}) scale(${scale})`}>
+        <path
+          d="M -26,0 L -13,-20 L 6,-20 L 10,0 L 6,20 L -13,20 Z"
+          fill={fill}
+          stroke={deep}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+        <circle cx={-10} cy={0} r={5.5} fill={light} />
+        <circle cx={1} cy={0} r={5.5} fill={light} />
+      </g>
+      {/* Right fragment (Pi — single phosphate dot) */}
+      <g transform={`translate(${sep * 1.05} ${sep * 0.35}) rotate(${rot * 1.2}) scale(${scale})`}>
+        <circle cx={8} cy={0} r={14} fill={fill} stroke={deep} strokeWidth={strokeWidth} />
+        <circle cx={8} cy={0} r={5.5} fill={light} />
+      </g>
+    </g>
+  );
+};
+
+// =====================================================================
+// KINESIN MOTOR (two teal feet, darker teal coiled stalk, top cargo grip)
+// Hand-over-hand geometry: feet touch the exact top of the cream beads!
+// =====================================================================
+export type NucleotideState = "none" | "atp" | "split";
+
+export interface KinesinPose {
+  /** World X of the foot currently gripping the track (or front foot) */
+  anchorX: number;
+  /** World X of the free/swinging foot */
+  freeX: number;
+  /** Vertical lift of the free foot above track top (>= 0) */
+  freeLift: number;
+  /** World X of the stalk junction & cargo vesicle */
+  bodyX: number;
+  /** Slight forward tilt of the gripping foot's neck-linker (0..1) */
+  cock?: number;
+  /** Nucleotide docked in the anchor (front) foot */
+  anchorFuel?: NucleotideState;
+  /** Split progress (0..1) if anchorFuel === "split" */
+  anchorSplit?: number;
+  /** Nucleotide docked in the free (rear) foot */
+  freeFuel?: NucleotideState;
+  /** Split progress (0..1) if freeFuel === "split" */
+  freeSplit?: number;
+  /** Which side the anchor foot is on visually ("front" or "back") for clean depth overlap */
+  anchorInFront?: boolean;
+  /** Slight loosen tilt on free foot when detached */
+  freeTilt?: number;
+}
+
+/** Draw one teal kinesin foot (shoe-shaped globular motor head with docking pocket) */
+const KinesinFoot: React.FC<{
+  x: number;
+  y: number; // bottom contact point on bead top
+  scale: number;
+  cock?: number;
+  tiltDeg?: number;
+  fuel?: NucleotideState;
+  split?: number;
+  muted?: boolean;
+  ringColor?: string;
+}> = ({ x, y, scale, cock = 0, tiltDeg = 0, fuel = "none", split = 0, muted = false, ringColor }) => {
+  const fill = muted ? PAL.stopped : PAL.kinFoot;
+  const light = muted ? PAL.inkMuted : PAL.kinFootLight;
+  const deep = muted ? PAL.stoppedDark : PAL.kinFootDeep;
+
+  // Shoe/bean motor head pointing right (+ end), bottom rests strictly on y = 0
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${tiltDeg}) scale(${scale})`}>
+      {ringColor ? (
+        <ellipse
+          cx={4}
+          cy={-24}
+          rx={56}
+          ry={38}
+          fill="none"
+          stroke={ringColor}
+          strokeWidth={5.5}
+          opacity={0.95}
+        />
+      ) : null}
+      {/* Main rounded motor head */}
+      <path
+        d={`M -34,-2 C -46,-10 -44,-36 -22,-45 C 2,-54 ${38 + cock * 8},-46 ${44 + cock * 6},-24 C ${48 + cock * 4},-8 34,0 16,0 L -22,0 C -28,0 -31,-1 -34,-2 Z`}
+        fill={fill}
+        stroke={deep}
+        strokeWidth={4.5}
+        strokeLinejoin="round"
+      />
+      {/* Highlight crescent */}
+      <path
+        d={`M -24,-34 C -8,-42 18,-42 30,-32`}
+        fill="none"
+        stroke={light}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.75}
+      />
+      {/* ATP docking pocket notch on upper-left/top of head */}
+      <circle cx={-8} cy={-24} r={14} fill={PAL.bg} opacity={0.55} />
+      {fuel !== "none" ? (
+        <AtpToken
+          cx={-8}
+          cy={-24}
+          scale={0.44}
+          split={fuel === "split" ? split : 0}
+          strokeWidth={3}
+        />
+      ) : null}
+      {/* Flat contact pad indicating firm grip when on track */}
+      <path
+        d="M -22,-2 L 24,-2"
+        stroke={deep}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+export const KinesinSVG: React.FC<{
+  pose: KinesinPose;
+  trackTopY: number;
+  scale?: number; // 1 = standard ~310px stalk height
+  stalkHeight?: number;
+  showGrip?: boolean;
+  muted?: boolean;
+  footRing?: boolean;
+  stalkRing?: boolean;
+  gripRing?: boolean;
+  opacity?: number;
+}> = ({
+  pose,
+  trackTopY,
+  scale = 1,
+  stalkHeight = 300,
+  showGrip = true,
+  muted = false,
+  footRing = false,
+  stalkRing = false,
+  gripRing = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const s = scale;
+  const stalkColor = muted ? PAL.stopped : PAL.kinStalk;
+  const stalkLight = muted ? PAL.inkMuted : PAL.kinStalkLight;
+  const stalkDeep = muted ? PAL.stoppedDark : PAL.kinStalkDeep;
+
+  const anchorNeckX = pose.anchorX + (pose.cock ?? 0) * 14 * s;
+  const anchorNeckY = trackTopY - 40 * s;
+  const freeFootY = trackTopY - pose.freeLift;
+  const freeNeckX = pose.freeX;
+  const freeNeckY = freeFootY - 40 * s;
+
+  // Knee/hip fork sits ~92 px above trackTopY
+  const forkX = pose.bodyX;
+  const forkY = trackTopY - Math.max(92 * s, 0.31 * stalkHeight);
+  const topY = trackTopY - stalkHeight;
+
+  const drawLeg = (nx: number, ny: number, isBack: boolean) => {
+    const cx = lerp(nx, forkX, 0.55);
+    const cy = lerp(ny, forkY, 0.45) - 18 * s;
+    return (
+      <g opacity={isBack ? 0.92 : 1}>
+        <path
+          d={`M ${nx} ${ny} Q ${cx} ${cy} ${forkX} ${forkY}`}
+          fill="none"
+          stroke={stalkDeep}
+          strokeWidth={17 * s}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${nx} ${ny} Q ${cx} ${cy} ${forkX} ${forkY}`}
+          fill="none"
+          stroke={stalkColor}
+          strokeWidth={10 * s}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  };
+
+  // Coiled-coil stalk segments (subtle twist)
+  const coils = 5;
+  const coilPts = Array.from({ length: coils + 1 }, (_, i) => {
+    const t = i / coils;
+    return { x: forkX + (i % 2 === 0 ? -1 : 1) * 5 * s, y: lerp(forkY, topY + 26 * s, t) };
+  });
+
+  const anchorEl = (
+    <g key="anchor">
+      {drawLeg(anchorNeckX, anchorNeckY, !(pose.anchorInFront ?? true))}
+      <KinesinFoot
+        x={pose.anchorX}
+        y={trackTopY}
+        scale={s}
+        cock={pose.cock ?? 0}
+        fuel={pose.anchorFuel}
+        split={pose.anchorSplit ?? 0}
+        muted={muted}
+        ringColor={footRing ? PAL.kinFootLight : undefined}
+      />
+    </g>
+  );
+
+  const freeEl = (
+    <g key="free">
+      {drawLeg(freeNeckX, freeNeckY, pose.anchorInFront ?? true)}
+      <KinesinFoot
+        x={pose.freeX}
+        y={freeFootY}
+        scale={s}
+        tiltDeg={pose.freeTilt ?? (pose.freeLift > 8 ? -14 : 0)}
+        fuel={pose.freeFuel}
+        split={pose.freeSplit ?? 0}
+        muted={muted}
+        ringColor={footRing ? PAL.kinFootLight : undefined}
+      />
+    </g>
+  );
+
+  return (
+    <g opacity={opacity}>
+      {/* Back leg/foot first */}
+      {pose.anchorInFront ?? true ? freeEl : anchorEl}
+
+      {/* Stalk (coiled darker teal shaft) */}
+      <path
+        d={`M ${forkX} ${forkY} L ${forkX} ${topY + 20 * s}`}
+        fill="none"
+        stroke={stalkDeep}
+        strokeWidth={22 * s}
+        strokeLinecap="round"
+      />
+      <path
+        d={`M ${forkX} ${forkY} L ${forkX} ${topY + 20 * s}`}
+        fill="none"
+        stroke={stalkColor}
+        strokeWidth={14 * s}
+        strokeLinecap="round"
+      />
+      <path
+        d={coilPts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")}
+        fill="none"
+        stroke={stalkLight}
+        strokeWidth={4.5 * s}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.7}
+      />
+
+      {stalkRing ? (
+        <rect
+          x={forkX - 30 * s}
+          y={topY + 42 * s}
+          width={60 * s}
+          height={forkY - (topY + 42 * s)}
+          rx={24 * s}
+          fill="none"
+          stroke={PAL.kinFootLight}
+          strokeWidth={5.5}
+        />
+      ) : null}
+
+      {/* Cargo grip cradle curving around the bottom of the vesicle */}
+      {showGrip ? (
+        <g>
+          <path
+            d={`M ${forkX - 78 * s} ${topY - 26 * s} Q ${forkX} ${topY + 34 * s} ${forkX + 78 * s} ${topY - 26 * s}`}
+            fill="none"
+            stroke={stalkDeep}
+            strokeWidth={22 * s}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${forkX - 78 * s} ${topY - 26 * s} Q ${forkX} ${topY + 34 * s} ${forkX + 78 * s} ${topY - 26 * s}`}
+            fill="none"
+            stroke={stalkColor}
+            strokeWidth={13 * s}
+            strokeLinecap="round"
+          />
+          <circle cx={forkX - 78 * s} cy={topY - 26 * s} r={10 * s} fill={stalkLight} stroke={stalkDeep} strokeWidth={3 * s} />
+          <circle cx={forkX + 78 * s} cy={topY - 26 * s} r={10 * s} fill={stalkLight} stroke={stalkDeep} strokeWidth={3 * s} />
+          {gripRing ? (
+            <ellipse
+              cx={forkX}
+              cy={topY - 2 * s}
+              rx={98 * s}
+              ry={44 * s}
+              fill="none"
+              stroke={PAL.kinFootLight}
+              strokeWidth={5.5}
+            />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Front leg/foot last */}
+      {pose.anchorInFront ?? true ? anchorEl : freeEl}
+    </g>
+  );
+};
+
+// =====================================================================
+// EXACT STEP GENERATOR: 100% deterministic hand-over-hand kinesin walk
+// =====================================================================
+export function computeKinesinStep(params: {
+  /** Base bead x at start of walk (bead 0) */
+  beadOriginX: number;
+  /** Spacing between beads in px (8 nm) */
+  spacing: number;
+  /** Continuous step count: integer k = standing with front foot on bead (k+1), rear on bead k */
+  steps: number;
+  /** Lift arc height in px */
+  arcHeight?: number;
+}): KinesinPose {
+  const { beadOriginX, spacing, steps, arcHeight = 82 } = params;
+  const k = Math.floor(steps);
+  const frac = steps - k;
+  const swing = easeInOutCubic(frac);
+
+  // During step k (frac 0 -> 1):
+  //   anchor foot is glued to bead (k + 1)
+  //   free foot swings from bead k -> bead (k + 2)  (2 spacings!)
+  //   body glides EVENLY from (k + 0.5) -> (k + 1.5) (1 spacing!)
+  const anchorX = beadOriginX + (k + 1) * spacing;
+  const freeX = beadOriginX + (k + 2 * swing) * spacing;
+  const freeLift = Math.sin(Math.PI * swing) * arcHeight;
+  const bodyX = beadOriginX + (k + 0.5 + frac) * spacing;
+
+  return {
+    anchorX,
+    freeX,
+    freeLift,
+    bodyX,
+    cock: swing * 0.7,
+    anchorFuel: frac < 0.12 ? "none" : frac < 0.85 ? "atp" : "split",
+    anchorSplit: frac >= 0.85 ? (frac - 0.85) / 0.15 : 0,
+    freeFuel: frac < 0.15 ? "split" : "none",
+    freeSplit: 1,
+    anchorInFront: k % 2 === 0,
+    freeTilt: -Math.sin(Math.PI * swing) * 16,
+  };
+}
+
+// =====================================================================
+// DYNEIN MOTOR (orange-brown, distinctly different wide AAA+ ring shape!)
+// Walks LEFT (toward minus end) carrying a warm-cream cargo bubble!
+// =====================================================================
+export const DyneinSVG: React.FC<{
+  beadOriginX: number;
+  spacing: number;
+  /** Positive steps walk LEFT (minus direction) */
+  stepsLeft: number;
+  startBead: number;
+  trackTopY: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ beadOriginX, spacing, stepsLeft, startBead, trackTopY, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const s = scale;
+  const k = Math.floor(stepsLeft);
+  const frac = stepsLeft - k;
+  const swing = easeInOutCubic(frac);
+
+  // Moving LEFT:
+  //   anchor foot sits at startBead - k - 1
+  //   free foot swings from startBead - k -> startBead - k - 2
+  const anchorX = beadOriginX + (startBead - k - 1) * spacing;
+  const freeX = beadOriginX + (startBead - k - 2 * swing) * spacing;
+  const freeLift = Math.sin(Math.PI * swing) * 62 * s;
+  const bodyX = beadOriginX + (startBead - k - 0.5 - frac) * spacing;
+
+  // Dynein anatomy: long thin microtubule-binding stalks extending down from two LARGE donut AAA+ rings
+  const ringY = trackTopY - 122 * s;
+  const anchorRingX = bodyX - 38 * s;
+  const freeRingX = bodyX + 38 * s;
+  const tailTopY = trackTopY - 265 * s;
+  const cargoCy = tailTopY - 96 * s;
+
+  const drawRingUnit = (footX: number, footY: number, rx: number, isBack: boolean) => (
+    <g opacity={isBack ? 0.9 : 1}>
+      {/* Thin stalk from ring to track foot */}
+      <line x1={rx} y1={ringY + 26 * s} x2={footX} y2={footY - 6 * s} stroke={PAL.dynHeadDeep} strokeWidth={13 * s} strokeLinecap="round" />
+      <line x1={rx} y1={ringY + 26 * s} x2={footX} y2={footY - 6 * s} stroke={PAL.dynStalk} strokeWidth={7 * s} strokeLinecap="round" />
+      {/* Small binding tip pad on track */}
+      <ellipse cx={footX} cy={footY - 5 * s} rx={17 * s} ry={9 * s} fill={PAL.dynHead} stroke={PAL.dynHeadDeep} strokeWidth={3.5 * s} />
+      {/* Bulky hexagonal AAA+ donut ring (unmistakably NOT kinesin!) */}
+      <circle cx={rx} cy={ringY} r={38 * s} fill={PAL.dynHead} stroke={PAL.dynHeadDeep} strokeWidth={5 * s} />
+      <circle cx={rx} cy={ringY} r={16 * s} fill={PAL.bg} stroke={PAL.dynHeadDeep} strokeWidth={3.5 * s} />
+      <path
+        d={`M ${rx - 22 * s} ${ringY - 20 * s} A 28 28 0 0 1 ${rx + 18 * s} ${ringY - 22 * s}`}
+        fill="none"
+        stroke={PAL.dynHeadLight}
+        strokeWidth={4.5 * s}
+        strokeLinecap="round"
+        opacity={0.75}
+      />
+      {/* Connecting tail arm upward */}
+      <path
+        d={`M ${rx} ${ringY - 34 * s} Q ${lerp(rx, bodyX, 0.7)} ${ringY - 88 * s} ${bodyX} ${tailTopY}`}
+        fill="none"
+        stroke={PAL.dynHeadDeep}
+        strokeWidth={18 * s}
+        strokeLinecap="round"
+      />
+      <path
+        d={`M ${rx} ${ringY - 34 * s} Q ${lerp(rx, bodyX, 0.7)} ${ringY - 88 * s} ${bodyX} ${tailTopY}`}
+        fill="none"
+        stroke={PAL.dynStalk}
+        strokeWidth={10 * s}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+
+  return (
+    <g opacity={opacity}>
+      {drawRingUnit(freeX, trackTopY - freeLift, freeRingX, true)}
+      {drawRingUnit(anchorX, trackTopY, anchorRingX, false)}
+
+      {/* Cargo bubble (warm cream-amber older vesicle — distinct from blue-green vesicle!) */}
+      <circle cx={bodyX} cy={cargoCy} r={88 * s} fill={PAL.dynCargo} stroke={PAL.dynCargoEdge} strokeWidth={6 * s} />
+      <circle cx={bodyX} cy={cargoCy} r={70 * s} fill="none" stroke={PAL.dynCargoLight} strokeWidth={3.5 * s} opacity={0.65} />
+      <ellipse
+        cx={bodyX - 30 * s}
+        cy={cargoCy - 34 * s}
+        rx={22 * s}
+        ry={11 * s}
+        transform={`rotate(-32 ${bodyX - 30 * s} ${cargoCy - 34 * s})`}
+        fill={PAL.dynCargoLight}
+        opacity={0.85}
+      />
+      {/* Clamp adaptor bar holding bubble */}
+      <rect
+        x={bodyX - 52 * s}
+        y={tailTopY - 16 * s}
+        width={104 * s}
+        height={24 * s}
+        rx={12 * s}
+        fill={PAL.dynHead}
+        stroke={PAL.dynHeadDeep}
+        strokeWidth={4 * s}
+      />
+    </g>
+  );
+};
+
+// =====================================================================
+// STOPPED SLASH BADGE (for blocked/halted kinesins on nerve cell arm)
+// =====================================================================
+export const StoppedMotorDot: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, r = 16, opacity = 1 }) => (
+  <g opacity={opacity}>
+    <circle cx={x} cy={y} r={r} fill={PAL.stopped} stroke={PAL.stoppedDark} strokeWidth={3.5} />
+    <line
+      x1={x - r * 0.92}
+      y1={y + r * 0.92}
+      x2={x + r * 0.92}
+      y2={y - r * 0.92}
+      stroke={PAL.slash}
+      strokeWidth={4.5}
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
