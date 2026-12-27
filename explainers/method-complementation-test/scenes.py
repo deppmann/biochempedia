@@ -312,6 +312,229 @@ def dish_transition(scene, dish_ro, state="bad", extra_anims=(), run_time=0.65):
     dish_ro.status = new_st
 
 
+# ------------------------------------------------------------------ realistic code-drawn agar plate
+C_AGAR_FILL = "#1C2632"
+C_AGAR_INNER = "#161E28"
+C_GLASS = "#A9BAC9"
+C_COLONY = "#F2EBDA"
+C_COLONY_SH = "#0B1016"
+
+
+def _make_colonies(center, radius, seed=7, count=30):
+    """Generate 25-35 varied cream-white dome-shaped colonies with tiny edge shadows and specular highlights."""
+    c = np.array(center, dtype=float)
+    rng = _rng(seed)
+    colonies = VGroup()
+    placed = []
+    max_r = radius * 0.77
+    attempts = 0
+    while len(placed) < count and attempts < count * 25:
+        attempts += 1
+        ang = rng.uniform(0, TAU)
+        dist = radius * np.sqrt(rng.uniform(0.02, 0.76 * 0.76))
+        px = c[0] + dist * np.cos(ang)
+        py = c[1] + dist * np.sin(ang)
+        cr = radius * rng.uniform(0.036, 0.072)
+        if any(np.hypot(px - qx, py - qy) < (cr + qr) * 0.92 for qx, qy, qr in placed):
+            continue
+        if np.hypot(px - c[0], py - c[1]) + cr > max_r + radius * 0.04:
+            continue
+        placed.append((px, py, cr))
+        sh = Circle(radius=cr * 1.04, stroke_width=0, fill_color=C_COLONY_SH, fill_opacity=0.55)
+        sh.move_to([px + cr * 0.24, py - cr * 0.24, 0])
+        dome = Circle(radius=cr, stroke_color="#D8CFB8", stroke_width=max(0.6, cr * 6.0),
+                      fill_color=C_COLONY, fill_opacity=0.96)
+        dome.move_to([px, py, 0])
+        spec = Circle(radius=cr * 0.30, stroke_width=0, fill_color=WHITE, fill_opacity=0.72)
+        spec.move_to([px - cr * 0.28, py + cr * 0.28, 0])
+        for m in (sh, dome, spec):
+            m.layout_ok = True
+        colonies.add(VGroup(sh, dome, spec))
+    return colonies
+
+
+def _make_streak_residue(center, radius, seed=7):
+    """Subtle pale zigzag streak residue visible on bare translucent agar (zero colonies)."""
+    c = np.array(center, dtype=float)
+    rng = _rng(seed + 500)
+    pts = []
+    for k in range(7):
+        x = c[0] + radius * (-0.52 + 0.17 * k + rng.uniform(-0.04, 0.04))
+        y = c[1] + radius * ((-0.32 if k % 2 == 0 else 0.32) + rng.uniform(-0.07, 0.07))
+        pts.append([x, y, 0])
+    s1 = VMobject(stroke_color="#CBD6E0", stroke_width=max(1.6, radius * 2.2), stroke_opacity=0.14)
+    s1.set_points_smoothly(pts)
+    s1.layout_ok = True
+    pts2 = [[p[0] + radius * 0.06, p[1] - radius * 0.08, 0] for p in pts[1:6]]
+    s2 = VMobject(stroke_color="#CBD6E0", stroke_width=max(1.2, radius * 1.4), stroke_opacity=0.10)
+    s2.set_points_smoothly(pts2)
+    s2.layout_ok = True
+    return VGroup(s1, s2)
+
+
+def agar_plate(center, radius=1.25, state="bare", seed=7, label=None, label_color=C_TEXT,
+               label_size=26, rim_accent=None, dashed_rim=False, show_nutrients=False,
+               n_colonies=30):
+    """Code-drawn realistic circular petri plate over the plain dark ground.
+    state: 'bare' (faint streak residue, zero colonies) or 'growth' (25-35 cream-white dome colonies).
+    rim_accent: None | 'good' (thin GREEN) | 'bad' (thin RED).
+    """
+    c = np.array(center, dtype=float)
+    # Soft outer shadow on dark ground
+    drop = Circle(radius=radius * 1.03, stroke_width=0, fill_color="#070A0F", fill_opacity=0.55).move_to(c + np.array([0.04, -0.05, 0]))
+    drop.layout_ok = True
+
+    # Translucent agar base + subtle inner shadow ring
+    agar = Circle(radius=radius * 0.90, stroke_width=0, fill_color=C_AGAR_FILL, fill_opacity=0.92).move_to(c)
+    inner_sh = Circle(radius=radius * 0.88, stroke_color="#0B1016", stroke_width=max(4.0, radius * 6.0),
+                      stroke_opacity=0.45, fill_opacity=0).move_to(c)
+    inner_sh.layout_ok = True
+
+    # Meniscus ring
+    meniscus = Circle(radius=radius * 0.82, stroke_color=C_GLASS, stroke_width=max(1.0, radius * 1.2),
+                      stroke_opacity=0.22, fill_opacity=0).move_to(c)
+    meniscus.layout_ok = True
+
+    # Double-ring translucent glass rim
+    glass_outer = Circle(radius=radius, stroke_color=C_GLASS, stroke_width=max(2.6, radius * 2.6),
+                         stroke_opacity=0.68, fill_opacity=0).move_to(c)
+    glass_inner = Circle(radius=radius * 0.93, stroke_color=C_GLASS, stroke_width=max(1.2, radius * 1.2),
+                         stroke_opacity=0.40, fill_opacity=0).move_to(c)
+    spec_arc = Arc(radius=radius * 0.965, start_angle=1.78, angle=1.05, arc_center=c,
+                   color=WHITE, stroke_width=max(2.0, radius * 2.2), stroke_opacity=0.58)
+    spec_arc.set_cap_style(CapStyleType.ROUND)
+    spec_arc.layout_ok = True
+    spec_arc2 = Arc(radius=radius * 0.895, start_angle=1.92, angle=0.68, arc_center=c,
+                    color=WHITE, stroke_width=max(1.1, radius * 1.1), stroke_opacity=0.26)
+    spec_arc2.set_cap_style(CapStyleType.ROUND)
+    spec_arc2.layout_ok = True
+
+    # Faint streak residue & dome colonies
+    streak = _make_streak_residue(c, radius, seed=seed)
+    colonies = _make_colonies(c, radius, seed=seed, count=n_colonies)
+
+    # Outer accent rim
+    accent_color = C_GOOD if rim_accent == "good" else (C_BAD if rim_accent == "bad" else C_GLASS)
+    accent_op = 0.95 if rim_accent in ("good", "bad") else 0.0
+    if dashed_rim:
+        accent_ring = DashedVMobject(
+            Circle(radius=radius * 1.075, stroke_color=accent_color, stroke_width=3.6),
+            num_dashes=max(14, int(radius * 14)),
+        ).move_to(c)
+        accent_ring.set_stroke(opacity=accent_op)
+    else:
+        accent_ring = Circle(radius=radius * 1.07, stroke_color=accent_color,
+                             stroke_width=3.2, stroke_opacity=accent_op, fill_opacity=0).move_to(c)
+    accent_ring.layout_ok = True
+
+    g = VGroup(drop, agar, inner_sh, meniscus, streak)
+    if state == "growth":
+        g.add(colonies)
+    g.add(glass_inner, glass_outer, spec_arc2, spec_arc, accent_ring)
+
+    g.drop = drop
+    g.agar = agar
+    g.inner_sh = inner_sh
+    g.meniscus = meniscus
+    g.streak = streak
+    g.colonies = colonies
+    g.glass_outer = glass_outer
+    g.glass_inner = glass_inner
+    g.spec_arc = spec_arc
+    g.accent_ring = accent_ring
+    g.center = c
+    g.radius = radius
+    g.has_colonies = (state == "growth")
+
+    if show_nutrients:
+        nut_size = max(22, int(label_size - 4))
+        nut_lbl = T("basic nutrients", size=nut_size, color=C_LIGHT_GREY).next_to(glass_outer, DOWN, buff=0.14)
+        g.add(nut_lbl)
+        g.nut_lbl = nut_lbl
+
+    if label:
+        lab = T(label, size=label_size, color=label_color, weight=BOLD).next_to(glass_outer, UP, buff=0.18)
+        g.add(lab)
+        g.label = lab
+    return g
+
+
+def plate_bloom_colonies(scene, plate, rim_color=C_GOOD, run_time=0.75, extra_anims=()):
+    """Rapidly pop cream-white colonies across a bare plate and set thin outer rim accent."""
+    if not plate.has_colonies:
+        for col in plate.colonies:
+            col.set_opacity(1)
+        scene.play(
+            LaggedStart(*[GrowFromCenter(col) for col in plate.colonies], lag_ratio=0.04),
+            plate.accent_ring.animate.set_stroke(rim_color, opacity=0.95),
+            *extra_anims,
+            run_time=run_time,
+        )
+        plate.has_colonies = True
+    else:
+        scene.play(
+            plate.accent_ring.animate.set_stroke(rim_color, opacity=0.95),
+            *extra_anims,
+            run_time=run_time,
+        )
+
+
+def plate_clear_to_bare(scene, plate, rim_color=None, run_time=0.45, extra_anims=()):
+    """Clear colonies back to bare translucent agar (faint streak residue, zero colonies)."""
+    anims = list(extra_anims)
+    if plate.has_colonies:
+        anims.append(FadeOut(plate.colonies, run_time=min(0.35, run_time)))
+        plate.has_colonies = False
+    if rim_color is None:
+        anims.append(plate.accent_ring.animate.set_stroke(opacity=0.0))
+    else:
+        anims.append(plate.accent_ring.animate.set_stroke(rim_color, opacity=0.95))
+    scene.play(*anims, run_time=run_time)
+
+
+def mini_plate_icon(center, radius=0.30, growing=True, seed=7):
+    """Small code-drawn agar plate icon for legends and summaries."""
+    return agar_plate(
+        center, radius=radius,
+        state="growth" if growing else "bare",
+        seed=seed,
+        rim_accent="good" if growing else "bad",
+        n_colonies=16 if growing else 0,
+    )
+
+
+def gene_callout_bubble(plate, side="left", broken_color=C_A, seed=1):
+    """Crisp zoomed 'schematic' callout bubble at the lower rim of a plate showing one GRAY cell
+    with a GRAY chromosome bar and a RED '×' on one gene block.
+    """
+    edge_pt = plate.center + np.array([0.0, -plate.radius * 0.35, 0])
+    b_center = plate.center + np.array([0.0, -plate.radius * 0.40, 0])
+    bubble = RoundedRectangle(
+        corner_radius=0.22, width=2.15, height=0.98,
+        stroke_color=C_LIGHT_GREY, stroke_width=2.4,
+        fill_color=C_CELL_FILL, fill_opacity=0.96,
+    ).move_to(b_center)
+    cell_oval = RoundedRectangle(
+        corner_radius=0.28, width=1.65, height=0.62,
+        stroke_color=C_NEUTRAL, stroke_width=2.4,
+        fill_color="#1A2430", fill_opacity=0.95,
+    ).move_to(b_center)
+    bar = Line(b_center + LEFT * 0.62, b_center + RIGHT * 0.62, color=C_NEUTRAL, stroke_width=5.0)
+    bar.set_cap_style(CapStyleType.ROUND)
+    blk = RoundedRectangle(
+        corner_radius=0.05, width=0.46, height=0.26,
+        stroke_color=broken_color, stroke_width=2.2,
+        fill_color=broken_color, fill_opacity=0.20,
+    ).move_to(b_center + (LEFT * 0.22 if broken_color == C_A else RIGHT * 0.22))
+    rx = red_x(0.28, stroke=4.5).move_to(blk)
+    rx.layout_ok = True
+    sc_lbl = T("schematic", size=22, color=C_LIGHT_GREY).next_to(bubble, UP, buff=0.06)
+    g = VGroup(bubble, cell_oval, bar, blk, rx, sc_lbl)
+    g.rx = rx
+    g.bubble = bubble
+    return g
+
+
 def flashlight(center, dead_battery=False, dead_bulb=False, scale=1.0, show_parts=True):
     """A schematic flashlight with a BLUE battery and GOLD bulb inside."""
     c = np.array(center, dtype=float)
@@ -449,63 +672,144 @@ def compute_table_from_groups(groups):
     return out
 
 
+def pathway_cell_v2(center=(-0.6, -0.2, 0), width=5.9, height=4.1):
+    """Large outlined GRAY schematic cell with phone-readable 'step A', 'step B', 'growth' pathway."""
+    c = np.array(center, dtype=float)
+    body = RoundedRectangle(corner_radius=0.85, width=width, height=height,
+                            stroke_color=C_NEUTRAL, stroke_width=4.0,
+                            fill_color=C_CELL_FILL, fill_opacity=0.95).move_to(c)
+    py = c[1] - height * 0.25
+    start_pt = np.array([c[0] - width * 0.41, py, 0])
+    step_a_pos = np.array([c[0] - width * 0.20, py, 0])
+    step_b_pos = np.array([c[0] + width * 0.08, py, 0])
+    ring_pos = np.array([c[0] + width * 0.34, py, 0])
+
+    step_a = RoundedRectangle(corner_radius=0.14, width=1.18, height=0.68,
+                              stroke_color=C_A, stroke_width=3.2,
+                              fill_color=C_A, fill_opacity=0.22).move_to(step_a_pos)
+    step_a_lbl = T("step A", size=24, color=C_TEXT, weight=BOLD).move_to(step_a_pos)
+    step_a_lbl.layout_ok = True
+
+    step_b = RoundedRectangle(corner_radius=0.14, width=1.18, height=0.68,
+                              stroke_color=C_B, stroke_width=3.2,
+                              fill_color=C_B, fill_opacity=0.22).move_to(step_b_pos)
+    step_b_lbl = T("step B", size=24, color=C_TEXT, weight=BOLD).move_to(step_b_pos)
+    step_b_lbl.layout_ok = True
+
+    arr0 = Arrow(start_pt, step_a.get_left() + LEFT * 0.05, buff=0, color=C_NEUTRAL,
+                 stroke_width=3.5, max_tip_length_to_length_ratio=0.4)
+    arr1 = Arrow(step_a.get_right() + RIGHT * 0.05, step_b.get_left() + LEFT * 0.05, buff=0,
+                 color=C_A, stroke_width=3.8, max_tip_length_to_length_ratio=0.38)
+    arr2 = Arrow(step_b.get_right() + RIGHT * 0.05, ring_pos + LEFT * 0.42, buff=0,
+                 color=C_GOOD, stroke_width=3.8, max_tip_length_to_length_ratio=0.38)
+
+    growth_ring = Circle(radius=0.37, stroke_color=C_NEUTRAL, stroke_width=5.5,
+                         fill_color=C_NEUTRAL, fill_opacity=0.14).move_to(ring_pos)
+    ring_lbl = T("growth", size=22, color=C_TEXT).next_to(growth_ring, DOWN, buff=0.10)
+
+    sc_lbl = T("schematic", size=22, color=C_LIGHT_GREY).next_to(body, DOWN, buff=0.10)
+    sc_lbl.move_to([body.get_left()[0] + 0.9, body.get_bottom()[1] - 0.24, 0])
+
+    g = VGroup(body, arr0, step_a, step_a_lbl, arr1, step_b, step_b_lbl, arr2, growth_ring, ring_lbl, sc_lbl)
+    g.body = body
+    g.arr0, g.arr1, g.arr2 = arr0, arr1, arr2
+    g.step_a, g.step_a_lbl = step_a, step_a_lbl
+    g.step_b, g.step_b_lbl = step_b, step_b_lbl
+    g.growth_ring, g.ring_lbl = growth_ring, ring_lbl
+    g.sc_lbl = sc_lbl
+    g.center = c
+    g.chrom_y1 = c[1] + height * 0.25
+    g.chrom_y2 = c[1] + height * 0.03
+    g.chrom_x = c[0] + 0.42
+    return g
+
+
+def chrom_bar_v2(a_broken=False, b_broken=False, width=3.2, label=None, a_offset=0.0, b_offset=0.0,
+                 show_gene_labels=True):
+    """Whole unbroken GRAY chromosome backbone carrying 'gene A' (BLUE) and 'gene B' (GOLD) blocks."""
+    backbone = Line([-width / 2, 0, 0], [width / 2, 0, 0], color=C_NEUTRAL, stroke_width=7.5)
+    backbone.set_cap_style(CapStyleType.ROUND)
+    ga = gene_block(C_A, width=1.08 if show_gene_labels else 0.72, height=0.40,
+                    broken=False, label="gene A" if show_gene_labels else "A").move_to([-0.78, 0, 0])
+    gb = gene_block(C_B, width=1.08 if show_gene_labels else 0.72, height=0.40,
+                    broken=False, label="gene B" if show_gene_labels else "B").move_to([0.78, 0, 0])
+    g = VGroup(backbone, ga, gb)
+    g.backbone = backbone
+    g.gene_a = ga
+    g.gene_b = gb
+    g.x_a = None
+    g.x_b = None
+    if a_broken:
+        ga.rect.set_fill(C_A, opacity=0.12)
+        xa = red_x(0.34, stroke=5.0).move_to(ga.rect.get_center() + RIGHT * a_offset)
+        xa.layout_ok = True
+        g.add(xa)
+        g.x_a = xa
+    if b_broken:
+        gb.rect.set_fill(C_B, opacity=0.12)
+        xb = red_x(0.34, stroke=5.0).move_to(gb.rect.get_center() + RIGHT * b_offset)
+        xb.layout_ok = True
+        g.add(xb)
+        g.x_b = xb
+    if label:
+        lab = T(label, size=22, color=C_TEXT, weight=BOLD).next_to(backbone, LEFT, buff=0.18)
+        g.add(lab)
+        g.label = lab
+    return g
+
+
 # ================================================================== SCENES
 class S00G7Hook(SpokenScene):
-    """Two petri dishes with broken genes failing to grow on basic nutrients. No level badge."""
+    """Two bare realistic agar plates ('mutant 1', 'mutant 2') on 'basic nutrients' with LEVEL BADGE on Grade 7."""
 
     def construct(self):
-        bg_label = T("basic nutrients", size=28, color=C_TEXT).move_to([0, 3.05, 0])
-        tag = scope_tag("schematic")
-        d1 = petri_dish([-3.1, 0.05, 0], radius=1.95, label="mutant 1", seed=101, growing=False, n_cells=10)
-        d2 = petri_dish([3.1, 0.05, 0], radius=1.95, label="mutant 2", seed=202, growing=False, n_cells=10)
+        badge = level_badge(0)
+        bg_label = T("basic nutrients", size=26, color=C_LIGHT_GREY).move_to([0, -2.95, 0])
+        d1 = agar_plate([-3.25, -0.05, 0], radius=1.82, state="bare", seed=101,
+                        label="mutant 1", label_size=30, rim_accent=None, n_colonies=0)
+        d2 = agar_plate([3.25, -0.05, 0], radius=1.82, state="bare", seed=202,
+                        label="mutant 2", label_size=30, rim_accent=None, n_colonies=0)
 
-        # Pick one highlighted cell in each dish to show its gene block
-        cell1 = d1.cells[0]
-        cell2 = d2.cells[0]
-        g1 = gene_block(C_A, width=0.52, height=0.26, broken=False).move_to(d1.center + UP * 0.15 + RIGHT * 0.15)
-        g2 = gene_block(C_B, width=0.52, height=0.26, broken=False).move_to(d2.center + UP * 0.15 + LEFT * 0.15)
+        self.play(FadeIn(badge), FadeIn(d1), FadeIn(d2), FadeIn(bg_label), run_time=0.80)
 
-        self.add(tag)
-        self.play(FadeIn(bg_label), FadeIn(d1), FadeIn(d2), run_time=0.85)
-
-        # Cells drift slightly inside the dishes while searching for growth
-        rng = _rng(303)
-        shifts1 = [np.array([rng.uniform(-0.18, 0.18), rng.uniform(-0.18, 0.18), 0]) for _ in d1.cells]
-        shifts2 = [np.array([rng.uniform(-0.18, 0.18), rng.uniform(-0.18, 0.18), 0]) for _ in d2.cells]
+        self.at("broken gene")
+        b1 = gene_callout_bubble(d1, side="left", broken_color=C_A, seed=1)
+        b2 = gene_callout_bubble(d2, side="right", broken_color=C_B, seed=2)
+        self.play(FadeIn(b1, shift=UP * 0.15), FadeIn(b2, shift=UP * 0.15), run_time=0.55)
         self.play(
-            *[c.animate.shift(s) for c, s in zip(d1.cells, shifts1)],
-            *[c.animate.shift(s) for c, s in zip(d2.cells, shifts2)],
-            run_time=1.2,
+            b1.rx.animate.scale(1.25),
+            b2.rx.animate.scale(1.25),
             rate_func=there_and_back,
+            run_time=0.50,
         )
-
-        self.at("a broken gene")
-        x1 = red_x(0.32, stroke=5.0).move_to(g1)
-        x2 = red_x(0.32, stroke=5.0).move_to(g2)
-        x1.layout_ok = True
-        x2.layout_ok = True
-        self.play(FadeIn(g1), FadeIn(g2), run_time=0.35)
-        self.play(Create(x1), Create(x2), run_time=0.45)
 
         self.at("cannot grow")
-        ng1 = T("no growth", size=30, color=C_BAD, weight=BOLD).next_to(d1.outer, DOWN, buff=0.28)
-        ng2 = T("no growth", size=30, color=C_BAD, weight=BOLD).next_to(d2.outer, DOWN, buff=0.28)
+        ng1 = T("no growth (bare plate)", size=26, color=C_BAD, weight=BOLD).next_to(d1.glass_outer, DOWN, buff=0.22)
+        ng2 = T("no growth (bare plate)", size=26, color=C_BAD, weight=BOLD).next_to(d2.glass_outer, DOWN, buff=0.22)
         self.play(
-            d1.outer.animate.set_stroke(C_BAD),
-            d2.outer.animate.set_stroke(C_BAD),
+            d1.accent_ring.animate.set_stroke(C_BAD, opacity=0.95),
+            d2.accent_ring.animate.set_stroke(C_BAD, opacity=0.95),
             FadeIn(ng1, shift=UP * 0.1),
             FadeIn(ng2, shift=UP * 0.1),
-            run_time=0.75,
+            run_time=0.65,
         )
 
-        self.at("did the same gene")
-        q_box = RoundedRectangle(corner_radius=0.22, width=1.15, height=1.15,
-                                 stroke_color=GOLD, stroke_width=4.0,
-                                 fill_color=GOLD, fill_opacity=0.18).move_to([0, 0.05, 0])
-        q_txt = T("?", size=56, color=GOLD, weight=BOLD).move_to(q_box)
+        self.at("a complementation test asks")
+        title_bg = RoundedRectangle(corner_radius=0.18, width=4.3, height=0.68,
+                                    stroke_color=C_TEXT, stroke_width=2.5,
+                                    fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([0.35, 2.72, 0])
+        title_t = T("complementation test", size=28, color=C_TEXT, weight=BOLD).move_to(title_bg)
+        title_chip = VGroup(title_bg, title_t)
+        self.play(FadeIn(title_chip, shift=DOWN * 0.12), run_time=0.65)
+
+        self.at("same gene")
+        q_box = RoundedRectangle(corner_radius=0.22, width=1.12, height=1.12,
+                                 stroke_color=C_TEXT, stroke_width=3.8,
+                                 fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([0, -0.05, 0])
+        q_txt = T("?", size=54, color=C_TEXT, weight=BOLD).move_to(q_box)
         q_chip = VGroup(q_box, q_txt)
-        q_sub = T("same gene\nor different?", size=24, color=C_TEXT).next_to(q_chip, DOWN, buff=0.22)
-        self.play(GrowFromCenter(q_chip), FadeIn(q_sub), run_time=0.65)
+        q_sub = T("same gene,\nor different?", size=24, color=C_TEXT, weight=BOLD).next_to(q_chip, DOWN, buff=0.20)
+        self.play(GrowFromCenter(q_chip), FadeIn(q_sub), run_time=0.55)
         self.play(q_chip.animate.scale(1.12), rate_func=there_and_back, run_time=0.55)
         self.finish()
 
@@ -516,484 +820,479 @@ class S01Title(TitleCard):
 
 
 class S02G7Analogy(SpokenScene):
-    """Flashlight spare-parts analogy: different breaks light up; two dead batteries stay dark."""
+    """Continue directly from the two bare agar plates in s00; schematic cell pathway + colony/bare plate readout."""
 
     def construct(self):
         badge = level_badge(0)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        # Start from the two bare agar plates positioned as in s00
+        p1_start = agar_plate([-3.25, -0.05, 0], radius=1.82, state="bare", seed=101,
+                              label="mutant 1", label_size=30, rim_accent="bad", n_colonies=0)
+        p2_start = agar_plate([3.25, -0.05, 0], radius=1.82, state="bare", seed=202,
+                              label="mutant 2", label_size=30, rim_accent="bad", n_colonies=0)
+        self.add(badge, p1_start, p2_start)
 
-        # Start from the two dishes so they visibly transform into flashlights
-        d1 = petri_dish([-3.1, 0.05, 0], radius=1.75, label="mutant 1", seed=101, growing=False, n_cells=8)
-        d2 = petri_dish([3.1, 0.05, 0], radius=1.75, label="mutant 2", seed=202, growing=False, n_cells=8)
-        self.add(d1, d2)
+        # Target stacked plates on the left (~20% width)
+        p1_small = agar_plate([-5.05, 0.35, 0], radius=0.68, state="bare", seed=101,
+                              label="mutant 1", label_size=22, rim_accent="bad", n_colonies=0)
+        p2_small = agar_plate([-5.05, -1.70, 0], radius=0.68, state="bare", seed=202,
+                              label="mutant 2", label_size=22, rim_accent="bad", n_colonies=0)
 
-        self.at("complementation test")
-        heading = T("complementation test (cis-trans test)", size=30, color=C_TEXT, weight=BOLD).move_to([1.15, 2.75, 0])
-        self.play(FadeIn(heading, shift=DOWN * 0.12), run_time=0.7)
+        # Center (~48% width): large schematic cell with two-step pathway
+        cell = pathway_cell_v2(center=(-0.45, -0.25, 0), width=5.95, height=4.15)
+        # Right (~32% width): large realistic agar plate on 'basic nutrients'
+        read_plate = agar_plate([4.45, -0.15, 0], radius=1.42, state="bare", seed=307,
+                                show_nutrients=True, label_size=26, rim_accent=None, n_colonies=32)
 
-        self.at("picture two dark flashlights")
-        f_left = flashlight([-3.2, -0.15, 0], dead_battery=False, dead_bulb=False, scale=0.95)
-        f_right = flashlight([2.6, -0.15, 0], dead_battery=False, dead_bulb=False, scale=0.95)
+        self.at("growth needs gene")
         self.play(
-            ReplacementTransform(d1, f_left),
-            ReplacementTransform(d2, f_right),
-            run_time=1.0,
+            ReplacementTransform(p1_start, p1_small),
+            ReplacementTransform(p2_start, p2_small),
+            FadeIn(cell),
+            FadeIn(read_plate),
+            run_time=0.80,
         )
-
-        self.at("dead battery")
-        bat_x_l = red_x(0.55, stroke=5.5).move_to(f_left.bat_body)
-        bat_x_l.layout_ok = True
-        lbl_l = T("dead battery", size=26, color=C_BAD, weight=BOLD).next_to(f_left.tube, DOWN, buff=0.35)
+        # Pulse step A (BLUE)
         self.play(
-            f_left.bat_body.animate.set_fill(C_A, opacity=0.12),
-            Create(bat_x_l),
-            FadeIn(lbl_l),
+            cell.step_a.animate.set_fill(C_A, opacity=0.58),
+            rate_func=there_and_back,
             run_time=0.65,
         )
 
-        self.at("dead bulb")
-        bulb_x_r = red_x(0.52, stroke=5.5).move_to(f_right.bulb_circle)
-        bulb_x_r.layout_ok = True
-        lbl_r = T("dead bulb", size=26, color=C_BAD, weight=BOLD).next_to(f_right.tube, DOWN, buff=0.35)
+        self.at("then gene")
+        # Pulse step B (GOLD)
         self.play(
-            f_right.bulb_circle.animate.set_fill(C_B, opacity=0.10),
-            Create(bulb_x_r),
-            FadeIn(lbl_r),
+            cell.step_b.animate.set_fill(C_B, opacity=0.58),
+            rate_func=there_and_back,
             run_time=0.65,
         )
 
-        self.at("pool their good parts")
-        center_f = flashlight([-1.35, -0.15, 0], dead_battery=False, dead_bulb=False, scale=1.05, show_parts=False)
-        # Build fresh target parts in center_f's frame so battery and bulb land exactly inside the tube/head
-        pooled_f = flashlight([-1.35, -0.15, 0], dead_battery=False, dead_bulb=False, scale=1.05, show_parts=True)
-        good_bat = pooled_f.battery
-        good_bulb = pooled_f.bulb
-        good_bat_start = f_right.battery.get_center().copy()
-        good_bulb_start = f_left.bulb.get_center().copy()
-        good_bat_end = good_bat.get_center().copy()
-        good_bulb_end = good_bulb.get_center().copy()
-        good_bat.move_to(good_bat_start)
-        good_bulb.move_to(good_bulb_start)
-        self.add(good_bat, good_bulb)
-        self.play(
-            FadeOut(f_left.tube), FadeOut(f_left.head), FadeOut(f_left.battery), FadeOut(f_left.bulb), FadeOut(bat_x_l), FadeOut(lbl_l),
-            FadeOut(f_right.tube), FadeOut(f_right.head), FadeOut(f_right.battery), FadeOut(f_right.bulb), FadeOut(bulb_x_r), FadeOut(lbl_r),
-            FadeIn(center_f),
-            run_time=0.40,
+        self.at("now put both")
+        m1 = chrom_bar_v2(a_broken=True, b_broken=False, width=3.15, label="mutant 1").move_to(
+            [cell.chrom_x + 0.02, cell.chrom_y1, 0]
         )
-        bat_path = VMobject()
-        bat_path.set_points_smoothly([
-            good_bat_start,
-            np.array([1.2, 1.35, 0]),
-            np.array([-1.2, 1.35, 0]),
-            good_bat_end,
-        ])
-        bulb_path = VMobject()
-        bulb_path.set_points_smoothly([
-            good_bulb_start,
-            np.array([-2.1, -1.45, 0]),
-            np.array([-0.9, -1.45, 0]),
-            good_bulb_end,
-        ])
-        self.play(
-            MoveAlongPath(good_bat, bat_path, rate_func=smooth),
-            MoveAlongPath(good_bulb, bulb_path, rate_func=smooth),
-            run_time=0.90,
+        m2 = chrom_bar_v2(a_broken=False, b_broken=True, width=3.15, label="mutant 2").move_to(
+            [cell.chrom_x + 0.02, cell.chrom_y2, 0]
         )
+        arc1 = CurvedArrow(p1_small.glass_outer.get_right() + RIGHT * 0.08,
+                           m1.label.get_left() + LEFT * 0.14,
+                           angle=-0.22, color=C_NEUTRAL, stroke_width=3.2)
+        arc2 = CurvedArrow(p2_small.glass_outer.get_right() + RIGHT * 0.08,
+                           m2.label.get_left() + LEFT * 0.14,
+                           angle=0.22, color=C_NEUTRAL, stroke_width=3.2)
+        self.play(Create(arc1), Create(arc2), FadeIn(m1, shift=RIGHT * 0.25), FadeIn(m2, shift=RIGHT * 0.25),
+                  run_time=0.95)
+        self.play(FadeOut(arc1), FadeOut(arc2), run_time=0.35)
 
-        self.at("you get light")
-        beam = light_beam(center_f.beam_origin, length=2.9, half_h=1.25, color=C_GOOD)
-        light_lbl = T("light!", size=32, color=C_GOOD, weight=BOLD).next_to(center_f.tube, DOWN, buff=0.45)
-        self.play(FadeIn(beam, scale=0.8), FadeIn(light_lbl), run_time=0.65)
-        self.play(beam.animate.set_fill(opacity=0.45), rate_func=there_and_back, run_time=0.55)
-
-        self.at("two dead batteries")
-        f_l2 = flashlight([-3.2, -0.15, 0], dead_battery=True, dead_bulb=False, scale=0.95)
-        f_r2 = flashlight([2.6, -0.15, 0], dead_battery=True, dead_bulb=False, scale=0.95)
-        cap2 = T("two dead batteries", size=28, color=C_BAD, weight=BOLD).move_to([0, -2.15, 0])
+        self.at("if each brings")
+        # Intact BLUE gene A from mutant 2 feeds step A; intact GOLD gene B from mutant 1 feeds step B
+        tok_a = Circle(radius=0.14, stroke_color=C_A, stroke_width=2.5, fill_color=C_A, fill_opacity=0.95).move_to(
+            m2.gene_a.get_center()
+        )
+        tok_b = Circle(radius=0.14, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(
+            m1.gene_b.get_center()
+        )
+        flow_dot = Dot(cell.arr0.get_start(), radius=0.12, color=C_GOOD)
         self.play(
-            FadeOut(center_f), FadeOut(good_bat), FadeOut(good_bulb), FadeOut(beam), FadeOut(light_lbl),
-            run_time=0.35,
+            tok_a.animate.move_to(cell.step_a.get_center() + UP * 0.46),
+            tok_b.animate.move_to(cell.step_b.get_center() + UP * 0.46),
+            run_time=0.85,
         )
         self.play(
-            FadeIn(f_l2), FadeIn(f_r2), FadeIn(cap2),
-            run_time=0.45,
+            cell.arr1.animate.set_color(C_GOOD),
+            cell.arr2.animate.set_color(C_GOOD),
+            cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.35),
+            flow_dot.animate.move_to(cell.growth_ring.get_center()),
+            run_time=0.75,
         )
+        self.play(FadeOut(flow_dot), run_time=0.20)
 
-        self.at("stay dark")
-        center_f2 = flashlight([-1.0, -0.15, 0], dead_battery=True, dead_bulb=False, scale=1.05)
-        no_light_x = red_x(1.05, stroke=7.0).move_to(center_f2.beam_origin + RIGHT * 1.15)
-        dark_lbl = T("stays dark: same part broke", size=28, color=C_BAD, weight=BOLD).move_to([0, -2.15, 0])
-        self.play(
-            FadeOut(f_l2), FadeOut(f_r2),
-            run_time=0.35,
+        self.at("colonies grow")
+        lbl_good = T("growth: different genes", size=24, color=C_GOOD, weight=BOLD).next_to(
+            read_plate.glass_outer, UP, buff=0.22
         )
-        self.play(
-            FadeIn(center_f2),
-            Create(no_light_x),
-            swap(cap2, dark_lbl, run_time=0.5),
-            run_time=0.60,
+        plate_bloom_colonies(self, read_plate, rim_color=C_GOOD, run_time=0.85,
+                             extra_anims=(FadeIn(lbl_good, shift=UP * 0.08),))
+
+        self.at("if both broke")
+        m2_same = chrom_bar_v2(a_broken=True, b_broken=False, width=3.15, label="mutant 2", a_offset=0.18).move_to(
+            [cell.chrom_x + 0.02, cell.chrom_y2, 0]
         )
-        self.finish()
-
-
-class S03HsRecessive(SpokenScene):
-    """Hex hops to High school. Show two-step growth pathway, breaking A, rescue by normal chromosome, and mutant 2."""
-
-    def construct(self):
-        badge = level_badge(0)
-        tag = scope_tag("schematic")
-        cell = schematic_cell_with_pathway(center=(-1.05, -0.25, 0), width=6.7, height=4.4)
-        dish = dish_readout(center=(4.45, -0.25, 0), radius=1.22, seed=31)
-        m1 = chromosome_bar(a_broken=False, b_broken=False, width=3.1, label="mutant 1").move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0])
-        self.add(badge, tag, cell, dish, m1)
-
-        # Start dish green before the break lands
-        dish.dish.outer.set_stroke(C_GOOD)
-        dish.dish.rim.set_stroke(C_GOOD)
-        dish.dish.cells.set_color(C_GOOD).set_fill(C_GOOD, opacity=0.72)
-        dish.status.become(T("growth", size=26, color=C_GOOD, weight=BOLD).next_to(dish.dish.outer, DOWN, buff=0.22))
-
-        self.at("growth needs several")
-        hop_badge(self, badge, 1, run_time=0.6)
-
-        # Flow token runs through A -> B -> ring
-        flow_dot = Dot(cell.arr0.get_start(), radius=0.14, color=C_GOOD)
-        self.play(flow_dot.animate.move_to(cell.growth_ring.get_center()), run_time=1.0, rate_func=linear)
-        self.play(FadeOut(flow_dot), run_time=0.2)
-
-        self.at("breaking anyone")
-        x_a = red_x(0.36, stroke=5.0).move_to(m1.gene_a.rect)
-        x_a.layout_ok = True
-        dish_transition(
-            self, dish, "bad",
+        stall_x = red_x(0.46, stroke=6.0).move_to(cell.arr1.get_center())
+        stall_x.layout_ok = True
+        plate_clear_to_bare(
+            self, read_plate, rim_color=None, run_time=0.55,
             extra_anims=(
-                Create(x_a),
-                m1.gene_a.rect.animate.set_fill(C_A, opacity=0.10),
-                cell.step_a.animate.set_fill(C_NEUTRAL, opacity=0.18).set_stroke(C_NEUTRAL),
+                FadeOut(tok_a), FadeOut(tok_b), FadeOut(lbl_good),
+                swap(m2, m2_same, run_time=0.45),
+                cell.step_a.animate.set_stroke(C_NEUTRAL).set_fill(C_A, opacity=0.08),
                 cell.arr1.animate.set_color(C_NEUTRAL),
                 cell.arr2.animate.set_color(C_NEUTRAL),
                 cell.growth_ring.animate.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12),
+                Create(stall_x),
             ),
-            run_time=0.85,
         )
 
-        self.at("combine each mutant")
-        norm = chromosome_bar(a_broken=False, b_broken=False, width=3.1, label="normal").move_to([cell.chrom_x - 0.15, cell.chrom_y2 - 0.7, 0])
-        self.play(norm.animate.move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0]), run_time=0.95)
-
-        self.at("growth returning")
-        tok_a = Circle(radius=0.13, stroke_color=C_A, stroke_width=2.5, fill_color=C_A, fill_opacity=0.95).move_to(norm.gene_a.get_center())
-        self.play(tok_a.animate.move_to(cell.step_a.get_center() + UP * 0.44), run_time=0.65)
-        dish_transition(
-            self, dish, "good",
-            extra_anims=(
-                cell.step_a.animate.set_fill(C_A, opacity=0.35).set_stroke(C_A),
-                cell.arr1.animate.set_color(C_TEXT),
-                cell.arr2.animate.set_color(C_TEXT),
-                cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.30),
-            ),
-            run_time=0.75,
+        self.at("the plate usually stays bare")
+        lbl_bad = T("bare: same gene", size=26, color=C_BAD, weight=BOLD).next_to(
+            read_plate.glass_outer, UP, buff=0.22
         )
-
-        self.at("called rescue")
-        rescue_lbl = T("rescue", size=30, color=C_GOOD, weight=BOLD).move_to([4.45, 1.85, 0])
-        self.play(FadeIn(rescue_lbl, shift=UP * 0.1), run_time=0.5)
-
-        self.at("the mutation is recessive")
-        rec1 = T("recessive", size=24, color=C_GOOD, weight=BOLD).next_to(m1.label, DOWN, buff=0.06)
-        self.play(FadeIn(rec1), run_time=0.5)
-
-        self.at("that matters")
-        # Quick reset to mutant 2 (gene B broken) beside normal
-        m2 = chromosome_bar(a_broken=False, b_broken=True, width=3.1, label="mutant 2").move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0])
-        rec2 = T("recessive", size=24, color=C_GOOD, weight=BOLD).next_to(m2.label, DOWN, buff=0.06)
-        tok_b = Circle(radius=0.13, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(norm.gene_b.get_center())
-        dish_transition(
-            self, dish, "neutral",
-            extra_anims=(
-                FadeOut(tok_a), FadeOut(x_a), FadeOut(rec1),
-                swap(m1, m2, run_time=0.45),
-            ),
-            run_time=0.55,
-        )
-        dish_transition(
-            self, dish, "good",
-            extra_anims=(
-                tok_b.animate.move_to(cell.step_b.get_center() + UP * 0.44),
-                FadeIn(rec2),
-            ),
-            run_time=0.85,
+        self.play(
+            read_plate.accent_ring.animate.set_stroke(C_BAD, opacity=0.95),
+            FadeIn(lbl_bad, shift=UP * 0.08),
+            run_time=0.65,
         )
         self.finish()
 
 
 class S04HsTrans(SpokenScene):
-    """Mate or fuse two recessive mutants in trans: A×B / AB× complements; A×B / A×B fails."""
+    """Hex hops to High school. Trans bracket defines opposite sets; complement vs fail; recessive check strip."""
 
     def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        cell = schematic_cell_with_pathway(center=(-1.05, -0.25, 0), width=6.7, height=4.4)
+        badge = level_badge(0)
+        cell = pathway_cell_v2(center=(-1.55, -0.30, 0), width=6.75, height=4.25)
         cell.step_a.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
         cell.step_b.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
         cell.arr1.set_color(C_NEUTRAL)
         cell.arr2.set_color(C_NEUTRAL)
-        cell.growth_ring.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        dish = dish_readout(center=(4.45, -0.25, 0), radius=1.22, seed=41)
-        self.add(badge, tag, cell, dish)
+        read_plate = agar_plate([4.35, -0.25, 0], radius=1.42, state="bare", seed=409,
+                                show_nutrients=True, label_size=26, rim_accent=None, n_colonies=32)
+        self.add(badge, cell, read_plate)
 
-        self.at("mate or fuse")
-        mini1 = RoundedRectangle(corner_radius=0.35, width=1.6, height=0.85, stroke_color=C_NEUTRAL, stroke_width=3.0, fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-5.3, 0.35, 0])
-        mini1_t = T("mutant 1", size=22, color=C_TEXT).move_to(mini1)
-        mini2 = RoundedRectangle(corner_radius=0.35, width=1.6, height=0.85, stroke_color=C_NEUTRAL, stroke_width=3.0, fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-5.3, -0.75, 0])
-        mini2_t = T("mutant 2", size=22, color=C_TEXT).move_to(mini2)
-        self.play(FadeIn(mini1), FadeIn(mini1_t), FadeIn(mini2), FadeIn(mini2_t), run_time=0.55)
+        self.at("mate or fuse two mutants")
+        hop_badge(self, badge, 1, run_time=0.60)
+        mini1 = RoundedRectangle(corner_radius=0.32, width=1.22, height=0.68,
+                                 stroke_color=C_NEUTRAL, stroke_width=3.0,
+                                 fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-5.60, 0.72, 0])
+        mini1_t = T("m1", size=24, color=C_TEXT, weight=BOLD).move_to(mini1)
+        mini2 = RoundedRectangle(corner_radius=0.32, width=1.22, height=0.68,
+                                 stroke_color=C_NEUTRAL, stroke_width=3.0,
+                                 fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-5.60, -0.18, 0])
+        mini2_t = T("m2", size=24, color=C_TEXT, weight=BOLD).move_to(mini2)
+        self.play(FadeIn(mini1), FadeIn(mini1_t), FadeIn(mini2), FadeIn(mini2_t), run_time=0.45)
+
+        m1 = chrom_bar_v2(a_broken=True, b_broken=False, width=3.25, label="mutant 1").move_to(
+            [cell.chrom_x + 0.08, cell.chrom_y1, 0]
+        )
+        m2 = chrom_bar_v2(a_broken=False, b_broken=True, width=3.25, label="mutant 2").move_to(
+            [cell.chrom_x + 0.08, cell.chrom_y2, 0]
+        )
         self.play(
-            FadeOut(mini1_t), FadeOut(mini2_t),
-            mini1.animate.move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0]).scale(0.5),
-            mini2.animate.move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0]).scale(0.5),
-            run_time=0.85,
+            FadeOut(mini1), FadeOut(mini1_t), FadeOut(mini2), FadeOut(mini2_t),
+            FadeIn(m1, shift=RIGHT * 0.2), FadeIn(m2, shift=RIGHT * 0.2),
+            run_time=0.65,
         )
 
-        self.at("putting their breaks")
-        m1 = chromosome_bar(a_broken=True, b_broken=False, width=3.1, label="mutant 1").move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0])
-        m2 = chromosome_bar(a_broken=False, b_broken=True, width=3.1, label="mutant 2").move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0])
-        self.play(FadeOut(mini1), FadeOut(mini2), FadeIn(m1), FadeIn(m2), run_time=0.65)
+        self.at("breaks on opposite")
+        trans_line = Line(m1.x_a.get_center(), m2.x_b.get_center(), color=C_TEXT, stroke_width=3.5)
+        trans_line.layout_ok = True
+        self.play(Create(trans_line), run_time=0.65)
 
-        self.at("trans")
-        trans_lbl = T("trans", size=28, color=C_TEXT, weight=BOLD).move_to([cell.chrom_x - 0.15, (cell.chrom_y1 + cell.chrom_y2) / 2, 0])
-        self.play(FadeIn(trans_lbl), run_time=0.45)
+        self.at("that is trans")
+        trans_bg = RoundedRectangle(corner_radius=0.14, width=1.65, height=0.66,
+                                    stroke_color=C_TEXT, stroke_width=2.5,
+                                    fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([0.45, 2.55, 0])
+        trans_lbl = T("trans", size=28, color=C_TEXT, weight=BOLD).move_to(trans_bg)
+        trans_sub = T("opposite sets", size=24, color=C_LIGHT_GREY).next_to(trans_bg, RIGHT, buff=0.22)
+        trans_chip = VGroup(trans_bg, trans_lbl, trans_sub)
+        self.play(FadeIn(trans_chip, shift=DOWN * 0.1), run_time=0.50)
 
         self.at("different genes usually complement")
-        # Clear 'no growth' to 'testing...' before showing complement on 'so cells grow'
-        dish_transition(self, dish, "neutral", run_time=0.45)
-
-        self.at("each set supplies")
-        tok_a = Circle(radius=0.13, stroke_color=C_A, stroke_width=2.5, fill_color=C_A, fill_opacity=0.95).move_to(m2.gene_a.get_center())
-        tok_b = Circle(radius=0.13, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(m1.gene_b.get_center())
+        tok_a = Circle(radius=0.14, stroke_color=C_A, stroke_width=2.5, fill_color=C_A, fill_opacity=0.95).move_to(
+            m2.gene_a.get_center()
+        )
+        tok_b = Circle(radius=0.14, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(
+            m1.gene_b.get_center()
+        )
+        flow = Dot(cell.arr0.get_start(), radius=0.12, color=C_GOOD)
         self.play(
-            tok_a.animate.move_to(cell.step_a.get_center() + UP * 0.44),
-            tok_b.animate.move_to(cell.step_b.get_center() + UP * 0.44),
-            run_time=1.05,
+            tok_a.animate.move_to(cell.step_a.get_center() + UP * 0.46),
+            tok_b.animate.move_to(cell.step_b.get_center() + UP * 0.46),
+            run_time=0.80,
         )
-
-        self.at("so cells grow")
-        verdict = T("complement", size=30, color=C_GOOD, weight=BOLD).move_to([4.45, 1.85, 0])
-        flow = Dot(cell.arr0.get_start(), radius=0.13, color=C_GOOD)
-        dish_transition(
-            self, dish, "good",
-            extra_anims=(
-                cell.step_a.animate.set_fill(C_A, opacity=0.35).set_stroke(C_A),
-                cell.step_b.animate.set_fill(C_B, opacity=0.35).set_stroke(C_B),
-                cell.arr1.animate.set_color(C_TEXT),
-                cell.arr2.animate.set_color(C_TEXT),
-                cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.30),
-                flow.animate.move_to(cell.growth_ring.get_center()),
-                FadeIn(verdict),
-            ),
-            run_time=0.95,
+        self.play(
+            cell.step_a.animate.set_stroke(C_A).set_fill(C_A, opacity=0.28),
+            cell.step_b.animate.set_stroke(C_B).set_fill(C_B, opacity=0.28),
+            cell.arr1.animate.set_color(C_GOOD),
+            cell.arr2.animate.set_color(C_GOOD),
+            cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.32),
+            flow.animate.move_to(cell.growth_ring.get_center()),
+            run_time=0.65,
         )
-        self.play(FadeOut(flow), run_time=0.2)
+        self.play(FadeOut(flow), run_time=0.15)
 
-        self.at("one gene broken twice")
-        m2_same = chromosome_bar(a_broken=True, b_broken=False, width=3.1, label="mutant 2").move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0])
-        tok_b2 = Circle(radius=0.13, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(m2_same.gene_b.get_center())
-        dish_transition(
-            self, dish, "neutral",
+        self.at("grow colonies")
+        verdict_ok = T("complement\n(colonies)", size=26, color=C_GOOD, weight=BOLD).next_to(
+            read_plate.glass_outer, UP, buff=0.18
+        )
+        plate_bloom_colonies(self, read_plate, rim_color=C_GOOD, run_time=0.75,
+                             extra_anims=(FadeIn(verdict_ok),))
+
+        self.at("the same gene broken twice")
+        m1_same = chrom_bar_v2(a_broken=True, b_broken=False, width=3.25, label="mutant 1", a_offset=-0.22).move_to(
+            [cell.chrom_x + 0.08, cell.chrom_y1, 0]
+        )
+        m2_same = chrom_bar_v2(a_broken=True, b_broken=False, width=3.25, label="mutant 2", a_offset=0.22).move_to(
+            [cell.chrom_x + 0.08, cell.chrom_y2, 0]
+        )
+        trans_line_same = Line(m1_same.x_a.get_center(), m2_same.x_a.get_center(), color=C_TEXT, stroke_width=3.5)
+        trans_line_same.layout_ok = True
+        tok_b2 = Circle(radius=0.14, stroke_color=C_B, stroke_width=2.5, fill_color=C_B, fill_opacity=0.95).move_to(
+            m2_same.gene_b.get_center()
+        )
+        plate_clear_to_bare(
+            self, read_plate, rim_color=None, run_time=0.55,
             extra_anims=(
-                FadeOut(tok_a), FadeOut(verdict), FadeOut(trans_lbl),
-                swap(m2, m2_same, run_time=0.5),
-                cell.step_a.animate.set_fill(C_NEUTRAL, opacity=0.18).set_stroke(C_NEUTRAL),
+                FadeOut(tok_a), FadeOut(tok_b), FadeOut(verdict_ok),
+                swap(m1, m1_same, run_time=0.45),
+                swap(m2, m2_same, run_time=0.45),
+                swap(trans_line, trans_line_same, run_time=0.45),
+                cell.step_a.animate.set_stroke(C_NEUTRAL).set_fill(C_A, opacity=0.08),
                 cell.arr1.animate.set_color(C_NEUTRAL),
                 cell.arr2.animate.set_color(C_NEUTRAL),
                 cell.growth_ring.animate.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12),
             ),
-            run_time=0.75,
         )
-        self.play(tok_b2.animate.move_to(cell.step_b.get_center() + UP * 0.44), run_time=0.65)
-        stalled = Dot(cell.arr0.get_start(), radius=0.13, color=C_NEUTRAL)
-        self.play(stalled.animate.move_to(cell.step_a.get_left() + LEFT * 0.18), run_time=0.6)
+        self.play(tok_b2.animate.move_to(cell.step_b.get_center() + UP * 0.46), run_time=0.55)
 
-        self.at("so growth fails")
-        stall_x = red_x(0.45, stroke=5.5).move_to(cell.step_a.get_center())
+        self.at("fails to complement")
+        stall_x = red_x(0.34, stroke=5.2).move_to(cell.arr1.get_center())
         stall_x.layout_ok = True
-        fail_lbl = T("fail to complement", size=28, color=C_BAD, weight=BOLD).move_to([4.45, 1.85, 0])
-        dish_transition(
-            self, dish, "bad",
-            extra_anims=(
-                FadeOut(stalled),
-                Create(stall_x),
-                FadeIn(fail_lbl),
-            ),
-            run_time=0.75,
+        verdict_bad = T("fail to complement\n(bare plate)", size=25, color=C_BAD, weight=BOLD).next_to(
+            read_plate.glass_outer, UP, buff=0.18
         )
+        self.play(
+            Create(stall_x),
+            read_plate.accent_ring.animate.set_stroke(C_BAD, opacity=0.95),
+            FadeIn(verdict_bad),
+            run_time=0.65,
+        )
+
+        self.at("each mutation must be recessive")
+        # Fade main view into a crisp centered recessive check strip
+        strip_box = RoundedRectangle(corner_radius=0.35, width=7.2, height=2.55,
+                                     stroke_color=C_NEUTRAL, stroke_width=3.5,
+                                     fill_color=C_CELL_FILL, fill_opacity=0.96).move_to([-1.25, -0.35, 0])
+        r_m1 = chrom_bar_v2(a_broken=True, b_broken=False, width=3.25, label="mutant 1").move_to([-0.85, 0.25, 0])
+        r_norm = chrom_bar_v2(a_broken=False, b_broken=False, width=3.25, label="normal").move_to([-0.85, -0.82, 0])
+        r_arr = Arrow(strip_box.get_right() + RIGHT * 0.12, [3.25, -0.35, 0], color=C_GOOD, stroke_width=4.5, buff=0)
+        r_plate = agar_plate([4.35, -0.35, 0], radius=0.95, state="growth", seed=419,
+                             rim_accent="good", n_colonies=24)
+        r_lbl = T("recessive = rescued\nby 1 normal copy", size=24, color=C_GOOD, weight=BOLD).next_to(
+            r_plate.glass_outer, DOWN, buff=0.22
+        )
+        self.play(
+            FadeOut(cell), FadeOut(m1_same), FadeOut(m2_same), FadeOut(trans_line_same),
+            FadeOut(trans_chip), FadeOut(tok_b2), FadeOut(stall_x), FadeOut(read_plate), FadeOut(verdict_bad),
+            FadeIn(strip_box), FadeIn(r_m1), FadeIn(r_norm),
+            run_time=0.65,
+        )
+
+        self.at("one normal copy rescues")
+        self.play(Create(r_arr), FadeIn(r_plate), FadeIn(r_lbl), run_time=0.70)
         self.finish()
 
 
 class S05HsUses(SpokenScene):
-    """Carried cell shrinks left; three schematic objects appear and clear per clause."""
+    """Calm, centered three-part horizontal layout: one clinical genetics example (no people, no crowded cards)."""
 
     def construct(self):
         badge = level_badge(1)
-        tag = scope_tag("schematic")
-        cell = schematic_cell_with_pathway(center=(-1.05, -0.25, 0), width=6.7, height=4.4)
-        self.add(badge, tag, cell)
-        self.play(
-            FadeOut(cell.ring_lbl),
-            cell.animate.scale(0.55).move_to([-4.25, -0.45, 0]),
-            run_time=0.75,
-        )
+        title_bg = RoundedRectangle(corner_radius=0.18, width=5.65, height=0.82,
+                                    stroke_color=C_TEXT, stroke_width=2.5,
+                                    fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([0.45, 2.72, 0])
+        title_t = T("example: clinical genetics", size=27, color=C_TEXT, weight=BOLD).move_to(title_bg)
+        title_chip = VGroup(title_bg, title_t)
+        sc_tag = T("schematic", size=22, color=C_LIGHT_GREY).move_to([0.45, -3.10, 0])
 
-        # Clause 1: clinical geneticists
+        # Left third: two cell-culture tubes ('patient 1', 'patient 2') holding a GRAY cell with RED 'x'
+        def make_tube(label_txt, y_pos, broken_color):
+            tube = RoundedRectangle(corner_radius=0.22, width=1.12, height=1.55,
+                                    stroke_color=C_LIGHT_GREY, stroke_width=2.8,
+                                    fill_color=C_CELL_FILL, fill_opacity=0.92).move_to([-4.25, y_pos, 0])
+            c_in = RoundedRectangle(corner_radius=0.20, width=0.82, height=0.46,
+                                    stroke_color=C_NEUTRAL, stroke_width=2.2,
+                                    fill_color="#1A2430", fill_opacity=0.95).move_to(tube.get_center() + DOWN * 0.12)
+            bar = Line(c_in.get_left() + RIGHT * 0.10, c_in.get_right() + LEFT * 0.10,
+                       color=C_NEUTRAL, stroke_width=3.8)
+            rx = red_x(0.24, stroke=4.0).move_to(bar.get_center() + (LEFT * 0.14 if broken_color == C_A else RIGHT * 0.14))
+            rx.layout_ok = True
+            lbl = T(label_txt, size=24, color=C_TEXT, weight=BOLD).next_to(tube, DOWN, buff=0.14)
+            return VGroup(tube, c_in, bar, rx, lbl)
+
+        pt1 = make_tube("patient 1", 0.72, C_A)
+        pt2 = make_tube("patient 2", -1.45, C_B)
+        self.add(badge, title_chip, sc_tag, pt1, pt2)
+
         self.at("clinical geneticists")
-        t1 = VGroup(
-            RoundedRectangle(corner_radius=0.12, width=0.58, height=1.7, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.22),
-            T("patient 1", size=24, color=C_TEXT),
-        ).arrange(DOWN, buff=0.16)
-        t2 = VGroup(
-            RoundedRectangle(corner_radius=0.12, width=0.58, height=1.7, stroke_color=C_B, stroke_width=3.0, fill_color=C_B, fill_opacity=0.22),
-            T("patient 2", size=24, color=C_TEXT),
-        ).arrange(DOWN, buff=0.16)
-        fused = Circle(radius=0.58, stroke_color=C_GOOD, stroke_width=3.5, fill_color=C_GOOD, fill_opacity=0.18)
-        fused_lbl = T("fused", size=22, color=C_TEXT).move_to(fused)
-        arr_f = Arrow(LEFT * 0.35, RIGHT * 0.35, color=C_TEXT, stroke_width=3.0, buff=0)
-        obj1_row = VGroup(t1, t2, arr_f, VGroup(fused, fused_lbl)).arrange(RIGHT, buff=0.35).move_to([1.65, 0.05, 0])
-        lbl1 = T("clinical geneticist", size=30, color=GOLD, weight=BOLD).next_to(obj1_row, DOWN, buff=0.38)
-        g1 = VGroup(obj1_row, lbl1)
-        self.play(FadeIn(g1, shift=UP * 0.15), run_time=0.55)
-        self.play(g1.animate.scale(1.06), rate_func=there_and_back, run_time=0.45)
-
-        # Clause 2: microbiologists
-        self.at("microbiologists")
-        dishes = VGroup(*[
-            Circle(radius=0.48, stroke_color=C_GOOD if i % 3 == 0 else C_NEUTRAL, stroke_width=3.0,
-                   fill_color=C_GOOD if i % 3 == 0 else C_DISH_FILL, fill_opacity=0.35 if i % 3 == 0 else 0.9)
-            for i in range(6)
-        ]).arrange_in_grid(2, 3, buff=0.24)
-        tray = SurroundingRectangle(dishes, color=C_NEUTRAL, stroke_width=2.5, buff=0.25, corner_radius=0.14)
-        obj2 = VGroup(tray, dishes).move_to([1.65, 0.05, 0])
-        lbl2 = T("microbiologist", size=30, color=GOLD, weight=BOLD).next_to(obj2, DOWN, buff=0.38)
-        g2 = VGroup(obj2, lbl2)
-        self.play(swap(g1, g2, run_time=0.55))
-        self.play(g2.animate.scale(1.06), rate_func=there_and_back, run_time=0.45)
-
-        # Clause 3: cell biologists
-        self.at("cell biologists")
-        c_box = RoundedRectangle(corner_radius=0.75, width=3.8, height=2.2, stroke_color=C_NEUTRAL, stroke_width=3.5, fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([1.75, 0.1, 0])
-        sig = Arrow(c_box.get_left() + LEFT * 0.95, c_box.get_left() + LEFT * 0.05, color=C_B, stroke_width=5.0, buff=0)
-        sig_l = T("signal", size=22, color=C_B).next_to(sig, UP, buff=0.12)
-        relay = Arrow(c_box.get_left() + RIGHT * 0.35, c_box.get_center() + RIGHT * 0.3, color=C_TEXT, stroke_width=3.5, buff=0)
-        resp = RoundedRectangle(corner_radius=0.1, width=0.95, height=0.55, stroke_color=C_NEUTRAL, stroke_width=3.0, fill_color=C_NEUTRAL, fill_opacity=0.2).move_to(c_box.get_right() + LEFT * 0.85)
-        dna = Line(c_box.get_center() + UP * 1.45 + LEFT * 0.35, c_box.get_center() + UP * 1.45 + RIGHT * 0.35, color=C_A, stroke_width=6.0)
-        dna_l = T("DNA", size=22, color=C_A).next_to(dna, RIGHT, buff=0.12)
-        lbl3 = T("cell biologist", size=30, color=GOLD, weight=BOLD).next_to(c_box, DOWN, buff=0.38)
-        g3 = VGroup(c_box, sig, sig_l, relay, resp, dna, dna_l, lbl3)
-        self.play(swap(g2, g3, run_time=0.55))
         self.play(
-            dna.animate.move_to(c_box.get_center() + UP * 0.55),
-            dna_l.animate.move_to(c_box.get_center() + UP * 0.55 + RIGHT * 0.85),
-            resp.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.45),
-            run_time=0.8,
+            pt1.animate.scale(1.06),
+            pt2.animate.scale(1.06),
+            rate_func=there_and_back,
+            run_time=0.65,
         )
+
+        # Center third: fused cell matching two-bar trans layout from s04
+        self.at("fuse cells from two patients")
+        f_box = RoundedRectangle(corner_radius=0.75, width=3.55, height=2.45,
+                                 stroke_color=C_NEUTRAL, stroke_width=3.8,
+                                 fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-0.25, -0.35, 0])
+        f_lbl = T("fused cell", size=26, color=C_TEXT, weight=BOLD).next_to(f_box, UP, buff=0.18)
+        def gray_bar(y, xdx):
+            bar = Line([-0.25 - 1.225, y, 0], [-0.25 + 1.225, y, 0], color=C_NEUTRAL, stroke_width=7)
+            rx = red_x(0.26, stroke=4.5).move_to([-0.25 + xdx, y, 0])
+            rx.layout_ok = True
+            return VGroup(bar, rx)
+        fb1 = gray_bar(0.10, -0.60)
+        fb2 = gray_bar(-0.82, 0.60)
+        which_lbl = T("which gene?", size=28, color=WHITE, weight=BOLD).next_to(f_box, DOWN, buff=0.18)
+        a1 = Arrow(pt1[0].get_right() + RIGHT * 0.08, f_box.get_left() + UP * 0.45 + LEFT * 0.08,
+                   color=C_LIGHT_GREY, stroke_width=3.2, buff=0)
+        a2 = Arrow(pt2[0].get_right() + RIGHT * 0.08, f_box.get_left() + DOWN * 0.45 + LEFT * 0.08,
+                   color=C_LIGHT_GREY, stroke_width=3.2, buff=0)
+        fused_grp = VGroup(f_box, f_lbl, fb1, fb2)
+        self.play(Create(a1), Create(a2), FadeIn(fused_grp, scale=0.92), run_time=0.80)
+
+        # Right third: two stacked schematic fused-cell culture-dish readouts (no agar colonies)
+        self.at("to check whether")
+        self.play(FadeIn(which_lbl), run_time=0.4)
+        d_good = Circle(radius=0.62, stroke_color=C_GOOD, stroke_width=4.0,
+                        fill_color=C_GOOD, fill_opacity=0.22).move_to([3.95, 0.72, 0])
+        dg_in = Circle(radius=0.22, stroke_color=C_GOOD, stroke_width=2.5,
+                       fill_color=C_GOOD, fill_opacity=0.55).move_to(d_good)
+        dg_lbl = T("function restored:\ndifferent genes", size=22, color=C_GOOD, weight=BOLD).next_to(
+            d_good, DOWN, buff=0.14
+        )
+        g_good = VGroup(d_good, dg_in, dg_lbl)
+
+        d_bad = Circle(radius=0.62, stroke_color=C_BAD, stroke_width=4.0,
+                       fill_color=C_BAD, fill_opacity=0.16).move_to([3.95, -1.52, 0])
+        db_x = red_x(0.45, stroke=5.0).move_to(d_bad)
+        db_x.layout_ok = True
+        db_lbl = T("still broken:\nsame gene", size=22, color=C_BAD, weight=BOLD).next_to(
+            d_bad, DOWN, buff=0.14
+        )
+        g_bad = VGroup(d_bad, db_x, db_lbl)
+
+        ar_ok = Arrow(f_box.get_right() + RIGHT * 0.08, d_good.get_left() + LEFT * 0.10,
+                      color=C_GOOD, stroke_width=3.2, buff=0)
+        ar_no = Arrow(f_box.get_right() + RIGHT * 0.08, d_bad.get_left() + LEFT * 0.10,
+                      color=C_BAD, stroke_width=3.2, buff=0)
+        self.play(Create(ar_ok), FadeIn(g_good), Create(ar_no), FadeIn(g_bad), run_time=0.80)
+        self.play(g_good.animate.scale(1.06), g_bad.animate.scale(1.06), rate_func=there_and_back, run_time=0.55)
         self.finish()
 
 
 class S06ColTable(SpokenScene):
-    """Hex hops to College. Triangular table fills from pair test insets; failing pair forms a group."""
+    """Hex hops to College. Triangular table fills from realistic agar plate test insets; failing pair forms a group."""
 
     def construct(self):
         badge = level_badge(1)
-        tag = scope_tag("schematic")
-        tbl = triangular_table(entries={}, origin=(-1.35, 1.85, 0), cell_s=0.94)
-        leg = table_legend(at=(4.55, 1.35, 0))
-        self.add(badge, tag, tbl, leg)
+        tbl = triangular_table(entries={}, origin=(-3.25, 0.90, 0), cell_s=0.92)
+        sc_lbl = T("schematic", size=22, color=C_LIGHT_GREY).next_to(tbl, DOWN, buff=0.22)
+        nut_lbl = T("basic nutrients", size=22, color=C_LIGHT_GREY).next_to(sc_lbl, DOWN, buff=0.10)
+
+        # Top-right corner legend with miniature code-drawn agar plates
+        leg_bg = RoundedRectangle(corner_radius=0.14, width=3.55, height=1.60,
+                                  stroke_color=C_NEUTRAL, stroke_width=2.2,
+                                  fill_color=C_CELL_FILL, fill_opacity=0.94).move_to([4.15, 2.30, 0])
+        mp_ok = mini_plate_icon([2.95, 2.66, 0], radius=0.28, growing=True, seed=601)
+        lt_ok = T("+  growth", size=24, color=C_GOOD, weight=BOLD).move_to([4.48, 2.66, 0])
+        mp_no = mini_plate_icon([2.95, 1.94, 0], radius=0.28, growing=False, seed=602)
+        lt_no = T("−  no growth", size=24, color=C_BAD, weight=BOLD).move_to([4.58, 1.94, 0])
+        leg = VGroup(leg_bg, mp_ok, lt_ok, mp_no, lt_no)
+        self.add(badge, tbl, sc_lbl, nut_lbl, leg)
 
         self.at("to sort many")
-        hop_badge(self, badge, 2, run_time=0.6)
+        hop_badge(self, badge, 2, run_time=0.60)
+
+        # Right third inset area (strictly one inset at a time)
+        inset_box = RoundedRectangle(corner_radius=0.18, width=3.65, height=1.22,
+                                     stroke_color=C_NEUTRAL, stroke_width=2.8,
+                                     fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([3.95, 0.18, 0])
+        in_plate = agar_plate([3.95, -1.78, 0], radius=0.92, state="bare", seed=611,
+                              rim_accent=None, n_colonies=26)
 
         self.at("test every pair")
-        # Inset showing pair (1, 2) entering one shared cell
-        inset_box = RoundedRectangle(corner_radius=0.16, width=3.5, height=1.85, stroke_color=C_NEUTRAL, stroke_width=3.0, fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-4.25, -1.25, 0])
-        c1 = Circle(radius=0.33, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.30).move_to(inset_box.get_center() + LEFT * 0.95)
-        c1_t = T("1", size=26, color=C_TEXT, weight=BOLD).move_to(c1)
-        c2 = Circle(radius=0.33, stroke_color=C_B, stroke_width=3.0, fill_color=C_B, fill_opacity=0.30).move_to(inset_box.get_center() + RIGHT * 0.95)
-        c2_t = T("2", size=26, color=C_TEXT, weight=BOLD).move_to(c2)
-        in_lbl = T("pair 1 + 2", size=24, color=C_TEXT).next_to(inset_box, UP, buff=0.14)
-        inset = VGroup(inset_box, c1, c1_t, c2, c2_t, in_lbl)
-        self.play(FadeIn(inset), run_time=0.55)
+        c1 = Circle(radius=0.30, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.32).move_to([3.05, 0.18, 0])
+        c1_t = T("1", size=24, color=C_TEXT, weight=BOLD).move_to(c1)
+        c2 = Circle(radius=0.30, stroke_color=C_B, stroke_width=3.0, fill_color=C_B, fill_opacity=0.32).move_to([4.85, 0.18, 0])
+        c2_t = T("2", size=24, color=C_TEXT, weight=BOLD).move_to(c2)
+        pair_lbl1 = T("pair 1 + 2", size=24, color=C_TEXT, weight=BOLD).next_to(inset_box, UP, buff=0.12)
+        self.play(FadeIn(inset_box), FadeIn(in_plate), FadeIn(c1), FadeIn(c1_t), FadeIn(c2), FadeIn(c2_t),
+                  FadeIn(pair_lbl1), run_time=0.55)
         self.play(
-            VGroup(c1, c1_t).animate.move_to(inset_box.get_center() + LEFT * 0.48),
-            VGroup(c2, c2_t).animate.move_to(inset_box.get_center() + RIGHT * 0.48),
+            VGroup(c1, c1_t).animate.move_to([3.58, 0.18, 0]),
+            VGroup(c2, c2_t).animate.move_to([4.32, 0.18, 0]),
             tbl.cells[(1, 2)].animate.set_stroke(C_TEXT, width=3.5),
-            run_time=0.85,
+            run_time=0.75,
         )
 
         self.at("a plus means growth")
-        fused_ok = Circle(radius=0.48, stroke_color=C_GOOD, stroke_width=3.5, fill_color=C_GOOD, fill_opacity=0.25).move_to(inset_box.get_center())
-        plus_fly = T("+", size=36, color=C_GOOD, weight=BOLD).move_to(inset_box.get_center())
+        st_ok = T("growth", size=24, color=C_GOOD, weight=BOLD).next_to(in_plate.glass_outer, DOWN, buff=0.16)
+        plus_fly = T("+", size=36, color=C_GOOD, weight=BOLD).move_to(in_plate.center)
+        plate_bloom_colonies(self, in_plate, rim_color=C_GOOD, run_time=0.65,
+                             extra_anims=(FadeIn(st_ok),))
         self.play(
-            FadeOut(c1), FadeOut(c1_t), FadeOut(c2), FadeOut(c2_t),
-            inset_box.animate.set_stroke(C_GOOD),
-            FadeIn(fused_ok),
             FadeIn(plus_fly),
-            run_time=0.45,
-        )
-        self.play(
-            FadeOut(fused_ok),
             plus_fly.animate.move_to(tbl.cells[(1, 2)].get_center()),
             tbl.cells[(1, 2)].animate.set_stroke(C_GOOD, width=3.5),
-            run_time=0.8,
+            run_time=0.70,
         )
 
         self.at("a minus means no growth")
-        c3 = Circle(radius=0.33, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.30).move_to(inset_box.get_center() + LEFT * 0.95)
-        c3_t = T("1", size=26, color=C_TEXT, weight=BOLD).move_to(c3)
-        c4 = Circle(radius=0.33, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.30).move_to(inset_box.get_center() + RIGHT * 0.95)
-        c4_t = T("3", size=26, color=C_TEXT, weight=BOLD).move_to(c4)
-        in_lbl2 = T("pair 1 + 3", size=24, color=C_TEXT).next_to(inset_box, UP, buff=0.14)
+        c3 = Circle(radius=0.30, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.32).move_to([3.05, 0.18, 0])
+        c3_t = T("1", size=24, color=C_TEXT, weight=BOLD).move_to(c3)
+        c4 = Circle(radius=0.30, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.32).move_to([4.85, 0.18, 0])
+        c4_t = T("3", size=24, color=C_TEXT, weight=BOLD).move_to(c4)
+        pair_lbl2 = T("pair 1 + 3", size=24, color=C_TEXT, weight=BOLD).next_to(inset_box, UP, buff=0.12)
+        plate_clear_to_bare(
+            self, in_plate, rim_color=C_BAD, run_time=0.50,
+            extra_anims=(
+                FadeOut(c1), FadeOut(c1_t), FadeOut(c2), FadeOut(c2_t), FadeOut(st_ok),
+                swap(pair_lbl1, pair_lbl2, run_time=0.35),
+                FadeIn(c3), FadeIn(c3_t), FadeIn(c4), FadeIn(c4_t),
+                tbl.cells[(1, 3)].animate.set_stroke(C_TEXT, width=3.5),
+            ),
+        )
+        st_bad = T("no growth", size=24, color=C_BAD, weight=BOLD).next_to(in_plate.glass_outer, DOWN, buff=0.16)
+        minus_fly = T("−", size=36, color=C_BAD, weight=BOLD).move_to(in_plate.center)
         self.play(
-            inset_box.animate.set_stroke(C_NEUTRAL),
-            swap(in_lbl, in_lbl2, run_time=0.35),
-            FadeIn(c3), FadeIn(c3_t), FadeIn(c4), FadeIn(c4_t),
-            tbl.cells[(1, 3)].animate.set_stroke(C_TEXT, width=3.5),
+            VGroup(c3, c3_t).animate.move_to([3.58, 0.18, 0]),
+            VGroup(c4, c4_t).animate.move_to([4.32, 0.18, 0]),
+            FadeIn(st_bad),
             run_time=0.55,
         )
         self.play(
-            VGroup(c3, c3_t).animate.move_to(inset_box.get_center() + LEFT * 0.48),
-            VGroup(c4, c4_t).animate.move_to(inset_box.get_center() + RIGHT * 0.48),
-            run_time=0.65,
-        )
-        fused_bad = Circle(radius=0.48, stroke_color=C_BAD, stroke_width=3.5, fill_color=C_BAD, fill_opacity=0.22).move_to(inset_box.get_center())
-        minus_fly = T("−", size=36, color=C_BAD, weight=BOLD).move_to(inset_box.get_center())
-        self.play(
-            FadeOut(c3), FadeOut(c3_t), FadeOut(c4), FadeOut(c4_t),
-            inset_box.animate.set_stroke(C_BAD),
-            FadeIn(fused_bad),
             FadeIn(minus_fly),
-            run_time=0.4,
-        )
-        self.play(
-            FadeOut(fused_bad),
             minus_fly.animate.move_to(tbl.cells[(1, 3)].get_center()),
-            run_time=0.75,
+            tbl.cells[(1, 3)].animate.set_stroke(C_BAD, width=4.0),
+            run_time=0.70,
         )
 
         self.at("complementation group")
-        g_c3 = Circle(radius=0.33, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.30).move_to([-4.73, -1.25, 0])
-        g_c3_t = T("1", size=26, color=C_TEXT, weight=BOLD).move_to(g_c3)
-        g_c4 = Circle(radius=0.33, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.30).move_to([-3.77, -1.25, 0])
-        g_c4_t = T("3", size=26, color=C_TEXT, weight=BOLD).move_to(g_c4)
-        grp_circ = DashedVMobject(RoundedRectangle(corner_radius=0.35, width=2.3, height=1.25, stroke_color=C_LIGHT_GREY, stroke_width=3.5), num_dashes=20).move_to([-4.25, -1.25, 0])
-        grp_lbl = T("complementation group", size=24, color=C_TEXT, weight=BOLD).next_to(grp_circ, DOWN, buff=0.18)
+        # Highlight row/col 1 and 3 and show dashed outline around copied strain chips
+        g_c1 = Circle(radius=0.36, stroke_color=C_A, stroke_width=3.2, fill_color=C_A, fill_opacity=0.32).move_to([3.30, -0.55, 0])
+        g_c1_t = T("1", size=28, color=C_TEXT, weight=BOLD).move_to(g_c1)
+        g_c3 = Circle(radius=0.36, stroke_color=C_A, stroke_width=3.2, fill_color=C_A, fill_opacity=0.32).move_to([4.60, -0.55, 0])
+        g_c3_t = T("3", size=28, color=C_TEXT, weight=BOLD).move_to(g_c3)
+        grp_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.35, width=2.85, height=1.32,
+                             stroke_color=C_LIGHT_GREY, stroke_width=3.4),
+            num_dashes=22,
+        ).move_to([3.95, -0.55, 0])
+        grp_lbl = T("complementation group", size=24, color=C_TEXT, weight=BOLD).next_to(grp_box, DOWN, buff=0.22)
+        grp_sub = T("usually 1 gene", size=22, color=C_LIGHT_GREY).next_to(grp_lbl, DOWN, buff=0.10)
         self.play(
-            FadeOut(inset_box), FadeOut(in_lbl2),
-            FadeIn(g_c3), FadeIn(g_c3_t), FadeIn(g_c4), FadeIn(g_c4_t),
-            tbl.cells[(1, 3)].animate.set_stroke(C_BAD, width=4.0),
-            Create(grp_circ),
-            FadeIn(grp_lbl),
-            run_time=0.75,
+            FadeOut(inset_box), FadeOut(pair_lbl2), FadeOut(c3), FadeOut(c3_t), FadeOut(c4), FadeOut(c4_t),
+            FadeOut(in_plate), FadeOut(st_bad),
+            tbl.headers_left[0].animate.set_color(C_BAD),
+            tbl.headers_top[2].animate.set_color(C_BAD),
+            run_time=0.35,
+        )
+        self.play(
+            FadeIn(g_c1), FadeIn(g_c1_t), FadeIn(g_c3), FadeIn(g_c3_t),
+            Create(grp_box), FadeIn(grp_lbl), FadeIn(grp_sub),
+            run_time=0.45,
         )
         self.finish()
 
@@ -1127,254 +1426,181 @@ class S09ColAnswer(SpokenScene):
 
 
 class S10GradControls(SpokenScene):
-    """Hex hops to Graduate. Cis control (expected growth vs. dominant failure) and single-mutant controls."""
+    """Hex hops to Graduate. ONE full-frame cis control populated from frame 1 + stacked expected/failed agar plates."""
 
     def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("schematic")
-        cell = schematic_cell_with_pathway(center=(-1.05, -0.25, 0), width=6.7, height=4.4)
-        cell.step_a.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        cell.step_b.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        cell.arr1.set_color(C_NEUTRAL)
-        cell.arr2.set_color(C_NEUTRAL)
-        cell.growth_ring.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        dish = dish_readout(center=(4.45, 0.05, 0), radius=1.12, seed=51)
-        self.add(badge, tag, cell, dish)
+        cell_body = RoundedRectangle(corner_radius=0.82, width=6.6, height=3.85,
+                                     stroke_color=C_NEUTRAL, stroke_width=4.0,
+                                     fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-1.85, -0.35, 0])
+        sc_lbl = T("schematic", size=22, color=C_LIGHT_GREY).move_to([-4.25, -2.58, 0])
+        nut_lbl = T("basic nutrients", size=22, color=C_LIGHT_GREY).move_to([-0.25, -2.58, 0])
+        top_bg = RoundedRectangle(corner_radius=0.16, width=2.6, height=0.58,
+                                  stroke_color=C_TEXT, stroke_width=2.4,
+                                  fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-1.85, 2.75, 0])
+        top_t = T("cis control", size=26, color=C_TEXT, weight=BOLD).move_to(top_bg)
+        top_chip = VGroup(top_bg, top_t)
+
+        upper = chrom_bar_v2(a_broken=True, b_broken=True, width=3.45, label="double").move_to([-1.15, 0.12, 0])
+        lower = chrom_bar_v2(a_broken=False, b_broken=False, width=3.45, label="normal").move_to([-1.15, -1.25, 0])
+        self.add(badge, cell_body, sc_lbl, nut_lbl, top_chip, upper, lower)
 
         self.at("what could fool")
-        hop_badge(self, badge, 3, run_time=0.6)
+        hop_badge(self, badge, 3, run_time=0.60)
 
-        self.at("the cis control")
-        upper = chromosome_bar(a_broken=True, b_broken=True, width=3.1, label="double").move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0])
-        lower = chromosome_bar(a_broken=False, b_broken=False, width=3.1, label="normal").move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0])
-        cis_lbl = T("cis", size=28, color=C_TEXT, weight=BOLD).move_to([cell.chrom_x - 0.15, (cell.chrom_y1 + cell.chrom_y2) / 2, 0])
-        self.play(FadeIn(upper), FadeIn(lower), FadeIn(cis_lbl), run_time=0.75)
+        self.at("add a cis control")
+        # Bright WHITE bracket spanning both RED 'x' marks on upper bar
+        xl = upper.x_a.get_center()[0]
+        xr = upper.x_b.get_center()[0]
+        by = upper.get_top()[1] + 0.18
+        b_left = Line([xl, by - 0.14, 0], [xl, by, 0], color=C_TEXT, stroke_width=3.2)
+        b_top = Line([xl, by, 0], [xr, by, 0], color=C_TEXT, stroke_width=3.2)
+        b_right = Line([xr, by - 0.14, 0], [xr, by, 0], color=C_TEXT, stroke_width=3.2)
+        cis_lbl = T("cis", size=26, color=C_TEXT, weight=BOLD).move_to([(xl + xr) / 2, by + 0.24, 0])
+        cis_sub = T("both breaks on 1 bar", size=22, color=C_LIGHT_GREY).move_to([(xl + xr) / 2, by + 0.56, 0])
+        cis_bracket = VGroup(b_left, b_top, b_right, cis_lbl, cis_sub)
+        self.play(Create(b_left), Create(b_top), Create(b_right), FadeIn(cis_lbl), FadeIn(cis_sub), run_time=0.65)
 
-        self.at("it should grow")
-        exp_lbl = T("expected: growth", size=26, color=C_GOOD, weight=BOLD).move_to([4.45, 2.15, 0])
-        dish_transition(
-            self, dish, "good",
-            extra_anims=(
-                cell.step_a.animate.set_fill(C_A, opacity=0.35).set_stroke(C_A),
-                cell.step_b.animate.set_fill(C_B, opacity=0.35).set_stroke(C_B),
-                cell.arr1.animate.set_color(C_TEXT),
-                cell.arr2.animate.set_color(C_TEXT),
-                cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.30),
-                FadeIn(exp_lbl),
-            ),
-            run_time=0.75,
-        )
+        self.at("opposite a normal copy")
+        self.play(lower.animate.scale(1.06), rate_func=there_and_back, run_time=0.60)
 
-        self.at("failure hints at a dominant")
-        alt_box = DashedVMobject(RoundedRectangle(corner_radius=0.22, width=3.45, height=3.85, stroke_color=C_BAD, stroke_width=3.0), num_dashes=22).move_to([4.45, 0.0, 0])
-        dom_lbl = T("possible dominance\ntrans inconclusive", size=24, color=C_BAD, weight=BOLD).move_to([4.45, -2.55, 0])
-        dish_transition(
-            self, dish, "bad",
-            extra_anims=(
-                cell.step_a.animate.set_fill(C_NEUTRAL, opacity=0.12).set_stroke(C_NEUTRAL),
-                cell.step_b.animate.set_fill(C_NEUTRAL, opacity=0.12).set_stroke(C_NEUTRAL),
-                cell.arr1.animate.set_color(C_NEUTRAL),
-                cell.arr2.animate.set_color(C_NEUTRAL),
-                cell.growth_ring.animate.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12),
-                FadeIn(alt_box),
-                swap(exp_lbl, dom_lbl, run_time=0.5),
-            ),
-            run_time=0.85,
-        )
+        self.at("that completes")
+        ct_lbl = T("cis-trans test", size=28, color=C_TEXT, weight=BOLD).move_to([-1.85, 2.02, 0])
+        self.play(FadeIn(ct_lbl, shift=UP * 0.08), run_time=0.55)
 
-        self.at("each mutant alone")
-        d1 = petri_dish([-2.3, -0.1, 0], radius=1.42, label="mutant 1", seed=61, growing=False, n_cells=8)
-        d2 = petri_dish([2.3, -0.1, 0], radius=1.42, label="mutant 2", seed=62, growing=False, n_cells=8)
-        d1.label.next_to(d1.outer, UP, buff=0.38)
-        d2.label.next_to(d2.outer, UP, buff=0.38)
-        e1 = T("expected: no growth", size=24, color=C_TEXT).next_to(d1.outer, DOWN, buff=0.42)
-        e2 = T("expected: no growth", size=24, color=C_TEXT).next_to(d2.outer, DOWN, buff=0.42)
+        # Right third: two stacked large code-drawn agar plates (visible for the whole second half)
+        p_exp = agar_plate([4.15, 1.25, 0], radius=1.08, state="bare", seed=511, rim_accent=None, n_colonies=28)
+        p_exp_lbl = T("expected: growth", size=24, color=C_GOOD, weight=BOLD).next_to(p_exp.glass_outer, DOWN, buff=0.14)
+
+        p_fail = agar_plate([4.15, -1.55, 0], radius=1.08, state="bare", seed=512,
+                            rim_accent=None, dashed_rim=True, n_colonies=0)
+        p_fail_lbl = T("failed: dominant?", size=24, color=C_BAD, weight=BOLD).next_to(p_fail.glass_outer, DOWN, buff=0.14)
+        p_fail_sub = T("trans inconclusive", size=22, color=C_TEXT).next_to(p_fail_lbl, DOWN, buff=0.06)
+
+        self.at("expect colonies")
+        self.play(FadeIn(p_exp), FadeIn(p_exp_lbl), run_time=0.35)
+        plate_bloom_colonies(self, p_exp, rim_color=C_GOOD, run_time=0.75)
+
+        self.at("a bare plate hints")
         self.play(
-            FadeOut(cell), FadeOut(dish), FadeOut(upper), FadeOut(lower), FadeOut(cis_lbl),
-            FadeOut(alt_box), FadeOut(dom_lbl),
-            FadeIn(d1), FadeIn(d2), FadeIn(e1), FadeIn(e2),
-            run_time=0.75,
-        )
-
-        self.at("or growth is not rescue")
-        fail_ring = DashedVMobject(Circle(radius=1.64, stroke_color=C_BAD, stroke_width=3.5), num_dashes=20).move_to(d2.center)
-        fail_t = T("control failed", size=28, color=C_BAD, weight=BOLD).next_to(d2.outer, DOWN, buff=0.42)
-        self.play(
-            Create(fail_ring),
-            d2.cells.animate.set_color(C_GOOD).set_fill(C_GOOD, opacity=0.75),
-            d2.outer.animate.set_stroke(C_BAD),
-            swap(e2, fail_t, run_time=0.45),
-            run_time=0.8,
+            FadeIn(p_fail),
+            p_fail.accent_ring.animate.set_stroke(C_BAD, opacity=0.95),
+            FadeIn(p_fail_lbl),
+            FadeIn(p_fail_sub),
+            run_time=0.70,
         )
         self.finish()
 
 
 class S11GradLimits(SpokenScene):
-    """Two exceptions (intragenic complementation; non-allelic non-complementation) + split function vs. position."""
+    """Populated from frame 1: intragenic complementation protein subunits -> colonies, then split function vs mapping."""
 
     def construct(self):
         badge = level_badge(3)
-        tag = scope_tag("schematic")
-        exc_tag = T("exception", size=26, color=GOLD, weight=BOLD).move_to([1.85, 2.85, 0])
-        self.add(badge, tag)
+        exc_bg = RoundedRectangle(corner_radius=0.14, width=2.05, height=0.52,
+                                  stroke_color=GOLD, stroke_width=2.2,
+                                  fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([-4.95, 1.32, 0])
+        exc_t = T("exception", size=24, color=GOLD, weight=BOLD).move_to(exc_bg)
+        exc_chip = VGroup(exc_bg, exc_t)
+        sc_tag = T("schematic", size=22, color=C_LIGHT_GREY).move_to([-4.95, 0.78, 0])
 
-        self.at("two exceptions remain")
-        self.play(FadeIn(exc_tag), run_time=0.5)
+        # Two stacked BLUE gene A bars near top left (mutant 1 left break; mutant 2 right break)
+        g_bar1 = gene_block(C_A, width=2.15, height=0.42, broken=False, label="gene A").move_to([-1.65, 2.55, 0])
+        gx1 = red_x(0.32, stroke=4.8).move_to(g_bar1.rect.get_center() + LEFT * 0.65)
+        gx1.layout_ok = True
+        gm1_lbl = T("m1", size=22, color=C_TEXT, weight=BOLD).next_to(g_bar1, LEFT, buff=0.14)
 
-        # Exception 1: differently broken proteins from one gene team up
+        g_bar2 = gene_block(C_A, width=2.15, height=0.42, broken=False, label="gene A").move_to([-1.65, 1.88, 0])
+        gx2 = red_x(0.32, stroke=4.8).move_to(g_bar2.rect.get_center() + RIGHT * 0.65)
+        gx2.layout_ok = True
+        gm2_lbl = T("m2", size=22, color=C_TEXT, weight=BOLD).next_to(g_bar2, LEFT, buff=0.14)
+
+        # Two large BLUE protein subunits with distinct RED defect marks
+        sub1_rect = RoundedRectangle(corner_radius=0.22, width=1.65, height=1.35,
+                                     stroke_color=C_A, stroke_width=3.6,
+                                     fill_color=C_A, fill_opacity=0.30).move_to([-2.45, -0.35, 0])
+        sub1_x = red_x(0.42, stroke=5.5).move_to(sub1_rect.get_left() + RIGHT * 0.38)
+        sub1_x.layout_ok = True
+        sub1_lbl = T("m1 unit", size=22, color=C_TEXT).next_to(sub1_rect, DOWN, buff=0.14)
+        p1 = VGroup(sub1_rect, sub1_x, sub1_lbl)
+
+        sub2_rect = RoundedRectangle(corner_radius=0.22, width=1.65, height=1.35,
+                                     stroke_color=C_A, stroke_width=3.6,
+                                     fill_color=C_A, fill_opacity=0.30).move_to([0.25, -0.35, 0])
+        sub2_x = red_x(0.42, stroke=5.5).move_to(sub2_rect.get_right() + LEFT * 0.38)
+        sub2_x.layout_ok = True
+        sub2_lbl = T("m2 unit", size=22, color=C_TEXT).next_to(sub2_rect, DOWN, buff=0.14)
+        p2 = VGroup(sub2_rect, sub2_x, sub2_lbl)
+
+        r_plate = agar_plate([4.15, -0.25, 0], radius=1.35, state="bare", seed=711,
+                             show_nutrients=True, rim_accent=None, n_colonies=30)
+
+        self.add(badge, exc_chip, sc_tag, g_bar1, gx1, gm1_lbl, g_bar2, gx2, gm2_lbl, p1, p2, r_plate)
+
         self.at("differently broken proteins")
-        p_left_rect = RoundedRectangle(corner_radius=0.2, width=1.45, height=1.25, stroke_color=C_A, stroke_width=3.5, fill_color=C_A, fill_opacity=0.28).move_to([-2.4, 0.05, 0])
-        xl = red_x(0.36, stroke=5.0).move_to(p_left_rect.get_left() + RIGHT * 0.35)
-        xl.layout_ok = True
-        p1 = VGroup(p_left_rect, xl)
-
-        p_right_rect = RoundedRectangle(corner_radius=0.2, width=1.45, height=1.25, stroke_color=C_A, stroke_width=3.5, fill_color=C_A, fill_opacity=0.28).move_to([0.2, 0.05, 0])
-        xr = red_x(0.36, stroke=5.0).move_to(p_right_rect.get_right() + LEFT * 0.35)
-        xr.layout_ok = True
-        p2 = VGroup(p_right_rect, xr)
-
-        lbl_e1 = T("two broken units, same gene A", size=28, color=C_TEXT).move_to([-1.1, -2.25, 0])
-        dish1 = dish_readout(center=(4.2, -0.15, 0), radius=1.15, seed=71)
-        self.play(FadeIn(p1), FadeIn(p2), FadeIn(lbl_e1), FadeIn(dish1), run_time=0.75)
-
-        self.at("team up and work")
-        ring_ok = Circle(radius=1.72, stroke_color=C_GOOD, stroke_width=4.5, fill_opacity=0).move_to([-1.1, 0.05, 0])
-        lbl_e1_ok = T("same gene, rescue", size=28, color=C_GOOD, weight=BOLD).move_to([-1.1, -2.25, 0])
         self.play(
-            p1.animate.move_to([-1.85, 0.05, 0]),
-            p2.animate.move_to([-0.35, 0.05, 0]),
-            run_time=0.75,
-        )
-        dish_transition(
-            self, dish1, "good",
-            extra_anims=(
-                Create(ring_ok),
-                swap(lbl_e1, lbl_e1_ok, run_time=0.45),
-            ),
-            run_time=0.75,
-        )
-
-        # Exception 2: two partner genes at half dose jointly insufficient
-        self.at("two partner genes")
-        pile_a = RoundedRectangle(corner_radius=0.1, width=1.2, height=0.65, stroke_color=C_A, stroke_width=3.0, fill_color=C_A, fill_opacity=0.45).move_to([-2.4, 0.05, 0])
-        pile_a_l = T("half A", size=24, color=C_TEXT).next_to(pile_a, UP, buff=0.14)
-        pile_b = RoundedRectangle(corner_radius=0.1, width=1.2, height=0.65, stroke_color=C_B, stroke_width=3.0, fill_color=C_B, fill_opacity=0.45).move_to([0.2, 0.05, 0])
-        pile_b_l = T("half B", size=24, color=C_TEXT).next_to(pile_b, UP, buff=0.14)
-        step_box = RoundedRectangle(corner_radius=0.14, width=3.2, height=0.7, stroke_color=C_NEUTRAL, stroke_width=3.0, fill_color=C_CELL_FILL, fill_opacity=0.9).move_to([-1.1, -1.25, 0])
-        step_l = T("jointly insufficient", size=24, color=C_BAD, weight=BOLD).move_to(step_box)
-        dish_transition(
-            self, dish1, "neutral",
-            extra_anims=(
-                FadeOut(p1), FadeOut(p2), FadeOut(ring_ok), FadeOut(lbl_e1_ok),
-            ),
-            run_time=0.35,
-        )
-        self.play(
-            FadeIn(pile_a), FadeIn(pile_a_l), FadeIn(pile_b), FadeIn(pile_b_l),
-            FadeIn(step_box), FadeIn(step_l),
-            run_time=0.45,
-        )
-        self.play(
-            VGroup(pile_a, pile_a_l).animate.shift(DOWN * 0.3),
-            VGroup(pile_b, pile_b_l).animate.shift(DOWN * 0.3),
-            run_time=0.6,
-        )
-
-        self.at("fall short")
-        lbl_e2_bad = T("different genes, failure", size=28, color=C_BAD, weight=BOLD).move_to([-1.1, -2.25, 0])
-        dish_transition(
-            self, dish1, "bad",
-            extra_anims=(FadeIn(lbl_e2_bad),),
+            sub1_x.animate.scale(1.22),
+            sub2_x.animate.scale(1.22),
+            rate_func=there_and_back,
             run_time=0.65,
         )
 
-        self.at("shift the gene count")
-        g13 = VGroup(DashedVMobject(RoundedRectangle(corner_radius=0.35, width=1.6, height=1.0, stroke_color=C_NEUTRAL, stroke_width=3.0), num_dashes=14), T("1, 3", size=28, color=C_TEXT, weight=BOLD)).move_to([-2.4, 0.0, 0])
-        g2 = VGroup(DashedVMobject(RoundedRectangle(corner_radius=0.35, width=1.15, height=1.0, stroke_color=C_NEUTRAL, stroke_width=3.0), num_dashes=12), T("2", size=28, color=C_TEXT, weight=BOLD)).move_to([-0.2, 0.0, 0])
-        g4 = VGroup(DashedVMobject(RoundedRectangle(corner_radius=0.35, width=1.15, height=1.0, stroke_color=C_NEUTRAL, stroke_width=3.0), num_dashes=12), T("4", size=28, color=C_TEXT, weight=BOLD)).move_to([1.6, 0.0, 0])
-        shift_lbl = T("exceptions can alter count", size=28, color=GOLD, weight=BOLD).move_to([-0.3, -1.45, 0])
+        self.at("can sometimes team up")
+        # Both subunits dock side-by-side; BOTH red defect marks stay visibly separate and unrepaired
+        work_ring = Circle(radius=1.95, stroke_color=C_GOOD, stroke_width=4.5, fill_opacity=0).move_to([-1.10, -0.35, 0])
         self.play(
-            FadeOut(pile_a), FadeOut(pile_a_l), FadeOut(pile_b), FadeOut(pile_b_l),
-            FadeOut(step_box), FadeOut(step_l), FadeOut(lbl_e2_bad), FadeOut(dish1),
-            run_time=0.35,
+            p1.animate.move_to([-1.92, -0.35, 0]),
+            p2.animate.move_to([-0.28, -0.35, 0]),
+            run_time=0.75,
         )
-        self.play(
-            FadeIn(g13), FadeIn(g2), FadeIn(g4), FadeIn(shift_lbl),
-            run_time=0.45,
-        )
+        self.play(Create(work_ring), run_time=0.55)
 
-        self.at("shared function")
-        left_d = petri_dish([-3.1, -0.25, 0], radius=1.45, label="shared function", seed=81, growing=True, n_cells=9)
-        left_d.label.set_color(C_GOOD)
+        self.at("so one gene looks")
+        res_lbl = T("same gene, rescue!", size=26, color=C_GOOD, weight=BOLD).next_to(r_plate.glass_outer, UP, buff=0.18)
+        res_sub = T("sometimes", size=22, color=C_TEXT).next_to(res_lbl, UP, buff=0.06)
+        plate_bloom_colonies(self, r_plate, rim_color=C_GOOD, run_time=0.75,
+                             extra_anims=(FadeIn(res_lbl), FadeIn(res_sub)))
+
+        # Phase 2: smooth split transition with no blank frame
+        self.at("complementation tests shared function")
+        divider = Line([0.0, 2.45, 0], [0.0, -3.0, 0], color=C_NEUTRAL, stroke_width=2.5)
+        left_h = T("shared function?", size=28, color=C_TEXT, weight=BOLD).move_to([-2.95, 1.35, 0])
+        sp_ok = agar_plate([-4.35, -0.35, 0], radius=0.95, state="growth", seed=811,
+                           rim_accent="good", n_colonies=24)
+        sp_ok_lbl = T("no:\ndifferent genes", size=22, color=C_GOOD, weight=BOLD).next_to(sp_ok.glass_outer, DOWN, buff=0.18)
+        sp_no = agar_plate([-1.55, -0.35, 0], radius=0.95, state="bare", seed=812,
+                           rim_accent="bad", n_colonies=0)
+        sp_no_lbl = T("yes:\nsame gene", size=22, color=C_BAD, weight=BOLD).next_to(sp_no.glass_outer, DOWN, buff=0.18)
+        phase1_grp = VGroup(exc_chip, sc_tag, g_bar1, gx1, gm1_lbl, g_bar2, gx2, gm2_lbl,
+                            p1, p2, work_ring, r_plate, r_plate.colonies, res_lbl, res_sub)
+        self.play(FadeOut(phase1_grp), run_time=0.35)
         self.play(
-            FadeOut(g13), FadeOut(g2), FadeOut(g4), FadeOut(shift_lbl), FadeOut(exc_tag),
-            FadeIn(left_d),
-            run_time=0.65,
+            Create(divider),
+            FadeIn(left_h),
+            FadeIn(sp_ok), FadeIn(sp_ok_lbl),
+            FadeIn(sp_no), FadeIn(sp_no_lbl),
+            run_time=0.45,
         )
 
         self.at("not where genes sit")
-        chrom = Line([0.75, -0.25, 0], [5.35, -0.25, 0], color=C_LIGHT_GREY, stroke_width=6.0)
-        ticks = VGroup(*[Line([x, -0.45, 0], [x, -0.05, 0], color=C_LIGHT_GREY, stroke_width=3.5) for x in [1.4, 2.5, 3.6, 4.7]])
-        map_lbl = T("position (mapping)", size=28, color=C_LIGHT_GREY, weight=BOLD).next_to(chrom, UP, buff=0.55)
-        self.play(Create(chrom), Create(ticks), FadeIn(map_lbl), run_time=0.75)
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    """Three quick schematic objects popping in one per clause."""
-
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # 1. functional gene
-        self.at("define the functional gene")
-        gbar = RoundedRectangle(corner_radius=0.14, width=4.6, height=0.85, stroke_color=C_A, stroke_width=3.5, fill_color=C_A, fill_opacity=0.28).move_to([0, 0.15, 0])
-        xa = red_x(0.45, stroke=5.5).move_to([-1.05, 0.15, 0])
-        xb = red_x(0.45, stroke=5.5).move_to([1.05, 0.15, 0])
-        xa.layout_ok = True
-        xb.layout_ok = True
-        outline = DashedVMobject(RoundedRectangle(corner_radius=0.24, width=5.2, height=1.45, stroke_color=C_NEUTRAL, stroke_width=3.5), num_dashes=26).move_to([0, 0.15, 0])
-        lbl1 = T("functional gene", size=32, color=C_TEXT, weight=BOLD).next_to(outline, DOWN, buff=0.35)
-        g1 = VGroup(gbar, xa, xb, outline, lbl1)
-        self.play(FadeIn(g1, scale=0.9), run_time=0.65)
-        self.play(g1.animate.scale(1.06), rate_func=there_and_back, run_time=0.45)
-
-        # 2. DNA control site vs protein
-        self.at("tell DNA control sites")
-        dna_bar = Line([-3.4, 0.15, 0], [-0.4, 0.15, 0], color=C_NEUTRAL, stroke_width=8.0)
-        site = RoundedRectangle(corner_radius=0.06, width=0.85, height=0.45, stroke_color=C_B, stroke_width=3.0, fill_color=C_B, fill_opacity=0.5).move_to([-1.9, 0.15, 0])
-        site_l = T("control site", size=24, color=C_B, weight=BOLD).next_to(site, UP, buff=0.22)
-        prot = Circle(radius=0.55, stroke_color=C_A, stroke_width=3.5, fill_color=C_A, fill_opacity=0.45).move_to([2.45, 0.15, 0])
-        prot_l = T("protein", size=24, color=C_A, weight=BOLD).next_to(prot, UP, buff=0.22)
-        lbl2 = T("DNA site vs. protein", size=32, color=C_TEXT, weight=BOLD).move_to([0, -1.45, 0])
-        g2 = VGroup(dna_bar, site, site_l, prot, prot_l, lbl2)
-        self.play(swap(g1, g2, run_time=0.6))
-        self.play(prot.animate.shift(RIGHT * 0.25), rate_func=there_and_back, run_time=0.55)
-
-        # 3. pathway parts
-        self.at("find pathway parts")
-        rng = _rng(91)
-        cols = [C_A, C_B, C_GOOD, C_A, C_B, C_NEUTRAL]
-        parts = VGroup()
-        positions = [(-1.8, 0.55), (-0.1, 0.85), (1.5, 0.45), (-1.2, -0.55), (0.6, -0.45), (2.0, -0.5)]
-        for col, (px, py) in zip(cols, positions):
-            sq = RoundedRectangle(corner_radius=0.14, width=0.88, height=0.62, stroke_color=col, stroke_width=3.0, fill_color=col, fill_opacity=0.35).move_to([px, py, 0])
-            parts.add(sq)
-        lbl3 = T("pathway parts", size=32, color=C_TEXT, weight=BOLD).move_to([0, -1.55, 0])
-        g3 = VGroup(parts, lbl3)
-        self.play(swap(g2, g3, run_time=0.6))
-        self.play(parts.animate.scale(1.06), rate_func=there_and_back, run_time=0.45)
+        chrom = Line([0.75, -0.35, 0], [5.45, -0.35, 0], color=C_LIGHT_GREY, stroke_width=5.5)
+        ticks = VGroup(*[
+            Line([x, -0.58, 0], [x, -0.12, 0], color=C_LIGHT_GREY, stroke_width=3.2)
+            for x in [1.35, 2.25, 3.15, 4.05, 4.95]
+        ])
+        not_tag = T("not tested", size=22, color=C_LIGHT_GREY).next_to(chrom, DOWN, buff=0.28)
+        map_lbl = T("chromosome position\n(mapping)", size=26, color=C_LIGHT_GREY, weight=BOLD).next_to(
+            chrom, UP, buff=0.45
+        )
+        self.play(Create(chrom), Create(ticks), FadeIn(map_lbl), FadeIn(not_tag), run_time=0.75)
         self.finish()
 
 
 class S13Close(SpokenScene):
-    """Corner badge expands into full HopLadder at left; rungs fill on cues; carried cell summarizes trans vs. same gene."""
+    """Return to realistic agar plates + trans/same cell, then expand corner badge into full HopLadder with mini plates."""
 
     def construct(self):
         badge = level_badge(3)
-        tag = scope_tag("schematic")
         lad = HopLadder(
             [{"level": lv} for lv in LEVEL_NAMES],
             here=3,
@@ -1386,80 +1612,55 @@ class S13Close(SpokenScene):
             level_size=22,
             title_size=24,
         )
-        # Right side compact carried cell + dish readout (clear gap between cell and dish label)
-        cell = schematic_cell_with_pathway(center=(3.25, 1.15, 0), width=4.8, height=2.75)
-        cell.remove(cell.ring_lbl)
-        py = cell.center[1] - 2.75 * 0.25
-        cell.arr0.put_start_and_end_on([cell.center[0] - 2.05, py, 0], [cell.center[0] - 1.35, py, 0])
-        cell.step_a.move_to([cell.center[0] - 0.85, py, 0])
-        cell.step_a_lbl.move_to(cell.step_a)
-        cell.arr1.put_start_and_end_on([cell.center[0] - 0.35, py, 0], [cell.center[0] + 0.12, py, 0])
-        cell.step_b.move_to([cell.center[0] + 0.62, py, 0])
-        cell.step_b_lbl.move_to(cell.step_b)
-        cell.arr2.put_start_and_end_on([cell.center[0] + 1.12, py, 0], [cell.center[0] + 1.48, py, 0])
-        cell.growth_ring.move_to([cell.center[0] + 1.84, py, 0])
-        cell.step_a.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        cell.step_b.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        cell.arr1.set_color(C_NEUTRAL)
-        cell.arr2.set_color(C_NEUTRAL)
-        cell.growth_ring.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12)
-        dish = dish_readout(center=(3.25, -2.05, 0), radius=0.82, seed=99)
-        m1 = chromosome_bar(a_broken=True, b_broken=False, width=2.6).move_to([cell.center[0], cell.chrom_y1, 0])
-        m2 = chromosome_bar(a_broken=False, b_broken=True, width=2.6).move_to([cell.center[0], cell.chrom_y2, 0])
-        self.add(badge, tag, cell, dish, m1, m2)
+        # Right side schematic trans cell + realistic agar plate readout
+        c_box = RoundedRectangle(corner_radius=0.65, width=4.65, height=2.25,
+                                 stroke_color=C_NEUTRAL, stroke_width=3.8,
+                                 fill_color=C_CELL_FILL, fill_opacity=0.95).move_to([3.35, 1.60, 0])
+        m1 = chrom_bar_v2(a_broken=True, b_broken=False, width=3.1, show_gene_labels=False).move_to([3.35, 2.04, 0])
+        m2 = chrom_bar_v2(a_broken=False, b_broken=True, width=3.1, show_gene_labels=False).move_to([3.35, 1.15, 0])
+        sc_lbl = T("schematic", size=22, color=C_LIGHT_GREY).next_to(c_box, UP, buff=0.10)
+
+        p_res = agar_plate([3.35, -1.65, 0], radius=1.12, state="bare", seed=901,
+                           show_nutrients=True, rim_accent=None, n_colonies=30)
+        self.add(badge, c_box, m1, m2, sc_lbl, p_res)
 
         # Cue 1: "with" -> expand badge to full ladder and fill rung 0
         self.at("with")
         r0 = lad.fill(0, RUNG_TITLES[0])
-        self.play(
-            ReplacementTransform(badge, lad),
-            FadeIn(r0, shift=RIGHT * 0.15),
-            run_time=0.75,
-        )
+        self.play(FadeOut(badge), run_time=0.22)
+        self.play(FadeIn(lad), FadeIn(r0, shift=RIGHT * 0.12), run_time=0.43)
 
         # Cue 2: "mutants" -> fill rung 1
         self.at("mutants")
         r1 = lad.fill(1, RUNG_TITLES[1])
-        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.55)
+        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.45)
 
-        # Rescue state: trans A/B -> GREEN
-        dish_transition(
-            self, dish, "good",
-            extra_anims=(
-                cell.step_a.animate.set_fill(C_A, opacity=0.35).set_stroke(C_A),
-                cell.step_b.animate.set_fill(C_B, opacity=0.35).set_stroke(C_B),
-                cell.arr1.animate.set_color(C_TEXT),
-                cell.arr2.animate.set_color(C_TEXT),
-                cell.growth_ring.animate.set_stroke(C_GOOD).set_fill(C_GOOD, opacity=0.35),
-            ),
-            run_time=0.65,
-        )
+        # Rescue state: trans A/B -> colony plate
+        self.at("rescue")
+        lbl_diff = T("different genes", size=26, color=C_GOOD, weight=BOLD).next_to(p_res.glass_outer, UP, buff=0.16)
+        plate_bloom_colonies(self, p_res, rim_color=C_GOOD, run_time=0.60,
+                             extra_anims=(FadeIn(lbl_diff),))
 
         # Cue 3: "means" -> fill rung 2
         self.at("means")
         r2 = lad.fill(2, RUNG_TITLES[2])
-        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.55)
+        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.40)
 
         # Cue 4: "genes" -> fill rung 3
         self.at("genes")
         r3 = lad.fill(3, RUNG_TITLES[3])
-        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.55)
+        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.40)
 
-        # No rescue state: both breaks in A -> RED (keep backbone visible throughout)
-        m2_same_a = gene_block(C_A, width=0.68, height=0.36, broken=True, label="A").move_to(m2.gene_a)
-        m2_same_b = gene_block(C_B, width=0.68, height=0.36, broken=False, label="B").move_to(m2.gene_b)
-        dish_transition(
-            self, dish, "bad",
+        # No rescue state: both breaks in gene A -> bare plate
+        self.at("no rescue")
+        m2_same = chrom_bar_v2(a_broken=True, b_broken=False, width=3.1, a_offset=0.16, show_gene_labels=False).move_to([3.35, 1.15, 0])
+        lbl_same = T("same gene", size=26, color=C_BAD, weight=BOLD).next_to(p_res.glass_outer, UP, buff=0.16)
+        plate_clear_to_bare(
+            self, p_res, rim_color=C_BAD, run_time=0.55,
             extra_anims=(
-                ReplacementTransform(m2.gene_a, m2_same_a),
-                ReplacementTransform(m2.gene_b, m2_same_b),
-                cell.step_a.animate.set_fill(C_NEUTRAL, opacity=0.12).set_stroke(C_NEUTRAL),
-                cell.step_b.animate.set_fill(C_NEUTRAL, opacity=0.12).set_stroke(C_NEUTRAL),
-                cell.arr1.animate.set_color(C_NEUTRAL),
-                cell.arr2.animate.set_color(C_NEUTRAL),
-                cell.growth_ring.animate.set_stroke(C_NEUTRAL).set_fill(C_NEUTRAL, opacity=0.12),
+                swap(m2, m2_same, run_time=0.40),
+                swap(lbl_diff, lbl_same, run_time=0.40),
             ),
-            run_time=0.85,
         )
         self.finish()
 
