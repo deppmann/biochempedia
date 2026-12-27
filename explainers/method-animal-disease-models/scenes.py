@@ -125,10 +125,10 @@ def tissue_patch(rows=3, cols=4, cell_w=0.68, cell_h=0.58, buff=0.08,
                 cell.stretch(1.12, 0).rotate(-0.14)
             cells.add(cell)
             if changes and (r == 1 and c == 0):
-                spot = Circle(radius=0.15, color=BG, fill_color=BG, fill_opacity=0.85,
-                              stroke_color=RED, stroke_width=2.5).move_to(pos)
+                spot = Circle(radius=0.14, stroke_color=GREY, stroke_width=1.4,
+                              fill_color=BG, fill_opacity=0.88).move_to(pos)
                 extras.add(spot)
-            if with_protein or protein_empty:
+            if (with_protein or protein_empty) and not (changes and (r == 1 and c == 0)):
                 dot = RoundedRectangle(corner_radius=0.04, width=0.22, height=0.16,
                                        stroke_color=AMBER, stroke_width=2.2,
                                        fill_color=AMBER if with_protein else BG,
@@ -336,6 +336,314 @@ def flip_switch(scene, sw, to_on=False, width=1.25, height=0.52, run_time=0.65):
     sw.txt = new_txt
 
 
+def mouse_outline(scale=1.0, color=TEXT):
+    """Simple geometric side-view white mouse outline (no shading, no person/hand)."""
+    body = ArcBetweenPoints([-0.95, -0.35, 0], [0.85, -0.35, 0], angle=-1.75,
+                            color=color, stroke_width=4.0)
+    belly = Line([-0.95, -0.35, 0], [0.85, -0.35, 0], color=color, stroke_width=4.0)
+    snout = VMobject(color=color, stroke_width=4.0)
+    snout.set_points_as_corners([
+        [0.85, -0.35, 0], [1.18, -0.26, 0], [0.82, 0.05, 0],
+    ])
+    ear = Arc(radius=0.22, start_angle=-0.2, angle=PI * 1.15, color=color, stroke_width=3.6)
+    ear.move_to([0.46, 0.30, 0])
+    eye = Dot([0.82, -0.10, 0], radius=0.055, color=color)
+    tail = CubicBezier(
+        [-0.95, -0.25, 0],
+        [-1.38, -0.15, 0],
+        [-1.45, 0.42, 0],
+        [-1.78, 0.25, 0],
+        color=color, stroke_width=3.5,
+    )
+    tail.set_cap_style(CapStyleType.ROUND)
+    leg_b = Line([-0.48, -0.35, 0], [-0.56, -0.50, 0], color=color, stroke_width=3.6)
+    leg_f = Line([0.36, -0.35, 0], [0.42, -0.50, 0], color=color, stroke_width=3.6)
+    g = VGroup(body, belly, snout, ear, eye, tail, leg_b, leg_f)
+    g.scale(scale)
+    for m in g:
+        m.layout_ok = True
+    return g
+
+
+def illustrative_tag(pos=(6.25, 3.18, 0)):
+    """Small muted white corner tag for illustrative data plots."""
+    t = T("Illustrative example", size=22, color=TEXT)
+    t.set_opacity(0.68)
+    t.move_to(pos, aligned_edge=RIGHT)
+    t.layout_ok = True
+    return t
+
+
+def dot_offsets(n=10, seed=7, mean=0.24, spread=0.075, jitter=0.34, min_v=0.06, max_v=0.96):
+    """Deterministic (dx, dy_norm) pairs centered exactly on `mean`."""
+    rng = np.random.default_rng(seed)
+    xs = rng.uniform(-jitter, jitter, size=n)
+    ys = rng.normal(mean, spread, size=n)
+    ys = np.clip(ys, min_v, max_v)
+    # Re-center so the horizontal white average line matches the exact cluster mean
+    ys = ys - (np.mean(ys) - mean)
+    ys = np.clip(ys, min_v, 1.10)
+    return list(zip(xs, ys))
+
+
+def build_dot_cluster(x_center, y0, y1, offsets, color=TEAL, dot_r=0.09, avg_w=0.95):
+    """Hollow-ringed TEAL circular dots + ONE thick horizontal white average line (no bar/whiskers)."""
+    def val_y(v):
+        return y0 + v * (y1 - y0)
+
+    dots = VGroup()
+    vals = [dy for _, dy in offsets]
+    for dx, dy in offsets:
+        d = Circle(radius=dot_r, stroke_color=color, stroke_width=2.8,
+                   fill_color=BG, fill_opacity=0.88)
+        d.move_to([x_center + dx, val_y(dy), 0])
+        d.layout_ok = True
+        dots.add(d)
+    mean_v = float(np.mean(vals))
+    avg_line = Line([x_center - avg_w / 2, val_y(mean_v), 0],
+                    [x_center + avg_w / 2, val_y(mean_v), 0],
+                    color=TEXT, stroke_width=6.0)
+    avg_line.set_cap_style(CapStyleType.ROUND)
+    avg_line.layout_ok = True
+    grp = VGroup(dots, avg_line)
+    grp.dots = dots
+    grp.avg_line = avg_line
+    grp.mean_v = mean_v
+    return grp
+
+
+def col_label_block(title, status, x, y, title_size=24, status_size=22, buff=0.08):
+    """Phone-readable white group label with crisp VIOLET gene ON/OFF line directly beneath."""
+    t = T(title, size=title_size, color=TEXT, weight=BOLD)
+    s = T(status, size=status_size, color=VIOLET, weight=BOLD)
+    t.move_to([x, y, 0])
+    s.next_to(t, DOWN, buff=buff)
+    g = VGroup(t, s)
+    g.title = t
+    g.status = s
+    return g
+
+
+def dot_plot_axes(x_l=-4.2, x_r=5.4, y0=-2.05, y1=1.45, y_top=1.95,
+                  ref_label="Control avg", y_label="Tissue function", label_size=24):
+    """Clean white 0-to-1 plot frame with exactly TWO numeric ticks: '0' and '1'."""
+    y_spine = Line([x_l, y0, 0], [x_l, y_top, 0], color=TEXT, stroke_width=3.2)
+    x_spine = Line([x_l, y0, 0], [x_r, y0, 0], color=TEXT, stroke_width=3.2)
+    y_spine.layout_ok = True
+    x_spine.layout_ok = True
+
+    t0_mark = Line([x_l - 0.14, y0, 0], [x_l, y0, 0], color=TEXT, stroke_width=3.0)
+    t1_mark = Line([x_l - 0.14, y1, 0], [x_l, y1, 0], color=TEXT, stroke_width=3.0)
+    t0_mark.layout_ok = True
+    t1_mark.layout_ok = True
+
+    t0_lab = T("0", size=24, color=TEXT, weight=BOLD).next_to(t0_mark, LEFT, buff=0.14)
+    t1_lab = T("1", size=24, color=TEXT, weight=BOLD).next_to(t1_mark, LEFT, buff=0.14)
+
+    ref_line = DashedVMobject(
+        Line([x_l, y1, 0], [x_r, y1, 0], color=TEXT, stroke_width=2.2),
+        num_dashes=34,
+    )
+    ref_line.set_opacity(0.65)
+    ref_line.layout_ok = True
+
+    ref_lab = None
+    if ref_label:
+        ref_lab = T(ref_label, size=22, color=TEXT)
+        ref_lab.set_opacity(0.88)
+        ref_lab.move_to([x_r, y1 + 0.56, 0], aligned_edge=RIGHT)
+
+    y_lab = T(y_label, size=label_size, color=TEXT, weight=BOLD).rotate(PI / 2)
+    y_lab.move_to([x_l - 0.92, (y0 + y1) / 2, 0])
+    up_arr = Arrow([x_l - 0.92, y_lab.get_top()[1] + 0.12, 0],
+                   [x_l - 0.92, y_lab.get_top()[1] + 0.62, 0],
+                   color=TEXT, stroke_width=3.4, buff=0.0, max_tip_length_to_length_ratio=0.35)
+    up_arr.layout_ok = True
+
+    g = VGroup(y_spine, x_spine, t0_mark, t1_mark, t0_lab, t1_lab, ref_line, y_lab, up_arr)
+    if ref_lab is not None:
+        g.add(ref_lab)
+    g.x_l, g.x_r, g.y0, g.y1, g.y_top = x_l, x_r, y0, y1, y_top
+    g.t0_mark, g.t1_mark = t0_mark, t1_mark
+    g.t0_lab, g.t1_lab = t0_lab, t1_lab
+    g.ref_line, g.ref_lab = ref_line, ref_lab
+    g.y_lab, g.up_arr = y_lab, up_arr
+    return g
+
+
+def mini_group_card(width=2.85, height=1.22, switch_on=True, with_protein=True, n_protein=3):
+    """Compact group card (VIOLET gene switch + AMBER protein slots; no animals, no n-labels)."""
+    box = RoundedRectangle(corner_radius=0.14, width=width, height=height,
+                           stroke_color=TEXT, stroke_width=2.4,
+                           fill_color=BG, fill_opacity=0.6)
+    box.layout_ok = True
+    sw = toggle_switch(on=switch_on, width=0.86, height=0.38)
+    sw.move_to([box.get_center()[0] - width * 0.24, box.get_center()[1] + 0.06, 0])
+    prots = protein_blocks(n=n_protein, size=0.26, buff=0.09, empty=not with_protein)
+    prots.move_to([box.get_center()[0] + width * 0.22, box.get_center()[1] + 0.08, 0])
+    g = VGroup(box, sw, prots)
+    g.box, g.sw, g.prots = box, sw, prots
+    return g
+
+
+def pill_tag(text="procedure", stroke_color=TEXT, text_color=TEXT, fill_opacity=0.14, size=22):
+    """Crisp white pill tag (can be outlined in RED for Graduate warning)."""
+    lab = T(text, size=size, color=text_color, weight=BOLD)
+    w = lab.width + 0.34
+    h = lab.height + 0.18
+    rect = RoundedRectangle(corner_radius=h / 2, width=w, height=h,
+                            stroke_color=stroke_color, stroke_width=2.6,
+                            fill_color=BG, fill_opacity=0.85)
+    g = VGroup(rect, lab.move_to(rect))
+    g.box, g.label = rect, lab
+    return g
+
+
+# Shared 3-column dot plot parameters (S06 end, S07, S08, S09)
+DOTPLOT_X_L = -4.2
+DOTPLOT_X_R = 5.5
+DOTPLOT_Y0 = -2.05
+DOTPLOT_Y1 = 1.45
+COL3_X_STILL = -2.25
+COL3_X_RES = 1.15
+COL3_X_CTRL = 4.25
+OFFSETS_STILL = dot_offsets(10, seed=11, mean=0.24, spread=0.065, jitter=0.36, min_v=0.10, max_v=0.40)
+OFFSETS_RES_LOW = dot_offsets(10, seed=23, mean=0.24, spread=0.065, jitter=0.36, min_v=0.10, max_v=0.40)
+OFFSETS_CTRL = dot_offsets(10, seed=37, mean=1.00, spread=0.050, jitter=0.30, min_v=0.90, max_v=1.06)
+# FIX 1: the SAME 10 'Protein missing' mice are divided: 5 stay, 5 become 'Protein restored'.
+_srt = sorted(range(10), key=lambda i: OFFSETS_STILL[i][1])
+IDX_STAY, IDX_MOVE = sorted(_srt[0::2]), sorted(_srt[1::2])
+def _recentre(idx, mean=0.24):
+    sub = [OFFSETS_STILL[i] for i in idx]
+    sh = mean - float(np.mean([v for _, v in sub]))
+    return [(dx, v + sh) for dx, v in sub]
+OFFSETS_STAY = _recentre(IDX_STAY)
+OFFSETS_MOVE = _recentre(IDX_MOVE)
+RESTORED_LIFT = 0.44  # 0.24 -> 0.68 (clearly above low, clearly below 1.0)
+
+
+def build_col_dotplot_3(restored_lifted=False, with_proc_tags=False, show_illustrative=True):
+    """Exact 3-column 0-to-1 dot plot shared pixel-for-pixel across S06/S07/S08/S09."""
+    axes = dot_plot_axes(x_l=DOTPLOT_X_L, x_r=DOTPLOT_X_R, y0=DOTPLOT_Y0, y1=DOTPLOT_Y1,
+                         y_top=1.95, ref_label="Control avg", y_label="Tissue function")
+
+    val_y = lambda v: DOTPLOT_Y0 + v * (DOTPLOT_Y1 - DOTPLOT_Y0)
+    before_y = val_y(0.24)
+    before_line = DashedVMobject(
+        Line([COL3_X_STILL - 0.85, before_y, 0], [COL3_X_RES + 0.85, before_y, 0],
+             color=TEXT, stroke_width=2.2),
+        num_dashes=24,
+    )
+    before_line.set_opacity(0.68)
+    before_line.layout_ok = True
+    before_lab = T("Before restoration", size=22, color=TEXT)
+    before_lab.set_opacity(0.85)
+    before_lab.move_to([COL3_X_RES + 1.0, before_y, 0], aligned_edge=LEFT)
+
+    c_still = build_dot_cluster(COL3_X_STILL, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_STAY,
+                                color=TEAL, dot_r=0.09, avg_w=1.05)
+    res_offsets = [(dx, dy + (RESTORED_LIFT if restored_lifted else 0.0)) for dx, dy in OFFSETS_MOVE]
+    c_res = build_dot_cluster(COL3_X_RES, DOTPLOT_Y0, DOTPLOT_Y1, res_offsets,
+                              color=TEAL, dot_r=0.09, avg_w=1.05)
+    c_ctrl = build_dot_cluster(COL3_X_CTRL, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_CTRL,
+                               color=TEAL, dot_r=0.085, avg_w=0.90)
+
+    lab_still = col_label_block("Protein\nstill missing", "gene OFF", COL3_X_STILL, -2.52, title_size=22, status_size=22, buff=0.14)
+    lab_res = col_label_block("Protein\nrestored", "gene ON", COL3_X_RES, -2.52, title_size=22, status_size=22, buff=0.14)
+    lab_ctrl = col_label_block("Control\ngroup", "gene ON", COL3_X_CTRL, -2.52, title_size=22, status_size=22, buff=0.14)
+
+    grp = VGroup(axes, before_line, before_lab, c_still, c_res, c_ctrl, lab_still, lab_res, lab_ctrl)
+    d = dict(
+        axes=axes, before_line=before_line, before_lab=before_lab,
+        c_still=c_still, c_res=c_res, c_ctrl=c_ctrl,
+        lab_still=lab_still, lab_res=lab_res, lab_ctrl=lab_ctrl,
+    )
+    if show_illustrative:
+        itag = illustrative_tag()
+        grp.add(itag)
+        d["itag"] = itag
+    if with_proc_tags:
+        p_l = pill_tag("procedure", size=22).move_to([COL3_X_STILL, 2.08, 0])
+        p_r = pill_tag("procedure", size=22).move_to([COL3_X_RES, 2.08, 0])
+        grp.add(p_l, p_r)
+        d["proc_l"], d["proc_r"] = p_l, p_r
+    return grp, d
+
+
+def build_limits_summary(show_illustrative=True):
+    """Calm 2-column summary matching s11_grad_limits (also reused static in s13_close)."""
+    # Left half: Patient tissue + Low TEAL schematic bar + empty 'After restoration?' box
+    pat_head = T("Patient tissue", size=28, color=TEXT, weight=BOLD).move_to([-3.6, 1.75, 0])
+    pat = tissue_patch(rows=3, cols=4, cell_w=0.40, cell_h=0.35, buff=0.05,
+                       outline=TEXT, fill_opacity=0.11, changes=True, seed=7)
+    pat.move_to([-4.92, -0.35, 0])
+    g_pat_low = function_gauge(ValueTracker(0.22), width=0.48, height=1.85, color=TEAL, label="Low")
+    g_pat_low.move_to([-3.38, -0.35, 0])
+    g_pat_low.label.next_to(g_pat_low.frame, UP, buff=0.12)
+    pat_stag = T("schematic", size=22, color=GREY).next_to(g_pat_low.frame, DOWN, buff=0.14)
+
+    unk_box = RoundedRectangle(corner_radius=0.10, width=1.18, height=1.85,
+                               stroke_color=TEXT, stroke_width=2.8,
+                               fill_color=BG, fill_opacity=0.55)
+    unk_box.move_to([-1.85, -0.35, 0])
+    unk_box.layout_ok = True
+    unk_q = T("?", size=46, color=TEXT, weight=BOLD).move_to(unk_box)
+    unk_lab = T("After\nrestoration?", size=22, color=TEXT).next_to(unk_box, UP, buff=0.10)
+    unk_grp = VGroup(unk_box, unk_q, unk_lab)
+
+    # Right half: Mouse findings compact 0-to-1 dot-and-bar summary (2 columns only!)
+    m_head = T("Mouse findings", size=28, color=TEXT, weight=BOLD).move_to([3.35, 1.75, 0])
+    mx_l, mx_r, my0, my1 = 1.45, 5.65, -1.65, 0.85
+    m_y = lambda v: my0 + v * (my1 - my0)
+    m_yspine = Line([mx_l, my0, 0], [mx_l, my1 + 0.28, 0], color=TEXT, stroke_width=2.8)
+    m_xspine = Line([mx_l, my0, 0], [mx_r, my0, 0], color=TEXT, stroke_width=2.8)
+    m_t0 = Line([mx_l - 0.12, my0, 0], [mx_l, my0, 0], color=TEXT, stroke_width=2.6)
+    m_t1 = Line([mx_l - 0.12, my1, 0], [mx_l, my1, 0], color=TEXT, stroke_width=2.6)
+    m_t0l = T("0", size=22, color=TEXT, weight=BOLD).next_to(m_t0, LEFT, buff=0.12)
+    m_t1l = T("1", size=22, color=TEXT, weight=BOLD).next_to(m_t1, LEFT, buff=0.12)
+    m_ref = DashedVMobject(Line([mx_l, my1, 0], [mx_r, my1, 0], color=TEXT, stroke_width=2.0), num_dashes=20)
+    m_ref.set_opacity(0.65)
+    m_refl = T("Control avg", size=22, color=TEXT).set_opacity(0.85)
+    m_refl.move_to([mx_r, my1 + 0.22, 0], aligned_edge=RIGHT)
+    for m in (m_yspine, m_xspine, m_t0, m_t1, m_ref):
+        m.layout_ok = True
+
+    x_mm, x_mr = 2.55, 4.55
+    mm_bar = Rectangle(width=0.95, height=m_y(0.24) - my0, stroke_width=0,
+                       fill_color=TEAL, fill_opacity=0.22)
+    mm_bar.move_to([x_mm, my0 + (m_y(0.24) - my0) / 2, 0])
+    mm_bar.layout_ok = True
+    mr_bar = Rectangle(width=0.95, height=m_y(0.68) - my0, stroke_width=0,
+                       fill_color=TEAL, fill_opacity=0.22)
+    mr_bar.move_to([x_mr, my0 + (m_y(0.68) - my0) / 2, 0])
+    mr_bar.layout_ok = True
+
+    mm_dots = build_dot_cluster(x_mm, my0, my1, OFFSETS_STILL, color=TEAL, dot_r=0.075, avg_w=0.88)
+    mr_offsets = [(dx, dy + RESTORED_LIFT) for dx, dy in OFFSETS_RES_LOW]
+    mr_dots = build_dot_cluster(x_mr, my0, my1, mr_offsets, color=TEAL, dot_r=0.075, avg_w=0.88)
+
+    mm_prots = protein_blocks(n=3, size=0.18, buff=0.06, empty=True).move_to([x_mm, -2.02, 0])
+    mr_prots = protein_blocks(n=3, size=0.18, buff=0.06, empty=False).move_to([x_mr, -2.02, 0])
+    mm_lab = T("Protein\nmissing", size=22, color=TEXT, weight=BOLD).next_to(mm_prots, DOWN, buff=0.12)
+    mr_lab = T("Protein\nrestored", size=22, color=TEXT, weight=BOLD).next_to(mr_prots, DOWN, buff=0.12)
+
+    mouse_grp = VGroup(
+        m_head, m_yspine, m_xspine, m_t0, m_t1, m_t0l, m_t1l, m_ref, m_refl,
+        mm_bar, mr_bar, mm_dots, mr_dots, mm_prots, mr_prots, mm_lab, mr_lab,
+    )
+    all_grp = VGroup(pat_head, pat, g_pat_low, pat_stag, unk_grp, mouse_grp)
+    d = dict(
+        pat_head=pat_head, pat=pat, g_pat_low=g_pat_low, pat_stag=pat_stag,
+        unk_grp=unk_grp, unk_box=unk_box, unk_q=unk_q,
+        mouse_grp=mouse_grp, mr_dots=mr_dots, mm_dots=mm_dots,
+    )
+    if show_illustrative:
+        itag = illustrative_tag()
+        all_grp.add(itag)
+        d["itag"] = itag
+    return all_grp, d
+
+
 # ==============================================================================
 # SCENE 00: Grade 7 Hook (no level badge per TASK.md override)
 # ==============================================================================
@@ -357,10 +665,28 @@ class S00G7Hook(SpokenScene):
         self.play(val.animate.set_value(0.22), run_time=1.35, rate_func=smooth)
 
         self.at("many things at once")
-        changed_patch = tissue_patch(rows=3, cols=4, cell_w=0.95, cell_h=0.80, buff=0.12,
-                                     outline=TEXT, fill_opacity=0.11, changes=True, seed=7)
-        changed_patch.move_to(patch.get_center())
-        self.play(Transform(patch, changed_patch), run_time=0.8)
+        rng = np.random.default_rng(7)
+        cell_0_pos = patch.cells[0].get_center()
+        spot_pos = patch.cells[4].get_center()
+        gap_pos = patch.cells[6].get_center()
+        spot = Circle(radius=0.14, stroke_color=GREY, stroke_width=1.4,
+                      fill_color=BG, fill_opacity=0.88).move_to(spot_pos)
+        gap = DashedVMobject(
+            RoundedRectangle(corner_radius=0.08, width=0.95, height=0.80,
+                             stroke_color=TEXT, stroke_width=2),
+            num_dashes=10,
+        ).move_to(gap_pos)
+        gap.layout_ok = True
+        self.play(
+            patch.cells[0].animate.stretch(0.78, 1).rotate(0.18 + rng.uniform(-0.04, 0.04)),
+            patch.cells[9].animate.stretch(1.12, 0).rotate(-0.14),
+            FadeIn(spot, scale=0.6),
+            FadeOut(patch.cells[6]),
+            FadeIn(gap),
+            run_time=0.8,
+        )
+        patch.extras.add(spot)
+        patch.cells.submobjects[6] = gap
 
         # Clean '?' markers in the open gap between patch and gauge (no crossing over cells!)
         px = patch.get_right()[0] + 0.16
@@ -391,126 +717,123 @@ class S01Title(TitleCard):
 
 
 # ==============================================================================
-# SCENE 02: Grade 7 Model (crash test analogy + one feature + living animal)
+# SCENE 02: Grade 7 Model (patient left, living mouse + animal tissue panel)
 # ==============================================================================
 class S02G7Model(SpokenScene):
     def construct(self):
         badge = level_badge(0)
-        stag = scope_tag("schematic")
 
-        # Patient patch & low TEAL bar carried from hook (same 4x3 = 12-cell grid), shrunk to left edge
+        # Left third: Patient tissue patch (4x3 matching S00) + low TEAL bar
         pat = tissue_patch(rows=3, cols=4, cell_w=0.38, cell_h=0.34, buff=0.05,
                            outline=TEXT, fill_opacity=0.10, changes=True, seed=7)
-        pat.move_to([-5.0, -0.45, 0])
-        pat_tag = T("Patient tissue", size=24, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.2)
-        p_val = ValueTracker(0.22)
-        pat_gauge = function_gauge(p_val, width=0.42, height=1.50, color=TEAL, label="")
-        pat_gauge.next_to(pat, RIGHT, buff=0.18)
+        pat.move_to([-5.08, -0.35, 0])
+        pat_tag = T("Patient tissue", size=24, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.22)
+        pat_gauge = function_gauge(ValueTracker(0.22), width=0.40, height=1.45, color=TEAL, label="Low")
+        pat_gauge.move_to([-3.35, -0.35, 0])
+        pat_gauge.label.next_to(pat_gauge.frame, UP, buff=0.12)
+        pat_stag = T("schematic", size=22, color=GREY).next_to(pat_gauge.frame, DOWN, buff=0.22).shift(LEFT * 0.24)
 
-        # Crash test sled & stationary barrier
-        track = Line([-1.8, -1.35, 0], [5.1, -1.35, 0], color=GREY, stroke_width=4)
-        barrier = RoundedRectangle(corner_radius=0.06, width=0.55, height=2.2,
-                                   stroke_color=TEXT, stroke_width=3,
-                                   fill_color=GREY, fill_opacity=0.45)
-        barrier.move_to([4.6, -0.25, 0])
-        barrier_lab = T("barrier", size=24, color=TEXT).next_to(barrier, UP, buff=0.18)
+        # Three small GOLD '?' marks in the open gap between Patient tissue and its bar
+        gx_mid = (pat.get_right()[0] + pat_gauge.frame.get_left()[0]) / 2
+        q_marks = VGroup(*[
+            T("?", size=24, color=GOLD, weight=BOLD).move_to([gx_mid, pat.get_center()[1] + dy, 0])
+            for dy in (0.38, 0.0, -0.38)
+        ])
 
-        sled_body = RoundedRectangle(corner_radius=0.1, width=1.9, height=0.85,
-                                     stroke_color=TEXT, stroke_width=3,
-                                     fill_color=TEXT, fill_opacity=0.14)
-        bumper = RoundedRectangle(corner_radius=0.06, width=0.42, height=0.72,
-                                  stroke_color=GOLD, stroke_width=3,
-                                  fill_color=GOLD, fill_opacity=0.45)
-        bumper.next_to(sled_body, RIGHT, buff=0)
-        wheel_l = Circle(radius=0.22, color=TEXT, stroke_width=3, fill_color=BG, fill_opacity=1.0)
-        wheel_r = wheel_l.copy()
-        wheel_l.next_to(sled_body, DOWN, buff=0).shift(LEFT * 0.55)
-        wheel_r.next_to(sled_body, DOWN, buff=0).shift(RIGHT * 0.55)
-        test_tag = T("test", size=26, color=GOLD, weight=BOLD).move_to(sled_body)
-        sled = VGroup(sled_body, bumper, wheel_l, wheel_r, test_tag)
-        sled.move_to([-0.5, -0.7, 0])
+        self.add(badge, pat, pat_tag, pat_gauge, pat_stag, q_marks)
 
-        self.add(badge, pat, pat_tag, pat_gauge, stag)
-        self.at("work like crash tests")
-        self.play(FadeIn(track), FadeIn(barrier), FadeIn(barrier_lab), FadeIn(sled), run_time=0.6)
+        # Centre & right thirds: crisp dark-backed panel with Animal tissue on right side
+        panel = RoundedRectangle(corner_radius=0.2, width=8.75, height=4.25,
+                                 stroke_color=TEXT, stroke_width=2.4,
+                                 fill_color=BG, fill_opacity=0.72)
+        panel.move_to([1.95, -0.35, 0])
+        panel.layout_ok = True
 
-        self.at("recreate a condition")
-        hit_dx = barrier.get_left()[0] - bumper.get_right()[0]
-        self.play(sled.animate.shift(RIGHT * hit_dx), run_time=1.35, rate_func=rush_into)
-        # Compress bumper WITHOUT shifting sled simultaneously (prevents Manim conflict)
-        self.play(bumper.animate.stretch(0.45, 0, about_edge=RIGHT), run_time=0.22)
-        self.wait(0.25)
-        self.play(bumper.animate.stretch(1 / 0.45, 0, about_edge=RIGHT), run_time=0.22)
-        self.play(sled.animate.shift(LEFT * (hit_dx * 0.55)), run_time=0.85)
-        self.play(sled.animate.shift(RIGHT * (hit_dx * 0.55)), run_time=0.95, rate_func=rush_into)
-        self.play(bumper.animate.stretch(0.45, 0, about_edge=RIGHT), run_time=0.22)
-
-        self.at("Researchers usually can't")
-        sled_grp = VGroup(track, barrier, barrier_lab, sled)
-        self.play(FadeOut(sled_grp), run_time=0.6)
-
-        # Animal tissue patch at center (matching 4x3 grid, NO function bar yet!)
-        self.at("one feature")
-        ani = tissue_patch(rows=3, cols=4, cell_w=0.58, cell_h=0.52, buff=0.07,
+        ani = tissue_patch(rows=3, cols=4, cell_w=0.44, cell_h=0.39, buff=0.06,
                            outline=TEXT, fill_opacity=0.12, changes=False)
-        ani.move_to([0.6, -0.45, 0])
-        # Copy the single missing-cell gap feature at (r=1, c=2), index 6
+        ani.move_to([2.65, -0.35, 0])
         gap_pos = ani.cells[6].get_center()
         ani_gap = DashedVMobject(
-            RoundedRectangle(corner_radius=0.08, width=0.58, height=0.52,
-                             stroke_color=TEXT, stroke_width=2.4),
-            num_dashes=10,
+            RoundedRectangle(corner_radius=0.07, width=0.44, height=0.39,
+                             stroke_color=TEXT, stroke_width=2.2),
+            num_dashes=8,
         ).move_to(gap_pos)
         ani_gap.layout_ok = True
         ani.cells[6].become(ani_gap)
-        ani_tag = T("Animal tissue", size=28, color=TEXT, weight=BOLD).next_to(ani, UP, buff=0.28)
-        self.play(FadeIn(ani), FadeIn(ani_tag), run_time=0.65)
+        ani_tag = T("Animal tissue", size=26, color=TEXT, weight=BOLD).next_to(ani, UP, buff=0.26)
 
-        # Highlight the matching disease feature (missing-cell gap) in BOTH patches using TEXT (not amber/gold)
-        p_hl = SurroundingRectangle(pat.cells[6], color=TEXT, stroke_width=3.5, buff=0.04)
-        a_hl = SurroundingRectangle(ani.cells[6], color=TEXT, stroke_width=3.5, buff=0.05)
-        p_hl.layout_ok = True
-        a_hl.layout_ok = True
-        link_x0 = pat_gauge.get_right()[0] + 0.16
-        link_x1 = ani.get_left()[0] - 0.16
-        link_y = ani.get_center()[1]
-        link = DashedVMobject(
-            Line([link_x0, link_y, 0], [link_x1, link_y, 0], color=TEXT, stroke_width=2.8),
-            num_dashes=10,
-        )
-        link.layout_ok = True
-        one_lab = T("one feature", size=24, color=TEXT, weight=BOLD).move_to([(link_x0 + link_x1) / 2, link_y + 0.36, 0])
-        self.play(Create(p_hl), Create(a_hl), Create(link), FadeIn(one_lab), run_time=0.8)
+        self.at("With animal models of disease")
+        self.play(FadeIn(panel), FadeIn(ani), FadeIn(ani_tag), run_time=0.7)
 
-        # Neighboring cluster exchanging white signal dots
-        self.at("the body's parts work together")
-        nb = tissue_patch(rows=2, cols=2, cell_w=0.52, cell_h=0.46, buff=0.08,
+        # Identical dashed TEAL squares outlining matching sub-region (cell 6) + subtle dotted white bridge
+        self.at("recreate one feature")
+        sq_p = DashedVMobject(
+            Square(side_length=0.58, stroke_color=TEAL, stroke_width=3.2),
+            num_dashes=12,
+        ).move_to(pat.cells[6].get_center())
+        sq_a = DashedVMobject(
+            Square(side_length=0.58, stroke_color=TEAL, stroke_width=3.2),
+            num_dashes=12,
+        ).move_to(ani.cells[6].get_center())
+        sq_p.layout_ok = True
+        sq_a.layout_ok = True
+
+        # Route bridge cleanly underneath so it never crosses mouse outline or labels
+        bridge_path = VMobject()
+        bridge_path.set_points_as_corners([
+            [sq_p.get_center()[0], sq_p.get_bottom()[1] - 0.04, 0],
+            [sq_p.get_center()[0], -1.92, 0],
+            [sq_a.get_center()[0], -1.92, 0],
+            [sq_a.get_center()[0], sq_a.get_bottom()[1] - 0.04, 0],
+        ])
+        bridge = DashedVMobject(bridge_path, num_dashes=36)
+        bridge.set_stroke(color=TEXT, width=2.4, opacity=0.65)
+        bridge.layout_ok = True
+        self.play(Create(sq_p), Create(sq_a), Create(bridge), run_time=0.85)
+
+        # Large simple white side-view mouse outline in centre third + zoom line to Animal tissue
+        self.at("in a living animal")
+        m_out = mouse_outline(scale=0.82, color=TEXT).move_to([-0.52, -0.25, 0])
+        m_lab = T("mouse", size=28, color=TEXT, weight=BOLD).next_to(m_out, DOWN, buff=0.22)
+        z_line = Line(m_out.get_right() + RIGHT * 0.14 + UP * 0.05,
+                      ani.get_left() + LEFT * 0.14 + UP * 0.05,
+                      color=TEXT, stroke_width=2.6)
+        z_line.layout_ok = True
+        self.play(FadeIn(m_out), FadeIn(m_lab), Create(z_line), run_time=0.7)
+
+        # Second small cluster of geometric cells beside Animal tissue + white signal dots
+        self.at("where the body's parts work together")
+        nb = tissue_patch(rows=2, cols=2, cell_w=0.38, cell_h=0.34, buff=0.05,
                           outline=TEXT, fill_opacity=0.10)
-        nb.move_to([4.25, -0.45, 0])
-        nb_tag = T("Neighbor tissue", size=24, color=TEXT).next_to(nb, UP, buff=0.24)
-        self.play(FadeIn(nb), FadeIn(nb_tag), run_time=0.55)
+        nb.move_to([5.32, -0.35, 0])
+        self.play(FadeIn(nb), run_time=0.5)
 
         sig_t = ValueTracker(0.0)
-        start_x = ani.get_right()[0] + 0.14
-        end_x = nb.get_left()[0] - 0.14
-        y_mid = ani.get_center()[1]
+        sx0 = ani.get_right()[0] + 0.12
+        sx1 = nb.get_left()[0] - 0.12
+        sy = ani.get_center()[1]
 
         def sig_dot(dir_right, offset):
             return always_redraw(lambda: Dot(
                 point=[
-                    (start_x + (end_x - start_x) * ((sig_t.get_value() + offset) % 1.0))
+                    (sx0 + (sx1 - sx0) * ((sig_t.get_value() + offset) % 1.0))
                     if dir_right
-                    else (end_x - (end_x - start_x) * ((sig_t.get_value() + offset) % 1.0)),
-                    y_mid + (0.22 if dir_right else -0.22),
+                    else (sx1 - (sx1 - sx0) * ((sig_t.get_value() + offset) % 1.0)),
+                    sy + (0.18 if dir_right else -0.18),
                     0,
                 ],
-                radius=0.09,
+                radius=0.075,
                 color=TEXT,
             ))
 
         dots = VGroup(sig_dot(True, 0.0), sig_dot(True, 0.5), sig_dot(False, 0.25), sig_dot(False, 0.75))
         self.add(dots)
-        self.play(sig_t.animate.set_value(2.6), run_time=2.8, rate_func=linear)
+        self.play(sig_t.animate.set_value(2.0), run_time=2.4, rate_func=linear)
+
+        # Gently dim the question marks over Patient tissue while keeping mouse + Animal panel bright
+        self.at("can't test")
+        self.play(q_marks.animate.set_opacity(0.22), run_time=0.75)
+        self.play(sig_t.animate.set_value(3.5), run_time=1.8, rate_func=linear)
         self.finish()
 
 
@@ -520,78 +843,73 @@ class S02G7Model(SpokenScene):
 class S03HsChange(SpokenScene):
     def construct(self):
         badge = level_badge(0)  # Starts on Grade 7 so hop is visible
-        stag = scope_tag("schematic")
 
-        pat = tissue_patch(rows=3, cols=3, cell_w=0.46, cell_h=0.40, buff=0.07,
+        pat = tissue_patch(rows=3, cols=4, cell_w=0.38, cell_h=0.34, buff=0.05,
                            outline=TEXT, fill_opacity=0.10, changes=True, seed=7)
-        pat.move_to([-4.6, -0.45, 0])
-        pat_tag = T("Patient tissue", size=24, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.2)
-        p_val = ValueTracker(0.22)
-        pat_gauge = function_gauge(p_val, width=0.45, height=1.55, color=TEAL, label="")
-        pat_gauge.next_to(pat, RIGHT, buff=0.28)
+        pat.move_to([-5.05, -0.35, 0])
+        pat_tag = T("Patient tissue", size=24, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.22)
+        pat_gauge = function_gauge(ValueTracker(0.22), width=0.40, height=1.45, color=TEAL, label="Low")
+        pat_gauge.move_to([-3.45, -0.35, 0])
+        pat_gauge.label.next_to(pat_gauge.frame, UP, buff=0.12)
+        pat_stag = T("schematic", size=22, color=GREY).next_to(pat_gauge.frame, DOWN, buff=0.22).shift(LEFT * 0.24)
 
-        mouse = tissue_patch(rows=3, cols=3, cell_w=0.68, cell_h=0.58, buff=0.09,
+        mouse = tissue_patch(rows=3, cols=4, cell_w=0.58, cell_h=0.50, buff=0.08,
                              outline=TEXT, fill_opacity=0.12)
-        mouse.move_to([0.6, -0.45, 0])
-        m_tag = T("Mouse group", size=28, color=TEXT, weight=BOLD).next_to(mouse, UP, buff=0.26)
+        mouse.move_to([0.95, -0.35, 0])
+        m_tag = T("Mouse group", size=28, color=TEXT, weight=BOLD).next_to(mouse, UP, buff=0.28)
 
-        self.add(badge, pat, pat_tag, pat_gauge, mouse, m_tag, stag)
+        self.add(badge, pat, pat_tag, pat_gauge, pat_stag, mouse, m_tag)
 
-        self.at("researchers can recreate")
+        self.at("To recreate")
         hop_badge(self, badge, 1, run_time=0.6)
 
-        self.at("altering genes")
-        g_strip = gene_strip(width=1.8, height=0.5, label="gene")
-        g_strip.next_to(mouse, DOWN, buff=0.45)
-        self.play(FadeIn(g_strip, shift=UP * 0.12), run_time=0.55)
+        self.at("alter a gene")
+        g_strip = gene_strip(width=1.85, height=0.52, label="gene")
+        g_strip.next_to(mouse, RIGHT, buff=0.45)
+        self.play(FadeIn(g_strip, shift=LEFT * 0.12), run_time=0.55)
 
         self.at("instructions")
-        inst_lab = T("instructions", size=24, color=VIOLET).next_to(g_strip, RIGHT, buff=0.25)
-        self.play(FadeIn(inst_lab), Indicate(g_strip, color=VIOLET, scale_factor=1.08), run_time=0.95)
-
-        self.at("harmful substances")
-        drop = VGroup(
-            Circle(radius=0.26, color=RED, stroke_width=2.6, fill_color=RED, fill_opacity=0.4),
-            Polygon(LEFT * 0.24, UP * 0.52, RIGHT * 0.24, color=RED, stroke_width=2.6,
-                    fill_color=RED, fill_opacity=0.4).shift(UP * 0.08),
-        ).move_to([3.85, -0.35, 0])
-        drop_lab = T("harmful substance", size=24, color=RED).next_to(drop, DOWN, buff=0.18)
-        self.play(FadeIn(drop), FadeIn(drop_lab), run_time=0.55)
-        self.play(drop.animate.shift(DOWN * 0.22), run_time=1.0, rate_func=there_and_back)
-
-        self.at("Suppose patients")
-        self.play(FadeOut(drop), FadeOut(drop_lab), FadeOut(inst_lab), run_time=0.45)
+        inst_lab = T("instructions", size=24, color=VIOLET).next_to(g_strip, DOWN, buff=0.2)
+        self.play(FadeIn(inst_lab), Indicate(g_strip, color=VIOLET, scale_factor=1.08), run_time=0.85)
 
         self.at("patients lack a protein")
-        empty_pat = tissue_patch(rows=3, cols=3, cell_w=0.46, cell_h=0.40, buff=0.07,
-                                 outline=TEXT, fill_opacity=0.10, protein_empty=True, seed=7)
-        empty_pat.move_to(pat.get_center())
-        no_prot_lab = T("protein missing", size=22, color=AMBER).next_to(pat, DOWN, buff=0.2)
-        self.play(Transform(pat, empty_pat), FadeIn(no_prot_lab), run_time=0.8)
-        self.play(Indicate(pat_gauge.frame, color=TEAL, scale_factor=1.08), run_time=1.0)
+        empty_slots = VGroup()
+        for i, cell in enumerate(pat.cells):
+            if i in (4, 6):
+                # Skip darker-spot cell (4) and dashed missing-cell gap (6)
+                continue
+            slot = RoundedRectangle(corner_radius=0.04, width=0.22, height=0.16,
+                                    stroke_color=AMBER, stroke_width=2.2,
+                                    fill_color=BG, fill_opacity=0.0).move_to(cell.get_center())
+            empty_slots.add(slot)
+        no_prot_lab = T("protein missing", size=22, color=AMBER).next_to(pat, DOWN, buff=0.22)
+        self.play(FadeIn(empty_slots, lag_ratio=0.04), FadeIn(no_prot_lab), FadeOut(inst_lab), run_time=0.75)
+        pat.add(empty_slots)
 
-        # Zoom into mouse tissue mechanism
+        self.at("works poorly")
+        self.play(Indicate(pat_gauge.frame, color=TEAL, scale_factor=1.08), run_time=0.85)
+
+        # Smoothly zoom into Mouse group patch (filling centre and right thirds)
         self.at("In mice")
-        self.play(FadeOut(mouse), FadeOut(m_tag), FadeOut(g_strip), run_time=0.45)
+        self.play(FadeOut(mouse), FadeOut(m_tag), FadeOut(g_strip), run_time=0.4)
 
-        mech_box = RoundedRectangle(corner_radius=0.2, width=8.2, height=3.8,
+        mech_box = RoundedRectangle(corner_radius=0.2, width=7.9, height=3.8,
                                     stroke_color=TEXT, stroke_width=2.4,
-                                    fill_color=BG, fill_opacity=0.4).move_to([1.3, -0.25, 0])
-        mech_title = T("Inside mouse tissue", size=28, color=TEXT, weight=BOLD).next_to(
+                                    fill_color=BG, fill_opacity=0.45).move_to([1.65, -0.25, 0])
+        mech_title = T("Mouse group", size=28, color=TEXT, weight=BOLD).next_to(
             mech_box, UP, buff=0.22
         )
-        gene_z = gene_strip(width=2.0, height=0.62, label="gene").move_to([-1.25, 0.25, 0])
+        gene_z = gene_strip(width=2.0, height=0.62, label="gene").move_to([-0.85, 0.25, 0])
         sw_on = toggle_switch(on=True, width=1.25, height=0.52).next_to(gene_z, DOWN, buff=0.55)
-        arrow_make = Arrow([-0.1, 0.25, 0], [2.45, 0.25, 0], color=AMBER, stroke_width=5, buff=0.1)
+        arrow_make = Arrow([0.3, 0.25, 0], [2.75, 0.25, 0], color=AMBER, stroke_width=5, buff=0.1)
         arrow_lab = T("cells make protein", size=24, color=AMBER).next_to(arrow_make, UP, buff=0.16)
-        prots = protein_blocks(n=4, size=0.46, buff=0.16).move_to([3.85, 0.25, 0])
+        prots = protein_blocks(n=4, size=0.46, buff=0.16).move_to([4.15, 0.25, 0])
         prot_lab = T("protein", size=24, color=AMBER, weight=BOLD).next_to(prots, DOWN, buff=0.2)
 
         mech = VGroup(mech_box, mech_title, gene_z, sw_on, arrow_make, arrow_lab, prots, prot_lab)
-        self.play(FadeIn(mech), run_time=0.7)
+        self.play(FadeIn(mech, scale=1.05), run_time=0.6)
 
         self.at("switch off")
-        # Dim the 'cells make protein' arrow (both shaft and tip) and label simultaneously as the switch flips OFF
         col_off = GREY
         dx_off = (1.25 / 2 - 0.52 * 0.5) * -1
         new_off_txt = T("OFF", size=22, color=TEXT, weight=BOLD).move_to(sw_on.txt.get_center())
@@ -605,619 +923,511 @@ class S03HsChange(SpokenScene):
             run_time=0.75,
         )
         sw_on.txt = new_off_txt
-        # Do NOT remove AMBER blocks yet, and NO mouse function bar!
+        # Existing AMBER blocks stay visible; no mouse readout yet.
         self.finish()
 
 
 # ==============================================================================
-# SCENE 04: High School Compare (blocks dwindle; Missing vs Control; same test)
+# SCENE 04: High School Compare (blocks fade; 2 cards upper; empty plot lower)
 # ==============================================================================
 class S04HsCompare(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        stag = scope_tag("schematic")
 
-        # Carry zoomed-in mouse mechanism from end of S03
-        mech_box = RoundedRectangle(corner_radius=0.2, width=8.2, height=3.8,
+        # Carry zoomed-in Mouse group schematic from end of S03
+        mech_box = RoundedRectangle(corner_radius=0.2, width=7.9, height=3.8,
                                     stroke_color=TEXT, stroke_width=2.4,
-                                    fill_color=BG, fill_opacity=0.4).move_to([0.0, -0.25, 0])
-        mech_title = T("Inside mouse tissue", size=28, color=TEXT, weight=BOLD).next_to(
+                                    fill_color=BG, fill_opacity=0.45).move_to([1.65, -0.25, 0])
+        mech_title = T("Mouse group", size=28, color=TEXT, weight=BOLD).next_to(
             mech_box, UP, buff=0.22
         )
-        gene_z = gene_strip(width=2.0, height=0.62, label="gene").move_to([-2.55, 0.25, 0])
+        gene_z = gene_strip(width=2.0, height=0.62, label="gene").move_to([-0.85, 0.25, 0])
         sw_off = toggle_switch(on=False, width=1.25, height=0.52).next_to(gene_z, DOWN, buff=0.55)
-        arrow_make = Arrow([-1.4, 0.25, 0], [1.15, 0.25, 0], color=AMBER, stroke_width=5, buff=0.1)
+        arrow_make = Arrow([0.3, 0.25, 0], [2.75, 0.25, 0], color=AMBER, stroke_width=5, buff=0.1)
         arrow_make.set_opacity(0.18)
         arrow_make.tip.set_opacity(0.18)
         arrow_lab = T("cells make protein", size=24, color=AMBER).next_to(arrow_make, UP, buff=0.16)
         arrow_lab.set_opacity(0.28)
-        prots = protein_blocks(n=4, size=0.46, buff=0.16).move_to([2.55, 0.25, 0])
+        prots = protein_blocks(n=4, size=0.46, buff=0.16).move_to([4.15, 0.25, 0])
         prot_lab = T("protein", size=24, color=AMBER, weight=BOLD).next_to(prots, DOWN, buff=0.2)
         mech = VGroup(mech_box, mech_title, gene_z, sw_off, arrow_make, arrow_lab, prots, prot_lab)
 
-        self.add(badge, mech, stag)
+        self.add(badge, mech)
 
         self.at("stops the mice")
-        # Slowly dwindle existing AMBER blocks away one by one
         for blk in reversed(prots):
-            self.play(
-                blk.animate.set_fill(opacity=0.0),
-                run_time=0.65,
-            )
+            self.play(blk.animate.set_fill(opacity=0.0), run_time=0.5)
+
+        # Columns aligned with S06 2-column plot positions
+        x_miss, x_ctrl = -1.35, 2.55
+        y_card = 1.02
+
+        card_m = mini_group_card(width=2.9, height=1.28, switch_on=False, with_protein=False)
+        card_m.move_to([x_miss, y_card, 0])
+        lab_m = T("Protein missing", size=26, color=TEXT, weight=BOLD).next_to(card_m, UP, buff=0.2)
 
         self.at("so researchers can test")
-        p_miss = group_panel("Protein missing", width=3.9, height=3.35,
-                             with_switch=True, switch_on=False, with_protein=False)
-        p_miss.move_to([-3.65, -0.35, 0])
         self.play(FadeOut(mech, scale=0.72), run_time=0.45, rate_func=smooth)
-        self.play(FadeIn(p_miss, scale=1.08), run_time=0.45, rate_func=smooth)
+        self.play(FadeIn(card_m), FadeIn(lab_m), run_time=0.45, rate_func=smooth)
 
-        self.at("Other mice go through")
-        p_ctrl = group_panel("Control group", width=3.9, height=3.35,
-                             with_switch=True, switch_on=True, with_protein=True)
-        p_ctrl.move_to([2.25, -0.35, 0])
-        self.play(FadeIn(p_ctrl, shift=LEFT * 0.2), run_time=0.7)
+        card_c = mini_group_card(width=2.9, height=1.28, switch_on=True, with_protein=True)
+        card_c.move_to([x_ctrl, y_card, 0])
+        lab_c = T("Control group", size=26, color=TEXT, weight=BOLD).next_to(card_c, UP, buff=0.2)
+        tag_m = pill_tag("procedure", size=22).next_to(card_m, DOWN, buff=0.18)
+        tag_c = pill_tag("procedure", size=22).next_to(card_c, DOWN, buff=0.18)
 
-        self.at("same procedure")
-        tag_l = proc_tag("procedure").next_to(p_miss, DOWN, buff=0.24)
-        tag_r = proc_tag("procedure").next_to(p_ctrl, DOWN, buff=0.24)
-        self.play(FadeIn(tag_l), FadeIn(tag_r), run_time=0.55)
+        self.at("Other mice go through the same procedure")
+        self.play(FadeIn(card_c), FadeIn(lab_c), FadeIn(tag_m), FadeIn(tag_c), run_time=0.65)
 
-        self.at("the same test")
-        g_l = function_gauge(ValueTracker(0.5), width=0.62, height=2.2,
-                             color=TEAL, label="Tissue\nfunction", concealed=True)
-        g_l.next_to(p_miss, RIGHT, buff=0.28).shift(DOWN * 0.1)
-        g_r = function_gauge(ValueTracker(0.5), width=0.62, height=2.2,
-                             color=TEAL, label="Tissue\nfunction", concealed=True)
-        g_r.next_to(p_ctrl, RIGHT, buff=0.28).shift(DOWN * 0.1)
-        self.play(FadeIn(g_l), FadeIn(g_r), run_time=0.6)
+        # Lower half: empty publication-style plot frame matching S06, frosted '?' cover
+        self.at("Both groups get the same test")
+        px_l, px_r, py0, py1 = DOTPLOT_X_L, DOTPLOT_X_R, -2.95, -0.55
+        y_spine = Line([px_l, py0, 0], [px_l, py1 + 0.15, 0], color=TEXT, stroke_width=3.2)
+        x_spine = Line([px_l, py0, 0], [px_r, py0, 0], color=TEXT, stroke_width=3.2)
+        y_lab = T("Tissue function", size=24, color=TEXT, weight=BOLD).rotate(PI / 2)
+        y_lab.move_to([px_l - 0.65, (py0 + py1) / 2, 0])
+        tick_m = Line([x_miss, py0 - 0.10, 0], [x_miss, py0, 0], color=TEXT, stroke_width=2.8)
+        tick_c = Line([x_ctrl, py0 - 0.10, 0], [x_ctrl, py0, 0], color=TEXT, stroke_width=2.8)
+        for m in (y_spine, x_spine, tick_m, tick_c):
+            m.layout_ok = True
+        frost = RoundedRectangle(corner_radius=0.12, width=(px_r - px_l) - 0.2, height=(py1 - py0) - 0.1,
+                                 stroke_color=GREY, stroke_width=1.8,
+                                 fill_color=GREY, fill_opacity=0.26)
+        frost.move_to([(px_l + px_r) / 2 + 0.05, (py0 + py1) / 2 + 0.05, 0])
+        frost.layout_ok = True
+        q_band = T("?", size=56, color=TEXT, weight=BOLD).move_to(frost)
+        plot_empty = VGroup(y_spine, x_spine, y_lab, tick_m, tick_c, frost, q_band)
+        self.play(FadeIn(plot_empty, shift=UP * 0.22), run_time=0.65)
 
-        # Identical measurement marker sweeping beneath each patch
-        scan_t = ValueTracker(0.0)
-        def make_scan(panel):
-            return always_redraw(lambda: Dot(
-                point=[
-                    panel.get_left()[0] + 0.3 + (panel.width - 0.6) * scan_t.get_value(),
-                    panel.get_bottom()[1] + 0.1,
-                    0,
-                ],
-                radius=0.10,
-                color=TEAL,
-            ))
-
-        s_l, s_r = make_scan(p_miss), make_scan(p_ctrl)
-        self.add(s_l, s_r)
-        self.play(scan_t.animate.set_value(1.0), run_time=1.4, rate_func=smooth)
+        # Thin marker line sweeps once under both cards to show identical measurement
+        sweep_y = tag_m.get_bottom()[1] - 0.18
+        sweep = Line([card_m.get_left()[0], sweep_y, 0], [card_m.get_left()[0] + 0.01, sweep_y, 0],
+                     color=TEAL, stroke_width=4.0)
+        sweep.layout_ok = True
+        self.add(sweep)
+        self.play(
+            sweep.animate.put_start_and_end_on([card_m.get_left()[0], sweep_y, 0],
+                                               [card_c.get_right()[0], sweep_y, 0]),
+            run_time=1.25,
+            rate_func=smooth,
+        )
         self.finish()
 
 
 # ==============================================================================
-# SCENE 05: High School Uses (quick 3 objects, one per clause)
-# ==============================================================================
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        stag = scope_tag("schematic")
-        self.add(badge, stag)
-
-        # Cancer researcher: medicine vial
-        vial_body = RoundedRectangle(corner_radius=0.14, width=1.1, height=1.6,
-                                     stroke_color=TEXT, stroke_width=3,
-                                     fill_color=BG, fill_opacity=0.6)
-        vial_neck = Rectangle(width=0.52, height=0.32, stroke_color=TEXT, stroke_width=3,
-                              fill_color=BG, fill_opacity=0.6).next_to(vial_body, UP, buff=0)
-        vial_cap = RoundedRectangle(corner_radius=0.06, width=0.64, height=0.22,
-                                    stroke_color=TEXT, stroke_width=2.5,
-                                    fill_color=GREY, fill_opacity=0.8).next_to(vial_neck, UP, buff=0)
-        liquid = RoundedRectangle(corner_radius=0.08, width=0.92, height=0.85,
-                                  stroke_width=0, fill_color=TEAL, fill_opacity=0.75)
-        liquid.move_to(vial_body.get_bottom() + UP * 0.48)
-        vial = VGroup(vial_body, vial_neck, vial_cap, liquid).move_to([-4.0, 0.0, 0])
-        lab_c = T("Cancer researcher", size=26, color=TEXT, weight=BOLD).next_to(vial, DOWN, buff=0.38)
-
-        self.at("Cancer researchers")
-        self.play(FadeIn(vial), FadeIn(lab_c), run_time=0.5)
-        self.play(liquid.animate.stretch(1.18, 1, about_edge=DOWN), run_time=0.7)
-
-        # Neuroscientist: simple node-and-line circuit
-        pts = [
-            np.array([-1.1, 0.4, 0]),
-            np.array([-0.2, 0.85, 0]),
-            np.array([0.85, 0.35, 0]),
-            np.array([-0.3, -0.35, 0]),
-            np.array([0.75, -0.45, 0]),
-        ]
-        edges = [(0, 1), (1, 2), (0, 3), (3, 4), (1, 3), (2, 4)]
-        lines = VGroup(*[Line(pts[a], pts[b], color=TEXT, stroke_width=3) for a, b in edges])
-        nodes = VGroup(*[Circle(radius=0.18, color=VIOLET, stroke_width=3,
-                                fill_color=VIOLET, fill_opacity=0.45).move_to(p) for p in pts])
-        circuit = VGroup(lines, nodes).move_to([0.0, 0.05, 0])
-        lab_n = T("Neuroscientist", size=26, color=TEXT, weight=BOLD).next_to(circuit, DOWN, buff=0.52)
-
-        self.at("neuroscientists")
-        self.play(FadeIn(circuit), FadeIn(lab_n), run_time=0.5)
-        pulse_dot = Dot(pts[0], radius=0.11, color=GOLD)
-        self.add(pulse_dot)
-        self.play(pulse_dot.animate.move_to(pts[1]), run_time=0.35)
-        self.play(pulse_dot.animate.move_to(pts[2]), run_time=0.35)
-        self.play(pulse_dot.animate.move_to(pts[4]), run_time=0.35)
-
-        # Immunologist: simple immune-cell icon
-        core = Circle(radius=0.68, stroke_color=TEXT, stroke_width=3,
-                      fill_color=AMBER, fill_opacity=0.22)
-        spikes = VGroup(*[
-            Line(core.point_at_angle(a), core.point_at_angle(a) * 1.32, color=AMBER, stroke_width=4)
-            for a in np.linspace(0, TAU, 8, endpoint=False)
-        ])
-        imm = VGroup(spikes, core).move_to([4.0, 0.05, 0])
-        lab_i = T("Immunologist", size=26, color=TEXT, weight=BOLD).next_to(imm, DOWN, buff=0.42)
-
-        self.at("immunologists")
-        self.play(FadeIn(imm), FadeIn(lab_i), run_time=0.5)
-        self.play(Rotate(imm, angle=0.55), run_time=1.0, rate_func=smooth)
-        self.finish()
-
-
-# ==============================================================================
-# SCENE 06: College Readout (Hex hops HS->College; reveal bars; split & restore)
+# SCENE 06: College Readout (Hex hops HS->College; clean 0-to-1 dot plot; split)
 # ==============================================================================
 class S06ColReadout(SpokenScene):
     def construct(self):
         badge = level_badge(1)  # Starts on High school so hop is visible
-        stag = scope_tag("schematic")
+        x_miss, x_ctrl = -1.35, 2.55
 
-        p_miss = group_panel("Protein missing", width=3.9, height=3.35,
-                             with_switch=True, switch_on=False, with_protein=False)
-        p_miss.move_to([-3.65, -0.35, 0])
-        p_ctrl = group_panel("Control group", width=3.9, height=3.35,
-                             with_switch=True, switch_on=True, with_protein=True)
-        p_ctrl.move_to([2.25, -0.35, 0])
+        axes = dot_plot_axes(x_l=DOTPLOT_X_L, x_r=DOTPLOT_X_R, y0=DOTPLOT_Y0, y1=DOTPLOT_Y1,
+                             y_top=1.95, ref_label="Control avg", y_label="Tissue function")
+        itag = illustrative_tag()
+        lab_miss = col_label_block("Protein missing", "gene OFF", x_miss, -2.55, title_size=24, status_size=22)
+        lab_ctrl = col_label_block("Control group", "gene ON", x_ctrl, -2.55, title_size=24, status_size=22)
 
-        g_l_hid = function_gauge(ValueTracker(0.24), width=0.62, height=2.2,
-                                 color=TEAL, label="Tissue\nfunction", concealed=True)
-        g_l_hid.next_to(p_miss, RIGHT, buff=0.28).shift(DOWN * 0.1)
-        g_r_hid = function_gauge(ValueTracker(0.84), width=0.62, height=2.2,
-                                 color=TEAL, label="Tissue\nfunction", concealed=True)
-        g_r_hid.next_to(p_ctrl, RIGHT, buff=0.28).shift(DOWN * 0.1)
+        # Frosted '?' cover initially hiding the readings
+        frost = RoundedRectangle(corner_radius=0.12, width=(DOTPLOT_X_R - DOTPLOT_X_L) - 0.25,
+                                 height=(DOTPLOT_Y1 - DOTPLOT_Y0) + 0.3,
+                                 stroke_color=GREY, stroke_width=1.8,
+                                 fill_color=GREY, fill_opacity=0.28)
+        frost.move_to([(DOTPLOT_X_L + DOTPLOT_X_R) / 2 + 0.08, (DOTPLOT_Y0 + DOTPLOT_Y1) / 2 + 0.1, 0])
+        frost.layout_ok = True
+        q_band = T("?", size=64, color=TEXT, weight=BOLD).move_to(frost)
+        cover = VGroup(frost, q_band)
 
-        self.add(badge, p_miss, p_ctrl, g_l_hid, g_r_hid, stag)
+        c_miss = build_dot_cluster(x_miss, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_STILL,
+                                   color=TEAL, dot_r=0.095, avg_w=1.15)
+        c_ctrl = build_dot_cluster(x_ctrl, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_CTRL,
+                                   color=TEAL, dot_r=0.095, avg_w=1.15)
 
-        self.at("in this test")
+        self.add(badge, axes, itag, lab_miss, lab_ctrl, cover)
+
+        self.at("In this readout")
         hop_badge(self, badge, 2, run_time=0.6)
 
-        self.at("higher reading")
-        up_arrow = Arrow(
-            g_r_hid.frame.get_right() + RIGHT * 0.36 + DOWN * 0.95,
-            g_r_hid.frame.get_right() + RIGHT * 0.36 + UP * 0.95,
-            color=TEAL, stroke_width=4.5, buff=0.04,
+        self.at("each dot is one mouse")
+        self.play(FadeOut(cover), FadeIn(c_miss), FadeIn(c_ctrl), run_time=0.65)
+        # Briefly circle one single dot in white with pointer tag '1 mouse'
+        target_dot = c_miss.dots[2]
+        ring = Circle(radius=0.17, stroke_color=TEXT, stroke_width=3.0).move_to(target_dot)
+        ring.layout_ok = True
+        ptr = Line(ring.get_right() + RIGHT * 0.02, ring.get_right() + RIGHT * 0.65 + UP * 0.35,
+                   color=TEXT, stroke_width=2.6)
+        ptr.layout_ok = True
+        m_tag = T("1 mouse", size=24, color=TEXT, weight=BOLD).next_to(ptr.get_end(), RIGHT, buff=0.12)
+        one_mouse = VGroup(ring, ptr, m_tag)
+        self.play(FadeIn(one_mouse), run_time=0.4)
+        self.wait(1.0)
+        self.play(FadeOut(one_mouse), run_time=0.35)
+
+        self.at("Zero means no function")
+        zero_sweep = Line([axes.x_l, axes.y0, 0], [axes.x_r, axes.y0, 0], color=GOLD, stroke_width=5.0)
+        zero_sweep.layout_ok = True
+        self.play(
+            Indicate(axes.t0_lab, color=GOLD, scale_factor=1.45),
+            Indicate(axes.t0_mark, color=GOLD, scale_factor=1.45),
+            ShowPassingFlash(zero_sweep, time_width=0.45),
+            run_time=1.05,
         )
-        higher_lab = T("Higher =\nbetter function", size=24, color=TEAL, weight=BOLD).move_to([0.0, 2.55, 0])
-        self.play(FadeIn(higher_lab), GrowArrow(up_arrow), run_time=0.6)
 
-        # Reveal directly at their heights (NO falling animation!)
-        self.at("Suppose")
-        g_l_rev = function_gauge(ValueTracker(0.24), width=0.62, height=2.2,
-                                 color=TEAL, label="Low")
-        g_l_rev.move_to(g_l_hid.frame.get_center())
-        g_l_rev.label.next_to(g_l_rev.frame, UP, buff=0.14)
-        g_r_rev = function_gauge(ValueTracker(0.84), width=0.62, height=2.2,
-                                 color=TEAL, label="Normal")
-        g_r_rev.move_to(g_r_hid.frame.get_center())
-        g_r_rev.label.next_to(g_r_rev.frame, UP, buff=0.14)
-        self.remove(g_l_hid, g_r_hid)
-        self.add(g_l_rev, g_r_rev)
-        self.play(FadeOut(up_arrow), run_time=0.3)
+        self.at("One is the control average")
+        ref_sweep = Line([axes.x_l, axes.y1, 0], [axes.x_r, axes.y1, 0], color=GOLD, stroke_width=5.0)
+        ref_sweep.layout_ok = True
+        self.play(
+            Indicate(axes.t1_lab, color=GOLD, scale_factor=1.45),
+            Indicate(axes.t1_mark, color=GOLD, scale_factor=1.45),
+            Indicate(axes.ref_lab, color=GOLD, scale_factor=1.15),
+            ShowPassingFlash(ref_sweep, time_width=0.5),
+            run_time=1.35,
+        )
 
-        # Split Protein missing into two affected group panels; shrink Control to Normal reference bar
-        self.at("switch the gene back on")
-        self.play(FadeOut(p_ctrl), FadeOut(p_miss), FadeOut(g_l_rev), FadeOut(g_r_rev),
-                  FadeOut(higher_lab), run_time=0.55)
+        self.at("Suppose mice missing")
+        self.play(
+            Indicate(lab_miss, color=GOLD, scale_factor=1.08),
+            Indicate(c_miss.dots, color=TEAL, scale_factor=1.08),
+            run_time=1.0,
+        )
 
-        p_res = group_panel("Protein restored", width=3.45, height=3.1,
-                            with_switch=True, switch_on=False, with_protein=False)
-        p_res.move_to([-3.85, -0.15, 0])
-        p_still = group_panel("Protein still missing", width=3.45, height=3.1,
-                              with_switch=True, switch_on=False, with_protein=False)
-        p_still.move_to([1.25, -0.15, 0])
+        self.at("cluster low")
+        self.play(
+            Indicate(c_miss.avg_line, color=GOLD, scale_factor=1.22),
+            Indicate(c_miss.dots, color=GOLD, scale_factor=1.10),
+            run_time=0.95,
+        )
 
-        g_res = function_gauge(ValueTracker(0.24), width=0.56, height=2.2, color=TEAL,
-                               label="", show_baseline=True, baseline_val=0.24)
-        g_res.next_to(p_res, RIGHT, buff=0.24).shift(DOWN * 0.08)
+        self.at("controls cluster near one")
+        ref_sweep2 = Line([axes.x_l, axes.y1, 0], [axes.x_r, axes.y1, 0], color=GOLD, stroke_width=4.5)
+        ref_sweep2.layout_ok = True
+        self.play(
+            Indicate(c_ctrl.avg_line, color=GOLD, scale_factor=1.22),
+            Indicate(c_ctrl.dots, color=GOLD, scale_factor=1.10),
+            ShowPassingFlash(ref_sweep2, time_width=0.45),
+            run_time=1.0,
+        )
 
-        g_still = function_gauge(ValueTracker(0.24), width=0.56, height=2.2, color=TEAL,
-                                 label="", show_baseline=True, baseline_val=0.24)
-        g_still.next_to(p_still, RIGHT, buff=0.24).shift(DOWN * 0.08)
+        # Rearrange smoothly into 3 columns on exact same 0-to-1 scale
+        self.at("Now switch the gene back on")
+        val_y = lambda v: DOTPLOT_Y0 + v * (DOTPLOT_Y1 - DOTPLOT_Y0)
+        before_y = val_y(0.24)
+        before_line = DashedVMobject(
+            Line([COL3_X_STILL - 0.85, before_y, 0], [COL3_X_RES + 0.85, before_y, 0],
+                 color=TEXT, stroke_width=2.2),
+            num_dashes=24,
+        )
+        before_line.set_opacity(0.68)
+        before_line.layout_ok = True
+        before_lab = T("Before restoration", size=22, color=TEXT)
+        before_lab.set_opacity(0.85)
+        before_lab.move_to([COL3_X_RES + 1.0, before_y, 0], aligned_edge=LEFT)
 
-        bl_lab = T("Before restoration", size=22, color=TEXT).move_to([-1.2, -2.28, 0])
+        new_still = build_dot_cluster(COL3_X_STILL, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_STAY,
+                                      color=TEAL, dot_r=0.09, avg_w=1.05)
+        new_res = build_dot_cluster(COL3_X_RES, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_MOVE,
+                                    color=TEAL, dot_r=0.09, avg_w=1.05)
+        new_ctrl = build_dot_cluster(COL3_X_CTRL, DOTPLOT_Y0, DOTPLOT_Y1, OFFSETS_CTRL,
+                                     color=TEAL, dot_r=0.085, avg_w=0.90)
 
-        g_ref = function_gauge(ValueTracker(0.84), width=0.52, height=2.2, color=TEAL,
-                               label="Normal\nref.")
-        g_ref.move_to([5.45, g_res.frame.get_center()[1], 0])
-        g_ref.label.next_to(g_ref.frame, UP, buff=0.14)
+        new_lab_still = col_label_block("Protein\nstill missing", "gene OFF", COL3_X_STILL, -2.52,
+                                        title_size=22, status_size=22, buff=0.14)
+        new_lab_res = col_label_block("Protein\nrestored", "gene OFF", COL3_X_RES, -2.52,
+                                      title_size=22, status_size=22, buff=0.14)
+        new_lab_ctrl = col_label_block("Control\ngroup", "gene ON", COL3_X_CTRL, -2.52,
+                                       title_size=22, status_size=22, buff=0.14)
 
-        self.play(FadeIn(p_res), FadeIn(p_still), FadeIn(g_res), FadeIn(g_still),
-                  FadeIn(g_ref), FadeIn(bl_lab), run_time=0.65)
+        # the same 10 dots divide: 5 stay, 5 slide to 'Protein restored' (no new dots)
+        dot_moves = [Transform(c_miss.dots[i], new_still.dots[k]) for k, i in enumerate(IDX_STAY)]
+        dot_moves += [Transform(c_miss.dots[i], new_res.dots[k]) for k, i in enumerate(IDX_MOVE)]
+        avg_copy = c_miss.avg_line.copy()
+        avg_copy.layout_ok = True
+        self.add(avg_copy)
+        self.play(
+            Transform(c_ctrl, new_ctrl),
+            swap(lab_ctrl, new_lab_ctrl, run_time=0.75),
+            *dot_moves,
+            Transform(c_miss.avg_line, new_still.avg_line),
+            Transform(avg_copy, new_res.avg_line),
+            swap(lab_miss, new_lab_still, run_time=0.75),
+            FadeIn(new_lab_res),
+            Create(before_line),
+            FadeIn(before_lab),
+            run_time=0.85,
+        )
 
-        # Flip switch ON in restored group cleanly and accumulate AMBER blocks gradually
-        flip_switch(self, p_res.sw, to_on=True, width=0.92, height=0.4, run_time=0.65)
-        for blk in p_res.prots:
-            self.play(blk.animate.set_fill(color=AMBER, opacity=0.92), run_time=0.45)
+        # Switch centre column's 'gene OFF' to 'gene ON' and pulse in VIOLET
+        gene_on_txt = T("gene ON", size=22, color=VIOLET, weight=BOLD)
+        gene_on_txt.move_to(new_lab_res.status.get_center())
+        self.play(swap(new_lab_res.status, gene_on_txt, run_time=0.45))
+        new_lab_res.status = gene_on_txt
+        self.play(Indicate(new_lab_res.status, color=VIOLET, scale_factor=1.35), run_time=0.75)
         self.finish()
 
 
 # ==============================================================================
-# Shared builder for S07/S08/S09 two-affected-panel layout
-# ==============================================================================
-def build_recovery_world(restored_val=0.62, with_question=False):
-    p_res = group_panel("Protein restored", width=3.45, height=3.1,
-                        with_switch=True, switch_on=True, with_protein=True)
-    p_res.move_to([-3.85, -0.15, 0])
-    p_still = group_panel("Protein still missing", width=3.45, height=3.1,
-                          with_switch=True, switch_on=False, with_protein=False)
-    p_still.move_to([1.25, -0.15, 0])
-
-    tag_l = proc_tag("procedure").next_to(p_res, DOWN, buff=0.22)
-    tag_r = proc_tag("procedure").next_to(p_still, DOWN, buff=0.22)
-
-    t_res = ValueTracker(restored_val)
-    t_still = ValueTracker(0.24)
-    g_res = function_gauge(t_res, width=0.56, height=2.2, color=TEAL,
-                           label="", show_baseline=True, baseline_val=0.24)
-    g_res.next_to(p_res, RIGHT, buff=0.24).shift(DOWN * 0.08)
-    bl_lab = T("Before restoration", size=22, color=TEXT).move_to([-1.2, -2.52, 0])
-
-    g_still = function_gauge(t_still, width=0.56, height=2.2, color=TEAL,
-                             label="", show_baseline=True, baseline_val=0.24)
-    g_still.next_to(p_still, RIGHT, buff=0.24).shift(DOWN * 0.08)
-
-    g_ref = function_gauge(ValueTracker(0.84), width=0.52, height=2.2, color=TEAL,
-                           label="Normal\nref.")
-    g_ref.move_to([5.45, g_res.frame.get_center()[1], 0])
-    g_ref.label.next_to(g_ref.frame, UP, buff=0.14)
-
-    grp = VGroup(p_res, p_still, tag_l, tag_r, g_res, g_still, g_ref, bl_lab, scope_tag("schematic"))
-    return grp, dict(p_res=p_res, p_still=p_still, tag_l=tag_l, tag_r=tag_r,
-                     g_res=g_res, g_still=g_still, g_ref=g_ref,
-                     t_res=t_res, t_still=t_still, bl_lab=bl_lab)
-
-
-# ==============================================================================
-# SCENE 07: College Predict
+# SCENE 07: College Predict (exact 3-col dot plot; restored lifts partway)
 # ==============================================================================
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        grp, d = build_recovery_world(restored_val=0.24)
+        grp, d = build_col_dotplot_3(restored_lifted=False, with_proc_tags=False, show_illustrative=True)
         self.add(badge, grp)
 
         self.at("same procedure")
-        self.play(Indicate(d["tag_l"], color=GOLD, scale_factor=1.12),
-                  Indicate(d["tag_r"], color=GOLD, scale_factor=1.12), run_time=0.8)
+        p_l = pill_tag("procedure", size=22).move_to([COL3_X_STILL, 2.08, 0])
+        p_r = pill_tag("procedure", size=22).move_to([COL3_X_RES, 2.08, 0])
+        self.play(FadeIn(p_l), FadeIn(p_r), run_time=0.55)
 
-        self.at("restored improve")
-        self.play(d["t_res"].animate.set_value(0.62), run_time=1.2, rate_func=smooth)
+        self.at("only the mice with the protein restored improve")
+        dy_lift = RESTORED_LIFT * (DOTPLOT_Y1 - DOTPLOT_Y0)
+        self.play(d["c_res"].animate.shift(UP * dy_lift), run_time=1.3, rate_func=smooth)
 
         self.at("what does that tell us")
-        q = question_card("What does recovery tell us?", y=-3.12, size=30, max_w=9.5)
-        self.play(FadeIn(q.question), run_time=0.55)
+        q = question_card("What does recovery tell us?", y=2.92, size=30, color=TEXT, left=-2.05, max_w=6.2)
+        self.play(FadeIn(q.question), run_time=0.5)
         self.finish()
 
 
 # ==============================================================================
-# SCENE 08: Predict Pause (silent 4.5s, NO level badge)
+# SCENE 08: Predict Pause (exact final frame of S07 for 4.5 s, silent)
 # ==============================================================================
 class S08Pause(PredictPause):
     QUESTION = "What does recovery tell us?"
     SECONDS = 4.5
-    CARD = {"y": -3.12, "size": 30, "max_w": 9.5}
+    CARD = {"y": 2.92, "size": 30, "color": TEXT, "left": -2.05, "max_w": 6.2}
     RING_AT = (5.8, -2.55, 0)
 
     def backdrop(self):
-        grp, _ = build_recovery_world(restored_val=0.62)
-        return grp
+        badge = level_badge(2)
+        grp, _ = build_col_dotplot_3(restored_lifted=True, with_proc_tags=True, show_illustrative=True)
+        return VGroup(badge, grp)
 
 
 # ==============================================================================
-# SCENE 09: College Answer (chronological highlight, forward arrows, partial recovery)
+# SCENE 09: College Answer (causal highlight on exact 3-col dot plot)
 # ==============================================================================
 class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        grp, d = build_recovery_world(restored_val=0.62)
+        grp, d = build_col_dotplot_3(restored_lifted=True, with_proc_tags=True, show_illustrative=True)
         self.add(badge, grp)
 
-        self.at("missing the protein")
-        hi_miss = SurroundingRectangle(d["p_still"].box, color=TEAL, stroke_width=4, buff=0.05)
-        hi_miss.layout_ok = True
-        self.play(Create(hi_miss), run_time=0.6)
+        self.at("mice missing the protein")
+        hi_still = SurroundingRectangle(d["c_still"], color=TEXT, stroke_width=2.8, buff=0.18)
+        hi_still.layout_ok = True
+        self.play(Create(hi_still), run_time=0.55)
 
         self.at("restoring the protein improved it")
-        self.play(FadeOut(hi_miss), run_time=0.35)
-        hi_res = SurroundingRectangle(d["p_res"].box, color=AMBER, stroke_width=4, buff=0.05)
+        self.play(FadeOut(hi_still), run_time=0.3)
+        hi_res = SurroundingRectangle(d["lab_res"], color=TEXT, stroke_width=2.8, buff=0.12)
         hi_res.layout_ok = True
-        up_arr = Arrow(d["g_res"].frame.get_bottom() + RIGHT * 0.42 + UP * 0.55,
-                       d["g_res"].frame.get_top() + RIGHT * 0.42 + DOWN * 0.42,
-                       color=TEAL, stroke_width=4, buff=0.02)
+        val_y = lambda v: DOTPLOT_Y0 + v * (DOTPLOT_Y1 - DOTPLOT_Y0)
+        up_arr = Arrow(
+            [COL3_X_RES - 0.78, val_y(0.24), 0],
+            [COL3_X_RES - 0.78, val_y(0.24 + RESTORED_LIFT), 0],
+            color=TEAL, stroke_width=4.5, buff=0.04,
+        )
+        up_arr.layout_ok = True
         self.play(Create(hi_res), GrowArrow(up_arr), run_time=0.8)
 
-        self.at("same procedure")
-        self.play(FadeOut(hi_res), FadeOut(up_arr), run_time=0.35)
-        self.play(Indicate(d["tag_l"], color=GOLD, scale_factor=1.18),
-                  Indicate(d["tag_r"], color=GOLD, scale_factor=1.18), run_time=0.9)
+        self.at("Both affected groups had the same procedure")
+        self.play(FadeOut(hi_res), FadeOut(up_arr), run_time=0.3)
+        ring_off = SurroundingRectangle(d["lab_still"].status, color=TEXT, stroke_width=2.4, buff=0.06)
+        ring_on = SurroundingRectangle(d["lab_res"].status, color=TEXT, stroke_width=2.4, buff=0.06)
+        ring_off.layout_ok = True
+        ring_on.layout_ok = True
+        self.play(
+            Indicate(d["proc_l"], color=TEXT, scale_factor=1.16),
+            Indicate(d["proc_r"], color=TEXT, scale_factor=1.16),
+            Create(ring_off),
+            Create(ring_on),
+            run_time=0.95,
+        )
 
         self.at("some function can return")
-        rec_lab = T("Some function recovered", size=24, color=TEAL, weight=BOLD)
-        rec_lab.move_to([-0.8, 2.08, 0])
-        rec_ptr = Line(rec_lab.get_bottom() + DOWN * 0.06,
-                       d["g_res"].frame.get_top() + UP * 0.10,
-                       color=TEAL, stroke_width=2.6)
-        rec_ptr.layout_ok = True
-        ref_y = d["g_ref"].frame.get_bottom()[1] + 0.08 + (2.2 - 0.16) * 0.84
-        # Short matching dashed reference ticks on the restored gauge and Normal ref. gauge (never crossing middle panel)
-        tick_res = DashedVMobject(
-            Line([d["g_res"].frame.get_left()[0] - 0.14, ref_y, 0],
-                 [d["g_res"].frame.get_right()[0] + 0.14, ref_y, 0],
-                 color=GREY, stroke_width=2.6),
-            num_dashes=6,
-        )
-        tick_ref = DashedVMobject(
-            Line([d["g_ref"].frame.get_left()[0] - 0.14, ref_y, 0],
-                 [d["g_ref"].frame.get_right()[0] + 0.14, ref_y, 0],
-                 color=GREY, stroke_width=2.6),
-            num_dashes=6,
-        )
-        tick_res.layout_ok = True
-        tick_ref.layout_ok = True
-        ref_line = VGroup(tick_res, tick_ref)
-        self.play(FadeIn(rec_lab), Create(rec_ptr), Create(ref_line), run_time=0.75)
+        rec_lab = T("Some function\nrecovered", size=22, color=TEAL, weight=BOLD)
+        rec_lab.move_to([COL3_X_RES + 1.80, val_y(0.24 + RESTORED_LIFT) + 0.05, 0])
+        self.play(FadeIn(rec_lab), run_time=0.6)
         self.finish()
 
 
 # ==============================================================================
-# SCENE 10: Graduate Controls (Hex hops College->Graduate; procedure warning)
+# SCENE 10: Graduate Controls (single 0-to-1 dot-and-bar plot + Clean/Failed toggle)
 # ==============================================================================
 class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)  # Starts on College so hop is visible
-        stag = scope_tag("schematic")
+        itag = illustrative_tag()
 
-        p_miss = group_panel("Protein missing", width=2.95, height=2.95,
-                             with_switch=True, switch_on=False, with_protein=False, title_above=True)
-        p_miss.move_to([-4.65, -0.35, 0])
-        g_miss = function_gauge(ValueTracker(0.24), width=0.46, height=2.0, color=TEAL, label="Low")
-        g_miss.next_to(p_miss.box, RIGHT, buff=0.16)
-        g_miss.label.next_to(g_miss.frame, UP, buff=0.12)
-        tag_m = proc_tag("procedure").next_to(p_miss.box, DOWN, buff=0.22)
+        x_miss, x_ctrl = -1.65, 2.45
+        y0, y1 = -2.32, 0.20
+        val_y = lambda v: y0 + v * (y1 - y0)
 
-        p_ctrl = group_panel("Control group", width=2.95, height=2.95,
-                             with_switch=True, switch_on=True, with_protein=True, title_above=True)
-        p_ctrl.move_to([-0.35, -0.35, 0])
-        g_ctrl = function_gauge(ValueTracker(0.84), width=0.46, height=2.0, color=TEAL, label="Normal")
-        g_ctrl.next_to(p_ctrl.box, RIGHT, buff=0.16)
-        g_ctrl.label.next_to(g_ctrl.frame, UP, buff=0.12)
-        tag_c = proc_tag("procedure").next_to(p_ctrl.box, DOWN, buff=0.22)
+        axes = dot_plot_axes(x_l=-4.1, x_r=5.2, y0=y0, y1=y1, y_top=0.68,
+                             ref_label="", y_label="Tissue function", label_size=22)
+        exp_lab = T("Expected normal", size=22, color=TEXT).set_opacity(0.88)
+        exp_lab.move_to([5.2, y1 + 0.30, 0], aligned_edge=RIGHT)
 
-        self.add(badge, p_miss, g_miss, tag_m, p_ctrl, g_ctrl, tag_c, stag)
+        # Mini group cards above each column (with identical white 'procedure' pill tags clear of plot)
+        card_m = mini_group_card(width=2.65, height=1.02, switch_on=False, with_protein=False)
+        card_m.move_to([x_miss, 2.04, 0])
+        card_c = mini_group_card(width=2.65, height=1.02, switch_on=True, with_protein=True)
+        card_c.move_to([x_ctrl, 2.04, 0])
 
-        self.at("why must control")
+        proc_m = pill_tag("procedure", stroke_color=TEXT, text_color=TEXT, size=22).next_to(card_m, DOWN, buff=0.14)
+        proc_c = pill_tag("procedure", stroke_color=TEXT, text_color=TEXT, size=22).next_to(card_c, DOWN, buff=0.14)
+
+        lab_m = T("Protein missing", size=24, color=TEXT, weight=BOLD).move_to([x_miss, -2.72, 0])
+        lab_c = T("Control group", size=24, color=TEXT, weight=BOLD).move_to([x_ctrl, -2.72, 0])
+
+        # Segmented toggle pill above plot: 'Clean run' | 'Failed run'
+        tog_bg = RoundedRectangle(corner_radius=0.28, width=3.9, height=0.56,
+                                  stroke_color=TEXT, stroke_width=2.2,
+                                  fill_color=BG, fill_opacity=0.8)
+        tog_bg.move_to([0.4, 3.05, 0])
+        tog_bg.layout_ok = True
+        tog_hilite = RoundedRectangle(corner_radius=0.24, width=1.9, height=0.46,
+                                      stroke_width=0, fill_color=TEXT, fill_opacity=0.24)
+        tog_hilite.move_to([tog_bg.get_center()[0] - 0.94, tog_bg.get_center()[1], 0])
+        tog_hilite.layout_ok = True
+        t_clean = T("Clean run", size=22, color=TEXT, weight=BOLD).move_to(
+            [tog_bg.get_center()[0] - 0.94, tog_bg.get_center()[1], 0]
+        )
+        t_fail = T("Failed run", size=22, color=TEXT, weight=BOLD).move_to(
+            [tog_bg.get_center()[0] + 0.94, tog_bg.get_center()[1], 0]
+        )
+        t_fail.set_opacity(0.45)
+
+        # Translucent bars + dots + thick white avg lines
+        m_bar = Rectangle(width=1.25, height=val_y(0.24) - y0, stroke_width=0,
+                          fill_color=TEAL, fill_opacity=0.22)
+        m_bar.move_to([x_miss, y0 + (val_y(0.24) - y0) / 2, 0])
+        m_bar.layout_ok = True
+        c_miss = build_dot_cluster(x_miss, y0, y1, OFFSETS_STILL, color=TEAL, dot_r=0.085, avg_w=1.18)
+
+        ctrl_v = ValueTracker(1.0)
+        def make_ctrl_bar():
+            h = max(0.05, val_y(ctrl_v.get_value()) - y0)
+            b = Rectangle(width=1.25, height=h, stroke_width=0,
+                          fill_color=TEAL, fill_opacity=0.22)
+            b.move_to([x_ctrl, y0 + h / 2, 0])
+            b.layout_ok = True
+            return b
+
+        c_bar = always_redraw(make_ctrl_bar)
+        c_ctrl = build_dot_cluster(x_ctrl, y0, y1, OFFSETS_CTRL, color=TEAL, dot_r=0.085, avg_w=1.18)
+
+        self.add(badge, itag, axes, exp_lab, card_m, card_c, proc_m, proc_c, lab_m, lab_c,
+                 tog_bg, tog_hilite, t_clean, t_fail, m_bar, c_miss, c_bar, c_ctrl)
+
+        self.at("Why must control")
         hop_badge(self, badge, 3, run_time=0.6)
 
-        self.at("might harm the tissue")
-        w_m = warning_mark(0.38).next_to(tag_m, RIGHT, buff=0.14)
-        w_c = warning_mark(0.38).next_to(tag_c, RIGHT, buff=0.14)
-        self.play(FadeIn(w_m, scale=1.2), FadeIn(w_c, scale=1.2), run_time=0.55)
+        # Film's ONLY use of RED: outline both 'procedure' pill tags in RED
+        self.at("procedure alone might harm")
+        self.play(
+            proc_m.box.animate.set_stroke(color=RED, width=3.8),
+            proc_c.box.animate.set_stroke(color=RED, width=3.8),
+            run_time=0.65,
+        )
 
-        self.at("If control function drops too")
-        alt_panel = group_panel("Possible effect", width=2.65, height=2.95,
-                                with_switch=True, switch_on=True, with_protein=True,
-                                n_protein=3, dashed=True, color=RED, title_above=True)
-        alt_panel.move_to([3.95, -0.35, 0])
-        alt_val = ValueTracker(0.84)
-        g_alt = function_gauge(alt_val, width=0.46, height=2.0, color=TEAL, label="Low")
-        g_alt.next_to(alt_panel.box, RIGHT, buff=0.16)
-        g_alt.label.next_to(g_alt.frame, UP, buff=0.12)
-        alt_note = T("procedure effect", size=22, color=RED).next_to(alt_panel.box, DOWN, buff=0.22)
-        self.play(FadeIn(alt_panel), FadeIn(g_alt.frame), FadeIn(g_alt.bar), FadeIn(alt_note), run_time=0.55)
-        self.play(alt_val.animate.set_value(0.24), FadeIn(g_alt.label), run_time=1.2, rate_func=smooth)
+        # Flip toggle to 'Failed run' (lit RED) & drop Control dots + translucent bar + avg bar low
+        self.at("If control dots drop low too")
+        drop_dy = (0.24 - 1.0) * (y1 - y0)
+        self.play(
+            tog_hilite.animate.move_to([tog_bg.get_center()[0] + 0.94, tog_bg.get_center()[1], 0])
+            .set_fill(color=RED, opacity=0.38),
+            t_clean.animate.set_opacity(0.45),
+            t_fail.animate.set_opacity(1.0).set_color(RED),
+            ctrl_v.animate.set_value(0.24),
+            c_ctrl.animate.shift(UP * drop_dy),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+
+        # RED horizontal bracket across both low clusters
+        self.at("not the missing protein")
+        b_y = val_y(0.45)
+        brk = VGroup(
+            Line([x_miss - 0.55, b_y - 0.14, 0], [x_miss - 0.55, b_y, 0], color=RED, stroke_width=3.6),
+            Line([x_miss - 0.55, b_y, 0], [x_ctrl + 0.55, b_y, 0], color=RED, stroke_width=3.6),
+            Line([x_ctrl + 0.55, b_y - 0.14, 0], [x_ctrl + 0.55, b_y, 0], color=RED, stroke_width=3.6),
+        )
+        for m in brk:
+            m.layout_ok = True
+        brk_lab = T("Could be the procedure", size=26, color=RED, weight=BOLD).move_to(
+            [(x_miss + x_ctrl) / 2, b_y + 0.34, 0]
+        )
+        self.play(Create(brk), FadeIn(brk_lab), run_time=0.7)
         self.finish()
 
 
 # ==============================================================================
-# SCENE 11: Graduate Limits (similar ages & housing; empty patient gauge)
+# SCENE 11: Graduate Limits (calm 2 halves: Patient tissue | Mouse findings)
 # ==============================================================================
 class S11GradLimits(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        stag = scope_tag("schematic")
+        summary, d = build_limits_summary(show_illustrative=True)
+        self.add(badge, summary)
 
-        p_miss = group_panel("Protein missing", width=3.9, height=3.25,
-                             with_switch=True, switch_on=False, with_protein=False)
-        p_miss.move_to([-2.9, -0.3, 0])
-        p_ctrl = group_panel("Control group", width=3.9, height=3.25,
-                             with_switch=True, switch_on=True, with_protein=True)
-        p_ctrl.move_to([2.9, -0.3, 0])
-        self.add(badge, p_miss, p_ctrl, stag)
-
-        self.at("similar ages")
-        cl_l = clock_icon(0.28).next_to(p_miss, DOWN, buff=0.35).shift(LEFT * 1.15)
-        cl_r = clock_icon(0.28).next_to(p_ctrl, DOWN, buff=0.35).shift(LEFT * 1.15)
-        age_l = T("same age", size=22, color=TEXT).next_to(cl_l, DOWN, buff=0.1)
-        age_r = T("same age", size=22, color=TEXT).next_to(cl_r, DOWN, buff=0.1)
-        self.play(FadeIn(cl_l), FadeIn(cl_r), FadeIn(age_l), FadeIn(age_r), run_time=0.5)
-        self.play(Rotate(cl_l.hand, angle=-PI / 2, about_point=cl_l[0].get_center()),
-                  Rotate(cl_r.hand, angle=-PI / 2, about_point=cl_r[0].get_center()), run_time=0.6)
-
-        self.at("living conditions")
-        ho_l = housing_icon().next_to(p_miss, DOWN, buff=0.35).shift(RIGHT * 1.05)
-        ho_r = housing_icon().next_to(p_ctrl, DOWN, buff=0.35).shift(RIGHT * 1.05)
-        hc_l = T("same housing", size=22, color=TEXT).next_to(ho_l, DOWN, buff=0.1)
-        hc_r = T("same housing", size=22, color=TEXT).next_to(ho_r, DOWN, buff=0.1)
-        self.play(FadeIn(ho_l), FadeIn(ho_r), FadeIn(hc_l), FadeIn(hc_r), run_time=0.55)
-
-        self.at("People can respond differently")
-        self.play(FadeOut(p_miss), FadeOut(p_ctrl), FadeOut(cl_l), FadeOut(cl_r),
-                  FadeOut(age_l), FadeOut(age_r), FadeOut(ho_l), FadeOut(ho_r),
-                  FadeOut(hc_l), FadeOut(hc_r), run_time=0.55)
-
-        # Patient patch with known Low TEAL bar + empty "After restoration?" gauge
-        pat = tissue_patch(rows=3, cols=3, cell_w=0.62, cell_h=0.54, buff=0.09,
-                           outline=TEXT, fill_opacity=0.11, changes=True, seed=7)
-        pat.move_to([-3.85, -0.35, 0])
-        pat_tag = T("Patient tissue", size=28, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.25)
-        g_pat_low = function_gauge(ValueTracker(0.22), width=0.65, height=2.4, color=TEAL, label="Low")
-        g_pat_low.next_to(pat, RIGHT, buff=0.45)
-        g_pat_low.label.next_to(g_pat_low.frame, UP, buff=0.14)
-
-        g_pat_unk = function_gauge(ValueTracker(0.0), width=0.72, height=2.4,
-                                   empty=True, dashed=True, label="After\nrestoration?")
-        g_pat_unk.next_to(g_pat_low, RIGHT, buff=0.75)
-        g_pat_unk.label.next_to(g_pat_unk.frame, UP, buff=0.14)
-
-        # Mouse restored bar beside it for honest comparison
-        div = DashedVMobject(Line([1.25, -2.1, 0], [1.25, 1.5, 0], color=GREY, stroke_width=2),
-                             num_dashes=16)
-        div.layout_ok = True
-        g_m_res = function_gauge(ValueTracker(0.62), width=0.72, height=2.4, color=TEAL,
-                                 label="Mouse:\nrestored")
-        g_m_res.move_to([3.35, g_pat_low.frame.get_center()[1], 0])
-        g_m_res.label.next_to(g_m_res.frame, UP, buff=0.14)
-
-        self.play(FadeIn(pat), FadeIn(pat_tag), FadeIn(g_pat_low),
-                  FadeIn(g_pat_unk), FadeIn(div), FadeIn(g_m_res), run_time=0.65)
-
-        self.at("confirmation in human studies")
-        hl = SurroundingRectangle(g_pat_unk.frame, color=GOLD, stroke_width=4, buff=0.12)
-        hl.layout_ok = True
-        hum_lab = T("Human studies needed", size=26, color=GOLD, weight=BOLD).move_to([-0.8, -2.55, 0])
-        self.play(Create(hl), FadeIn(hum_lab), run_time=0.65)
-        self.play(Indicate(g_pat_unk.qmark, color=GOLD, scale_factor=1.25), run_time=0.9)
-        self.finish()
-
-
-# ==============================================================================
-# SCENE 12: Graduate Enabled (3 small schematic objects, one per clause)
-# ==============================================================================
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        stag = scope_tag("schematic")
-        self.add(badge, stag)
-
-        # 1. Muscle weakness: receptor tile + abstract Y antibody
-        rec = RoundedRectangle(corner_radius=0.1, width=1.45, height=0.52,
-                               stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.14)
-        ab_stem = Line([0, 0, 0], [0, 0.55, 0], color=AMBER, stroke_width=5)
-        ab_l = Line([0, 0.55, 0], [-0.36, 0.96, 0], color=AMBER, stroke_width=5)
-        ab_r = Line([0, 0.55, 0], [0.36, 0.96, 0], color=AMBER, stroke_width=5)
-        ab = VGroup(ab_stem, ab_l, ab_r).next_to(rec, UP, buff=0.12)
-        ab_tag = T("antibody", size=22, color=AMBER).next_to(ab, UP, buff=0.1)
-        mw = VGroup(rec, ab, ab_tag).move_to([-4.05, 0.05, 0])
-        lab_m = T("Muscle weakness", size=26, color=TEXT, weight=BOLD).next_to(mw, DOWN, buff=0.45)
-
-        self.at("antibody")
-        self.play(FadeIn(mw), FadeIn(lab_m), run_time=0.55)
-        self.play(ab.animate.shift(DOWN * 0.12), run_time=0.55)
-
-        # 2. Parkinson's disease: neural circuit node + ONE GOLD target marker
-        pts = [np.array([-0.9, 0.4, 0]), np.array([0.0, 0.8, 0]),
-               np.array([0.85, 0.25, 0]), np.array([0.0, -0.35, 0])]
-        lines = VGroup(Line(pts[0], pts[1], color=TEXT, stroke_width=3),
-                       Line(pts[1], pts[2], color=TEXT, stroke_width=3),
-                       Line(pts[0], pts[3], color=TEXT, stroke_width=3),
-                       Line(pts[3], pts[2], color=TEXT, stroke_width=3))
-        nodes = VGroup(*[Circle(radius=0.18, color=VIOLET, stroke_width=3,
-                                fill_color=VIOLET, fill_opacity=0.45).move_to(p) for p in pts])
-        # One target marker on node 1
-        t_ring = Circle(radius=0.34, color=GOLD, stroke_width=3.5).move_to(pts[1])
-        t_cross = VGroup(
-            Line(pts[1] + LEFT * 0.44, pts[1] + RIGHT * 0.44, color=GOLD, stroke_width=2.5),
-            Line(pts[1] + DOWN * 0.44, pts[1] + UP * 0.44, color=GOLD, stroke_width=2.5),
+        # Faint dashed white arrow from mouse restored cluster partway toward empty patient box
+        self.at("people can respond differently")
+        arr_start = np.array([d["mr_dots"].get_left()[0] - 0.14, 0.05, 0])
+        arr_mid = np.array([0.15, 0.05, 0])
+        p_arrow_line = DashedVMobject(
+            Line(arr_start, arr_mid, color=TEXT, stroke_width=2.6),
+            num_dashes=12,
         )
-        pk = VGroup(lines, nodes, t_ring, t_cross).move_to([0.0, 0.08, 0])
-        lab_p = T("Parkinson's disease", size=26, color=TEXT, weight=BOLD).next_to(pk, DOWN, buff=0.52)
+        p_arrow_line.set_opacity(0.65)
+        p_arrow_line.layout_ok = True
+        p_tip = Triangle(color=TEXT, fill_color=TEXT, fill_opacity=0.65, stroke_width=0).scale(0.11).rotate(PI / 2)
+        p_tip.move_to(arr_mid)
+        p_tip.layout_ok = True
+        p_arrow = VGroup(p_arrow_line, p_tip)
+        gap_q = T("?", size=34, color=TEXT, weight=BOLD).move_to([-0.55, 0.05, 0])
+        self.play(Create(p_arrow), FadeIn(gap_q), run_time=0.8)
 
-        self.at("surgical target")
-        self.play(FadeIn(pk), FadeIn(lab_p), run_time=0.55)
-        self.play(Rotate(t_ring, angle=PI), run_time=0.7)
-
-        # 3. Hearing loss: pair of cell tiles exchanging signal dots
-        c1 = RoundedRectangle(corner_radius=0.12, width=0.85, height=1.1,
-                              stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.12)
-        c2 = c1.copy()
-        c1.move_to([3.35, 0.1, 0])
-        c2.move_to([4.95, 0.1, 0])
-        lab_h = T("Hearing loss", size=26, color=TEXT, weight=BOLD).next_to(VGroup(c1, c2), DOWN, buff=0.48)
-
-        self.at("hearing loss")
-        self.play(FadeIn(c1), FadeIn(c2), FadeIn(lab_h), run_time=0.5)
-        sd = Dot([3.88, 0.1, 0], radius=0.09, color=TEAL)
-        self.add(sd)
-        self.play(sd.animate.move_to([4.42, 0.1, 0]), run_time=0.9, rate_func=linear)
+        # Brighten the white outline around the empty 'After restoration?' box
+        self.at("confirmation in human studies")
+        self.play(
+            d["unk_box"].animate.set_stroke(color=TEXT, width=5.5),
+            Indicate(d["unk_box"], color=TEXT, scale_factor=1.08),
+            run_time=0.85,
+        )
         self.finish()
 
 
 # ==============================================================================
-# SCENE 13: Close (fixed outcomes -> expand mini badge into full HopLadder)
+# SCENE 13: Close (static 2-col summary -> fade & expand badge into full HopLadder)
 # ==============================================================================
 class S13Close(SpokenScene):
     def construct(self):
-        # Right column: stacked fixed patient + two mouse outcomes (generous spacing, zero overlap)
-        pat = tissue_patch(rows=2, cols=2, cell_w=0.44, cell_h=0.38, buff=0.06,
-                           outline=TEXT, fill_opacity=0.10, changes=True, seed=7)
-        pat.move_to([2.85, 1.95, 0])
-        pat_t = T("Patient", size=22, color=TEXT, weight=BOLD).next_to(pat, UP, buff=0.12)
-        g_p_low = function_gauge(ValueTracker(0.22), width=0.40, height=1.15, color=TEAL, label="Low")
-        g_p_low.next_to(pat, RIGHT, buff=0.34)
-        g_p_low.label.next_to(g_p_low.frame, UP, buff=0.08)
-        g_p_unk = function_gauge(ValueTracker(0.0), width=0.44, height=1.15,
-                                 empty=True, dashed=True, label="After?")
-        g_p_unk.next_to(g_p_low.frame, RIGHT, buff=0.42)
-        g_p_unk.label.next_to(g_p_unk.frame, UP, buff=0.08)
+        badge = level_badge(3)
+        summary, _ = build_limits_summary(show_illustrative=False)
+        self.add(badge, summary)
 
-        m_miss = group_panel("Protein missing", width=2.85, height=1.35,
-                             with_switch=False, with_protein=False, title_above=True)
-        m_miss.move_to([3.1, -0.05, 0])
-        g_mm = function_gauge(ValueTracker(0.22), width=0.40, height=1.15, color=TEAL, label="Low")
-        g_mm.next_to(m_miss.box, RIGHT, buff=0.28)
-        g_mm.label.next_to(g_mm.frame, UP, buff=0.08)
-
-        m_res = group_panel("Protein restored", width=2.85, height=1.35,
-                            with_switch=False, with_protein=True, title_above=True)
-        m_res.move_to([3.1, -2.05, 0])
-        g_mr = function_gauge(ValueTracker(0.62), width=0.40, height=1.15, color=TEAL, label="Partial")
-        g_mr.next_to(m_res.box, RIGHT, buff=0.28)
-        g_mr.label.next_to(g_mr.frame, UP, buff=0.08)
-
-        summary = VGroup(pat, pat_t, g_p_low, g_p_unk, m_miss, g_mm, m_res, g_mr, scope_tag("schematic"))
-        self.add(summary)
-
-        # Full HopLadder at frame left (wider text_w so Graduate title stays >= 22 pt!)
+        self.at("recreating")
         lad = HopLadder(
             [dict(level="Grade 7"), dict(level="High school"),
              dict(level="College"), dict(level="Graduate")],
-            here=3, x=-5.65, y_bottom=-2.45, spacing=1.48, text_w=5.8, hex_h=0.68,
-            level_size=22, title_size=24, note_size=22,
+            here=3, x=-5.15, y_bottom=-2.45, spacing=1.48, text_w=7.6, hex_h=0.68,
+            level_size=24, title_size=28, note_size=22,
         )
-        self.add(lad)
+        self.play(FadeOut(summary), FadeOut(badge), FadeIn(lad), run_time=0.45)
 
-        # Reveal rung lines on exact single-word cues from TASK.md
-        r0 = lad.fill(0, "Recreate a disease feature")
-        self.play(FadeIn(r0), run_time=0.45)
+        titles = [
+            "Recreate a disease feature",
+            "Change something and compare",
+            "Test whether function can recover",
+            "Check controls and human relevance",
+        ]
+        for i, title in enumerate(titles):
+            ri = lad.fill(i, title)
+            self.play(FadeIn(ri), run_time=0.22)
+            self.play(Indicate(ri, color=GOLD, scale_factor=1.03), run_time=0.18)
 
-        self.at("help")
-        r1 = lad.fill(1, "Change something and compare")
-        self.play(FadeIn(r1), run_time=0.45)
-
-        self.at("discover")
-        r2 = lad.fill(2, "Test whether function can recover")
-        self.play(FadeIn(r2), run_time=0.45)
-
-        self.at("causes")
-        r3 = lad.fill(3, "Check controls and human relevance")
-        self.play(FadeIn(r3), run_time=0.45)
-
-        self.at("recreating")
-        self.play(FadeOut(summary), run_time=0.6)
         self.finish()
 
 

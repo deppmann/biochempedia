@@ -182,7 +182,7 @@ export const METHODS: Method[] = [
     summary: 'Recreating features of a human disease in animals by genes, toxins, injury, infection or immune challenge, and judging validity.',
     lessons: ['antigen-receptors-and-checkpoints', 'basal-ganglia', 'cochlear-amplifier', 'dna-the-genetic-material', 'exosomes-and-extracellular-vesicles', 'hearing-loss-and-repair', 'neurodegeneration', 'neuromuscular-junction', 'neurulation-and-tube-defects', 'nuclear-receptors', 'plc-ip3-dag-pkc', 'receptor-tyrosine-kinases', 'synapse-disorders', 'synaptic-transmission'],
     terms: ['mouse model', 'animal model', 'xenograft'],
-    film: libFilm('animal-disease-models', "Animal Models of Disease", 182.8, KOKORO),
+    film: libFilm('animal-disease-models', "Animal Models of Disease", 153.4, KOKORO),
     atLevel: [
       { level: 'college', line: "Watching patients shows what fails; changing one part in an animal model tests whether that part drives the disease.", card: "Patients show what fails; changing one part in a model tests cause." },
       { level: 'graduate', line: "A mouse rescue tests a mechanism, not a cure; drugs that work in models have still failed in patient trials.", card: "A mouse rescue tests a mechanism, not a cure." },
@@ -285,7 +285,7 @@ export const METHODS: Method[] = [
     summary: 'Marking cells that copy their DNA at a known time with 3H-thymidine, BrdU or EdU to find when they were born.',
     lessons: ['adult-neurogenesis', 'birth-order-and-layers', 'cell-cycle-control', 'cell-state-and-disease', 'cellbio-experimental-design', 'dna-repair-and-recombination', 'human-brain-expansion', 'naturally-occurring-death', 'neurotrophic-hypothesis', 'radial-glia-progenitors', 'reelin-and-reeler', 'stem-cells', 'tools-for-development'],
     terms: ['BrdU', 'EdU', 'tritiated thymidine', 'thymidine analog', 'birthdating', 'birth-dating'],
-    film: libFilm('thymidine-analog-birthdating', "Thymidine Analog Birthdating", 195.0, KOKORO),
+    film: libFilm('thymidine-analog-birthdating', "Thymidine Analog Birthdating", 155.2, KOKORO),
     atLevel: [
       { level: 'college', line: "A short EdU pulse marks cells copying DNA in S phase; a chase shows what the labeled daughters become.", card: "A short EdU pulse marks S phase; a chase shows daughter fates." },
       { level: 'graduate', line: "Heavy label marks an approximate last S phase; repair can add label too, and cell identity needs its own check.", card: "Heavy label dates a last S phase; repair adds label, and identity needs proof." },
@@ -1101,7 +1101,7 @@ export const METHODS: Method[] = [
     summary: 'Revealing the complete shape of a few scattered neurons with silver chromate.',
     lessons: ['growth-cone', 'human-brain-expansion', 'naturally-occurring-death', 'neuron-doctrine', 'origins-of-glia', 'radial-glia-progenitors', 'radial-migration', 'tools-for-development'],
     terms: ['Golgi stain', 'Golgi method', 'Golgi staining', 'black reaction', 'silver impregnation'],
-    film: libFilm('golgi-stain', "Golgi Stain, From Sparse Ink to Limits", 189.7, KOKORO),
+    film: libFilm('golgi-stain', "Golgi Stain, From Sparse Ink to Limits", 136.6, KOKORO),
     atLevel: [
       { level: 'graduate', line: "The stain fills a few neurons whole but cannot resolve the synaptic gap or show motion; pair it with electron microscopy.", card: "Golgi shows whole shapes, not gaps or motion; pair it with electron microscopy." },
     ],
@@ -1741,7 +1741,7 @@ export const METHODS: Method[] = [
     summary: 'Timing impulses between two points on a nerve and recording muscle action potentials to test nerves and motor units.',
     lessons: ['action-potential', 'motor-units-reflexes', 'muscle-and-movement', 'myelination', 'nervous-control', 'touch-and-pain'],
     terms: ['nerve conduction', 'electromyography', 'EMG'],
-    film: libFilm('nerve-conduction-and-emg', "Nerve Conduction Velocity and EMG", 205.3, KOKORO),
+    film: libFilm('nerve-conduction-and-emg', "Nerve Conduction Velocity", 148.9, KOKORO),
     atLevel: [
       { level: 'college', line: "Stimulate at two points and divide the distance by the difference in arrival times, so shared end delays cancel.", card: "Divide the distance by the latency difference so end delays cancel." },
       { level: 'graduate', line: "Speed climbs with diameter far faster in myelinated axons, yet speed alone cannot tell you what a fiber reports.", card: "Myelin makes speed climb with diameter; speed alone cannot name a fiber's job." },
@@ -1757,7 +1757,7 @@ export const METHODS: Method[] = [
     summary: 'Mapping connections by tracers carried along axons, degeneration after cuts, single-cell fills and transsynaptic viruses.',
     lessons: ['basal-ganglia', 'guidance-cues-and-pioneers', 'gut-brain-sensing', 'hox-and-hindbrain', 'injury-and-regeneration', 'iprgcs', 'ltmr-classes', 'microglia-complement-pruning', 'neural-crest', 'neuron-doctrine', 'ocular-dominance', 'olfactory-bulb-and-cortex', 'sensitive-periods-behavior', 'spinal-pain-circuits', 'spontaneous-activity', 'tangential-migration', 'taste-coding', 'tools-for-development', 'topographic-maps', 'vagal-sensory-neurons'],
     terms: ['tract tracing', 'retrograde tracer', 'anterograde tracer', 'rabies tracing', 'horseradish peroxidase', 'DiI'],
-    film: libFilm('neuronal-tract-tracing', "Neuronal Tract Tracing, From Delivery Traffic to Controls", 196.2, KOKORO),
+    film: libFilm('neuronal-tract-tracing', "Neuronal Tract Tracing, From Cargo to Controls", 145.4, KOKORO),
     atLevel: [
       { level: 'college', line: "Inject a retrograde tracer into a target and it labels the cell bodies whose axons reach that target.", card: "A retrograde tracer labels the cell bodies whose axons reach the target." },
       { level: 'graduate', line: "Dye shows population wiring, not one cell's synapses, and even one-step rabies tracing shows a link, not its role.", card: "Dye shows population wiring; one-step rabies shows a link, not its role." },
