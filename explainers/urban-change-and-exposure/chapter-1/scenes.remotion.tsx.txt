@@ -1,0 +1,3038 @@
+// ===== data.ts =====
+import streetRaw from "./street.json";
+import sharesRaw from "./shares.json";
+
+export interface MailboxRecord {
+  id: number;
+  row: number;
+  col: number;
+  sprite: number;
+  surname: string;
+  dotBefore: boolean;
+  dotAfterSame: boolean;
+  changes: boolean;
+  newSurname: string | null;
+  dotAfterNew: boolean;
+}
+
+export interface StreetData {
+  invented: true;
+  note: string;
+  boxes: MailboxRecord[];
+}
+
+export interface SharesData {
+  invented: false;
+  source: string;
+  outcome: string;
+  near: { distance: string; before: number; after: number };
+  far: { distance: string; before: number; after: number };
+}
+
+export const STREET: StreetData = streetRaw as StreetData;
+export const SHARES: SharesData = sharesRaw as SharesData;
+
+// Strict invariants asserted at module load time so bad data fails immediately.
+if (STREET.invented !== true) {
+  throw new Error("street.json must be marked invented: true");
+}
+if (STREET.boxes.length !== 20) {
+  throw new Error(`Expected 20 mailboxes, found ${STREET.boxes.length}`);
+}
+
+export const COUNT_TOTAL = STREET.boxes.length;
+export const COUNT_EARLY_BEFORE = STREET.boxes.filter((b) => b.dotBefore).length;
+export const COUNT_EARLY_SAME = STREET.boxes.filter((b) => b.dotAfterSame).length;
+export const COUNT_EARLY_NEW = STREET.boxes.filter((b) => b.dotAfterNew).length;
+export const COUNT_CARDS_NEW = STREET.boxes.filter((b) => b.changes).length;
+
+if (COUNT_EARLY_BEFORE !== 3) {
+  throw new Error(`Expected 3 dots before, found ${COUNT_EARLY_BEFORE}`);
+}
+if (COUNT_EARLY_SAME !== 2) {
+  throw new Error(`Expected 2 dots after (same families), found ${COUNT_EARLY_SAME}`);
+}
+if (COUNT_EARLY_NEW !== 2) {
+  throw new Error(`Expected 2 dots after (new families), found ${COUNT_EARLY_NEW}`);
+}
+if (COUNT_CARDS_NEW !== 8) {
+  throw new Error(`Expected 8 changed cards, found ${COUNT_CARDS_NEW}`);
+}
+
+// Verify the same dotted box loses its dot in both histories, and turns coral with no dot in history 2.
+const lostSame = STREET.boxes.filter((b) => b.dotBefore && !b.dotAfterSame);
+const lostNew = STREET.boxes.filter((b) => b.dotBefore && !b.dotAfterNew);
+if (lostSame.length !== 1 || lostNew.length !== 1 || lostSame[0].id !== lostNew[0].id) {
+  throw new Error("Both histories must drop the dot on the exact same single mailbox.");
+}
+export const DEPARTING_DOT_ID = lostSame[0].id;
+if (!lostSame[0].changes || !lostSame[0].newSurname) {
+  throw new Error("The departing dotted mailbox must change card and surname in history 2.");
+}
+for (const b of STREET.boxes) {
+  if (b.changes && !b.newSurname) {
+    throw new Error(`Changing mailbox ${b.id} is missing newSurname`);
+  }
+  if (!b.changes && b.newSurname !== null) {
+    throw new Error(`Non-changing mailbox ${b.id} must not define newSurname`);
+  }
+}
+
+// Ordered sequence of the 8 changing mailbox ids for smooth left-to-right staggered flipping.
+export const CHANGING_IDS: number[] = STREET.boxes
+  .filter((b) => b.changes)
+  .map((b) => b.id);
+
+// Verify the expected counterfactual value for the "escaped a rise" dotted line (no label number shown on screen).
+export const EXPECTED_NEAR_AFTER_DIFF = SHARES.far.after - SHARES.far.before;
+export const EXPECTED_NEAR_AFTER = Number((SHARES.near.before + EXPECTED_NEAR_AFTER_DIFF).toFixed(2));
+
+// Exact film-wide color key (one color, one meaning, first frame to last).
+export const PALETTE = {
+  // Name cards
+  tealCard: "#2B8A82",
+  tealCardLight: "#359E95",
+  tealBorder: "#1B5E58",
+  coralCard: "#CF5D48",
+  coralCardLight: "#DE715D",
+  coralBorder: "#903828",
+  cardInk: "#FBF7EE",
+
+  // Born-early dot
+  dotFill: "#1E1916",
+  dotRim: "#FAF4E6",
+
+  // Map & chart distances
+  gold: "#D49622",
+  goldGlow: "rgba(212, 150, 34, 0.24)",
+  goldBorder: "#7B5308",
+  deepBlue: "#224E8E",
+  deepBlueBorder: "#14315B",
+
+  // Paper tags & ink
+  paper: "#F7F0E2",
+  paperEdge: "#C8B99D",
+  ink: "#26211B",
+  mutedInk: "#5A5044",
+  sageCheck: "#3A7D5C",
+  frameBorder: "#4B4034",
+} as const;
+
+export const FONT_SERIF = `Georgia, "Iowan Old Style", "Palatino Linotype", serif`;
+export const FONT_SANS = `-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif`;
+
+// Measured pixel crops of the 6 mailboxes inside input/.../media/mailboxes.jpg (1920x1080)
+export const MAILBOX_CROPS = [
+  { x: 234, y: 96,  w: 350, h: 422 }, // 0: sage arched
+  { x: 772, y: 78,  w: 376, h: 440 }, // 1: slate gable
+  { x: 1334, y: 100, w: 352, h: 416 }, // 2: matte charcoal
+  { x: 223, y: 590, w: 371, h: 416 }, // 3: warm cream ornate
+  { x: 785, y: 592, w: 351, h: 413 }, // 4: honey tan arched
+  { x: 1334, y: 592, w: 356, h: 414 }, // 5: taupe sloped
+] as const;
+
+// Safe inner stage coordinates
+export const SAFE = {
+  x0: 96,
+  x1: 1824,
+  y0: 54,
+  y1: 1026,
+  w: 1728,
+  h: 972,
+} as const;
+
+// ===== parts.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, easeOutCubic, Img } from "../../engine/src";
+import {
+  FONT_SANS,
+  FONT_SERIF,
+  MailboxRecord,
+  PALETTE,
+  SAFE,
+  SHARES,
+} from "./data";
+
+// ---------------------------------------------------------------------------
+// Easing helpers (10-frame soft fade standard)
+// ---------------------------------------------------------------------------
+export const fadeIn = (frame: number, at: number, dur = 10): number =>
+  clamp((frame - at) / Math.max(1, dur));
+
+export const fadeOut = (frame: number, at: number, dur = 10): number =>
+  1 - clamp((frame - at) / Math.max(1, dur));
+
+export const fadeInOut = (
+  frame: number,
+  enterAt: number,
+  exitAt?: number,
+  inDur = 10,
+  outDur = 10
+): number => {
+  const a = fadeIn(frame, enterAt, inDur);
+  const b = exitAt === undefined ? 1 : fadeOut(frame, exitAt, outDur);
+  return Math.min(a, b);
+};
+
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+// Clamp pan (tx, ty) so a scaled 1920x1080 plate NEVER reveals a rough border or background edge.
+export function clampCamera(
+  scale: number,
+  tx: number,
+  ty: number
+): { scale: number; tx: number; ty: number } {
+  const s = Math.max(1.06, scale);
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  return {
+    scale: s,
+    tx: Math.max(-maxTx, Math.min(maxTx, tx)),
+    ty: Math.max(-maxTy, Math.min(maxTy, ty)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CameraPlate: full-bleed painted background inside safe edge-clamped camera
+// ---------------------------------------------------------------------------
+export const CameraPlate: React.FC<{
+  src: string | null;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  opacity?: number;
+  blurPx?: number;
+  brightness?: number;
+  saturate?: number;
+  zIndex?: number;
+}> = ({
+  src,
+  scale = 1.07,
+  tx = 0,
+  ty = 0,
+  opacity = 1,
+  blurPx = 0,
+  brightness = 1,
+  saturate = 1,
+  zIndex = 0,
+}) => {
+  if (!src) return null;
+  const cam = clampCamera(scale, tx, ty);
+  const filters: string[] = [];
+  if (blurPx > 0.05) filters.push(`blur(${blurPx.toFixed(1)}px)`);
+  if (Math.abs(brightness - 1) > 0.005) filters.push(`brightness(${brightness.toFixed(3)})`);
+  if (Math.abs(saturate - 1) > 0.005) filters.push(`saturate(${saturate.toFixed(3)})`);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "center center",
+          transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.scale})`,
+          filter: filters.length > 0 ? filters.join(" ") : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// PaperTag: cream paper label slip with dark ink, soft corners & optional dot
+// ---------------------------------------------------------------------------
+export const PaperTag: React.FC<{
+  text: React.ReactNode;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  color?: string;
+  bg?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  centerX?: boolean;
+  centerY?: boolean;
+  maxWidth?: number;
+  padding?: string;
+  fixedNumberReason?: string;
+  dotColor?: string;
+  dotBorder?: string;
+  swatchColor?: string;
+  swatchBorder?: string;
+  swatchDashed?: boolean;
+  zIndex?: number;
+  style?: React.CSSProperties;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  color = PALETTE.ink,
+  bg = "rgba(247, 240, 226, 0.96)",
+  borderColor = PALETTE.paperEdge,
+  borderWidth = 2,
+  centerX = false,
+  centerY = false,
+  maxWidth,
+  padding = "10px 22px",
+  fixedNumberReason,
+  dotColor,
+  dotBorder,
+  swatchColor,
+  swatchBorder,
+  swatchDashed = false,
+  zIndex = 30,
+  style,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = centerX ? "-50%" : "0";
+  const ty = centerY ? "-50%" : "0";
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, ${ty})`,
+        opacity,
+        maxWidth,
+        backgroundColor: bg,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 12,
+        padding,
+        boxShadow: "0 4px 14px rgba(32, 24, 14, 0.16)",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 14,
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.16,
+        color,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        zIndex,
+        pointerEvents: "none",
+        ...style,
+      }}
+    >
+      {dotColor ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 24,
+            height: 24,
+            borderRadius: "50%",
+            backgroundColor: dotColor,
+            border: dotBorder ? `3px solid ${dotBorder}` : undefined,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      {swatchColor ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 34,
+            height: swatchDashed ? 0 : 20,
+            borderRadius: swatchDashed ? 0 : 5,
+            backgroundColor: swatchDashed ? "transparent" : swatchColor,
+            border: swatchDashed
+              ? `4px dashed ${swatchColor}`
+              : swatchBorder
+                ? `2.5px solid ${swatchBorder}`
+                : undefined,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      <span>{text}</span>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// LeaderLine: thin ink leader line + endpoint dot drawn clear of text edges
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+  strokeWidth?: number;
+  progress?: number;
+  dotRadius?: number;
+  zIndex?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  opacity = 1,
+  color = PALETTE.ink,
+  strokeWidth = 3,
+  progress = 1,
+  dotRadius = 7,
+  zIndex = 24,
+}) => {
+  if (opacity <= 0.01 || progress <= 0.01) return null;
+  const ex = lerp(x1, x2, clamp(progress));
+  const ey = lerp(y1, y2, clamp(progress));
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke="rgba(247, 240, 226, 0.72)"
+        strokeWidth={strokeWidth + 3}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      {progress > 0.85 ? (
+        <circle
+          cx={x2}
+          cy={y2}
+          r={dotRadius}
+          fill={color}
+          stroke={PALETTE.paper}
+          strokeWidth={2.5}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// FigureCard: cream card reading "Early births: X of 20" with DOM counter markup
+// ---------------------------------------------------------------------------
+export const FigureCard: React.FC<{
+  x: number;
+  y: number;
+  count: number;
+  total?: number;
+  counterName: string;
+  opacity?: number;
+  centerX?: boolean;
+  fontSize?: number;
+  highlight?: number;
+  zIndex?: number;
+}> = ({
+  x,
+  y,
+  count,
+  total = 20,
+  counterName,
+  opacity = 1,
+  centerX = true,
+  fontSize = 46,
+  highlight = 0,
+  zIndex = 32,
+}) => {
+  if (opacity <= 0.01) return null;
+  const h = clamp(highlight);
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centerX ? "translateX(-50%)" : undefined,
+        opacity,
+        backgroundColor: "rgba(248, 242, 230, 0.98)",
+        border: `${h > 0.2 ? 4 : 3}px solid ${h > 0.2 ? PALETTE.ink : PALETTE.paperEdge}`,
+        borderRadius: 14,
+        padding: "10px 26px",
+        boxShadow:
+          h > 0.2
+            ? `0 0 0 ${Math.round(h * 6)}px rgba(38, 33, 27, 0.16), 0 6px 18px rgba(32, 24, 14, 0.22)`
+            : "0 5px 16px rgba(32, 24, 14, 0.18)",
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: 700,
+        color: PALETTE.ink,
+        whiteSpace: "nowrap",
+        lineHeight: 1.15,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      <span>Early births:</span>{" "}
+      <span
+        data-counter={counterName}
+        data-total={String(total)}
+        style={{
+          display: "inline-block",
+          minWidth: 32,
+          textAlign: "center",
+          fontVariantNumeric: "tabular-nums",
+          color: PALETTE.ink,
+        }}
+      >
+        {count}
+      </span>{" "}
+      <span>of</span>{" "}
+      <span data-fixed-number="total mailboxes shown">{total}</span>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// MailboxGrid: 20 painted mailboxes in 2 rows of 10 with flipping name cards
+// ---------------------------------------------------------------------------
+export interface MailboxGridState {
+  box: MailboxRecord;
+  /** 0 = teal (old family), 1 = coral (new family); animates flip via scaleX */
+  flip: number;
+  /** 0 = no dot, 1 = dark dot visible */
+  dotOpacity: number;
+  /** 0..1 optional spotlight ring (used in s12 and s05) */
+  lit: number;
+}
+
+export const MailboxGrid: React.FC<{
+  sprites: string[];
+  states: MailboxGridState[];
+  counterName: string;
+  compact?: boolean;
+  topY: number;
+  rowGap?: number;
+  startX?: number;
+  colWidth?: number;
+  colGap?: number;
+  opacity?: number;
+  groupHighlight?: number;
+  groupHighlightColor?: string;
+  /** Only mark data-counted on this grid when true (prevents double counting on faded duplicates). */
+  countEnabled?: boolean;
+  /** Track changed coral cards under data-counted="cards-new" */
+  trackChangedCards?: boolean;
+  zIndex?: number;
+}> = ({
+  sprites,
+  states,
+  counterName,
+  compact = false,
+  topY,
+  rowGap,
+  startX = 106,
+  colWidth = 160,
+  colGap = 12,
+  opacity = 1,
+  groupHighlight = 0,
+  countEnabled = true,
+  trackChangedCards = false,
+  zIndex = 12,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const spriteH = compact ? 132 : 196;
+  const spriteW = compact ? 136 : 162;
+  const effectiveRowGap = rowGap ?? (compact ? 156 : 290);
+  const cardW = compact ? 150 : 154;
+  const cardH = compact ? 56 : 66;
+  const cardTopOffset = compact ? 60 : 88;
+  const dotSize = compact ? 24 : 28;
+
+  const gh = clamp(groupHighlight);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {gh > 0.04 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: startX - 18,
+            top: topY - 10,
+            width: 10 * colWidth + 9 * colGap + 36,
+            height: effectiveRowGap + spriteH + 22,
+            borderRadius: 22,
+            border: `4px solid ${PALETTE.paper}`,
+            backgroundColor: "transparent",
+            boxShadow: `0 0 18px rgba(247, 240, 226, ${(gh * 0.45).toFixed(3)})`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {states.map(({ box, flip, dotOpacity, lit }) => {
+        const x = startX + box.col * (colWidth + colGap);
+        const y = topY + box.row * effectiveRowGap;
+        const f = clamp(flip);
+        const isCoral = f >= 0.5;
+        // 3D card turn in place: scaleX smoothly closes to 0.08 at midpoint and reopens
+        const flipScaleX = Math.max(0.06, Math.abs(Math.cos(f * Math.PI)));
+        const surname = isCoral && box.newSurname ? box.newSurname : box.surname;
+        const showDot = dotOpacity >= 0.5;
+        const l = clamp(lit);
+
+        // DOM count tags: strictly binary at opacity 0.5 so counter === visible dots every frame.
+        const countTags: string[] = [];
+        if (countEnabled) {
+          countTags.push(showDot ? counterName : `${counterName}-rest`);
+          if (trackChangedCards && isCoral) {
+            countTags.push("cards-new");
+          }
+        }
+
+        const spriteUrl = sprites.length > 0 ? sprites[box.sprite % sprites.length] : undefined;
+
+        return (
+          <div
+            key={box.id}
+            {...(countTags.length > 0 ? { "data-counted": countTags.join(" ") } : {})}
+            style={{
+              position: "absolute",
+              left: x,
+              top: y,
+              width: colWidth,
+              height: spriteH,
+            }}
+          >
+            {/* Soft contact shadow grounding the mailbox */}
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: (colWidth - spriteW * 0.55) / 2,
+                top: spriteH - 12,
+                width: spriteW * 0.55,
+                height: 16,
+                borderRadius: "50%",
+                backgroundColor: "rgba(32, 26, 18, 0.26)",
+                filter: "blur(5px)",
+              }}
+            />
+
+            {/* Painted chroma-keyed mailbox sprite */}
+            {spriteUrl ? (
+              <Img
+                src={spriteUrl}
+                style={{
+                  position: "absolute",
+                  left: (colWidth - spriteW) / 2,
+                  top: 0,
+                  width: spriteW,
+                  height: spriteH,
+                  objectFit: "contain",
+                  filter: l > 0.1 ? "drop-shadow(0 0 12px rgba(247, 240, 226, 0.90))" : undefined,
+                }}
+              />
+            ) : null}
+
+            {/* Name card pinned across the front of the mailbox */}
+            <div
+              style={{
+                position: "absolute",
+                left: (colWidth - cardW) / 2,
+                top: cardTopOffset,
+                width: cardW,
+                height: cardH,
+                borderRadius: 10,
+                backgroundColor: isCoral ? PALETTE.coralCard : PALETTE.tealCard,
+                border: `${l > 0.15 ? 4 : 3}px solid ${
+                  l > 0.15
+                    ? PALETTE.paper
+                    : isCoral
+                      ? PALETTE.coralBorder
+                      : PALETTE.tealBorder
+                }`,
+                boxShadow:
+                  l > 0.15
+                    ? "0 0 14px rgba(247, 240, 226, 0.80), 0 4px 10px rgba(24, 18, 12, 0.28)"
+                    : "0 4px 10px rgba(24, 18, 12, 0.26)",
+                transform: `scaleX(${flipScaleX.toFixed(4)})`,
+                transformOrigin: "center center",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: FONT_SERIF,
+                  fontWeight: 700,
+                  fontSize: compact ? 36 : 40,
+                  lineHeight: 1,
+                  color: PALETTE.ink,
+                  whiteSpace: "nowrap",
+                  letterSpacing: "-0.01em",
+                }}
+              >
+                {surname}
+              </span>
+            </div>
+
+            {/* Dark born-early dot pinned cleanly on top-right corner of the card */}
+            {dotOpacity > 0.02 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: (colWidth - cardW) / 2 + cardW - dotSize * 0.62,
+                  top: cardTopOffset - dotSize * 0.45,
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: "50%",
+                  backgroundColor: PALETTE.dotFill,
+                  border: `3.5px solid ${PALETTE.dotRim}`,
+                  boxShadow: "0 2px 6px rgba(18, 14, 10, 0.4)",
+                  opacity: clamp(dotOpacity),
+                  transform: `scale(${lerp(0.7, 1, clamp(dotOpacity)).toFixed(3)})`,
+                }}
+              />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// RewindIndicator: subtle vintage circular rewind glyph when time winds back
+// ---------------------------------------------------------------------------
+export const RewindGlyph: React.FC<{
+  x: number;
+  y: number;
+  progress: number;
+  opacity: number;
+}> = ({ x, y, progress, opacity }) => {
+  if (opacity <= 0.01) return null;
+  const rot = -360 * clamp(progress);
+  return (
+    <svg
+      width={68}
+      height={68}
+      viewBox="0 0 68 68"
+      style={{
+        position: "absolute",
+        left: x - 34,
+        top: y - 34,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 35,
+      }}
+    >
+      <circle cx={34} cy={34} r={30} fill="rgba(247, 240, 226, 0.94)" stroke={PALETTE.paperEdge} strokeWidth={2.5} />
+      <g transform={`rotate(${rot.toFixed(1)} 34 34)`}>
+        <path
+          d="M 20 34 A 14 14 0 1 1 25 45"
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <polygon points="15,28 21,39 27,29" fill={PALETTE.ink} />
+      </g>
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// StudyChart (s07): Currie & Walker (2011) share of early births
+// Real data from shares.json; equal-interval y-axis (9.0% to 11.2%).
+// ---------------------------------------------------------------------------
+export const StudyChart: React.FC<{
+  axisProgress?: number;     // 0..1 axes & gridlines draw cleanly on entry
+  beforeLabelOpacity?: number;
+  afterLabelOpacity?: number;
+  farAnchorProgress?: number;// 0..1 deep blue start point pops at Before 10.2%
+  farBandLabelOpacity?: number;
+  blueProgress: number;      // 0..1 "rose from 10.2 to 10.9"
+  goldAnchorProgress?: number;// 0..1 gold start point pops at Before 9.5%
+  copyRiseProgress?: number; // 0..1 blue rise triangle slides down to gold baseline
+  goldSolidProgress: number; // 0..1 "held at 9.5"
+  goldDottedProgress: number;// 0..1 "escaped a rise"
+  gapGlow: number;           // 0..1 soft highlight between expected & actual
+  expectedLabelOpacity: number;
+  nearLabelOpacity: number;
+  farLabelOpacity: number;
+  earlyLabelOpacity: number;
+  opacity?: number;
+}> = ({
+  axisProgress = 1,
+  beforeLabelOpacity = 0,
+  afterLabelOpacity = 0,
+  farAnchorProgress = 0,
+  farBandLabelOpacity = 0,
+  blueProgress,
+  goldAnchorProgress = 0,
+  copyRiseProgress = 0,
+  goldSolidProgress,
+  goldDottedProgress,
+  gapGlow,
+  expectedLabelOpacity,
+  nearLabelOpacity,
+  farLabelOpacity,
+  earlyLabelOpacity,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  // Plot geometry centered with generous right padding INSIDE the cream chart sheet
+  const xBefore = 460;
+  const xAfter = 1040;
+  const yBottom = 760; // 9.0%
+  const yTop = 276;    // 11.2%
+  const valMin = 9.0;
+  const valMax = 11.2;
+  const yOf = (v: number) => yBottom - ((v - valMin) / (valMax - valMin)) * (yBottom - yTop);
+
+  const yFar0 = yOf(SHARES.far.before);     // 10.2%
+  const yFar1 = yOf(SHARES.far.after);      // 10.9%
+  const yNear0 = yOf(SHARES.near.before);   // 9.5%
+  const yNear1 = yOf(SHARES.near.after);    // 9.5%
+  const expectedAfter = SHARES.near.before + (SHARES.far.after - SHARES.far.before); // 10.2% (NO number shown!)
+  const yExp1 = yOf(expectedAfter);
+
+  const ap = easeInOutCubic(clamp(axisProgress));
+  const fp = easeOutCubic(clamp(farAnchorProgress));
+  const bRaw = clamp(blueProgress);
+  const bp = lerp(bRaw, 1 - (1 - bRaw) * (1 - bRaw), 0.3);
+  const gap = easeOutCubic(clamp(goldAnchorProgress));
+  const cp = easeInOutCubic(clamp(copyRiseProgress));
+  const gp = easeInOutCubic(clamp(goldSolidProgress));
+  const dp = easeInOutCubic(clamp(goldDottedProgress));
+  const gg = clamp(gapGlow);
+
+  const yTicks = [9.5, 10.0, 10.5, 11.0];
+  const tipX = lerp(xBefore, xAfter, dp);
+  const tipExpY = lerp(yNear0, yExp1, dp);
+  const blueTipX = lerp(xBefore, xAfter, bp);
+  const blueTipY = lerp(yFar0, yFar1, bp);
+  const goldTipX = lerp(xBefore, xAfter, gp);
+
+  // Translucent copy of the blue +0.7 rise triangle sliding down to the gold baseline
+  // on "Without E-ZPass" so viewers see with sound off why the dotted slope matches.
+  const copyShiftY = lerp(0, yNear0 - yFar0, cp);
+  const copyFade = cp > 0.01 ? clamp(1 - dp * 1.15) : 0;
+  const copyFillOpacity = lerp(0.24, 0.16, cp) * copyFade;
+  const copyStrokeColor = cp < 0.55 ? PALETTE.deepBlue : PALETTE.goldBorder;
+  const goldWedgeOpacity = lerp(0.18, 0.36, gg);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, zIndex: 20, pointerEvents: "none" }}>
+      {/* Soft lifted cream chart sheet sitting naturally on the desk map */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 128,
+          width: 1600,
+          height: 790,
+          borderRadius: 16,
+          backgroundColor: "rgba(250, 245, 234, 0.95)",
+          border: `3px solid ${PALETTE.paperEdge}`,
+          boxShadow: "0 14px 36px rgba(32, 24, 14, 0.22)",
+        }}
+      />
+
+      <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {/* Horizontal gridlines sweep cleanly across with axisProgress */}
+        {yTicks.map((t, idx) => {
+          const yy = yOf(t);
+          const lp = easeOutCubic(clamp((axisProgress - idx * 0.12) / 0.55));
+          if (lp <= 0.01) return null;
+          return (
+            <line
+              key={t}
+              x1={340}
+              y1={yy}
+              x2={lerp(340, 1110, lp)}
+              y2={yy}
+              stroke="rgba(90, 80, 68, 0.22)"
+              strokeWidth={2}
+              strokeDasharray="6 8"
+            />
+          );
+        })}
+
+        {/* Axes draw cleanly out from origin */}
+        <line
+          x1={340}
+          y1={yBottom}
+          x2={340}
+          y2={lerp(yBottom, yTop - 16, ap)}
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <line
+          x1={340}
+          y1={yBottom}
+          x2={lerp(340, 1110, ap)}
+          y2={yBottom}
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* X-axis tick marks and time-progression arrow */}
+        {ap > 0.45 ? (
+          <g opacity={clamp((ap - 0.45) / 0.45)}>
+            <line x1={xBefore} y1={yBottom} x2={xBefore} y2={yBottom + 20} stroke={PALETTE.ink} strokeWidth={4} />
+            <line x1={xAfter} y1={yBottom} x2={xAfter} y2={yBottom + 20} stroke={PALETTE.ink} strokeWidth={4} />
+          </g>
+        ) : null}
+        {beforeLabelOpacity > 0.01 ? (
+          <g opacity={beforeLabelOpacity}>
+            <circle cx={xBefore} cy={yBottom + 44} r={lerp(4, 14, clamp(beforeLabelOpacity))} fill={PALETTE.ink} opacity={0.18} />
+            <circle cx={xBefore} cy={yBottom + 44} r={9} fill={PALETTE.ink} />
+          </g>
+        ) : null}
+        {afterLabelOpacity > 0.01 ? (
+          <g opacity={afterLabelOpacity}>
+            <line
+              x1={xBefore + 18}
+              y1={yBottom + 44}
+              x2={lerp(xBefore + 18, xAfter - 22, easeOutCubic(clamp(afterLabelOpacity)))}
+              y2={yBottom + 44}
+              stroke={PALETTE.ink}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {afterLabelOpacity > 0.45 ? (
+              <polygon
+                points={`${xAfter - 28},${yBottom + 31} ${xAfter - 4},${yBottom + 44} ${xAfter - 28},${yBottom + 57}`}
+                fill={PALETTE.ink}
+                opacity={clamp((afterLabelOpacity - 0.45) / 0.4)}
+              />
+            ) : null}
+            <circle cx={xAfter} cy={yBottom + 44} r={9} fill={PALETTE.ink} opacity={clamp((afterLabelOpacity - 0.5) / 0.5)} />
+          </g>
+        ) : null}
+
+        {/* Soft deep-blue anchor dot marking the starting level for Farther out */}
+        {fp > 0.01 ? (
+          <g>
+            <circle
+              cx={xBefore}
+              cy={yFar0}
+              r={lerp(4, 24, fp)}
+              fill={PALETTE.deepBlue}
+              opacity={0.28}
+            />
+            <circle cx={xBefore} cy={yFar0} r={lerp(4, 16, fp)} fill={PALETTE.deepBlue} stroke={PALETTE.paper} strokeWidth={3.5} opacity={fp} />
+          </g>
+        ) : null}
+
+        {/* Soft translucent blue rise wedge under the climbing blue segment */}
+        {bp > 0.02 ? (
+          <polygon
+            points={`${xBefore},${yFar0} ${blueTipX},${blueTipY} ${blueTipX},${yFar0}`}
+            fill={PALETTE.deepBlue}
+            opacity={0.14}
+          />
+        ) : null}
+
+        {/* Gold anchor dot marking the starting level for Near plazas (9.5%) */}
+        {gap > 0.01 ? (
+          <g>
+            <circle
+              cx={xBefore}
+              cy={yNear0}
+              r={lerp(4, 24, gap)}
+              fill={PALETTE.gold}
+              opacity={0.28 * (1 - clamp(gp * 2))}
+            />
+            <circle
+              cx={xBefore}
+              cy={yNear0}
+              r={lerp(4, 15, gap)}
+              fill={PALETTE.gold}
+              stroke={PALETTE.paper}
+              strokeWidth={3.5}
+              opacity={gap}
+            />
+          </g>
+        ) : null}
+
+        {/* Same-height rise wedge sliding from the blue line down to the gold baseline */}
+        {copyFade > 0.01 ? (
+          <g transform={`translate(0 ${copyShiftY.toFixed(1)})`} opacity={copyFade}>
+            <polygon
+              points={`${xBefore},${yFar0} ${xAfter},${yFar1} ${xAfter},${yFar0}`}
+              fill={cp < 0.55 ? PALETTE.deepBlue : PALETTE.gold}
+              opacity={copyFillOpacity / copyFade}
+            />
+            <line
+              x1={xBefore}
+              y1={yFar0}
+              x2={xAfter}
+              y2={yFar1}
+              stroke={copyStrokeColor}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              opacity={0.65}
+            />
+            <line
+              x1={xAfter + 28}
+              y1={yFar1 + 6}
+              x2={xAfter + 28}
+              y2={yFar0 - 6}
+              stroke={copyStrokeColor}
+              strokeWidth={4}
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+            <line x1={xAfter + 18} y1={yFar1 + 6} x2={xAfter + 38} y2={yFar1 + 6} stroke={copyStrokeColor} strokeWidth={3.5} opacity={0.85} />
+            <line x1={xAfter + 18} y1={yFar0 - 6} x2={xAfter + 38} y2={yFar0 - 6} stroke={copyStrokeColor} strokeWidth={3.5} opacity={0.85} />
+          </g>
+        ) : null}
+
+        {/* Soft gold glow band: "escaped a rise" gap tracks dotted tip smoothly */}
+        {dp > 0.02 ? (
+          <polygon
+            points={`${xBefore},${yNear0} ${tipX},${tipExpY} ${tipX},${yNear1}`}
+            fill={PALETTE.gold}
+            opacity={goldWedgeOpacity}
+          />
+        ) : null}
+
+        {/* Vertical bracket showing gap height on the right edge */}
+        {dp > 0.92 && gg > 0.2 ? (
+          <g opacity={clamp((gg - 0.2) / 0.8)}>
+            <line
+              x1={xAfter + 28}
+              y1={yExp1 + 6}
+              x2={xAfter + 28}
+              y2={yNear1 - 6}
+              stroke={PALETTE.goldBorder}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line x1={xAfter + 18} y1={yExp1 + 6} x2={xAfter + 38} y2={yExp1 + 6} stroke={PALETTE.goldBorder} strokeWidth={3.5} />
+            <line x1={xAfter + 18} y1={yNear1 - 6} x2={xAfter + 38} y2={yNear1 - 6} stroke={PALETTE.goldBorder} strokeWidth={3.5} />
+          </g>
+        ) : null}
+
+        {/* Deep blue line: Farther out (2 to 10 km), 10.2% to 10.9% */}
+        {bp > 0.01 ? (
+          <g>
+            <line
+              x1={xBefore}
+              y1={yFar0}
+              x2={blueTipX}
+              y2={blueTipY}
+              stroke={PALETTE.deepBlue}
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <circle cx={xBefore} cy={yFar0} r={13} fill={PALETTE.deepBlue} stroke={PALETTE.paper} strokeWidth={3.5} />
+            {bp > 0.92 ? (
+              <circle
+                cx={xAfter}
+                cy={yFar1}
+                r={14}
+                fill={PALETTE.deepBlue}
+                stroke={PALETTE.paper}
+                strokeWidth={3.5}
+                opacity={clamp((bp - 0.92) / 0.08)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Dotted gold line: Expected rise beside blue (NO number on end) */}
+        {dp > 0.01 ? (
+          <g>
+            <line
+              x1={xBefore}
+              y1={yNear0}
+              x2={tipX}
+              y2={tipExpY}
+              stroke={PALETTE.goldBorder}
+              strokeWidth={7}
+              strokeDasharray="16 12"
+              strokeLinecap="round"
+            />
+            {dp > 0.92 ? (
+              <circle
+                cx={xAfter}
+                cy={yExp1}
+                r={11}
+                fill={PALETTE.paper}
+                stroke={PALETTE.goldBorder}
+                strokeWidth={5}
+                opacity={clamp((dp - 0.92) / 0.08)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Solid gold baseline strip & line: Near plazas (within 2 km), held at 9.5% */}
+        {gp > 0.01 ? (
+          <g>
+            <rect
+              x={xBefore}
+              y={yNear0 - 16}
+              width={(goldTipX - xBefore)}
+              height={32}
+              rx={6}
+              fill={PALETTE.gold}
+              opacity={0.14}
+            />
+            <line
+              x1={xBefore}
+              y1={yNear0}
+              x2={goldTipX}
+              y2={lerp(yNear0, yNear1, gp)}
+              stroke={PALETTE.gold}
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <circle cx={xBefore} cy={yNear0} r={13} fill={PALETTE.gold} stroke={PALETTE.paper} strokeWidth={3.5} />
+            {gp > 0.92 ? (
+              <circle
+                cx={xAfter}
+                cy={yNear1}
+                r={14}
+                fill={PALETTE.gold}
+                stroke={PALETTE.paper}
+                strokeWidth={3.5}
+                opacity={clamp((gp - 0.92) / 0.08)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Y-axis scale numbers (>= 38px) */}
+      {yTicks.map((t) => (
+        <div
+          key={t}
+          data-fixed-number="study chart y-axis scale"
+          style={{
+            position: "absolute",
+            left: 204,
+            top: yOf(t) - 22,
+            width: 118,
+            textAlign: "right",
+            fontFamily: FONT_SANS,
+            fontSize: 38,
+            fontWeight: 600,
+            color: PALETTE.mutedInk,
+            lineHeight: 1.1,
+            opacity: clamp((ap - 0.25) / 0.45),
+          }}
+        >
+          {t.toFixed(1)}%
+        </div>
+      ))}
+
+      {/* X-axis time words under the two columns of dots */}
+      <PaperTag
+        text="Before"
+        x={xBefore}
+        y={yBottom + 70}
+        centerX
+        fontSize={42}
+        opacity={beforeLabelOpacity}
+        bg="transparent"
+        borderWidth={0}
+        padding="2px 10px"
+        style={{ boxShadow: "none", color: PALETTE.ink }}
+      />
+      <PaperTag
+        text="After"
+        x={xAfter}
+        y={yBottom + 70}
+        centerX
+        fontSize={42}
+        opacity={afterLabelOpacity}
+        bg="transparent"
+        borderWidth={0}
+        padding="2px 10px"
+        style={{ boxShadow: "none", color: PALETTE.ink }}
+      />
+
+      {/* Exact script.json labels placed cleanly in open space right of the points */}
+      <PaperTag
+        text="Early: before 38 weeks"
+        x={210}
+        y={162}
+        fontSize={44}
+        opacity={earlyLabelOpacity}
+        fixedNumberReason="gestational week definition"
+        bg="transparent"
+        borderWidth={0}
+        padding="4px 8px"
+        style={{ boxShadow: "none", color: PALETTE.mutedInk }}
+      />
+      <PaperTag
+        text="2 to 10 km"
+        x={1108}
+        y={yFar0 - 36}
+        fontSize={42}
+        opacity={farBandLabelOpacity}
+        swatchColor={PALETTE.deepBlue}
+        swatchBorder={PALETTE.deepBlueBorder}
+        fixedNumberReason="distance band in Currie and Walker 2011"
+      />
+      <PaperTag
+        text="Farther: 10.2% to 10.9%"
+        x={1108}
+        y={yFar1 - 36}
+        fontSize={42}
+        opacity={farLabelOpacity}
+        swatchColor={PALETTE.deepBlue}
+        swatchBorder={PALETTE.deepBlueBorder}
+        fixedNumberReason="Currie and Walker 2011 study values"
+      />
+      <PaperTag
+        text="Expected rise"
+        x={1108}
+        y={yExp1 - 36}
+        fontSize={42}
+        opacity={expectedLabelOpacity}
+        swatchColor={PALETTE.goldBorder}
+        swatchDashed
+      />
+      <PaperTag
+        text="Near: 9.5% to 9.5%"
+        x={1108}
+        y={yNear1 - 36}
+        fontSize={42}
+        opacity={nearLabelOpacity}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldBorder}
+        fixedNumberReason="Currie and Walker 2011 study values"
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// ChoiceCards (s08, s09_hold, s10): Equal-sized moving van & clear sky cards
+// ---------------------------------------------------------------------------
+export const CARD_W = 500;
+export const CARD_H = 334;
+
+export const MovingVanCard: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  dimmed?: number; // 0 = full bright, 1 = soft matte dim (card stays opaque, never ghosts background!)
+  labelOpacity?: number;
+  zIndex?: number;
+}> = ({ x, y, opacity = 1, dimmed = 0, labelOpacity = 1, zIndex = 24 }) => {
+  if (opacity <= 0.01) return null;
+  const d = clamp(dimmed);
+  return (
+    <div style={{ position: "absolute", left: x, top: y, width: CARD_W, zIndex, pointerEvents: "none" }}>
+      <div
+        style={{
+          width: CARD_W,
+          height: CARD_H,
+          borderRadius: 18,
+          overflow: "hidden",
+          border: `5px solid ${d > 0.2 ? "#8D8477" : PALETTE.frameBorder}`,
+          backgroundColor: d > 0.2 ? "#DFD8CA" : "#F2E9D8",
+          boxShadow: "0 12px 28px rgba(28, 22, 14, 0.22)",
+          opacity,
+        }}
+      >
+        <svg
+          width={CARD_W}
+          height={CARD_H}
+          viewBox="0 0 540 360"
+          style={{
+            opacity: lerp(1, 0.42, d),
+            filter: d > 0.05 ? `saturate(${lerp(1, 0.35, d).toFixed(2)})` : undefined,
+          }}
+        >
+          {/* Warm cream sky & quiet curb ground matching painted palette */}
+          <rect x={0} y={0} width={540} height={248} fill="#EFE6D3" />
+          <rect x={0} y={248} width={540} height={28} fill="#C6C0AE" />
+          <rect x={0} y={276} width={540} height={84} fill="#AFA897" />
+          <line x1={0} y1={248} x2={540} y2={248} stroke="#6E6557" strokeWidth={2.5} />
+          <line x1={0} y1={276} x2={540} y2={276} stroke="#6E6557" strokeWidth={2} />
+
+          {/* Contact shadow beneath truck */}
+          <ellipse cx={272} cy={292} rx={198} ry={16} fill="rgba(42, 34, 24, 0.28)" />
+
+          {/* Cargo box (neutral warm parchment & muted brown trim — NO key colors) */}
+          <rect x={82} y={86} width={286} height={170} rx={8} fill="#E4D7C0" stroke="#3E352B" strokeWidth={5} />
+          <rect x={82} y={182} width={286} height={18} fill="#B9A587" />
+          <line x1={82} y1={182} x2={368} y2={182} stroke="#3E352B" strokeWidth={3} />
+          <line x1={82} y1={200} x2={368} y2={200} stroke="#3E352B" strokeWidth={3} />
+          <line x1={120} y1={86} x2={120} y2={256} stroke="#A69378" strokeWidth={2} strokeDasharray="6 6" />
+          {/* Rolled rear door slats */}
+          <rect x={92} y={100} width={22} height={144} rx={3} fill="#D5C6AB" stroke="#3E352B" strokeWidth={2.5} />
+          {/* Cardboard boxes suggested softly through open side */}
+          <rect x={144} y={126} width={60} height={46} rx={3} fill="#C9A87C" stroke="#5A4632" strokeWidth={2.5} />
+          <rect x={212} y={136} width={50} height={36} rx={3} fill="#D4B58D" stroke="#5A4632" strokeWidth={2.5} />
+
+          {/* Cab */}
+          <path
+            d="M 368 134 L 424 134 L 456 186 L 462 256 L 368 256 Z"
+            fill="#C7BA9F"
+            stroke="#3E352B"
+            strokeWidth={5}
+            strokeLinejoin="round"
+          />
+          {/* Window */}
+          <path
+            d="M 380 146 L 418 146 L 441 186 L 380 186 Z"
+            fill="#D8E1E0"
+            stroke="#3E352B"
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          />
+          {/* Headlight & bumper */}
+          <rect x={448} y={214} width={14} height={18} rx={3} fill="#EFE6C2" stroke="#3E352B" strokeWidth={2.5} />
+          <rect x={446} y={244} width={22} height={14} rx={4} fill="#6F685E" stroke="#3E352B" strokeWidth={2.5} />
+          <rect x={76} y={242} width={14} height={14} rx={3} fill="#6F685E" stroke="#3E352B" strokeWidth={2.5} />
+
+          {/* Wheels */}
+          <circle cx={154} cy={264} r={32} fill="#3E3730" stroke="#221D19" strokeWidth={4} />
+          <circle cx={154} cy={264} r={14} fill="#B8AEA0" stroke="#3E3730" strokeWidth={3} />
+          <circle cx={404} cy={264} r={32} fill="#3E3730" stroke="#221D19" strokeWidth={4} />
+          <circle cx={404} cy={264} r={14} fill="#B8AEA0" stroke="#3E3730" strokeWidth={3} />
+        </svg>
+      </div>
+      <PaperTag
+        text="New neighbors?"
+        x={CARD_W / 2}
+        y={CARD_H + 22}
+        centerX
+        fontSize={46}
+        opacity={labelOpacity}
+        color={d > 0.2 ? PALETTE.mutedInk : PALETTE.ink}
+        bg={d > 0.2 ? "rgba(232, 225, 212, 0.96)" : "rgba(247, 240, 226, 0.96)"}
+      />
+    </div>
+  );
+};
+
+export const ClearSkyCard: React.FC<{
+  skySrc: string | null;
+  x: number;
+  y: number;
+  opacity?: number;
+  highlight?: number;
+  labelOpacity?: number;
+  zIndex?: number;
+}> = ({ skySrc, x, y, opacity = 1, highlight = 0, labelOpacity = 1, zIndex = 24 }) => {
+  if (opacity <= 0.01 || !skySrc) return null;
+  const h = clamp(highlight);
+  return (
+    <div style={{ position: "absolute", left: x, top: y, width: CARD_W, zIndex, pointerEvents: "none" }}>
+      <div
+        style={{
+          position: "relative",
+          width: CARD_W,
+          height: CARD_H,
+          borderRadius: 18,
+          overflow: "hidden",
+          border: `${h > 0.2 ? 6 : 5}px solid ${h > 0.2 ? PALETTE.sageCheck : PALETTE.frameBorder}`,
+          boxShadow:
+            h > 0.2
+              ? `0 0 0 ${Math.round(h * 8)}px rgba(58, 125, 92, 0.24), 0 12px 28px rgba(28, 22, 14, 0.24)`
+              : "0 12px 28px rgba(28, 22, 14, 0.24)",
+          opacity,
+        }}
+      >
+        {/* Framed patch cropped directly from the clear painted sky in street_clear.jpg */}
+        <Img
+          src={skySrc}
+          style={{
+            position: "absolute",
+            left: -940,
+            top: -10,
+            width: 1920 * 1.15,
+            height: 1080 * 1.15,
+            maxWidth: "none",
+            objectFit: "cover",
+          }}
+        />
+      </div>
+      <PaperTag
+        text="Cleaner air?"
+        x={CARD_W / 2}
+        y={CARD_H + 22}
+        centerX
+        fontSize={46}
+        opacity={labelOpacity}
+        borderColor={h > 0.2 ? PALETTE.sageCheck : PALETTE.paperEdge}
+        borderWidth={h > 0.2 ? 3 : 2}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// CheckMarkBadge: crisp inked check mark for s10 evidence list
+// ---------------------------------------------------------------------------
+export const CheckBadge: React.FC<{
+  x: number;
+  y: number;
+  progress: number;
+  opacity: number;
+  size?: number;
+}> = ({ x, y, progress, opacity, size = 56 }) => {
+  if (opacity <= 0.01) return null;
+  const p = easeOutCubic(clamp(progress));
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 56 56"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 34,
+      }}
+    >
+      <circle
+        cx={28}
+        cy={28}
+        r={24}
+        fill="rgba(247, 240, 226, 0.96)"
+        stroke={PALETTE.sageCheck}
+        strokeWidth={4}
+      />
+      <path
+        d="M 16 29 L 25 38 L 41 19"
+        fill="none"
+        stroke={PALETTE.sageCheck}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={46}
+        strokeDashoffset={46 * (1 - p)}
+      />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// MapOverlay (s06): Drawn directly on researchers.jpg blank map sheet
+// ---------------------------------------------------------------------------
+export const MapOverlay: React.FC<{
+  highwayProgress: number;
+  plazaOpacity: number;
+  goldProgress: number;
+  blueProgress: number;
+  nearFocus?: number;
+  opacity?: number;
+}> = ({ highwayProgress, plazaOpacity, goldProgress, blueProgress, nearFocus = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const hp = easeInOutCubic(clamp(highwayProgress));
+  const gp = easeInOutCubic(clamp(goldProgress));
+  const bp = easeInOutCubic(clamp(blueProgress));
+  const nf = easeInOutCubic(clamp(nearFocus));
+  const po = clamp(plazaOpacity);
+
+  // Mapped onto the zoomed-in blank paper sheet (center of sheet ~ (960, 560) after zoom)
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 18,
+      }}
+    >
+      {/* Subtle pale parchment base wash inside the angled sheet so drawn ink pops cleanly */}
+      <defs>
+        <filter id="inkSoft" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#2A2016" floodOpacity="0.22" />
+        </filter>
+      </defs>
+
+      {/* Highway line spanning the clean open parchment above both researchers' hands */}
+      {hp > 0.01 ? (
+        <g filter="url(#inkSoft)">
+          <line
+            x1={510}
+            y1={500}
+            x2={lerp(510, 1505, hp)}
+            y2={lerp(500, 353, hp)}
+            stroke="#4A423A"
+            strokeWidth={18}
+            strokeLinecap="round"
+          />
+          <line
+            x1={510}
+            y1={500}
+            x2={lerp(510, 1505, hp)}
+            y2={lerp(500, 353, hp)}
+            stroke="#EAE2D2"
+            strokeWidth={3.5}
+            strokeDasharray="16 14"
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Deep blue zone: 2 to 10 km along highway, solid 16 px segments outside the 2 km circle */}
+      {bp > 0.01 ? (
+        <g>
+          <line
+            x1={852}
+            y1={450}
+            x2={lerp(852, 520, bp)}
+            y2={lerp(450, 498, bp)}
+            stroke={PALETTE.deepBlue}
+            strokeWidth={16}
+            strokeLinecap="round"
+          />
+          <line
+            x1={1148}
+            y1={406}
+            x2={lerp(1148, 1495, bp)}
+            y2={lerp(406, 355, bp)}
+            stroke={PALETTE.deepBlue}
+            strokeWidth={16}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Gold zone: within 2 km of the toll plaza, ending exactly on the circle */}
+      {gp > 0.01 ? (
+        <g>
+          <circle
+            cx={1000}
+            cy={428}
+            r={lerp(22, 150, gp)}
+            fill={PALETTE.gold}
+            fillOpacity={lerp(0.20, 0.40, nf)}
+            stroke={PALETTE.goldBorder}
+            strokeWidth={lerp(4, 6, nf)}
+            strokeDasharray="12 8"
+          />
+          {nf > 0.01 ? (
+            <circle
+              cx={1000}
+              cy={428}
+              r={lerp(150, 166, nf)}
+              fill="none"
+              stroke={PALETTE.goldBorder}
+              strokeWidth={3.5}
+              strokeOpacity={nf * 0.72}
+            />
+          ) : null}
+          <line
+            x1={lerp(1000, 852, gp)}
+            y1={lerp(428, 450, gp)}
+            x2={lerp(1000, 1148, gp)}
+            y2={lerp(428, 406, gp)}
+            stroke={PALETTE.gold}
+            strokeWidth={16}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Toll plaza gantry icon right at center (1000, 428): roof bar with three booths under it */}
+      {po > 0.01 ? (
+        <g opacity={po} transform="translate(1000, 428) rotate(-8.5)">
+          <rect x={-32} y={-8} width={16} height={28} rx={3} fill={PALETTE.paper} stroke={PALETTE.ink} strokeWidth={3.5} />
+          <rect x={-8} y={-8} width={16} height={28} rx={3} fill={PALETTE.paper} stroke={PALETTE.ink} strokeWidth={3.5} />
+          <rect x={16} y={-8} width={16} height={28} rx={3} fill={PALETTE.paper} stroke={PALETTE.ink} strokeWidth={3.5} />
+          <rect x={-46} y={-24} width={92} height={18} rx={4} fill={PALETTE.paper} stroke={PALETTE.ink} strokeWidth={4} />
+          <line x1={-40} y1={-15} x2={40} y2={-15} stroke={PALETTE.mutedInk} strokeWidth={2.5} />
+          <line x1={-44} y1={21} x2={44} y2={21} stroke={PALETTE.ink} strokeWidth={3.5} strokeLinecap="round" />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// Keep SAFE exported so scenes reference one source of truth
+export { SAFE };
+
+// ===== sprites.tsx =====
+import React from "react";
+import { continueRender, delayRender, Img } from "remotion";
+import { MAILBOX_CROPS } from "./data";
+
+// Cache of chroma-keyed mailbox PNG data URLs, keyed by source URL.
+const spriteCache = new Map<string, string[]>();
+const spritePromises = new Map<string, Promise<string[]>>();
+
+function extractMailboxSprites(src: string): Promise<string[]> {
+  const existing = spritePromises.get(src);
+  if (existing) return existing;
+
+  const p = new Promise<string[]>((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || 1920;
+        const h = img.naturalHeight || 1080;
+        const fullCanvas = document.createElement("canvas");
+        fullCanvas.width = w;
+        fullCanvas.height = h;
+        const fctx = fullCanvas.getContext("2d", { willReadFrequently: true });
+        if (!fctx) throw new Error("Could not create 2D canvas context");
+        fctx.drawImage(img, 0, 0);
+
+        const urls: string[] = [];
+        for (const crop of MAILBOX_CROPS) {
+          const c = document.createElement("canvas");
+          c.width = crop.w;
+          c.height = crop.h;
+          const ctx = c.getContext("2d", { willReadFrequently: true });
+          if (!ctx) throw new Error("Could not create sprite canvas context");
+          const imgData = fctx.getImageData(crop.x, crop.y, crop.w, crop.h);
+          const d = imgData.data;
+
+          // Key out pure magenta (#FF00FF) background while preserving red flags (where r >> b).
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i];
+            const g = d[i + 1];
+            const b = d[i + 2];
+            const rbDiff = Math.abs(r - b);
+            const mag = Math.min(r, b) - g;
+
+            if (rbDiff < 70 && mag > 110) {
+              // Solid magenta background
+              d[i + 3] = 0;
+            } else if (rbDiff < 70 && mag > 26) {
+              // Soft anti-aliased edge transition + magenta despill
+              const t = (mag - 26) / (110 - 26);
+              d[i + 3] = Math.round(255 * (1 - t * t));
+              const maxRB = Math.min(255, g + 18);
+              if (r > maxRB) d[i] = maxRB;
+              if (b > maxRB) d[i + 2] = maxRB;
+            } else if (rbDiff < 45 && mag > 10) {
+              // Tiny inner bounce-light despill on white/cream paint
+              const maxRB = Math.min(255, g + 10);
+              if (r > maxRB) d[i] = maxRB;
+              if (b > maxRB) d[i + 2] = maxRB;
+            }
+          }
+
+          ctx.putImageData(imgData, 0, 0);
+          urls.push(c.toDataURL("image/png"));
+        }
+
+        spriteCache.set(src, urls);
+        resolve(urls);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = (e) => reject(new Error(`Failed to load mailbox sheet: ${String(e)}`));
+    img.src = src;
+  });
+
+  spritePromises.set(src, p);
+  return p;
+}
+
+/**
+ * Hook that returns the 6 transparent RGBA mailbox sprites cropped and chroma-keyed
+ * from media/mailboxes.jpg, holding Remotion frame render until extraction completes.
+ */
+export function useMailboxSprites(src: string | null): string[] | null {
+  const cached = src ? spriteCache.get(src) ?? null : null;
+  const [sprites, setSprites] = React.useState<string[] | null>(cached);
+  const [handle] = React.useState<number | null>(() =>
+    cached || !src ? null : delayRender("extract mailbox sprites")
+  );
+  const continuedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!src) return;
+    if (cached) {
+      if (sprites !== cached) setSprites(cached);
+      return;
+    }
+    let active = true;
+    extractMailboxSprites(src)
+      .then((urls) => {
+        if (active) setSprites(urls);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (handle !== null && !continuedRef.current) {
+          continuedRef.current = true;
+          continueRender(handle);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [src, cached, handle]);
+
+  React.useEffect(() => {
+    if (handle !== null && sprites !== null && !continuedRef.current) {
+      continuedRef.current = true;
+      continueRender(handle);
+    }
+  }, [handle, sprites]);
+
+  return sprites;
+}
+
+export const MailboxImg: React.FC<{
+  src: string;
+  width: number;
+  height: number;
+  style?: React.CSSProperties;
+}> = ({ src, width, height, style }) => (
+  <Img
+    src={src}
+    style={{
+      width,
+      height,
+      objectFit: "contain",
+      pointerEvents: "none",
+      ...style,
+    }}
+  />
+);
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CHANGING_IDS,
+  COUNT_EARLY_NEW,
+  COUNT_EARLY_SAME,
+  DEPARTING_DOT_ID,
+  FONT_SANS,
+  PALETTE,
+  STREET,
+} from "./data";
+import {
+  CameraPlate,
+  CARD_H,
+  CARD_W,
+  CheckBadge,
+  ClearSkyCard,
+  fadeIn,
+  fadeInOut,
+  FigureCard,
+  LeaderLine,
+  lerp,
+  MailboxGrid,
+  MapOverlay,
+  MovingVanCard,
+  PaperTag,
+  RewindGlyph,
+  StudyChart,
+} from "./parts";
+import { useMailboxSprites } from "./sprites";
+
+// Flip order for the 8 changing cards in s04: sweep cleanly across the street,
+// ending on DEPARTING_DOT_ID (box 7) so its dot leaves ONLY when its old card leaves.
+const S04_FLIP_ORDER = [
+  ...CHANGING_IDS.filter((id) => id !== DEPARTING_DOT_ID),
+  DEPARTING_DOT_ID,
+];
+
+// Slight, natural visual ground for all painted scenes (never flat dark slate).
+const STAGE_BG = "#2A241D";
+
+// ---------------------------------------------------------------------------
+// s01: Hook — home_search.jpg, couple at curb, slow push toward roofs,
+//      figure card ticks to a better value (arrow, no number).
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const homeSrc = mediaSrc("home_search.jpg");
+
+  const tToll = at("toll plaza");
+  const tBetter = at("better birth numbers");
+  const tNobody = at("nobody there");
+
+  // Calm continuous push toward the roofs & plaza sky
+  const camP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const scale = lerp(1.07, 1.24, camP);
+  const tx = lerp(0, -18, camP);
+  const ty = lerp(0, 42, camP);
+
+  // Subtle card arrival and arrow tick (no number shown)
+  const cardOp = fadeIn(frame, tToll - 8, 12);
+  const arrowP = easeOutCubic(clamp((frame - tBetter) / 22));
+  const leaderP = easeOutCubic(clamp((frame - (tNobody - 12)) / 18));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={homeSrc} scale={scale} tx={tx} ty={ty} />
+
+      {/* Quiet cream figure card sitting cleanly in the open sky above the roofs */}
+      {cardOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 128,
+            opacity: cardOp,
+            backgroundColor: "rgba(248, 242, 230, 0.96)",
+            border: `3px solid ${arrowP > 0.2 ? PALETTE.ink : PALETTE.paperEdge}`,
+            borderRadius: 14,
+            padding: "14px 28px",
+            boxShadow: "0 8px 22px rgba(28, 22, 14, 0.20)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 18,
+            fontFamily: FONT_SANS,
+            fontSize: 46,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            zIndex: 25,
+          }}
+        >
+          <span>Better birth numbers</span>
+          <svg
+            width={42}
+            height={42}
+            viewBox="0 0 42 42"
+            style={{
+              transform: `translateY(${lerp(8, -2, arrowP).toFixed(1)}px)`,
+              opacity: lerp(0.35, 1, arrowP),
+            }}
+          >
+            <path
+              d="M 21 34 L 21 9 M 11 19 L 21 9 L 31 19"
+              fill="none"
+              stroke={PALETTE.sageCheck}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Thin leader line drawing subtly from the figure card toward a house roof */}
+      <LeaderLine
+        x1={1130}
+        y1={205}
+        x2={940}
+        y2={450}
+        progress={leaderP}
+        opacity={cardOp * (leaderP > 0.01 ? 0.9 : 0)}
+        color={PALETTE.ink}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: shared BrandTitle (silent 2.4 s)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: street_wait -> street_clear crossfade in exact pixel register.
+//      No mailboxes yet; spoken summary figure ticks 3 of 20 -> 2 of 20.
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const waitSrc = mediaSrc("street_wait.jpg");
+  const clearSrc = mediaSrc("street_clear.jpg");
+
+  const tMade = at("made");
+  const tPay = at("pay electronically");
+  const tMelts = at("melts away");
+  const tBefore = at("Before");
+  const tAfter = at("Afterward");
+
+  // Crossfade street_wait -> street_clear smoothly as cars clear
+  const clearMix = easeInOutCubic(clamp((frame - tPay) / Math.max(24, tMelts + 26 - tPay)));
+  const camP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const scale = lerp(1.07, 1.13, camP);
+  const tx = lerp(10, -24, camP);
+  const ty = lerp(0, 10, camP);
+
+  // Subtle daylight brightening as haze clears (rule 7: change the light)
+  const brightness = lerp(0.95, 1.03, clearMix);
+
+  const tagMadeOp = fadeIn(frame, tMade - 4, 10);
+  const figBeforeOp = fadeInOut(frame, tBefore - 4, tAfter - 14, 10, 8);
+  const figAfterOp = fadeIn(frame, tAfter - 4, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Both paintings in exact register: crossfade, never slide cars */}
+      <CameraPlate src={waitSrc} scale={scale} tx={tx} ty={ty} brightness={brightness} zIndex={1} />
+      <CameraPlate
+        src={clearSrc}
+        scale={scale}
+        tx={tx}
+        ty={ty}
+        opacity={clearMix}
+        brightness={brightness}
+        zIndex={2}
+      />
+
+      {/* Quiet tag in the clear upper-left sky */}
+      <PaperTag text="A made-up street" x={112} y={76} opacity={tagMadeOp} fontSize={46} />
+
+      {/* Summary figures over the clear upper sky (no mailboxes yet, so fixed-number noted) */}
+      <PaperTag
+        text="Early births: 3 of 20"
+        x={960}
+        y={110}
+        centerX
+        opacity={figBeforeOp}
+        fontSize={48}
+        borderColor={PALETTE.paperEdge}
+        borderWidth={3}
+        fixedNumberReason="spoken example summary before the 20 mailboxes appear in s03"
+      />
+      <PaperTag
+        text="Early births: 2 of 20"
+        x={960}
+        y={110}
+        centerX
+        opacity={figAfterOp}
+        fontSize={48}
+        borderColor={PALETTE.ink}
+        borderWidth={4}
+        fixedNumberReason="spoken example summary before the 20 mailboxes appear in s03"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: curb.jpg + 20 mailboxes in 2 rows of 10 (all teal).
+//      3 dots land -> rewind -> same families breathe cleaner air -> dot 7 fades -> 2.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const curbSrc = mediaSrc("curb.jpg");
+  const sprites = useMailboxSprites(mediaSrc("mailboxes.jpg"));
+
+  const tMailboxes = at("one mailbox");
+  const tDot = at("born early");
+  const tRewind = at("time back");
+  const tEveryStays = at("every name stays");
+  const tCleanAir = at("cleaner air");
+  const tDrops = at("drops");
+
+  // Subtle daylight shift when cleaner air is named
+  const lightShift = easeInOutCubic(clamp((frame - tCleanAir) / 36));
+  const rewindP = clamp((frame - tRewind) / 30);
+  const rewindOp = fadeInOut(frame, tRewind - 4, tRewind + 34, 6, 10);
+
+  // Soft confirmation glow across all 20 unchanged teal cards on "every name stays"
+  const stayGlow = fadeInOut(frame, tEveryStays - 4, tCleanAir + 20, 12, 16);
+
+  // Stagger the 3 born-early dots landing (indices 2, 7, 14)
+  const dotOrder = STREET.boxes.filter((b) => b.dotBefore).map((b) => b.id);
+
+  const states = STREET.boxes.map((box) => {
+    const idx = dotOrder.indexOf(box.id);
+    let dotOpacity = 0;
+    if (idx >= 0) {
+      const enterAt = tDot - 24 + idx * 7;
+      dotOpacity = fadeIn(frame, enterAt, 8);
+      // In history 1, only the departing dot fades out as "drops" is spoken
+      if (box.id === DEPARTING_DOT_ID) {
+        const dropFade = 1 - clamp((frame - (tDrops - 10)) / 14);
+        dotOpacity *= dropFade;
+      }
+    }
+    return {
+      box,
+      flip: 0, // All teal throughout s03
+      dotOpacity,
+      lit: stayGlow * 0.75,
+    };
+  });
+
+  // Compute exact count directly from visible dots (dotOpacity >= 0.5)
+  const liveCount = states.filter((s) => s.dotOpacity >= 0.5).length;
+
+  // Keep all 20 mailboxes present at opacity 1 from frame 0 so the DOM counter
+  // always sums to 20 (early-same + early-same-rest === 20 on every frame).
+  const gridOp = 1;
+  const labelDotOp = fadeInOut(frame, tDot - 14, tEveryStays - 8, 10, 10);
+  const labelSameOp = fadeIn(frame, tEveryStays - 4, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate
+        src={curbSrc}
+        scale={1.08}
+        blurPx={6}
+        brightness={lerp(0.95, 1.07, lightShift)}
+        saturate={lerp(0.92, 1.06, lightShift)}
+      />
+
+      {/* Quiet cream header strip */}
+      <PaperTag text="A made-up street" x={112} y={76} opacity={1} fontSize={46} />
+      <FigureCard
+        x={960}
+        y={72}
+        count={liveCount}
+        counterName="early-same"
+        opacity={fadeIn(frame, tDot - 6, 8)}
+        highlight={frame >= tDrops - 6 ? fadeIn(frame, tDrops - 6, 10) : 0}
+      />
+
+      {/* Legend tag explaining the dot before rewind */}
+      <PaperTag
+        text="Dot: born early"
+        x={960}
+        y={882}
+        centerX
+        opacity={labelDotOp}
+        fontSize={46}
+        dotColor={PALETTE.dotFill}
+        dotBorder={PALETTE.dotRim}
+      />
+
+      {/* History 1 label once "every name stays" */}
+      <PaperTag
+        text="Same families"
+        x={960}
+        y={882}
+        centerX
+        opacity={labelSameOp}
+        fontSize={46}
+        swatchColor={PALETTE.tealCard}
+        swatchBorder={PALETTE.tealBorder}
+      />
+
+      {/* Rewind glyph */}
+      <RewindGlyph x={1560} y={114} progress={rewindP} opacity={rewindOp} />
+
+      {/* All 20 painted mailboxes */}
+      <MailboxGrid
+        sprites={sprites ?? []}
+        states={states}
+        counterName="early-same"
+        topY={260}
+        rowGap={292}
+        opacity={gridOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: HERO SHOT — Wind back again (3 dots), 8 cards turn teal -> coral one
+//      by one in place; departing dot leaves ONLY when its old card leaves;
+//      only then does figure drop from 3 to 2. Holds >= 3 s through the end.
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const curbSrc = mediaSrc("curb.jpg");
+  const sprites = useMailboxSprites(mediaSrc("mailboxes.jpg"));
+
+  const tWind = at("Wind back again");
+  const tNamesChange = at("names change");
+  const tMoveIn = at("move in");
+  const tComeEarly = at("come early");
+  const tFigure = at("figure");
+  const tStillSays = at("still says");
+
+  // Rewind brings dot 7 back cleanly at the opening (exact visual continuation from s03!)
+  const rewindP = clamp((frame - tWind) / 28);
+  const rewindOp = fadeInOut(frame, tWind, tWind + 32, 6, 10);
+  const dot7Return = easeOutCubic(clamp((frame - (tWind + 8)) / 12));
+
+  // Stagger the 8 flips evenly from "names change" through end of "move in." (~6.2 s)
+  const flipWindowStart = tNamesChange;
+  const flipWindowEnd = tMoveIn + 20;
+  const flipDuration = 11; // crisp card flip in place (~0.37 s)
+  const step = Math.max(8, (flipWindowEnd - flipWindowStart - flipDuration) / (S04_FLIP_ORDER.length - 1));
+
+  // Steady non-looping emphasis cues during the finished-row hold so no stretch exceeds 4 s:
+  // 1) "come early": soft daylight settling & steady coral highlight rings on the 8 new cards
+  // 2) "The figure still says two": crisp gold highlight lands on FigureCard & the 2 remaining dots
+  const coralHoldLit = easeInOutCubic(clamp((frame - tComeEarly) / 24));
+  const finalDotLit = easeInOutCubic(clamp((frame - tFigure) / 18));
+
+  const states = STREET.boxes.map((box) => {
+    const flipIdx = S04_FLIP_ORDER.indexOf(box.id);
+    let flip = 0;
+    if (flipIdx >= 0) {
+      const start = flipWindowStart + flipIdx * step;
+      flip = easeInOutCubic(clamp((frame - start) / flipDuration));
+    }
+
+    let dotOpacity = 0;
+    if (box.dotBefore) {
+      if (box.id === DEPARTING_DOT_ID) {
+        // Departing dot leaves ONLY when its card turns past halfway (old name leaves!)
+        dotOpacity = dot7Return * (flip < 0.5 ? 1 : 0);
+      } else {
+        dotOpacity = 1;
+      }
+    }
+
+    // Subtle attention ring on the departing mailbox right around its flip,
+    // and steady gold confirmation rings on the 2 remaining dotted cards when the figure is named.
+    const departingFocus =
+      box.id === DEPARTING_DOT_ID && flipIdx >= 0
+        ? fadeInOut(
+            frame,
+            flipWindowStart + flipIdx * step - 8,
+            flipWindowStart + flipIdx * step + flipDuration + 24,
+            6,
+            10
+          )
+        : 0;
+    const remainingDotFocus = box.dotAfterNew ? finalDotLit : 0;
+    const newCardFocus = box.changes && flip >= 0.99 ? coralHoldLit * 0.65 : 0;
+
+    return {
+      box,
+      flip,
+      dotOpacity,
+      lit: Math.max(departingFocus, remainingDotFocus, newCardFocus),
+    };
+  });
+
+  // Live count ALWAYS computed from drawn objects!
+  const liveCount = states.filter((s) => s.dotOpacity >= 0.5).length;
+
+  const newFamOp = fadeIn(frame, tNamesChange - 2, 10);
+  const figHighlight = fadeIn(frame, tStillSays - 12, 16);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate
+        src={curbSrc}
+        scale={1.08}
+        blurPx={6}
+        brightness={lerp(1.04, 0.92, coralHoldLit)}
+        saturate={lerp(1.02, 0.94, coralHoldLit)}
+      />
+
+      <PaperTag text="A made-up street" x={112} y={76} opacity={1} fontSize={46} />
+      <FigureCard
+        x={960}
+        y={72}
+        count={liveCount}
+        counterName="early-new"
+        opacity={1}
+        highlight={figHighlight}
+      />
+
+      {/* Rewind indicator returning 2 -> 3 */}
+      <RewindGlyph x={1560} y={114} progress={rewindP} opacity={rewindOp} />
+
+      {/* Coral key label appearing when names begin turning */}
+      <PaperTag
+        text="New families"
+        x={960}
+        y={882}
+        centerX
+        opacity={newFamOp}
+        fontSize={46}
+        swatchColor={PALETTE.coralCard}
+        swatchBorder={PALETTE.coralBorder}
+      />
+
+      <MailboxGrid
+        sprites={sprites ?? []}
+        states={states}
+        counterName="early-new"
+        trackChangedCards
+        topY={260}
+        rowGap={292}
+        opacity={1}
+        groupHighlight={finalDotLit * 0.55}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Both histories side by side (stacked top & bottom), each a complete
+//      set of 20 mailboxes under identical "Early births: 2 of 20" cards.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const curbSrc = mediaSrc("curb.jpg");
+  const sprites = useMailboxSprites(mediaSrc("mailboxes.jpg"));
+
+  const tTwoStories = at("different stories");
+  const tDescribes = at("describes the street");
+
+  const entryP = easeOutCubic(clamp(frame / 16));
+  // Upper (all-teal) lights first, then lower (teal & coral) lights second
+  const upperGlow = fadeInOut(frame, tTwoStories - 10, tDescribes - 10, 10, 12);
+  const lowerGlow = fadeIn(frame, tTwoStories + 22, 12);
+
+  const statesSame = STREET.boxes.map((box) => ({
+    box,
+    flip: 0,
+    dotOpacity: box.dotAfterSame ? 1 : 0,
+    lit: upperGlow * 0.45,
+  }));
+
+  const statesNew = STREET.boxes.map((box) => ({
+    box,
+    flip: box.changes ? 1 : 0,
+    dotOpacity: box.dotAfterNew ? 1 : 0,
+    lit: lowerGlow * 0.45,
+  }));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={curbSrc} scale={1.08} blurPx={8} brightness={0.99} />
+
+      {/* History 1 (all teal) — upper half */}
+      <FigureCard
+        x={560}
+        y={68}
+        count={COUNT_EARLY_SAME}
+        counterName="hist-same"
+        opacity={entryP}
+        fontSize={42}
+        highlight={upperGlow}
+      />
+      <PaperTag
+        text="Same figure"
+        x={1060}
+        y={70}
+        opacity={entryP}
+        fontSize={42}
+      />
+
+      <MailboxGrid
+        sprites={sprites ?? []}
+        states={statesSame}
+        counterName="hist-same"
+        compact
+        topY={158}
+        rowGap={150}
+        opacity={entryP}
+        groupHighlight={upperGlow}
+      />
+
+      {/* Invented street marker between the two stacked histories */}
+      <PaperTag
+        text="A made-up street"
+        x={960}
+        y={470}
+        centerX
+        opacity={entryP}
+        fontSize={40}
+        padding="6px 20px"
+      />
+
+      {/* History 2 (teal + coral) — lower half */}
+      <FigureCard
+        x={560}
+        y={548}
+        count={COUNT_EARLY_NEW}
+        counterName="hist-new"
+        opacity={entryP}
+        fontSize={42}
+        highlight={lowerGlow}
+      />
+      <PaperTag
+        text="Different people"
+        x={1060}
+        y={550}
+        opacity={entryP}
+        fontSize={42}
+      />
+
+      <MailboxGrid
+        sprites={sprites ?? []}
+        states={statesNew}
+        counterName="hist-new"
+        compact
+        topY={638}
+        rowGap={150}
+        opacity={entryP}
+        groupHighlight={lowerGlow}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: researchers.jpg — zoom smoothly into the blank map sheet while code
+//      draws highway, toll plaza, gold stretch (<=2 km), blue stretch (2-10 km).
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const resSrc = mediaSrc("researchers.jpg");
+
+  const tTolls = at("electronic tolls");
+  const tWithin = at("within");
+  const tFarther = at("farther out");
+  const tNearPlazas = at("Near the plazas");
+  const tCompare = at("by comparison");
+
+  // Push smoothly onto the blank map sheet so it fills the center cleanly
+  const zoomP = easeInOutCubic(clamp(frame / Math.max(1, tTolls - 8)));
+  const scale = lerp(1.08, 1.66, zoomP);
+  const tx = lerp(0, 8, zoomP);
+  const ty = lerp(0, -252, zoomP);
+
+  const highwayP = clamp((frame - (tTolls - 10)) / 30);
+  const plazaOp = fadeIn(frame, tTolls + 8, 12);
+  const goldP = clamp((frame - tWithin) / 30);
+  const blueP = clamp((frame - tFarther) / 32);
+  const nearFocus = clamp((frame - tNearPlazas) / 28);
+
+  const labelNearOp = fadeIn(frame, tWithin + 8, 12);
+  const labelFarOp = fadeIn(frame, tFarther + 10, 12);
+  const labelCmpOp = fadeIn(frame, tCompare - 12, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={resSrc} scale={scale} tx={tx} ty={ty} />
+
+      <MapOverlay
+        highwayProgress={highwayP}
+        plazaOpacity={plazaOp}
+        goldProgress={goldP}
+        blueProgress={blueP}
+        nearFocus={nearFocus}
+        opacity={fadeIn(frame, tTolls - 14, 10)}
+      />
+
+      {/* Distance tags placed cleanly in open quiet areas with leader lines */}
+      <LeaderLine
+        x1={1000}
+        y1={254}
+        x2={1000}
+        y2={302}
+        progress={labelNearOp}
+        opacity={labelNearOp}
+        color={PALETTE.goldBorder}
+      />
+      <PaperTag
+        text="Within 2 km"
+        x={1000}
+        y={178}
+        centerX
+        opacity={labelNearOp}
+        fontSize={46}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldBorder}
+        fixedNumberReason="distance threshold in Currie and Walker 2011"
+      />
+
+      <LeaderLine
+        x1={560}
+        y1={382}
+        x2={615}
+        y2={484}
+        progress={labelFarOp}
+        opacity={labelFarOp}
+        color={PALETTE.deepBlue}
+      />
+      <PaperTag
+        text="2 to 10 km"
+        x={560}
+        y={306}
+        centerX
+        opacity={labelFarOp}
+        fontSize={46}
+        swatchColor={PALETTE.deepBlue}
+        swatchBorder={PALETTE.deepBlueBorder}
+        fixedNumberReason="distance band in Currie and Walker 2011"
+      />
+
+      <PaperTag
+        text="Compared with farther out"
+        x={1075}
+        y={608}
+        centerX
+        opacity={labelCmpOp}
+        fontSize={40}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Currie & Walker (2011) chart drawn on the paper sheet.
+//      Blue draws first (10.2 -> 10.9), gold solid draws flat (9.5 -> 9.5),
+//      dotted gold rises parallel (no number) and gap glows. Holds >= 3 s.
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const resSrc = mediaSrc("researchers.jpg");
+
+  const tBetterDidnt = at("better didn't");
+  const tDrop = at("drop");
+  const tFarther = at("Farther out");
+  const tShareEarly = at("share of early");
+  const tRose = at("rose from");
+  const tWithout = at("Without");
+  const tNear = at("it held", { offsetSec: -0.7 });
+  const tHeld = at("held at");
+  const tEstimate = at("estimate");
+  const tRisen = at("likely have risen");
+
+  const sheetOp = fadeIn(frame, 0, 12);
+  // Continuous story-paced drawing across the full scene so no still stretch exceeds 4 s:
+  // 1) axes & gridlines sweep cleanly on entry (0..2.7 s)
+  // 2) "Before" arrives at "better didn't", "After" arrives at "drop"
+  // 3) blue baseline anchor pops & "2 to 10 km" arrives on "Farther out"
+  // 4) "Early: before 38 weeks" arrives on "share of early"
+  // 5) solid blue climbs smoothly from 10.2% to 10.9% through "percent."
+  // 6) gold anchor pops & same-height rise wedge slides down on "Without E-ZPass"
+  // 7) dotted gold + soft gold gap wedge draw across "likely have risen near the plazas too"
+  // 8) solid gold draws flat across "Near the plazas ... held at 9.5"
+  // 9) gap wedge deepens on "researchers' estimate", holding finished chart >= 3.0 s
+  const axisP = clamp((frame - 4) / 78);
+  const beforeLabelOp = fadeIn(frame, tBetterDidnt, 10);
+  const afterLabelOp = fadeIn(frame, tDrop, 18);
+  const farAnchorP = clamp((frame - tFarther) / 28);
+  const farBandLabelOp = fadeInOut(frame, tFarther - 2, tRose + 16, 8, 8);
+  const blueP = clamp((frame - (tRose - 12)) / 98);
+  const goldAnchorP = clamp((frame - tWithout) / 24);
+  const copyRiseP = clamp((frame - tWithout) / 40);
+  const goldDottedP = clamp((frame - (tRisen - 16)) / 68);
+  const goldSolidP = clamp((frame - (tNear - 4)) / 62);
+  const gapGlow = clamp((frame - (tEstimate - 24)) / 36);
+
+  const earlyLabelOp = fadeIn(frame, tShareEarly - 4, 12);
+  const farLabelOp = fadeIn(frame, tRose + 16, 12);
+  const nearLabelOp = fadeIn(frame, tHeld - 4, 12);
+  const expLabelOp = fadeIn(frame, tRisen + 20, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Keep zoomed-in desk & researchers warmly behind the chart sheet */}
+      <CameraPlate src={resSrc} scale={1.66} tx={8} ty={-252} blurPx={3} brightness={0.94} />
+
+      <StudyChart
+        axisProgress={axisP}
+        beforeLabelOpacity={beforeLabelOp}
+        afterLabelOpacity={afterLabelOp}
+        farAnchorProgress={farAnchorP}
+        farBandLabelOpacity={farBandLabelOp}
+        blueProgress={blueP}
+        goldAnchorProgress={goldAnchorP}
+        copyRiseProgress={copyRiseP}
+        goldSolidProgress={goldSolidP}
+        goldDottedProgress={goldDottedP}
+        gapGlow={gapGlow}
+        earlyLabelOpacity={earlyLabelOp}
+        farLabelOpacity={farLabelOp}
+        nearLabelOpacity={nearLabelOp}
+        expectedLabelOpacity={expLabelOp}
+        opacity={sheetOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: Return to researchers map; Moving van & clear sky fade in at equal
+//      size and height. Broken dashed outline marks awaiting second card.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const resSrc = mediaSrc("researchers.jpg");
+  const clearSrc = mediaSrc("street_clear.jpg");
+
+  const tNewNames = at("new names");
+  const tGuess = at("guess what");
+  const tCleaner = at("cleaner air");
+
+  // Keep framed softly on the desk sheet so both researchers' hands stay clear below
+  const pullP = easeInOutCubic(clamp(frame / 28));
+  const scale = lerp(1.66, 1.54, pullP);
+  const tx = lerp(8, 0, pullP);
+  const ty = lerp(-252, -100, pullP);
+
+  const vanOp = fadeIn(frame, tNewNames - 4, 12);
+  const outlineOp = fadeInOut(frame, tGuess - 6, tCleaner - 4, 10, 8);
+  const skyOp = fadeIn(frame, tCleaner - 4, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={resSrc} scale={scale} tx={tx} ty={ty} brightness={0.94} />
+
+      {/* Left card: code-drawn moving van */}
+      <MovingVanCard x={410} y={40} opacity={vanOp} labelOpacity={vanOp} />
+
+      {/* Broken outline (4 px) while waiting for the second choice (director's rule!) */}
+      {outlineOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1010,
+            top: 40,
+            width: CARD_W,
+            height: CARD_H,
+            borderRadius: 18,
+            border: `4px dashed ${PALETTE.ink}`,
+            backgroundColor: "transparent",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: outlineOp,
+            zIndex: 22,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: FONT_SANS,
+              fontSize: 96,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              backgroundColor: "rgba(247, 240, 226, 0.88)",
+              borderRadius: "50%",
+              width: 132,
+              height: 132,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            ?
+          </span>
+        </div>
+      ) : null}
+
+      {/* Right card: framed patch of street_clear sky, exact same size and height */}
+      <ClearSkyCard skySrc={clearSrc} x={1010} y={40} opacity={skyOp} labelOpacity={skyOp} />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09_hold: Silent 5 s hold. Both cards equal, labels stay, NO hints!
+// ---------------------------------------------------------------------------
+const s09_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const resSrc = mediaSrc("researchers.jpg");
+  const clearSrc = mediaSrc("street_clear.jpg");
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={resSrc} scale={1.54} tx={0} ty={-100} brightness={0.94} />
+
+      <MovingVanCard x={410} y={40} opacity={1} labelOpacity={1} />
+      <ClearSkyCard skySrc={clearSrc} x={1010} y={40} opacity={1} labelOpacity={1} />
+
+      <CountdownRing
+        durationSec={5}
+        color={PALETTE.paper}
+        trackColor="rgba(247, 240, 226, 0.28)"
+        size={72}
+        strokeWidth={6}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: Van dims, sky stays bright, checks land on mothers & home prices,
+//      then fades to one blank mother card -> two birth cards joined by lines.
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const resSrc = mediaSrc("researchers.jpg");
+  const clearSrc = mediaSrc("street_clear.jpg");
+
+  const tBetterBet = at("better bet");
+  const tMothers = at("who the mothers were");
+  const tPrices = at("home prices");
+  const tComparing = at("comparing babies");
+  const tSameMother = at("very same mother");
+  const tImprove = at("showed improvement");
+
+  // Part 1: choice reveal + two checks
+  const part1Fade = 1 - clamp((frame - (tComparing - 4)) / 14);
+  const vanDim = easeOutCubic(clamp(frame / Math.max(12, tBetterBet)));
+  const skyLit = easeOutCubic(clamp(frame / Math.max(12, tBetterBet)));
+
+  const check1Op = fadeIn(frame, tMothers - 8, 10);
+  const check1P = clamp((frame - (tMothers - 6)) / 16);
+  const check2Op = fadeIn(frame, tPrices - 10, 10);
+  const check2P = clamp((frame - (tPrices - 8)) / 16);
+
+  // Part 2: blank mother card + two birth cards joined by lines (NO house, mailbox, name)
+  const motherOp = fadeIn(frame, tSameMother - 14, 12);
+  const line1P = easeOutCubic(clamp((frame - (tSameMother + 2)) / 16));
+  const birth1Op = fadeIn(frame, tSameMother + 6, 12);
+  const line2P = easeOutCubic(clamp((frame - (tSameMother + 14)) / 16));
+  const birth2Op = fadeIn(frame, tSameMother + 18, 12);
+  const improveP = easeOutCubic(clamp((frame - (tImprove - 10)) / 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate
+        src={resSrc}
+        scale={1.54}
+        tx={0}
+        ty={-100}
+        brightness={0.94}
+      />
+
+      {/* Part 1 */}
+      {part1Fade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: part1Fade }}>
+          <MovingVanCard x={410} y={40} opacity={1} dimmed={vanDim} labelOpacity={1} />
+          <ClearSkyCard skySrc={clearSrc} x={1010} y={40} opacity={1} highlight={skyLit} labelOpacity={1} />
+
+          {/* Check 1: Mothers */}
+          {check1Op > 0.01 ? (
+            <>
+              <CheckBadge x={400} y={486} progress={check1P} opacity={check1Op} size={54} />
+              <PaperTag
+                text="Mothers: no immediate change that explains it"
+                x={466}
+                y={480}
+                opacity={check1Op}
+                fontSize={40}
+                maxWidth={1320}
+                padding="8px 22px"
+              />
+            </>
+          ) : null}
+
+          {/* Check 2: Home prices */}
+          {check2Op > 0.01 ? (
+            <>
+              <CheckBadge x={400} y={564} progress={check2P} opacity={check2Op} size={54} />
+              <PaperTag
+                text="Home prices: no immediate change that explains it"
+                x={466}
+                y={558}
+                opacity={check2Op}
+                fontSize={40}
+                maxWidth={1320}
+                padding="8px 22px"
+              />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Part 2: blank mother card -> two birth cards joined by drawn lines (NO house/mailbox/name) */}
+      {motherOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, zIndex: 24 }}>
+          <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+            <line
+              x1={960}
+              y1={224}
+              x2={lerp(960, 680, line1P)}
+              y2={lerp(224, 360, line1P)}
+              stroke={PALETTE.ink}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={960}
+              y1={224}
+              x2={lerp(960, 1240, line2P)}
+              y2={lerp(224, 360, line2P)}
+              stroke={PALETTE.ink}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </svg>
+
+          {/* Blank mother card (neutral, no name, no house, no mailbox) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 780,
+              top: 60,
+              width: 360,
+              height: 164,
+              borderRadius: 18,
+              backgroundColor: PALETTE.paper,
+              border: `4px solid ${PALETTE.ink}`,
+              boxShadow: "0 10px 26px rgba(28, 22, 14, 0.22)",
+              opacity: motherOp,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: "50%",
+                border: `4px solid ${PALETTE.mutedInk}`,
+                backgroundColor: "rgba(90, 80, 68, 0.10)",
+              }}
+            />
+          </div>
+
+          {/* Left birth card (earlier) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 550,
+              top: 360,
+              width: 260,
+              height: 160,
+              borderRadius: 16,
+              backgroundColor: PALETTE.paper,
+              border: `4px solid ${PALETTE.paperEdge}`,
+              boxShadow: "0 8px 22px rgba(28, 22, 14, 0.18)",
+              opacity: birth1Op,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: "50%",
+                border: `4px solid ${PALETTE.mutedInk}`,
+                backgroundColor: "transparent",
+              }}
+            />
+          </div>
+
+          {/* Right birth card (after, shows gentle sage improvement check) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1110,
+              top: 360,
+              width: 260,
+              height: 160,
+              borderRadius: 16,
+              backgroundColor: PALETTE.paper,
+              border: `5px solid ${improveP > 0.2 ? PALETTE.sageCheck : PALETTE.paperEdge}`,
+              boxShadow:
+                improveP > 0.2
+                  ? "0 0 0 6px rgba(58, 125, 92, 0.20), 0 8px 22px rgba(28, 22, 14, 0.20)"
+                  : "0 8px 22px rgba(28, 22, 14, 0.18)",
+              opacity: birth2Op,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width={64} height={64} viewBox="0 0 56 56" style={{ opacity: lerp(0.1, 1, improveP) }}>
+              <path
+                d="M 12 30 L 23 41 L 44 16"
+                fill="none"
+                stroke={PALETTE.sageCheck}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={52}
+                strokeDashoffset={52 * (1 - improveP)}
+              />
+            </svg>
+          </div>
+
+          <PaperTag
+            text="A sketch, not data"
+            x={1168}
+            y={114}
+            centerY
+            opacity={motherOp}
+            fontSize={38}
+            padding="8px 18px"
+          />
+
+          <PaperTag
+            text="Same mother: still better"
+            x={960}
+            y={540}
+            centerX
+            opacity={fadeIn(frame, tSameMother - 2, 12)}
+            fontSize={48}
+            borderColor={PALETTE.sageCheck}
+            borderWidth={3}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11: Back at the plaza — street_wait crossfades to street_clear in register,
+//      porches and neighbors stay fixed; slow push toward the porches.
+// ---------------------------------------------------------------------------
+const s11: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const waitSrc = mediaSrc("street_wait.jpg");
+  const clearSrc = mediaSrc("street_clear.jpg");
+
+  const tExhaust = at("less exhaust");
+  const tBreathing = at("breathing cleaner air");
+
+  const clearMix = easeInOutCubic(clamp((frame - (tExhaust - 16)) / 42));
+  const pushP = easeInOutCubic(clamp((frame - (tBreathing - 12)) / Math.max(40, durationInFrames - tBreathing)));
+  const scale = lerp(1.08, 1.44, pushP);
+  const tx = lerp(0, 210, pushP);
+  const ty = lerp(0, -140, pushP);
+
+  // Brighter clean morning light as exhaust lifts
+  const brightness = lerp(0.95, 1.05, clearMix);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CameraPlate src={waitSrc} scale={scale} tx={tx} ty={ty} brightness={brightness} zIndex={1} />
+      <CameraPlate
+        src={clearSrc}
+        scale={scale}
+        tx={tx}
+        ty={ty}
+        opacity={clearMix}
+        brightness={brightness}
+        zIndex={2}
+      />
+
+      <PaperTag
+        text="Less waiting, less exhaust"
+        x={960}
+        y={84}
+        centerX
+        opacity={fadeIn(frame, tExhaust - 4, 12)}
+        fontSize={48}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12: Closing — home_search couple at curb (exact pose unchanged), crossfade
+//      into curb.jpg + 20 mailboxes (history 2), cards light one by one.
+// ---------------------------------------------------------------------------
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const homeSrc = mediaSrc("home_search.jpg");
+  const curbSrc = mediaSrc("curb.jpg");
+  const sprites = useMailboxSprites(mediaSrc("mailboxes.jpg"));
+
+  const tPicture = at("picture the mailboxes");
+  const tImproves = at("number improves");
+  const tCounted = at("being counted");
+  const tCompared = at("being compared with");
+
+  // Push down from the sky toward the curb mailbox, then crossfade cleanly to the 20 mailboxes
+  const downP = easeInOutCubic(clamp(frame / Math.max(18, tPicture + 10)));
+  const crossMix = easeInOutCubic(clamp((frame - tPicture) / 22));
+
+  // Light the 20 name cards one by one across the street
+  const waveStart = tImproves - 4;
+  const waveStep = Math.max(3, Math.floor((tCompared - waveStart) / 20));
+
+  const states = STREET.boxes.map((box) => {
+    const litStart = waveStart + box.id * waveStep;
+    const lit = fadeIn(frame, litStart, 8) * lerp(1, 0.5, clamp((frame - (litStart + 18)) / 24));
+    return {
+      box,
+      flip: box.changes ? 1 : 0,
+      dotOpacity: box.dotAfterNew ? 1 : 0,
+      lit,
+    };
+  });
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Opening couple at curb (unchanged pose) */}
+      <CameraPlate
+        src={homeSrc}
+        scale={lerp(1.08, 1.32, downP)}
+        tx={lerp(0, 120, downP)}
+        ty={lerp(20, -140, downP)}
+        opacity={1 - crossMix * 0.99}
+      />
+
+      {/* Opening figure card (matches s01) fading out with crossMix as camera moves down */}
+      {1 - crossMix > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 128,
+            opacity: 1 - crossMix,
+            backgroundColor: "rgba(248, 242, 230, 0.96)",
+            border: `3px solid ${PALETTE.ink}`,
+            borderRadius: 14,
+            padding: "14px 28px",
+            boxShadow: "0 8px 22px rgba(28, 22, 14, 0.20)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 18,
+            fontFamily: FONT_SANS,
+            fontSize: 46,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            zIndex: 25,
+          }}
+        >
+          <span>Better birth numbers</span>
+          <svg
+            width={42}
+            height={42}
+            viewBox="0 0 42 42"
+            style={{
+              transform: "translateY(-2px)",
+            }}
+          >
+            <path
+              d="M 21 34 L 21 9 M 11 19 L 21 9 L 31 19"
+              fill="none"
+              stroke={PALETTE.sageCheck}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Crossfade into curb + 20 mailboxes (history 2: teal + coral) */}
+      <CameraPlate src={curbSrc} scale={1.08} blurPx={6} brightness={1.03} opacity={crossMix} zIndex={2} />
+
+      {crossMix > 0.02 ? (
+        <MailboxGrid
+          sprites={sprites ?? []}
+          states={states}
+          counterName="closing-new"
+          topY={260}
+          rowGap={292}
+          opacity={crossMix}
+          countEnabled={false}
+          zIndex={12}
+        />
+      ) : null}
+
+      <PaperTag
+        text="A made-up street"
+        x={960}
+        y={890}
+        centerX
+        opacity={crossMix}
+        fontSize={40}
+      />
+
+      {/* Closing questions (exact script.json labels) */}
+      <PaperTag
+        text="Who is counted?"
+        x={620}
+        y={96}
+        centerX
+        opacity={fadeIn(frame, tCounted - 6, 12)}
+        fontSize={48}
+        borderColor={PALETTE.paperEdge}
+        borderWidth={3}
+      />
+      <PaperTag
+        text="Compared with what?"
+        x={1300}
+        y={96}
+        centerX
+        opacity={fadeIn(frame, tCompared - 10, 12)}
+        fontSize={48}
+        borderColor={PALETTE.paperEdge}
+        borderWidth={3}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s13_end_card: shared BrandEnd (silent 3.9 s)
+// ---------------------------------------------------------------------------
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09_hold,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
