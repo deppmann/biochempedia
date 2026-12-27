@@ -1,0 +1,2615 @@
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  DyeTongue,
+  LaminarPipe,
+  LengthBracket,
+  MeasuringCup,
+  PAL,
+  PERSON_FILTER,
+  PRIYA,
+  SafeLabel,
+  SchematicBackdrop,
+  VectorArrow,
+  integratedSpeedFactor,
+  mixHex,
+  quarterToSmallCirclePath,
+  radiusFractionAtS07,
+  seeded,
+} from "./helpers";
+
+// =====================================================================
+// Shared layout constants for continuous transitions
+// =====================================================================
+const EQUAL_PIPES_S01 = {
+  x: 668,
+  len: 780,
+  wideY: 312,
+  wideR: 110, // D = 220 px (~1.31x)
+  narrowY: 758,
+  narrowR: 55, // D = 110 px (exact 1/2)
+  cupX: 1528,
+  cupW: 280,
+  cupH: 330,
+};
+
+const SIDE_CUPS = {
+  w: 430,
+  h: 680,
+  leftX: 365,
+  rightX: 1125,
+  topY: 188,
+  maxMarkFrac: 0.84, // 160 mL level = 571.2 px; 10 mL level = 35.7 px (exact 1/16)
+};
+
+// Shared horizontal pipe profile layout for s05 phase 2 and s06 movements A & B
+const PIPE_PROFILE = {
+  x: 160,
+  len: 1600,
+  wCy: 320,
+  wR: 160, // D = 320 px
+  nCy: 740,
+  nR: 80, // D = 160 px (exact 1/2)
+  x0: 440,
+};
+
+// Shared s04 circle geometry (also used as s05 opening picture so no frame is empty)
+const S04_CIRCLES = {
+  bigCx: 560,
+  bigCy: 528,
+  bigR: 320, // D = 640 px (~1.28x)
+  smallCx: 1440,
+  smallCy: 528,
+  smallR: 160, // D = 320 px (exact 1/2)
+};
+
+// Cover card concealing the narrow cup during prediction & hold
+const QuestionCard: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  offsetY?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, w, h, offsetY = 0, opacity = 1, pulse = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const padX = 24;
+  const padTop = 26;
+  const padBot = 6;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - padX,
+        top: y - padTop + offsetY,
+        width: w + padX * 2,
+        height: h + padTop + padBot,
+        borderRadius: 22,
+        backgroundColor: PAL.cardBg,
+        border: `6px solid ${PAL.inkMuted}`,
+        boxShadow: "0 20px 52px rgba(0, 0, 0, 0.65)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 184,
+          fontWeight: 700,
+          color: PAL.ink,
+          lineHeight: 1,
+          transform: `scale(${pulse})`,
+        }}
+      >
+        ?
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// s01: Priya at left edge; two EQUAL-length pipes, one half as wide,
+// identical push arrows, empty measuring cups.
+// Labels: "Wide pipe", "Half as wide"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const fTwoPipes = at("two pipes", { offsetSec: -0.1 });
+  const fSameLen = at("same length", { offsetSec: -0.15 });
+  const fHalfWide = at("half as wide", { offsetSec: -0.1 });
+  const fFlow = at("drives water", { offsetSec: -0.15 });
+  const fPush = at("same pressure drop", { offsetSec: -0.2 });
+  const fNarrowCue = at("narrow one", { offsetSec: -0.18 });
+
+  const priyaSrc = mediaSrc(PRIYA.file);
+  const priyaH = 880;
+  const priyaW = priyaH * (PRIYA.w / PRIYA.h);
+  const priyaX = 6;
+  // Runs cleanly off bottom edge (220 + 880 = 1100 > 1080)
+  const priyaTop = 220;
+
+  const introP = easeOutCubic(progress(frame, 0, 14));
+  const lenP = easeOutCubic(progress(frame, fSameLen, 14));
+  const wideLblP = fadeIn(frame, fTwoPipes, 12);
+  const halfLblP = fadeIn(frame, fHalfWide, 12);
+  const flowOn = frame >= fFlow;
+  const flowSec = Math.max(0, (frame - fFlow) / fps);
+  const fluidOp = lerp(0.18, 1, easeOutCubic(progress(frame, fFlow, 16)));
+  const pushP = easeOutCubic(progress(frame, fPush, 12));
+  const pushPulse = frame >= fPush ? 1 + 0.05 * Math.sin(((frame - fPush) / fps) * 4.0) : 1;
+  const narrowGlow = easeOutCubic(progress(frame, fNarrowCue, 12));
+
+  // Identical green push arrow dimensions for BOTH pipes
+  const pushX1 = 502;
+  const pushX2 = pushX1 + 140 * pushPulse;
+  const wideCupY = EQUAL_PIPES_S01.wideY - EQUAL_PIPES_S01.cupH * 0.50;
+  const narrowCupY = EQUAL_PIPES_S01.narrowY - EQUAL_PIPES_S01.cupH * 0.50;
+
+  return (
+    <SchematicBackdrop>
+      {/* Subtle ambient glow behind Priya */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ellipse cx={priyaX + priyaW * 0.5} cy={660} rx={240} ry={390} fill="url(#priyaHalo)" />
+
+        {/* Equal-length vertical dashed guide lines connecting both pipes */}
+        {lenP > 0.01 ? (
+          <g opacity={lenP * 0.72}>
+            <line
+              x1={EQUAL_PIPES_S01.x}
+              y1={EQUAL_PIPES_S01.wideY + EQUAL_PIPES_S01.wideR + 14}
+              x2={EQUAL_PIPES_S01.x}
+              y2={EQUAL_PIPES_S01.narrowY - EQUAL_PIPES_S01.narrowR - 14}
+              stroke={PAL.geom}
+              strokeWidth={3.5}
+              strokeDasharray="12 10"
+            />
+            <line
+              x1={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len}
+              y1={EQUAL_PIPES_S01.wideY + EQUAL_PIPES_S01.wideR + 14}
+              x2={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len}
+              y2={EQUAL_PIPES_S01.narrowY - EQUAL_PIPES_S01.narrowR - 14}
+              stroke={PAL.geom}
+              strokeWidth={3.5}
+              strokeDasharray="12 10"
+            />
+          </g>
+        ) : null}
+
+        {/* Equal-length yellow bracket between the two pipes */}
+        <LengthBracket
+          x1={EQUAL_PIPES_S01.x}
+          y1={562}
+          x2={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len}
+          y2={562}
+          color={PAL.geom}
+          tick={20}
+          strokeWidth={7}
+          opacity={lenP}
+        />
+
+        {/* Wide pipe (vMax = 260 px/s) */}
+        <g opacity={introP}>
+          <LaminarPipe
+            id="s01-wide"
+            x={EQUAL_PIPES_S01.x}
+            length={EQUAL_PIPES_S01.len}
+            cy={EQUAL_PIPES_S01.wideY}
+            radius={EQUAL_PIPES_S01.wideR}
+            phaseSec={flowSec}
+            vMaxPxPerSec={260}
+            fluidColor={PAL.water}
+            showFlow={flowOn}
+            fluidOpacity={fluidOp}
+            dotRadius={9}
+            dotRows={7}
+            dotsPerRow={8}
+          />
+        </g>
+
+        {/* Narrow pipe (exact half radius, exact 1/4 vMax = 65 px/s, orange comparison mark) */}
+        <g opacity={introP}>
+          <LaminarPipe
+            id="s01-narrow"
+            x={EQUAL_PIPES_S01.x}
+            length={EQUAL_PIPES_S01.len}
+            cy={EQUAL_PIPES_S01.narrowY}
+            radius={EQUAL_PIPES_S01.narrowR}
+            phaseSec={flowSec}
+            vMaxPxPerSec={65}
+            fluidColor={PAL.water}
+            showFlow={flowOn}
+            fluidOpacity={fluidOp}
+            dotRadius={6.5}
+            dotRows={5}
+            dotsPerRow={6}
+            borderGlowColor={PAL.dye}
+            borderGlowOpacity={narrowGlow * 0.85}
+          />
+        </g>
+
+        {/* Width comparison brackets at the pipe exits */}
+        {halfLblP > 0.01 ? (
+          <>
+            <LengthBracket
+              x1={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len + 28}
+              y1={EQUAL_PIPES_S01.wideY - EQUAL_PIPES_S01.wideR}
+              x2={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len + 28}
+              y2={EQUAL_PIPES_S01.wideY + EQUAL_PIPES_S01.wideR}
+              color={PAL.water}
+              tick={14}
+              strokeWidth={6}
+              opacity={halfLblP}
+            />
+            <LengthBracket
+              x1={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len + 28}
+              y1={EQUAL_PIPES_S01.narrowY - EQUAL_PIPES_S01.narrowR}
+              x2={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len + 28}
+              y2={EQUAL_PIPES_S01.narrowY + EQUAL_PIPES_S01.narrowR}
+              color={PAL.dye}
+              tick={14}
+              strokeWidth={6}
+              opacity={halfLblP}
+            />
+          </>
+        ) : null}
+
+        {/* Empty measuring cups waiting at the end of both pipes */}
+        <g opacity={introP}>
+          <MeasuringCup
+            id="s01-cup-w"
+            x={EQUAL_PIPES_S01.cupX}
+            y={wideCupY}
+            w={EQUAL_PIPES_S01.cupW}
+            h={EQUAL_PIPES_S01.cupH}
+            fillFraction={0}
+            wallStroke={9}
+            majorTicks={4}
+          />
+          <MeasuringCup
+            id="s01-cup-n"
+            x={EQUAL_PIPES_S01.cupX}
+            y={narrowCupY}
+            w={EQUAL_PIPES_S01.cupW}
+            h={EQUAL_PIPES_S01.cupH}
+            fillFraction={0}
+            wallStroke={9}
+            majorTicks={4}
+            highlightColor={PAL.dye}
+            highlightOpacity={narrowGlow * 0.78}
+          />
+        </g>
+
+        {/* IDENTICAL green pressure-push arrows at both pipe entrances */}
+        <VectorArrow
+          x1={pushX1}
+          y1={EQUAL_PIPES_S01.wideY}
+          x2={pushX2}
+          y2={EQUAL_PIPES_S01.wideY}
+          color={PAL.push}
+          shaftWidth={16}
+          headLength={36}
+          headWidth={36}
+          casing
+          opacity={pushP}
+        />
+        <VectorArrow
+          x1={pushX1}
+          y1={EQUAL_PIPES_S01.narrowY}
+          x2={pushX2}
+          y2={EQUAL_PIPES_S01.narrowY}
+          color={PAL.push}
+          shaftWidth={16}
+          headLength={36}
+          headWidth={36}
+          casing
+          opacity={pushP}
+        />
+      </svg>
+
+      {/* Priya at the left edge, full color, running cleanly off the bottom edge */}
+      {priyaSrc ? (
+        <Img
+          src={priyaSrc}
+          style={{
+            position: "absolute",
+            left: priyaX,
+            top: priyaTop,
+            width: priyaW,
+            height: priyaH,
+            filter: PERSON_FILTER,
+            transform: `translateX(${lerp(-40, 0, introP)}px)`,
+          }}
+        />
+      ) : null}
+
+      {/* Spoken-cue labels ONLY from script.json + arrow name "pressure" */}
+      <SafeLabel
+        text="pressure"
+        x={568}
+        y={108}
+        size={60}
+        color={PAL.push}
+        opacity={pushP}
+        translateY={lerp(10, 0, pushP)}
+      />
+      <SafeLabel
+        text="Wide pipe"
+        x={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len / 2}
+        y={96}
+        size={68}
+        color={PAL.water}
+        opacity={wideLblP}
+        translateY={lerp(12, 0, wideLblP)}
+      />
+      <SafeLabel
+        text="Half as wide"
+        x={EQUAL_PIPES_S01.x + EQUAL_PIPES_S01.len / 2}
+        y={852}
+        size={68}
+        color={PAL.dye}
+        opacity={halfLblP}
+        translateY={lerp(12, 0, halfLblP)}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// title_card: Shared BrandTitle (nothing of our own)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02: Wide cup fills to 160 milliliters; narrow cup hides behind "?".
+// Then cups slide side by side to fill the frame for s03_hold.
+// Labels: "160 milliliters", "?"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const fFillStart = at("fills its cup", { offsetSec: -0.15 });
+  const f160 = at("160 milliliters", { offsetSec: -0.1 });
+  const fMoveSide = at("In the same time", { offsetSec: -0.2 });
+  const f80 = at("80", { offsetSec: -0.05 });
+  const f40 = at("40", { offsetSec: -0.05 });
+  const f10 = at("10", { offsetSec: -0.05 });
+
+  const priyaSrc = mediaSrc(PRIYA.file);
+  const priyaH = 880;
+  const priyaW = priyaH * (PRIYA.w / PRIYA.h);
+  const priyaExit = easeInOutCubic(progress(frame, 0, 18));
+
+  // Transition from s01 stacked layout -> pouring layout -> huge side-by-side hold layout
+  const toPour = easeInOutCubic(progress(frame, 0, 22));
+  const toSide = easeInOutCubic(progress(frame, fMoveSide, 28));
+
+  // Pipes slide off left once cups take center stage
+  const pipeX = lerp(lerp(EQUAL_PIPES_S01.x, 220, toPour), -1140, toSide);
+  const pipeLen = 790;
+  const wideY = 190;
+  const narrowY = 810;
+  const pipeOp = 1 - easeInOutCubic(progress(frame, fMoveSide, 20));
+
+  // Cups morph smoothly from stacked right of pipes -> giant side-by-side
+  const pourCupW = 340;
+  const pourCupH = 300;
+  const pourCupX = 1070;
+  const pourWideY = 310;
+  const pourNarrowY = 660;
+
+  const wCupX = lerp(lerp(EQUAL_PIPES_S01.cupX, pourCupX, toPour), SIDE_CUPS.leftX, toSide);
+  const wCupY = lerp(
+    lerp(EQUAL_PIPES_S01.wideY - EQUAL_PIPES_S01.cupH * 0.50, pourWideY, toPour),
+    SIDE_CUPS.topY,
+    toSide
+  );
+  const wCupW = lerp(lerp(EQUAL_PIPES_S01.cupW, pourCupW, toPour), SIDE_CUPS.w, toSide);
+  const wCupH = lerp(lerp(EQUAL_PIPES_S01.cupH, pourCupH, toPour), SIDE_CUPS.h, toSide);
+
+  const nCupX = lerp(lerp(EQUAL_PIPES_S01.cupX, pourCupX, toPour), SIDE_CUPS.rightX, toSide);
+  const nCupY = lerp(
+    lerp(EQUAL_PIPES_S01.narrowY - EQUAL_PIPES_S01.cupH * 0.50, pourNarrowY, toPour),
+    SIDE_CUPS.topY,
+    toSide
+  );
+  const nCupW = lerp(lerp(EQUAL_PIPES_S01.cupW, pourCupW, toPour), SIDE_CUPS.w, toSide);
+  const nCupH = lerp(lerp(EQUAL_PIPES_S01.cupH, pourCupH, toPour), SIDE_CUPS.h, toSide);
+
+  // Fill level in wide cup (0 -> 0.84 = 160 mL mark)
+  const fillP = easeOutCubic(progress(frame, fFillStart, Math.max(24, f160 - fFillStart + 24)));
+  const wideFill = fillP * SIDE_CUPS.maxMarkFrac;
+  const streamOp =
+    fillP > 0.02 && fillP < 0.99 ? 1 - easeOutCubic(progress(frame, fMoveSide - 6, 10)) : 0;
+
+  // Label "160 milliliters" arrives on "160 milliliters" (safe right margin <= 1824)
+  const lbl160P = fadeIn(frame, f160, 12);
+  const lbl160X = lerp(1438, SIDE_CUPS.leftX + SIDE_CUPS.w / 2, toSide);
+  const lbl160Y = lerp(pourWideY + 130, 78, toSide);
+  const lbl160Align = toSide > 0.45 ? "center" : "left";
+
+  // Named guess numbers appear beside the covered cup as spoken: "80", "40", "10"
+  const p80 = fadeIn(frame, f80, 6);
+  const p40 = fadeIn(frame, f40, 6);
+  const p10 = fadeIn(frame, f10, 6);
+
+  // Question pulse on "80", "40", "10"
+  const qPulse =
+    frame >= f10
+      ? 1 + 0.09 * Math.sin(clamp((frame - f10) / 10) * Math.PI)
+      : frame >= f40
+        ? 1 + 0.07 * Math.sin(clamp((frame - f40) / 10) * Math.PI)
+        : frame >= f80
+          ? 1 + 0.07 * Math.sin(clamp((frame - f80) / 10) * Math.PI)
+          : 1;
+
+  const flowSec = frame / fps;
+  const cardOp = fadeIn(frame, 4, 10);
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Pipes sliding cleanly off-left as cups expand side by side */}
+        {pipeOp > 0.01 ? (
+          <g opacity={pipeOp}>
+            <LaminarPipe
+              id="s02-wide"
+              x={pipeX}
+              length={pipeLen}
+              cy={wideY}
+              radius={EQUAL_PIPES_S01.wideR}
+              phaseSec={flowSec}
+              vMaxPxPerSec={260}
+              fluidColor={PAL.water}
+              dotRadius={9}
+              dotRows={7}
+              dotsPerRow={8}
+            />
+            <LaminarPipe
+              id="s02-narrow"
+              x={pipeX}
+              length={pipeLen}
+              cy={narrowY}
+              radius={EQUAL_PIPES_S01.narrowR}
+              phaseSec={flowSec}
+              vMaxPxPerSec={65}
+              fluidColor={PAL.water}
+              dotRadius={6.5}
+              dotRows={5}
+              dotsPerRow={6}
+            />
+            <VectorArrow
+              x1={pipeX - 156}
+              y1={wideY}
+              x2={pipeX - 16}
+              y2={wideY}
+              color={PAL.push}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={36}
+              casing
+            />
+            <VectorArrow
+              x1={pipeX - 156}
+              y1={narrowY}
+              x2={pipeX - 16}
+              y2={narrowY}
+              color={PAL.push}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={36}
+              casing
+            />
+          </g>
+        ) : null}
+
+        {/* Pouring water jet arcing cleanly OVER the top rim into the wide cup */}
+        {streamOp > 0.01 ? (
+          <path
+            d={`M ${pipeX + pipeLen - 4} ${wideY} Q ${wCupX + 124} ${wideY} ${wCupX + 148} ${wCupY + Math.max(24, wCupH * (1 - wideFill))}`}
+            fill="none"
+            stroke={PAL.water}
+            strokeWidth={34}
+            strokeLinecap="round"
+            opacity={streamOp * 0.94}
+          />
+        ) : null}
+
+        {/* Subtle resting bench line beneath side-by-side cups */}
+        {toSide > 0.05 ? (
+          <line
+            x1={220}
+            y1={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+            x2={1700}
+            y2={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+            stroke={PAL.wallDark}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={toSide}
+          />
+        ) : null}
+
+        {/* Wide measuring cup filling to 160 mL */}
+        <MeasuringCup
+          id="s02-cup-w"
+          x={wCupX}
+          y={wCupY}
+          w={wCupW}
+          h={wCupH}
+          fillFraction={wideFill}
+          maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+          wallStroke={10}
+          majorTicks={4}
+        />
+
+        {/* Narrow measuring cup underneath the card (empty silhouette so zero spoiler) */}
+        <MeasuringCup
+          id="s02-cup-n"
+          x={nCupX}
+          y={nCupY}
+          w={nCupW}
+          h={nCupH}
+          fillFraction={0}
+          maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+          wallStroke={10}
+          majorTicks={4}
+        />
+      </svg>
+
+      {/* Priya glides smoothly off the left edge at FULL COLOR (never dimmed) */}
+      {priyaSrc && priyaExit < 0.99 ? (
+        <Img
+          src={priyaSrc}
+          style={{
+            position: "absolute",
+            left: 6 - priyaExit * 540,
+            top: 220,
+            width: priyaW,
+            height: priyaH,
+            filter: PERSON_FILTER,
+          }}
+        />
+      ) : null}
+
+      {/* Opaque card completely hides the narrow cup */}
+      <QuestionCard
+        x={nCupX}
+        y={nCupY}
+        w={nCupW}
+        h={nCupH}
+        opacity={cardOp}
+        pulse={qPulse}
+      />
+
+      {/* Spoken label: "160 milliliters" */}
+      <SafeLabel
+        text="160 milliliters"
+        x={lbl160X}
+        y={lbl160Y}
+        size={lerp(60, 76, toSide)}
+        color={PAL.water}
+        align={lbl160Align}
+        opacity={lbl160P}
+      />
+
+      {/* Spoken guess options beside the covered cup: "80", "40", "10" */}
+      <SafeLabel
+        text="80"
+        x={1622}
+        y={284}
+        size={88}
+        color={PAL.ink}
+        align="left"
+        opacity={p80}
+        translateY={lerp(12, 0, p80)}
+      />
+      <SafeLabel
+        text="40"
+        x={1622}
+        y={476}
+        size={88}
+        color={PAL.ink}
+        align="left"
+        opacity={p40}
+        translateY={lerp(12, 0, p40)}
+      />
+      <SafeLabel
+        text="10"
+        x={1622}
+        y={668}
+        size={88}
+        color={PAL.ink}
+        align="left"
+        opacity={p10}
+        translateY={lerp(12, 0, p10)}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s03_hold: Silent prediction hold — "80, 40, or 10?"
+// Nothing hints at the answer. CountdownRing sweeps calmly.
+// =====================================================================
+const s03_hold: React.FC = () => {
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={260}
+          y1={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+          x2={1660}
+          y2={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+          stroke={PAL.wallDark}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <MeasuringCup
+          id="s03-cup-w"
+          x={SIDE_CUPS.leftX}
+          y={SIDE_CUPS.topY}
+          w={SIDE_CUPS.w}
+          h={SIDE_CUPS.h}
+          fillFraction={SIDE_CUPS.maxMarkFrac}
+          maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+          wallStroke={10}
+          majorTicks={4}
+        />
+        <MeasuringCup
+          id="s03-cup-n"
+          x={SIDE_CUPS.rightX}
+          y={SIDE_CUPS.topY}
+          w={SIDE_CUPS.w}
+          h={SIDE_CUPS.h}
+          fillFraction={0}
+          maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+          wallStroke={10}
+          majorTicks={4}
+        />
+      </svg>
+
+      <QuestionCard
+        x={SIDE_CUPS.rightX}
+        y={SIDE_CUPS.topY}
+        w={SIDE_CUPS.w}
+        h={SIDE_CUPS.h}
+      />
+
+      <SafeLabel
+        text="160 milliliters"
+        x={SIDE_CUPS.leftX + SIDE_CUPS.w / 2}
+        y={78}
+        size={76}
+        color={PAL.water}
+      />
+
+      <SafeLabel
+        text="80, 40, or 10?"
+        x={960}
+        y={906}
+        size={82}
+        color={PAL.ink}
+        pill
+        borderColor={PAL.inkDim}
+      />
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        size={96}
+        strokeWidth={8}
+        color={PAL.ink}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s04: Card lifts on 10 milliliters (exact 1/16 height); then two circular
+// openings face-on: big circle splits into 4 quarters, 1 quarter reshapes
+// area-preservingly into the small circle!
+// Labels: "10 milliliters", "A quarter of the room"
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fTen = at("ten", { offsetSec: -0.1 });
+  const fSixteenth = at("sixteenth", { offsetSec: -0.15 });
+  const fFirstRoom = at("first is room", { offsetSec: -0.2 });
+  const fHalfWide = at("circle half as wide", { offsetSec: -0.15 });
+  const fQuarter = at("quarter of the space", { offsetSec: -0.2 });
+
+  // Phase 1: Cups reveal
+  const cardLiftP = easeInOutCubic(progress(frame, 0, 22));
+  const lbl10P = fadeIn(frame, fTen, 12);
+  const sixteenthsP = easeOutCubic(progress(frame, fSixteenth, 30));
+
+  // Clean OPAQUE slide transition from cups to face-on circular openings (no see-through overlap!)
+  const phase2P = easeInOutCubic(progress(frame, fFirstRoom - 16, 20));
+  const cupsShiftX = -phase2P * FRAME.width;
+  const circlesShiftX = (1 - phase2P) * FRAME.width;
+  const cupsLblOp = 1 - easeOutCubic(progress(frame, fFirstRoom - 22, 6));
+
+  // Face-on circles (exact 2:1 diameter ratio -> exact 4:1 area ratio, enlarged ~1.28x)
+  const { bigCx, bigCy, bigR, smallCx, smallCy, smallR } = S04_CIRCLES;
+
+  const splitLinesP = easeOutCubic(progress(frame, fHalfWide, 18));
+  const morphP = easeInOutCubic(progress(frame, fQuarter, 34));
+  const roomLblP = fadeIn(frame, fHalfWide + 6, 14);
+
+  const morphPath = quarterToSmallCirclePath(bigCx, bigCy, bigR, smallCx, smallCy, morphP);
+  const otherQuartersOp = lerp(0.86, 0.22, morphP);
+  const widthBracketP = easeOutCubic(progress(frame, fHalfWide - 4, 16));
+
+  return (
+    <SchematicBackdrop>
+      {/* PHASE 1: Measuring cups reveal 10 mL (exact 1/16th height) — slides cleanly off left at FULL opacity */}
+      {phase2P < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${cupsShiftX}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={220}
+              y1={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+              x2={1700}
+              y2={SIDE_CUPS.topY + SIDE_CUPS.h + 10}
+              stroke={PAL.wallDark}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <MeasuringCup
+              id="s04-cup-w"
+              x={SIDE_CUPS.leftX}
+              y={SIDE_CUPS.topY}
+              w={SIDE_CUPS.w}
+              h={SIDE_CUPS.h}
+              fillFraction={SIDE_CUPS.maxMarkFrac}
+              maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+              wallStroke={10}
+              majorTicks={4}
+              showSixteenths
+              sixteenthsProgress={sixteenthsP}
+            />
+            {/* Exact 1/16th puddle */}
+            <MeasuringCup
+              id="s04-cup-n"
+              x={SIDE_CUPS.rightX}
+              y={SIDE_CUPS.topY}
+              w={SIDE_CUPS.w}
+              h={SIDE_CUPS.h}
+              fillFraction={SIDE_CUPS.maxMarkFrac / 16}
+              maxMarkFraction={SIDE_CUPS.maxMarkFrac}
+              wallStroke={10}
+              majorTicks={4}
+              highlightColor={PAL.dye}
+              highlightOpacity={sixteenthsP * 0.72}
+            />
+
+            {/* Yellow guide line aligning the exact 1/16 level across both cups */}
+            {sixteenthsP > 0.05 ? (
+              <line
+                x1={SIDE_CUPS.leftX}
+                y1={SIDE_CUPS.topY + SIDE_CUPS.h * (1 - SIDE_CUPS.maxMarkFrac / 16)}
+                x2={SIDE_CUPS.rightX + SIDE_CUPS.w}
+                y2={SIDE_CUPS.topY + SIDE_CUPS.h * (1 - SIDE_CUPS.maxMarkFrac / 16)}
+                stroke={PAL.geom}
+                strokeWidth={4}
+                strokeDasharray="12 10"
+                opacity={sixteenthsP * 0.85}
+              />
+            ) : null}
+          </svg>
+
+          <QuestionCard
+            x={SIDE_CUPS.rightX}
+            y={SIDE_CUPS.topY}
+            w={SIDE_CUPS.w}
+            h={SIDE_CUPS.h}
+            offsetY={-cardLiftP * 880}
+            opacity={1 - clamp(cardLiftP * 1.15)}
+          />
+
+          <SafeLabel
+            text="160 milliliters"
+            x={SIDE_CUPS.leftX + SIDE_CUPS.w / 2}
+            y={78}
+            size={76}
+            color={PAL.water}
+            opacity={cupsLblOp}
+          />
+          <SafeLabel
+            text="10 milliliters"
+            x={SIDE_CUPS.rightX + SIDE_CUPS.w / 2}
+            y={78}
+            size={84}
+            color={PAL.dye}
+            opacity={lbl10P * cupsLblOp}
+            translateY={lerp(18, 0, lbl10P)}
+          />
+        </div>
+      ) : null}
+
+      {/* PHASE 2: Two circular pipe openings face-on — slides cleanly in from right at FULL opacity */}
+      {phase2P > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${circlesShiftX}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Big circle interior */}
+            <circle cx={bigCx} cy={bigCy} r={bigR} fill={PAL.pipeInterior} />
+            {/* Three non-moving quarters */}
+            <path
+              d={`M ${bigCx} ${bigCy} L ${bigCx + bigR} ${bigCy} A ${bigR} ${bigR} 0 1 1 ${bigCx} ${bigCy - bigR} Z`}
+              fill={PAL.waterFill}
+              opacity={otherQuartersOp}
+            />
+
+            {/* Small circle filled with the SAME blue as the quarter so they visibly match! */}
+            <circle cx={smallCx} cy={smallCy} r={smallR} fill={PAL.water} opacity={0.96} />
+
+            {/* Moving quarter-wedge that area-preservingly reshapes into the exact small circle */}
+            <path
+              d={morphPath}
+              fill={PAL.water}
+              opacity={0.96}
+              stroke={PAL.ink}
+              strokeWidth={morphP > 0.02 && morphP < 0.98 ? 5 : 0}
+              strokeLinejoin="round"
+            />
+
+            {/* Quarter divider dashed lines across the big circle */}
+            {splitLinesP > 0.01 ? (
+              <g opacity={splitLinesP}>
+                <line
+                  x1={bigCx - bigR}
+                  y1={bigCy}
+                  x2={bigCx + bigR}
+                  y2={bigCy}
+                  stroke={PAL.geom}
+                  strokeWidth={6}
+                  strokeDasharray="16 12"
+                />
+                <line
+                  x1={bigCx}
+                  y1={bigCy - bigR}
+                  x2={bigCx}
+                  y2={bigCy + bigR}
+                  stroke={PAL.geom}
+                  strokeWidth={6}
+                  strokeDasharray="16 12"
+                />
+              </g>
+            ) : null}
+
+            {/* Outer pale gray pipe walls */}
+            <circle cx={bigCx} cy={bigCy} r={bigR} fill="none" stroke={PAL.wall} strokeWidth={14} />
+            <circle cx={smallCx} cy={smallCy} r={smallR} fill="none" stroke={PAL.wall} strokeWidth={14} />
+
+            {/* Yellow diameter brackets comparing 2 : 1 width */}
+            <LengthBracket
+              x1={bigCx - bigR}
+              y1={142}
+              x2={bigCx + bigR}
+              y2={142}
+              color={PAL.geom}
+              tick={18}
+              strokeWidth={7}
+              opacity={widthBracketP}
+            />
+            <LengthBracket
+              x1={smallCx - smallR}
+              y1={142}
+              x2={smallCx + smallR}
+              y2={142}
+              color={PAL.geom}
+              tick={18}
+              strokeWidth={7}
+              opacity={widthBracketP}
+            />
+            {widthBracketP > 0.05 ? (
+              <g opacity={widthBracketP * 0.58}>
+                <line x1={bigCx - bigR} y1={160} x2={bigCx - bigR} y2={bigCy - 14} stroke={PAL.geom} strokeWidth={3.5} strokeDasharray="10 10" />
+                <line x1={bigCx + bigR} y1={160} x2={bigCx + bigR} y2={bigCy - 14} stroke={PAL.geom} strokeWidth={3.5} strokeDasharray="10 10" />
+                <line x1={smallCx - smallR} y1={160} x2={smallCx - smallR} y2={smallCy - 14} stroke={PAL.geom} strokeWidth={3.5} strokeDasharray="10 10" />
+                <line x1={smallCx + smallR} y1={160} x2={smallCx + smallR} y2={smallCy - 14} stroke={PAL.geom} strokeWidth={3.5} strokeDasharray="10 10" />
+              </g>
+            ) : null}
+          </svg>
+
+          <SafeLabel
+            text="A quarter of the room"
+            x={smallCx}
+            y={smallCy + smallR + 54}
+            size={60}
+            color={PAL.water}
+            pill
+            borderColor={PAL.water}
+            opacity={roomLblP}
+            translateY={lerp(16, 0, roomLblP)}
+          />
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s05: Opens from s04's two circles (highlighting their walls — zero
+// empty frames!), slides cleanly to river "From above" with WHITE
+// "velocity" arrows, then slides to side-on wide (blue) & narrow (orange)
+// pipes with exact parabolic dye bands pinned at both walls!
+// Labels: "From above", "velocity", "Still at the wall"
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fWalls = at("walls", { offsetSec: -0.2 });
+  const fRiver = at("Think of a river", { offsetSec: -0.2 });
+  const fFastMid = at("runs fast in the middle", { offsetSec: -0.2 });
+  const fBanks = at("hardly moves beside the banks", { offsetSec: -0.15 });
+  const fPipes = at("In a pipe", { offsetSec: -0.2 });
+  const fWallPin = at("touching the wall", { offsetSec: -0.15 });
+  const fStillLbl = at("doesn't move at all", { offsetSec: -0.45 });
+  const fNarrow = at("In a narrow pipe", { offsetSec: -0.15 });
+
+  // Clean opaque slide: s04 circles (0..fRiver-22) -> river (fully on before fRiver!) -> side pipes
+  const wallGlow = 0.55 + 0.45 * Math.sin(((frame - fWalls) / fps) * 6.0);
+  const toRiverP = easeInOutCubic(progress(frame, fRiver - 22, 20));
+  const toPipesP = easeInOutCubic(progress(frame, fPipes, 20));
+
+  const arrowsP = easeOutCubic(progress(frame, fFastMid, 24));
+  const bankPulse =
+    frame >= fBanks && frame < fPipes ? 0.55 + 0.45 * Math.sin(((frame - fBanks) / fps) * 6.5) : 0;
+
+  // River geometry (top-down view with irregular organic banks so the change to straight pipe walls is obvious)
+  const rX = 120;
+  const rLen = 1680;
+  const rTop = 264;
+  const rBot = 816;
+  const rMid = (rTop + rBot) / 2;
+  const rHalf = (rBot - rTop) / 2;
+  const riverArrowX0 = 420;
+  const riverMaxArrow = 980;
+  const numRiverLanes = 11;
+  const riverSec = Math.max(0, (frame - fRiver + 22) / fps);
+
+  // Deterministic organic bank edge functions (gentle natural curves, never straight pipe walls)
+  const topBankY = (x: number) =>
+    rTop +
+    Math.sin((x - rX) * 0.0085 + 0.4) * 18 +
+    Math.sin((x - rX) * 0.021 + 1.7) * 9 +
+    Math.sin((x - rX) * 0.047 + 0.2) * 4;
+  const botBankY = (x: number) =>
+    rBot +
+    Math.sin((x - rX) * 0.0092 + 2.3) * 18 +
+    Math.sin((x - rX) * 0.023 + 0.8) * 9 +
+    Math.sin((x - rX) * 0.051 + 1.4) * 4;
+  const bankSteps = 56;
+  const topEdgePts = Array.from({ length: bankSteps + 1 }, (_, i) => {
+    const px = rX + (i / bankSteps) * rLen;
+    return [px, topBankY(px)] as [number, number];
+  });
+  const botEdgePts = Array.from({ length: bankSteps + 1 }, (_, i) => {
+    const px = rX + (i / bankSteps) * rLen;
+    return [px, botBankY(px)] as [number, number];
+  });
+  const topEdgeLine = `M ${topEdgePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L ")}`;
+  const botEdgeLine = `M ${botEdgePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L ")}`;
+  const topBankStrip = `${topEdgeLine} L ${rX + rLen},${rTop - 92} L ${rX},${rTop - 92} Z`;
+  const botBankStrip = `${botEdgeLine} L ${rX + rLen},${rBot + 92} L ${rX},${rBot + 92} Z`;
+  const riverWaterPoly = `${topEdgeLine} L ${[...botEdgePts].reverse().map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L ")} Z`;
+  const arrowStartTop = topBankY(riverArrowX0);
+  const arrowStartBot = botBankY(riverArrowX0);
+  const arrowStartMid = (arrowStartTop + arrowStartBot) / 2;
+  const arrowStartHalf = (arrowStartBot - arrowStartTop) / 2;
+
+  // Phase 2: Two side-on pipes (shared PIPE_PROFILE) with wide=BRIGHT BLUE & narrow=ORANGE dye tongues
+  const { x: pX, len: pLen, wCy, wR, nCy, nR, x0: dyeX0 } = PIPE_PROFILE;
+  const dyeStartF = fWallPin;
+  const dyeDurF = Math.max(60, 14.45 * fps - dyeStartF - 20);
+  const dyeP = progress(frame, dyeStartF, dyeDurF); // linear: steady flow
+  const wideAdv = dyeP * 920;
+  const narrowAdv = wideAdv / 4; // Exact 1/4!
+  const stillLblP = fadeIn(frame, fStillLbl, 12);
+  const narrowHighlight = easeOutCubic(progress(frame, fNarrow, 16));
+
+  return (
+    <SchematicBackdrop>
+      {/* OPENING: s04's two circles stay on screen highlighting their walls until the river slides in */}
+      {toRiverP < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${-toRiverP * FRAME.width}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <circle cx={S04_CIRCLES.bigCx} cy={S04_CIRCLES.bigCy} r={S04_CIRCLES.bigR} fill={PAL.pipeInterior} />
+            <path
+              d={`M ${S04_CIRCLES.bigCx} ${S04_CIRCLES.bigCy} L ${S04_CIRCLES.bigCx + S04_CIRCLES.bigR} ${S04_CIRCLES.bigCy} A ${S04_CIRCLES.bigR} ${S04_CIRCLES.bigR} 0 1 1 ${S04_CIRCLES.bigCx} ${S04_CIRCLES.bigCy - S04_CIRCLES.bigR} Z`}
+              fill={PAL.waterFill}
+              opacity={0.22}
+            />
+            <circle cx={S04_CIRCLES.smallCx} cy={S04_CIRCLES.smallCy} r={S04_CIRCLES.smallR} fill={PAL.water} opacity={0.96} />
+            {/* Highlight outer walls strongly when "The second is the walls" is spoken */}
+            <circle
+              cx={S04_CIRCLES.bigCx}
+              cy={S04_CIRCLES.bigCy}
+              r={S04_CIRCLES.bigR}
+              fill="none"
+              stroke={frame >= fWalls ? PAL.waterBright : PAL.wall}
+              strokeWidth={frame >= fWalls ? 16 + wallGlow * 8 : 14}
+            />
+            <circle
+              cx={S04_CIRCLES.smallCx}
+              cy={S04_CIRCLES.smallCy}
+              r={S04_CIRCLES.smallR}
+              fill="none"
+              stroke={frame >= fWalls ? PAL.dye : PAL.wall}
+              strokeWidth={frame >= fWalls ? 16 + wallGlow * 8 : 14}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* PHASE 1: River from above (white velocity arrows + "From above" + "velocity") */}
+      {toRiverP > 0.005 && toPipesP < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${(1 - toRiverP) * FRAME.width - toPipesP * FRAME.width}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="s05RiverChannel">
+                <path d={riverWaterPoly} />
+              </clipPath>
+            </defs>
+
+            {/* Muted gray-green irregular riverbanks (top & bottom) */}
+            <path d={topBankStrip} fill="#46544A" />
+            <path d={botBankStrip} fill="#46544A" />
+            {/* Subtle shoreline soil/moss variation strips */}
+            <path d={topEdgeLine} fill="none" stroke="#5B6B5C" strokeWidth={28} strokeLinecap="butt" strokeLinejoin="round" />
+            <path d={botEdgeLine} fill="none" stroke="#5B6B5C" strokeWidth={28} strokeLinecap="butt" strokeLinejoin="round" />
+            {/* Subtle scattered river-bank pebbles / tufts so banks read organically */}
+            {Array.from({ length: 18 }, (_, i) => {
+              const px = rX + 46 + (i / 17) * (rLen - 92) + (seeded(i * 13 + 3) - 0.5) * 32;
+              const rxTop = 12 + seeded(i * 17) * 14;
+              const ryTop = 6 + seeded(i * 19) * 5;
+              const rxBot = 12 + seeded(i * 37) * 14;
+              const ryBot = 6 + seeded(i * 43) * 5;
+              const topPy = Math.max(rTop - 80 + ryTop, topBankY(px) - 28 - seeded(i * 29 + 7) * 34);
+              const botPy = Math.min(rBot + 80 - ryBot, botBankY(px) + 28 + seeded(i * 31 + 11) * 34);
+              return (
+                <g key={`peb-${i}`}>
+                  <ellipse cx={px} cy={topPy} rx={rxTop} ry={ryTop} fill="#344038" opacity={0.72} />
+                  <ellipse
+                    cx={Math.min(rX + rLen - 30, Math.max(rX + 30, px + (seeded(i * 23) - 0.5) * 24))}
+                    cy={botPy}
+                    rx={rxBot}
+                    ry={ryBot}
+                    fill="#344038"
+                    opacity={0.72}
+                  />
+                </g>
+              );
+            })}
+
+            {/* River channel water clipped cleanly to the irregular shoreline */}
+            <g clipPath="url(#s05RiverChannel)">
+              <rect x={rX} y={rTop - 40} width={rLen} height={rBot - rTop + 80} fill={PAL.pipeInteriorDark} />
+              <rect x={rX} y={rTop - 40} width={rLen} height={rBot - rTop + 80} fill="url(#waterVertGrad)" opacity={0.52} />
+
+              {/* Moving drift dots obeying exact parabola v(r) = vmax*(1 - (r/R)^2) */}
+              {Array.from({ length: 11 }, (_, row) => {
+                const u = -0.88 + (row / 10) * 1.76;
+                const py = rMid + u * rHalf;
+                const vf = Math.max(0, 1 - u * u);
+                const speed = 340 * vf;
+                return Array.from({ length: 9 }, (__, k) => {
+                  const offset = (seeded(row * 19 + k * 41) * 0.7 + k) * (rLen / 9);
+                  const px = rX + (((offset + speed * riverSec) % rLen) + rLen) % rLen;
+                  return <circle key={`rd-${row}-${k}`} cx={px} cy={py} r={lerp(5, 8, vf)} fill={PAL.water} opacity={lerp(0.22, 0.56, vf)} />;
+                });
+              })}
+
+              {/* Bank highlight band when narrator says "beside the banks" (arrows stay white!) */}
+              {bankPulse > 0.01 ? (
+                <>
+                  <path d={topEdgeLine} fill="none" stroke={PAL.geom} strokeWidth={112} opacity={bankPulse * 0.22} />
+                  <path d={botEdgeLine} fill="none" stroke={PAL.geom} strokeWidth={112} opacity={bankPulse * 0.22} />
+                </>
+              ) : null}
+            </g>
+
+            {/* Irregular dark mossy-gray shoreline edges (contrast strongly with straight pale gray pipe walls) */}
+            <path d={topEdgeLine} fill="none" stroke="#8C9A88" strokeWidth={8} strokeLinecap="butt" strokeLinejoin="round" />
+            <path d={botEdgeLine} fill="none" stroke="#8C9A88" strokeWidth={8} strokeLinecap="butt" strokeLinejoin="round" />
+
+            {/* Reference starting line for speed arrows */}
+            {arrowsP > 0.01 ? (
+              <line
+                x1={riverArrowX0}
+                y1={arrowStartTop}
+                x2={riverArrowX0}
+                y2={arrowStartBot}
+                stroke={PAL.geom}
+                strokeWidth={4}
+                strokeDasharray="12 10"
+                opacity={arrowsP * 0.7}
+              />
+            ) : null}
+
+            {/* Exact parabolic tip envelope (white) */}
+            {arrowsP > 0.01 ? (
+              <path
+                d={`M ${Array.from({ length: 49 }, (_, i) => {
+                  const u = -1 + (2 * i) / 48;
+                  const py = arrowStartMid + u * arrowStartHalf;
+                  const px = riverArrowX0 + riverMaxArrow * (1 - u * u) * arrowsP;
+                  return `${px.toFixed(1)},${py.toFixed(1)}`;
+                }).join(" L ")}`}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={4}
+                strokeDasharray="12 10"
+                opacity={arrowsP * 0.55}
+              />
+            ) : null}
+            {/* WHITE speed arrows across the river */}
+            {arrowsP > 0.01
+              ? Array.from({ length: numRiverLanes }, (_, i) => {
+                  const u = -0.94 + (i / (numRiverLanes - 1)) * 1.88;
+                  const py = arrowStartMid + u * arrowStartHalf;
+                  const vf = Math.max(0, 1 - u * u);
+                  const arrowLen = Math.max(24, riverMaxArrow * vf * arrowsP);
+                  return (
+                    <VectorArrow
+                      key={`ra-${i}`}
+                      x1={riverArrowX0}
+                      y1={py}
+                      x2={riverArrowX0 + arrowLen}
+                      y2={py}
+                      color={PAL.ink}
+                      shaftWidth={12}
+                      headLength={Math.min(34, arrowLen * 0.58)}
+                      headWidth={Math.min(30, Math.max(22, arrowLen * 0.45))}
+                      casing
+                      opacity={arrowsP}
+                    />
+                  );
+                })
+              : null}
+          </svg>
+
+          <SafeLabel
+            text="A river, from above"
+            x={960}
+            y={64}
+            size={62}
+            color={PAL.inkMuted}
+            pill
+            borderColor={PAL.wallDark}
+          />
+          <SafeLabel
+            text="speed"
+            x={960}
+            y={926}
+            size={66}
+            color={PAL.ink}
+            opacity={arrowsP}
+            translateY={lerp(10, 0, arrowsP)}
+          />
+        </div>
+      ) : null}
+
+      {/* PHASE 2: Two side-on pipes with parabolic dye bands (WIDE = bright blue, NARROW = orange) */}
+      {toPipesP > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${(1 - toPipesP) * FRAME.width}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Wide pipe (darker interior so bright blue dye pops clearly!) */}
+            <LaminarPipe
+              id="s05-wide"
+              x={pX}
+              length={pLen}
+              cy={wCy}
+              radius={wR}
+              phaseSec={frame / fps}
+              vMaxPxPerSec={240}
+              fluidColor={PAL.water}
+              interiorColor={PAL.pipeInteriorDark}
+              wallStroke={12}
+              dotRadius={7}
+              dotRows={7}
+              dotsPerRow={10}
+              fluidOpacity={0.34}
+            >
+              <DyeTongue
+                x0={dyeX0}
+                cy={wCy}
+                radius={wR}
+                advancePx={wideAdv}
+                color={PAL.waterBright}
+                trailTone="blue"
+                strokeWidth={12}
+                opacity={fadeIn(frame, fWallPin - 8, 10)}
+              />
+            </LaminarPipe>
+
+            {/* Narrow pipe (exact 1/2 width, exact 1/4 peak advance, orange marks!) */}
+            <LaminarPipe
+              id="s05-narrow"
+              x={pX}
+              length={pLen}
+              cy={nCy}
+              radius={nR}
+              phaseSec={frame / fps}
+              vMaxPxPerSec={60}
+              fluidColor={PAL.water}
+              interiorColor={PAL.pipeInteriorDark}
+              wallStroke={12}
+              dotRadius={5}
+              dotRows={5}
+              dotsPerRow={8}
+              fluidOpacity={0.34}
+              borderGlowColor={PAL.dye}
+              borderGlowOpacity={narrowHighlight * 0.78}
+            >
+              <DyeTongue
+                x0={dyeX0}
+                cy={nCy}
+                radius={nR}
+                advancePx={narrowAdv}
+                color={PAL.dye}
+                trailTone="orange"
+                strokeWidth={12}
+                opacity={fadeIn(frame, fWallPin - 8, 10)}
+              />
+            </LaminarPipe>
+
+            {/* Crisp pinned dots on the OUTER wall edges (blue for wide, orange for narrow) */}
+            {frame >= fWallPin - 4 ? (
+              <g opacity={fadeIn(frame, fWallPin - 4, 10)}>
+                {[wCy - wR, wCy + wR].map((py, idx) => (
+                  <circle key={`pin-w-${idx}`} cx={dyeX0} cy={py} r={12} fill={PAL.waterBright} stroke={PAL.ink} strokeWidth={4} />
+                ))}
+                {[nCy - nR, nCy + nR].map((py, idx) => (
+                  <circle key={`pin-n-${idx}`} cx={dyeX0} cy={py} r={12} fill={PAL.dye} stroke={PAL.ink} strokeWidth={4} />
+                ))}
+              </g>
+            ) : null}
+
+            {/* Leader lines linking wall pins to "Still at the wall" label */}
+            {stillLblP > 0.01 ? (
+              <g opacity={stillLblP}>
+                <line x1={dyeX0} y1={wCy + wR + 14} x2={dyeX0} y2={528} stroke={PAL.waterBright} strokeWidth={5} strokeDasharray="10 8" />
+                <line x1={dyeX0} y1={614} x2={dyeX0} y2={nCy - nR - 14} stroke={PAL.dye} strokeWidth={5} strokeDasharray="10 8" />
+              </g>
+            ) : null}
+          </svg>
+
+          <SafeLabel
+            text="Still at the wall"
+            x={dyeX0}
+            y={526}
+            size={64}
+            color={PAL.ink}
+            pill
+            borderColor={PAL.wall}
+            opacity={stillLblP}
+            translateY={lerp(10, 0, stillLblP)}
+          />
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s06:
+//  A (0..5s): Dye runs 4x as far in wide (blue) vs narrow (orange) pipe.
+//  B (5..18.8s): SAME two horizontal pipes stay on screen! Inside each
+//    pipe, its parabolic speed profile (blue wide, orange narrow) shows
+//    the wall-to-middle distance (2:1 vertical bracket) and the exact
+//    wall-tangent slope triangle over the same vertical step inward
+//    (Δy = nR -> Δv = H vs H/2, half as steep!). Labels "wall" & "middle"
+//    once each.
+//  C (18.8..22.875s): ENLARGED HERO 4x4 square of 16 equal cups ->
+//    1 column ("A quarter of the room") -> 1 cup ("a quarter of the speed").
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fQuarterFast = at("quarter as fast", { offsetSec: -0.35 });
+  const fWhy = at("Here is why", { offsetSec: -0.15 });
+  const fStillWall = at("still at the wall", { offsetSec: -0.1 });
+  const fHalfLong = at("half as long", { offsetSec: -0.25 });
+  const fHalfSteep = at("climbs only half as steeply", { offsetSec: -0.35 });
+  const fHalfHalf = at("Half of a half", { offsetSec: -0.1 });
+  const fRoom = at("quarter of the room", { offsetSec: -0.2 });
+  const fSpeed = at("quarter of the speed", { offsetSec: -0.2 });
+  const f116 = at("one sixteenth", { offsetSec: -0.15 });
+  const fPoiseuille = at("Poiseuille's law", { offsetSec: -0.15 });
+  const fLaminar = at("laminar flow", { offsetSec: -0.15 });
+
+  const { x: pX, len: pLen, wCy, wR, nCy, nR, x0: dyeX0 } = PIPE_PROFILE;
+
+  // Movement A -> B stays on the EXACT same two horizontal pipes!
+  const whyP = easeInOutCubic(progress(frame, fWhy - 4, 22));
+  const toCupsP = easeInOutCubic(progress(frame, fRoom - 22, 20));
+
+  // Dye run advances to 4:1 peak lengths (760 px wide vs 190 px narrow!)
+  const runP = progress(frame, 0, Math.max(45, fQuarterFast + 20)); // linear: steady flow
+  const wideAdv = lerp(lerp(120, 760, runP), 760, whyP);
+  const narrowAdv = wideAdv / 4; // Exact 1/4 = 190 px!
+  const rulerP = easeOutCubic(progress(frame, Math.max(20, fQuarterFast - 16), 20));
+
+  // Movement B overlays INSIDE the same horizontal pipes
+  const wallMidLblP = fadeIn(frame, fStillWall, 12);
+  const distP = easeOutCubic(progress(frame, fHalfLong, 22));
+  const slopeP = easeOutCubic(progress(frame, fHalfSteep, 24));
+  const peakPulse = frame >= fHalfHalf ? 0.5 + 0.5 * Math.sin(((frame - fHalfHalf) / fps) * 6.0) : 0;
+
+  // How fast the speed climbs, shown as the same small step in from each wall and the speed found there.
+  // (A slope line would fool the eye: speed runs sideways here, so the narrow pipe's line looks steeper.)
+  const stepY = 28; // px in from the bottom wall, the same in both pipes
+  const wideDv = 760 * (1 - (1 - stepY / wR) ** 2); // about 242 px
+  const narrowDv = 190 * (1 - (1 - stepY / nR) ** 2); // about 110 px: a little under half
+
+  // Sequential ONE-AT-A-TIME sound-off caption in Movement B (each replaces the last at the same spot)
+  const bCapText =
+    frame >= fHalfHalf
+      ? "Half of a half: a quarter"
+      : frame >= fHalfSteep
+        ? "Speed climbs half as steeply"
+        : frame >= fHalfLong
+          ? "Half as far to the middle"
+          : null;
+  const bCapOp =
+    frame >= fHalfHalf
+      ? fadeIn(frame, fHalfHalf, 8)
+      : frame >= fHalfSteep
+        ? fadeIn(frame, fHalfSteep, 8)
+        : frame >= fHalfLong
+          ? fadeIn(frame, fHalfLong, 8)
+          : 0;
+  const bCapColor = frame >= fHalfHalf ? PAL.dye : PAL.geom;
+
+  // Movement C: ENLARGED HERO 4 x 4 SQUARE OF 16 EQUAL CUPS (sized to fit 3 crisp labels below)
+  const keepColP = easeInOutCubic(progress(frame, fRoom, 20));
+  const keepOneP = easeOutCubic(progress(frame, fSpeed, 20));
+  const heroPulse = frame >= f116 ? 1 + 0.09 * Math.sin(clamp((frame - f116) / 14) * Math.PI) : 1;
+
+  const cw = 196;
+  const ch = 142;
+  const gx = 54;
+  const gy = 24;
+  const gridW = 4 * cw + 3 * gx; // 946
+  const gridH = 4 * ch + 3 * gy; // 640
+  const gridX0 = 960 - gridW / 2; // 487
+  const gridY0 = 76; // top frame = 56 >= 54; bottom cups = 716; bottom frame = 736
+
+  const roomLblP = fadeIn(frame, fRoom, 12);
+  const speedLblP = fadeIn(frame, fSpeed, 12);
+  const sixteenthLblP = fadeIn(frame, f116, 12);
+
+  // Smoothly shift the 4x4 grid left to make room on the right for the two term labels
+  const termShiftP = easeInOutCubic(progress(frame, Math.max(f116 + 18, fPoiseuille - 20), 18));
+  const termShiftX = -360 * termShiftP;
+  const poiseuilleP = fadeIn(frame, fPoiseuille, 10);
+  const laminarP = fadeIn(frame, fLaminar, 10);
+
+  return (
+    <SchematicBackdrop>
+      {/* MOVEMENTS A & B: SAME two horizontal pipes throughout (wide = bright blue, narrow = orange) */}
+      {toCupsP < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${-toCupsP * FRAME.width}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Wide pipe */}
+            <LaminarPipe
+              id="s06-wide"
+              x={pX}
+              length={pLen}
+              cy={wCy}
+              radius={wR}
+              phaseSec={frame / fps}
+              vMaxPxPerSec={240}
+              fluidColor={PAL.water}
+              interiorColor={PAL.pipeInteriorDark}
+              wallStroke={12}
+              dotRadius={7}
+              dotRows={7}
+              dotsPerRow={10}
+              fluidOpacity={lerp(0.32, 0.14, whyP)}
+            >
+              <DyeTongue
+                x0={dyeX0}
+                cy={wCy}
+                radius={wR}
+                advancePx={wideAdv}
+                color={PAL.waterBright}
+                trailTone="blue"
+                strokeWidth={12}
+              />
+            </LaminarPipe>
+
+            {/* Narrow pipe */}
+            <LaminarPipe
+              id="s06-narrow"
+              x={pX}
+              length={pLen}
+              cy={nCy}
+              radius={nR}
+              phaseSec={frame / fps}
+              vMaxPxPerSec={60}
+              fluidColor={PAL.water}
+              interiorColor={PAL.pipeInteriorDark}
+              wallStroke={12}
+              dotRadius={5}
+              dotRows={5}
+              dotsPerRow={8}
+              fluidOpacity={lerp(0.32, 0.14, whyP)}
+            >
+              <DyeTongue
+                x0={dyeX0}
+                cy={nCy}
+                radius={nR}
+                advancePx={narrowAdv}
+                color={PAL.dye}
+                trailTone="orange"
+                strokeWidth={12}
+              />
+            </LaminarPipe>
+
+            {/* Subtle horizontal dashed centerlines (appear in Movement B) */}
+            {whyP > 0.05 ? (
+              <g opacity={whyP * 0.65}>
+                <line x1={pX} y1={wCy} x2={pX + pLen} y2={wCy} stroke={PAL.waterBright} strokeWidth={3.5} strokeDasharray="12 10" />
+                <line x1={pX} y1={nCy} x2={pX + pLen} y2={nCy} stroke={PAL.dye} strokeWidth={3.5} strokeDasharray="12 10" />
+              </g>
+            ) : null}
+
+            {/* White velocity arrows inside the horizontal profiles (Movement B) */}
+            {whyP > 0.15 ? (
+              <g opacity={whyP}>
+                {[-0.66, -0.33, 0, 0.33, 0.66].map((u, i) => {
+                  const len = wideAdv * (1 - u * u);
+                  return (
+                    <VectorArrow
+                      key={`va-w-${i}`}
+                      x1={dyeX0}
+                      y1={wCy + u * wR}
+                      x2={dyeX0 + len}
+                      y2={wCy + u * wR}
+                      color={PAL.ink}
+                      shaftWidth={7}
+                      headLength={22}
+                      headWidth={20}
+                      casing
+                      opacity={u === 0.66 ? 0.9 * (1 - slopeP) : 0.9}
+                    />
+                  );
+                })}
+                {[-0.5, 0, 0.5].map((u, i) => {
+                  const len = narrowAdv * (1 - u * u);
+                  return (
+                    <VectorArrow
+                      key={`va-n-${i}`}
+                      x1={dyeX0}
+                      y1={nCy + u * nR}
+                      x2={dyeX0 + len}
+                      y2={nCy + u * nR}
+                      color={PAL.ink}
+                      shaftWidth={6}
+                      headLength={18}
+                      headWidth={16}
+                      casing
+                      opacity={u === 0.5 ? 0.9 * (1 - slopeP) : 0.9}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Pinned wall dots on outer wall edges */}
+            <circle cx={dyeX0} cy={wCy - wR} r={11} fill={PAL.waterBright} stroke={PAL.ink} strokeWidth={4} />
+            <circle cx={dyeX0} cy={wCy + wR} r={11} fill={PAL.waterBright} stroke={PAL.ink} strokeWidth={4} />
+            <circle cx={dyeX0} cy={nCy - nR} r={11} fill={PAL.dye} stroke={PAL.ink} strokeWidth={4} />
+            <circle cx={dyeX0} cy={nCy + nR} r={11} fill={PAL.dye} stroke={PAL.ink} strokeWidth={4} />
+
+            {/* Short vertical leader tick from "wall" label down to top wall pin */}
+            {wallMidLblP > 0.01 ? (
+              <line
+                x1={dyeX0}
+                y1={134}
+                x2={dyeX0}
+                y2={wCy - wR - 14}
+                stroke={PAL.wall}
+                strokeWidth={4}
+                opacity={wallMidLblP * 0.85}
+              />
+            ) : null}
+
+            {/* Yellow wall-to-middle distance brackets (160 px wide vs 80 px narrow = EXACT 2:1!) */}
+            <LengthBracket
+              x1={dyeX0 - 44}
+              y1={wCy - wR}
+              x2={dyeX0 - 44}
+              y2={wCy}
+              color={PAL.geom}
+              tick={16}
+              strokeWidth={7}
+              opacity={distP}
+            />
+            <LengthBracket
+              x1={dyeX0 - 44}
+              y1={nCy - nR}
+              x2={dyeX0 - 44}
+              y2={nCy}
+              color={PAL.geom}
+              tick={16}
+              strokeWidth={7}
+              opacity={distP}
+            />
+
+            {slopeP > 0.01 ? (
+              <g opacity={slopeP}>
+                {[
+                  { wall: wCy + wR, dv: wideDv },
+                  { wall: nCy + nR, dv: narrowDv },
+                ].map(({ wall, dv }) => (
+                  <g key={wall}>
+                    <line x1={dyeX0} y1={wall} x2={dyeX0} y2={wall - stepY} stroke={PAL.geom} strokeWidth={10} />
+                    <VectorArrow
+                      x1={dyeX0}
+                      y1={wall - stepY}
+                      x2={dyeX0 + dv * slopeP}
+                      y2={wall - stepY}
+                      color={PAL.geom}
+                      shaftWidth={12}
+                      headLength={30}
+                      headWidth={30}
+                      casing
+                    />
+                  </g>
+                ))}
+              </g>
+            ) : null}
+
+            {/* Center peak dots (pulse on "Half of a half is a quarter") */}
+            {whyP > 0.1 ? (
+              <>
+                <circle cx={dyeX0 + wideAdv} cy={wCy} r={13} fill={PAL.waterBright} stroke={PAL.ink} strokeWidth={4} opacity={whyP} />
+                <circle
+                  cx={dyeX0 + narrowAdv}
+                  cy={nCy}
+                  r={13 + peakPulse * 6}
+                  fill={PAL.dye}
+                  stroke={PAL.ink}
+                  strokeWidth={4}
+                  opacity={whyP}
+                />
+              </>
+            ) : null}
+
+            {/* 4-segment yellow ruler proving exact 4:1 travel distance */}
+            {rulerP > 0.01 ? (
+              <g opacity={rulerP}>
+                <line
+                  x1={dyeX0 + narrowAdv}
+                  y1={nCy}
+                  x2={dyeX0 + narrowAdv}
+                  y2={896}
+                  stroke={PAL.geom}
+                  strokeWidth={4}
+                  strokeDasharray="10 10"
+                />
+                <line
+                  x1={dyeX0 + wideAdv}
+                  y1={wCy}
+                  x2={dyeX0 + wideAdv}
+                  y2={896}
+                  stroke={PAL.geom}
+                  strokeWidth={4}
+                  strokeDasharray="10 10"
+                />
+                <LengthBracket
+                  x1={dyeX0}
+                  y1={896}
+                  x2={dyeX0 + wideAdv}
+                  y2={896}
+                  color={PAL.geom}
+                  tick={18}
+                  strokeWidth={6}
+                />
+                {[1, 2, 3].map((k) => {
+                  const tx = dyeX0 + (wideAdv * k) / 4;
+                  return (
+                    <line
+                      key={`tick-${k}`}
+                      x1={tx}
+                      y1={878}
+                      x2={tx}
+                      y2={914}
+                      stroke={PAL.geom}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Label "wall" and "middle" ONCE each in Movement B */}
+          <SafeLabel
+            text="wall"
+            x={dyeX0}
+            y={64}
+            size={64}
+            color={PAL.wall}
+            opacity={wallMidLblP}
+          />
+          <SafeLabel
+            text="middle"
+            x={1248}
+            y={280}
+            size={64}
+            color={PAL.ink}
+            align="left"
+            opacity={wallMidLblP}
+          />
+
+          {/* Sequential ONE-AT-A-TIME caption between the pipes for sound-off viewing */}
+          {bCapText ? (
+            <SafeLabel
+              text={bCapText}
+              x={960}
+              y={526}
+              size={60}
+              color={bCapColor}
+              pill
+              bgColor={PAL.bg}
+              borderColor={bCapColor}
+              opacity={bCapOp}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* MOVEMENT C: ENLARGED HERO 4 x 4 SQUARE OF 16 EQUAL CUPS — opaque slide in */}
+      {toCupsP > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateX(${(1 - toCupsP) * FRAME.width + termShiftX}px)`,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Blue column frame ("A quarter of the room") around column 0 (4 cups) */}
+            {keepColP > 0.01 ? (
+              <rect
+                x={gridX0 - 24}
+                y={gridY0 - 22}
+                width={cw + 48}
+                height={gridH + 44}
+                rx={28}
+                fill="rgba(88, 196, 221, 0.08)"
+                stroke={PAL.water}
+                strokeWidth={8}
+                opacity={keepColP * lerp(1, 0.45, keepOneP)}
+              />
+            ) : null}
+
+            {Array.from({ length: 4 }, (_, row) =>
+              Array.from({ length: 4 }, (__, col) => {
+                const cx = gridX0 + col * (cw + gx);
+                const cy = gridY0 + row * (ch + gy);
+                const inKeptCol = col === 0;
+                const isHeroCell = col === 0 && row === 3;
+
+                let cellOp = 1;
+                if (!inKeptCol) cellOp = lerp(1, 0.16, keepColP);
+                else if (!isHeroCell) cellOp = lerp(1, 0.2, keepOneP);
+
+                const scale = isHeroCell ? heroPulse : 1;
+                const midX = cx + cw / 2;
+                const midY = cy + ch / 2;
+
+                return (
+                  <g
+                    key={`cell-${row}-${col}`}
+                    transform={scale !== 1 ? `translate(${midX} ${midY}) scale(${scale}) translate(${-midX} ${-midY})` : undefined}
+                  >
+                    <MeasuringCup
+                      id={`s06-c-${row}-${col}`}
+                      x={cx}
+                      y={cy}
+                      w={cw}
+                      h={ch}
+                      fillFraction={0.82}
+                      maxMarkFraction={0.82}
+                      majorTicks={0}
+                      wallStroke={8}
+                      wallColor={isHeroCell && keepOneP > 0.2 ? PAL.ink : PAL.wall}
+                      highlightColor={isHeroCell ? PAL.dye : undefined}
+                      highlightOpacity={isHeroCell ? keepOneP : 0}
+                      opacity={cellOp}
+                    />
+                  </g>
+                );
+              })
+            )}
+          </svg>
+
+          <SafeLabel
+            text="A quarter of the room"
+            x={960}
+            y={766}
+            size={62}
+            color={PAL.water}
+            opacity={roomLblP}
+            translateY={lerp(12, 0, roomLblP)}
+          />
+          <SafeLabel
+            text="a quarter of the speed"
+            x={960}
+            y={846}
+            size={62}
+            color={PAL.dye}
+            opacity={speedLblP}
+            translateY={lerp(12, 0, speedLblP)}
+          />
+          <SafeLabel
+            text="= one sixteenth"
+            x={960}
+            y={926}
+            size={66}
+            color={PAL.ink}
+            opacity={sixteenthLblP}
+            translateY={lerp(12, 0, sixteenthLblP)}
+          />
+        </div>
+      ) : null}
+
+      <SafeLabel
+        text={"Poiseuille's law:\nhalf width, 1/16 flow"}
+        x={1145}
+        y={250}
+        size={50}
+        color={PAL.ink}
+        align="left"
+        pill
+        bgColor={PAL.bg}
+        borderColor={PAL.geom}
+        opacity={poiseuilleP}
+        translateY={lerp(12, 0, poiseuilleP)}
+      />
+      <SafeLabel
+        text={"Laminar flow:\nsmooth and steady"}
+        x={1145}
+        y={450}
+        size={50}
+        color={PAL.ink}
+        align="left"
+        pill
+        bgColor={PAL.bg}
+        borderColor={PAL.water}
+        opacity={laminarP}
+        translateY={lerp(12, 0, laminarP)}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s07: Blood vessel narrows EVENLY all along to 0.8x width (no local pinch!)
+// Flow dots slow down smoothly according to Poiseuille (vMax ~ R^2 -> 0.64x).
+// Labels: "20 percent narrower"
+// =====================================================================
+const VESSEL = {
+  x: 300,
+  len: 1440,
+  cy: 500,
+  r0: 156, // D0 = 312 px -> D1 = 0.8 * 312 = 249.6 px
+};
+
+const s07: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fSqueeze = at("squeezes evenly", { offsetSec: -0.1 });
+  const f20 = at("20 narrower", { offsetSec: -0.15 });
+  const fPush = at("pressure pushing", { offsetSec: -0.2 });
+  const fSimple = at("simple liquid", { offsetSec: -0.15 });
+  const f80 = at("80", { offsetSec: -0.1 });
+  const fQ = at("40", { offsetSec: -0.05 });
+
+  const tSec = frame / fps;
+  const squeezeStart = fSqueeze / fps;
+  const squeezeEnd = squeezeStart + 2.5;
+  const rFrac = radiusFractionAtS07(tSec, squeezeStart, squeezeEnd);
+  const rCur = VESSEL.r0 * rFrac;
+  const dispPhase = integratedSpeedFactor(tSec, squeezeStart, squeezeEnd);
+
+  const introP = easeOutCubic(progress(frame, 0, 16));
+  const lbl20P = fadeIn(frame, f20, 12);
+  const pushP = easeOutCubic(progress(frame, fPush, 12));
+  const simplePulse = frame >= fSimple ? 0.55 + 0.45 * Math.sin(((frame - fSimple) / fps) * 4.5) : 0;
+  const bracketP = easeOutCubic(progress(frame, f80, 14));
+  const qP = fadeIn(frame, fQ, 12);
+
+  // Uniform inward squeeze arrows along the ENTIRE vessel length during squeeze
+  const squeezeArrowOp =
+    frame >= fSqueeze - 6 && frame <= fSqueeze + 96
+      ? fadeIn(frame, fSqueeze - 6, 10) * (1 - easeOutCubic(progress(frame, fSqueeze + 78, 18)))
+      : 0;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: introP }}
+      >
+        {/* Original wall dashed reference lines */}
+        <line
+          x1={VESSEL.x}
+          y1={VESSEL.cy - VESSEL.r0}
+          x2={VESSEL.x + VESSEL.len}
+          y2={VESSEL.cy - VESSEL.r0}
+          stroke={PAL.wall}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={0.42}
+        />
+        <line
+          x1={VESSEL.x}
+          y1={VESSEL.cy + VESSEL.r0}
+          x2={VESSEL.x + VESSEL.len}
+          y2={VESSEL.cy + VESSEL.r0}
+          stroke={PAL.wall}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={0.42}
+        />
+
+        {/* Uniformly narrowed vessel — exact Poiseuille dot speed via dispPhase */}
+        <LaminarPipe
+          id="s07-vessel"
+          x={VESSEL.x}
+          length={VESSEL.len}
+          cy={VESSEL.cy}
+          radius={rCur}
+          phaseSec={dispPhase}
+          vMaxPxPerSec={280}
+          fluidColor={PAL.blood}
+          interiorColor={PAL.vesselInterior}
+          wallColor={PAL.wall}
+          wallStroke={14}
+          dotRadius={9 + simplePulse * 1.5}
+          dotRows={7}
+          dotsPerRow={12}
+        />
+
+        {/* Uniform inward squeeze arrows showing NO local pinch */}
+        {squeezeArrowOp > 0.01
+          ? [380, 740, 1100, 1460].map((ax, idx) => (
+              <g key={`sq-${idx}`} opacity={squeezeArrowOp}>
+                <VectorArrow x1={ax} y1={VESSEL.cy - VESSEL.r0 - 62} x2={ax} y2={VESSEL.cy - rCur - 18} color={PAL.geom} shaftWidth={10} headLength={24} headWidth={24} />
+                <VectorArrow x1={ax} y1={VESSEL.cy + VESSEL.r0 + 62} x2={ax} y2={VESSEL.cy + rCur + 18} color={PAL.geom} shaftWidth={10} headLength={24} headWidth={24} />
+              </g>
+            ))
+          : null}
+
+        {/* Steady green pressure-push arrow on the left (unchanged push, clear of dots!) */}
+        <VectorArrow
+          x1={124}
+          y1={VESSEL.cy}
+          x2={278}
+          y2={VESSEL.cy}
+          color={PAL.push}
+          shaftWidth={16}
+          headLength={38}
+          headWidth={38}
+          casing
+          opacity={pushP}
+        />
+
+        {/* Yellow diameter comparison bracket at the right end */}
+        <LengthBracket
+          x1={VESSEL.x + VESSEL.len + 28}
+          y1={VESSEL.cy - rCur}
+          x2={VESSEL.x + VESSEL.len + 28}
+          y2={VESSEL.cy + rCur}
+          color={PAL.geom}
+          tick={14}
+          strokeWidth={6}
+          opacity={bracketP}
+        />
+      </svg>
+
+      <SafeLabel
+        text="pressure"
+        x={104}
+        y={276}
+        size={60}
+        color={PAL.push}
+        align="left"
+        opacity={pushP}
+        translateY={lerp(10, 0, pushP)}
+      />
+
+      <SafeLabel
+        text="20 percent narrower"
+        x={960}
+        y={156}
+        size={76}
+        color={PAL.ink}
+        opacity={lbl20P}
+        translateY={lerp(14, 0, lbl20P)}
+      />
+
+      <SafeLabel
+        text="?"
+        x={960}
+        y={790}
+        size={128}
+        color={PAL.ink}
+        opacity={qP}
+        translateY={lerp(14, 0, qP)}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s08_hold: Silent hold — "80, 40, or 6 percent?"
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const { frame, fps } = useScene();
+  const rCur = VESSEL.r0 * 0.8;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={VESSEL.x}
+          y1={VESSEL.cy - VESSEL.r0}
+          x2={VESSEL.x + VESSEL.len}
+          y2={VESSEL.cy - VESSEL.r0}
+          stroke={PAL.wall}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={0.42}
+        />
+        <line
+          x1={VESSEL.x}
+          y1={VESSEL.cy + VESSEL.r0}
+          x2={VESSEL.x + VESSEL.len}
+          y2={VESSEL.cy + VESSEL.r0}
+          stroke={PAL.wall}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={0.42}
+        />
+
+        <LaminarPipe
+          id="s08-vessel"
+          x={VESSEL.x}
+          length={VESSEL.len}
+          cy={VESSEL.cy}
+          radius={rCur}
+          phaseSec={frame / fps}
+          vMaxPxPerSec={280 * 0.64}
+          fluidColor={PAL.blood}
+          interiorColor={PAL.vesselInterior}
+          wallColor={PAL.wall}
+          wallStroke={14}
+          dotRadius={9}
+          dotRows={7}
+          dotsPerRow={12}
+        />
+
+        <VectorArrow
+          x1={124}
+          y1={VESSEL.cy}
+          x2={278}
+          y2={VESSEL.cy}
+          color={PAL.push}
+          shaftWidth={16}
+          headLength={38}
+          headWidth={38}
+          casing
+        />
+
+        <LengthBracket
+          x1={VESSEL.x + VESSEL.len + 28}
+          y1={VESSEL.cy - rCur}
+          x2={VESSEL.x + VESSEL.len + 28}
+          y2={VESSEL.cy + rCur}
+          color={PAL.geom}
+          tick={14}
+          strokeWidth={6}
+        />
+      </svg>
+
+      <SafeLabel text="pressure" x={104} y={276} size={60} color={PAL.push} align="left" />
+
+      <SafeLabel text="20 percent narrower" x={960} y={156} size={76} color={PAL.ink} />
+
+      <SafeLabel
+        text="80, 40, or 6 percent?"
+        x={960}
+        y={816}
+        size={88}
+        color={PAL.ink}
+        pill
+        borderColor={PAL.inkDim}
+      />
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        size={96}
+        strokeWidth={8}
+        color={PAL.ink}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s09: Three named before/after bar pairs in WHITE (before) and YELLOW
+// (after), on one shared baseline:
+//   - "flow" (~4 tenths = 0.4096): immediately visible at t=0 (NO empty frame!)
+//   - "room" (~2 thirds = 0.64): appears when spoken
+//   - "speed" (~2 thirds = 0.64): appears when spoken
+// Labels: "About 40 percent left", "room", "speed", "flow"
+// =====================================================================
+const s09: React.FC = () => {
+  const BEFORE = "#56C7E0";
+  const AFTER = "#FFA24A";
+  const { frame, fps, at } = useScene();
+
+  const fRoom64 = at("two thirds of the room", { offsetSec: -0.3 });
+  const fSpeed64 = at("two thirds of the speed", { offsetSec: -0.3 });
+  const fLessHalf = at("Two thirds of two thirds", { offsetSec: -0.15 });
+
+  // Shared baseline & bar dimensions
+  const baseY = 828;
+  const fullH = 540; // 1.00 = 540 px; 0.64 = 345.6 px; 0.4096 = 221.2 px
+  const barW = 152;
+  const pairGap = 150; // room above the orange bar for its value, clear of the blue one
+  const pairW = barW * 2 + pairGap;
+
+  const roomCx = 362;
+  const speedCx = 960;
+  const flowCx = 1558;
+
+  // Immediate settle on flow (visible right at frame 0 — ZERO blank frames!)
+  const flowSettle = easeOutCubic(progress(frame, 0, 18));
+  const flowAfterFrac = lerp(0.46, 0.4096, flowSettle);
+
+  // Room pair appears on "two thirds of the room"
+  const roomIn = easeOutCubic(progress(frame, fRoom64, 16));
+  const roomDrop = easeInOutCubic(progress(frame, fRoom64 + 6, 26));
+  const roomAfterFrac = lerp(1.0, 0.64, roomDrop);
+  const roomTwoThirdsOp = fadeIn(frame, fRoom64 + 30, 8);
+  const roomTwoThirdsY = Math.max(296, baseY - fullH * roomAfterFrac - 164);
+
+  // Speed pair appears on "two thirds of the speed"
+  const speedIn = easeOutCubic(progress(frame, fSpeed64, 16));
+  const speedDrop = easeInOutCubic(progress(frame, fSpeed64 + 6, 26));
+  const speedAfterFrac = lerp(1.0, 0.64, speedDrop);
+  const speedTwoThirdsOp = fadeIn(frame, fSpeed64 + 30, 8);
+  const speedTwoThirdsY = Math.max(296, baseY - fullH * speedAfterFrac - 164);
+
+  // × and = symbols + subtle pulse on "Two thirds of two thirds is a bit less than half"
+  const eqP = easeOutCubic(progress(frame, fLessHalf, 16));
+  const flowPulse =
+    frame >= fLessHalf ? 0.5 + 0.5 * Math.sin(((frame - fLessHalf) / fps) * 6.0) : 0;
+
+  const renderPair = (
+    cx: number,
+    afterFrac: number,
+    opacity: number,
+    glowAfter = 0
+  ) => {
+    if (opacity <= 0.01) return null;
+    const xBefore = cx - pairW / 2;
+    const xAfter = xBefore + barW + pairGap;
+    const hAfter = fullH * afterFrac;
+
+    return (
+      <g opacity={opacity}>
+        {/* BEFORE bar (white) */}
+        <rect
+          x={xBefore}
+          y={baseY - fullH}
+          width={barW}
+          height={fullH}
+          rx={10}
+          fill={BEFORE}
+          opacity={0.92}
+        />
+        {/* Faint dashed cap outline at 100% behind the AFTER bar so the drop is unmistakable */}
+        <rect
+          x={xAfter}
+          y={baseY - fullH}
+          width={barW}
+          height={fullH}
+          rx={10}
+          fill="none"
+          stroke={PAL.inkDim}
+          strokeWidth={4}
+          strokeDasharray="12 10"
+          opacity={0.55}
+        />
+        {/* AFTER bar (yellow) */}
+        {glowAfter > 0.01 ? (
+          <rect
+            x={xAfter - 8}
+            y={baseY - hAfter - 8}
+            width={barW + 16}
+            height={hAfter + 16}
+            rx={14}
+            fill="none"
+            stroke={AFTER}
+            strokeWidth={6}
+            opacity={glowAfter * 0.72}
+          />
+        ) : null}
+        <rect
+          x={xAfter}
+          y={baseY - hAfter}
+          width={barW}
+          height={hAfter}
+          rx={10}
+          fill={AFTER}
+        />
+      </g>
+    );
+  };
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle 50% horizontal dashed line (helps read "a bit less than half") */}
+        <line
+          x1={120}
+          y1={baseY - fullH * 0.5}
+          x2={1800}
+          y2={baseY - fullH * 0.5}
+          stroke={PAL.geom}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={lerp(0.55, 0.92, eqP)}
+        />
+
+        {/* Shared horizontal baseline across all three pairs */}
+        <line
+          x1={120}
+          y1={baseY}
+          x2={1800}
+          y2={baseY}
+          stroke={PAL.wall}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+
+        {/* Pair 1: room (before = blue 1.00, after = orange 0.64 ≈ two thirds) */}
+        {renderPair(roomCx, roomAfterFrac, roomIn)}
+
+        {/* Pair 2: speed (before = blue 1.00, after = orange 0.64 ≈ two thirds) */}
+        {renderPair(speedCx, speedAfterFrac, speedIn)}
+
+        {/* Pair 3: flow (before = blue 1.00, after = orange 0.4096 ≈ four tenths) — ON AT FRAME 0 */}
+        {renderPair(flowCx, flowAfterFrac, 1, flowPulse)}
+      </svg>
+
+      {/* × and = symbols tying room × speed = flow */}
+      <SafeLabel
+        text="×"
+        x={(roomCx + speedCx) / 2}
+        y={520}
+        size={96}
+        color={PAL.ink}
+        pill
+        bgColor={PAL.bg}
+        opacity={eqP}
+      />
+      <SafeLabel
+        text="="
+        x={(speedCx + flowCx) / 2}
+        y={520}
+        size={96}
+        color={PAL.ink}
+        pill
+        bgColor={PAL.bg}
+        opacity={eqP}
+      />
+
+      {/* Key: which bar is which */}
+      <SafeLabel text="before" x={760} y={176} size={60} color={BEFORE} />
+      <SafeLabel text="after" x={1160} y={176} size={60} color={AFTER} />
+
+      {/* "about two thirds" just above each orange bar as it drops (kept clear of key) */}
+      <SafeLabel
+        text={"about\ntwo thirds"}
+        x={roomCx + (barW + pairGap) / 2}
+        y={roomTwoThirdsY}
+        size={60}
+        color={AFTER}
+        pill
+        bgColor={PAL.bg}
+        opacity={roomTwoThirdsOp}
+      />
+      <SafeLabel
+        text={"about\ntwo thirds"}
+        x={speedCx + (barW + pairGap) / 2}
+        y={speedTwoThirdsY}
+        size={60}
+        color={AFTER}
+        pill
+        bgColor={PAL.bg}
+        opacity={speedTwoThirdsOp}
+      />
+
+      {/* Named pair labels underneath */}
+      <SafeLabel
+        text="room"
+        x={roomCx}
+        y={868}
+        size={68}
+        color={PAL.ink}
+        opacity={roomIn}
+        translateY={lerp(10, 0, roomIn)}
+      />
+      <SafeLabel
+        text="speed"
+        x={speedCx}
+        y={868}
+        size={68}
+        color={PAL.ink}
+        opacity={speedIn}
+        translateY={lerp(10, 0, speedIn)}
+      />
+      <SafeLabel
+        text="flow"
+        x={flowCx}
+        y={868}
+        size={68}
+        color={AFTER}
+      />
+
+      <SafeLabel
+        text="About 40 percent left"
+        x={960}
+        y={84}
+        size={80}
+        color={AFTER}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s10: A big trunk splitting into TWO big branches only — the top one
+// opens visibly (+30% radius -> huge fast blood flow) and the bottom one
+// squeezes visibly (-30% radius -> sparse slow blood flow), each labeled
+// directly on the picture with a short leader. Top-right 120 px clear!
+// Labels: "Open: more blood", "Squeezed: less blood"
+// =====================================================================
+interface BranchSeg {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  cx1: number;
+  cy1: number;
+  cx2: number;
+  cy2: number;
+  rBase: number;
+  delta: number; // fractional radius change
+  kind: "trunk" | "open" | "squeezed";
+}
+
+const TWO_BRANCH_SEGS: BranchSeg[] = [
+  // Trunk entering from left
+  { id: "T", x1: 80, y1: 540, x2: 560, y2: 540, cx1: 260, cy1: 540, cx2: 420, cy2: 540, rBase: 72, delta: 0.0, kind: "trunk" },
+  // Top branch: opens (+20% radius -> ~2.1x conductance)
+  { id: "OPEN", x1: 560, y1: 540, x2: 1800, y2: 318, cx1: 790, cy1: 540, cx2: 940, cy2: 318, rBase: 56, delta: 0.20, kind: "open" },
+  // Bottom branch: squeezes (-20% radius -> ~0.41x conductance)
+  { id: "SQ", x1: 560, y1: 540, x2: 1800, y2: 762, cx1: 790, cy1: 540, cx2: 940, cy2: 762, rBase: 56, delta: -0.20, kind: "squeezed" },
+];
+
+function evalCubic(seg: BranchSeg, t: number): { x: number; y: number; nx: number; ny: number } {
+  const mt = 1 - t;
+  const x = mt * mt * mt * seg.x1 + 3 * mt * mt * t * seg.cx1 + 3 * mt * t * t * seg.cx2 + t * t * t * seg.x2;
+  const y = mt * mt * mt * seg.y1 + 3 * mt * mt * t * seg.cy1 + 3 * mt * t * t * seg.cy2 + t * t * t * seg.y2;
+  const dx = 3 * mt * mt * (seg.cx1 - seg.x1) + 6 * mt * t * (seg.cx2 - seg.cx1) + 3 * t * t * (seg.x2 - seg.cx2);
+  const dy = 3 * mt * mt * (seg.cy1 - seg.y1) + 6 * mt * t * (seg.cy2 - seg.cy1) + 3 * t * t * (seg.y2 - seg.cy2);
+  const len = Math.max(1, Math.hypot(dx, dy));
+  return { x, y, nx: -dy / len, ny: dx / len };
+}
+
+const s10: React.FC = () => {
+  const { frame, fps, durationSec, at } = useScene();
+
+  const tSec = frame / fps;
+  const introP = easeOutCubic(progress(frame, 0, 16));
+  const fSteer = at("steer blood", { offsetSec: -0.25 });
+  // Smooth widening/narrowing from t=0.8s to t=3.2s, then calm readable hold
+  const morphP = easeInOutCubic(clamp((tSec - 0.8) / 2.4));
+  const lblP = fadeIn(frame, Math.max(fSteer, Math.round(1.4 * fps)), 16);
+  const outFade = 1 - easeInOutCubic(clamp((tSec - (durationSec - 0.5)) / 0.5));
+
+  const segRadius = (seg: BranchSeg) => seg.rBase * (1 + seg.delta * morphP);
+  // Each branch leaves the fork as wide as the trunk and eases to its own width, so no wall pinches
+  const radiusAt = (seg: BranchSeg, t: number) => {
+    if (seg.kind === "trunk") return seg.rBase;
+    const u = clamp(t / 0.5);
+    return lerp(TWO_BRANCH_SEGS[0].rBase, segRadius(seg), u * u * (3 - 2 * u));
+  };
+  const tube = (seg: BranchSeg, extra: number) => {
+    const up: string[] = [];
+    const down: string[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const q = evalCubic(seg, t);
+      const r = radiusAt(seg, t) + extra;
+      up.push(`${(q.x + q.nx * r).toFixed(1)},${(q.y + q.ny * r).toFixed(1)}`);
+      down.push(`${(q.x - q.nx * r).toFixed(1)},${(q.y - q.ny * r).toFixed(1)}`);
+    }
+    return `M ${up.join(" L ")} L ${down.reverse().join(" L ")} Z`;
+  };
+
+  // Subtle dashed original-width guides along the straight horizontal sections (x = 1010..1760)
+  const guideOp = morphP * 0.55;
+
+  const dots: { x: number; y: number; r: number; op: number }[] = [];
+  for (const seg of TWO_BRANCH_SEGS) {
+    const rad = segRadius(seg);
+    const ratio = 1 + seg.delta * morphP;
+    const conductance = Math.pow(ratio, 4); // Poiseuille Q ~ R^4
+    // A dot's place is the speed added up frame by frame. Time x current speed would
+    // make the dots jump, or run backwards, while the vessel changes width.
+    let phase = 0;
+    for (let i = 0; i < frame; i++) {
+      const r = 1 + seg.delta * easeInOutCubic(clamp((i / fps - 0.8) / 2.4));
+      phase += (seg.kind === "trunk" ? 0.42 : lerp(0.16, 0.58, clamp((r * r - 0.4) / 1.4))) / fps;
+    }
+    const wanted = seg.kind === "trunk" ? 26 : Math.max(4, Math.min(48, 18 * conductance));
+
+    for (let k = 0; k < Math.ceil(wanted); k++) {
+      const seed = seg.id.charCodeAt(0) * 19 + k * 37;
+      const lane = seg.kind === "open" ? (seeded(seed + 1) * 1.42 - 0.71) : (seeded(seed + 1) * 1.12 - 0.56);
+      // golden-ratio spacing: dots can join or leave without moving the others
+      const tPos = ((k * 0.618034 + seeded(seed + 5) * 0.012 + phase * (1 - 0.45 * lane * lane)) % 1 + 1) % 1;
+      const pt = evalCubic(seg, tPos);
+      dots.push({
+        x: pt.x + pt.nx * lane * radiusAt(seg, tPos) * 0.74,
+        y: pt.y + pt.ny * lane * radiusAt(seg, tPos) * 0.74,
+        r: seg.kind === "open" ? 9.5 : seg.kind === "squeezed" ? 7.0 : 8.5,
+        op: clamp(wanted - k) * (seg.kind === "open" ? 0.96 : seg.kind === "squeezed" ? lerp(0.94, 0.86, morphP) : 0.92),
+      });
+    }
+  }
+
+  // Label & short leader positions (kept well clear of top-right 120 px square!)
+  const lblX = 1400;
+  // Find exact branch centerline y at x = lblX so leaders touch the outer wall flush
+  const yAtX = (seg: BranchSeg, targetX: number) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2;
+      if (evalCubic(seg, mid).x < targetX) lo = mid;
+      else hi = mid;
+    }
+    return evalCubic(seg, (lo + hi) / 2).y;
+  };
+  const openWallTop = yAtX(TWO_BRANCH_SEGS[1], lblX) - segRadius(TWO_BRANCH_SEGS[1]) - 9;
+  const sqWallBot = yAtX(TWO_BRANCH_SEGS[2], lblX) + segRadius(TWO_BRANCH_SEGS[2]) + 9;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: introP * Math.max(0.88, outFade) }}
+      >
+        <defs>
+          {/* Open-end clip so trunk inlet & both branch outlets read as open cut vessels */}
+          <clipPath id="treeOpenEnds">
+            <rect x={118} y={120} width={1662} height={840} />
+          </clipPath>
+        </defs>
+
+        <g clipPath="url(#treeOpenEnds)">
+          {/* 1) Pale gray outer walls, then one lumen color over them so the fork has no seams */}
+          {TWO_BRANCH_SEGS.map((seg) => (
+            <path key={`wall-${seg.id}`} d={tube(seg, 9)} fill={PAL.wall} />
+          ))}
+          {TWO_BRANCH_SEGS.map((seg) => (
+            <path key={`lumen-${seg.id}`} d={tube(seg, 0)} fill={mixHex(PAL.vesselInterior, PAL.blood, 0.22)} />
+          ))}
+
+          {/* Subtle dashed reference lines at original rBase = 56 on both branches */}
+          {guideOp > 0.02 ? (
+            <g opacity={guideOp}>
+              <line x1={1090} y1={318 - 56} x2={1768} y2={318 - 56} stroke={PAL.wall} strokeWidth={3.5} strokeDasharray="12 10" />
+              <line x1={1090} y1={318 + 56} x2={1768} y2={318 + 56} stroke={PAL.wall} strokeWidth={3.5} strokeDasharray="12 10" />
+              <line x1={1090} y1={762 - 56} x2={1768} y2={762 - 56} stroke={PAL.wall} strokeWidth={3.5} strokeDasharray="12 10" />
+              <line x1={1090} y1={762 + 56} x2={1768} y2={762 + 56} stroke={PAL.wall} strokeWidth={3.5} strokeDasharray="12 10" />
+            </g>
+          ) : null}
+
+          {/* 3) Flowing red blood dots obeying Poiseuille routing & speed */}
+          {dots.map((d, idx) => (
+            <circle key={`td-${idx}`} cx={d.x} cy={d.y} r={d.r} fill={PAL.blood} opacity={d.op} />
+          ))}
+        </g>
+
+        {/* Short crisp leaders connecting each label directly to its branch wall */}
+        {lblP > 0.01 ? (
+          <g opacity={lblP}>
+            <line x1={lblX} y1={164} x2={lblX} y2={openWallTop - 6} stroke={PAL.blood} strokeWidth={5} strokeLinecap="round" />
+            <circle cx={lblX} cy={openWallTop - 4} r={7} fill={PAL.blood} />
+
+            <line x1={lblX} y1={898} x2={lblX} y2={sqWallBot + 6} stroke={PAL.inkMuted} strokeWidth={5} strokeLinecap="round" />
+            <circle cx={lblX} cy={sqWallBot + 4} r={7} fill={PAL.inkMuted} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Named on the picture (top-right 120 px kept completely clear) */}
+      <SafeLabel
+        text="Open: more blood"
+        x={lblX}
+        y={92}
+        size={62}
+        color={PAL.blood}
+        opacity={lblP}
+        translateY={lerp(10, 0, lblP)}
+      />
+      <SafeLabel
+        text="Squeezed: less blood"
+        x={lblX}
+        y={904}
+        size={62}
+        color={PAL.inkMuted}
+        opacity={lblP}
+        translateY={lerp(-10, 0, lblP)}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s11_end_card: Shared BrandEnd (nothing of our own)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};

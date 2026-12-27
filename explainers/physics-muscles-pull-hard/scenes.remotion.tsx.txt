@@ -1,0 +1,2916 @@
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { BICEPS_LABEL_ANCHOR, Biceps, ELBOW, HAND, INSERT } from "./Biceps";
+
+// =====================================================================
+// ph-muscle: "How hard is your muscle really pulling?"
+// Hybrid look: dark schematic stage (#0f1015 + faint grid), full-color
+// painted cut-out Dev running off the bottom edge, phone-first typography
+// (>= 60 px labels, >= 72 px hero numbers, heavy strokes).
+// Every biceps in this film is the signed <Biceps /> from ./Biceps.
+// =====================================================================
+
+const PAL = {
+  bg: "#0f1015",
+  panel: "rgba(15, 16, 21, 0.90)",
+  gridMinor: "rgba(148, 163, 184, 0.055)",
+  gridMajor: "rgba(148, 163, 184, 0.11)",
+  ink: "#F6F8FC",
+  inkMuted: "#C2CDE0",
+  cream: "#EEE8D6", // cream — anatomical label ("Biceps") and its line
+  lineDim: "#5A6B88",
+  muscle: "#83C167", // green — pull force (+ biceps lever arm)
+  muscleSoft: "rgba(131, 193, 103, 0.20)",
+  load: "#FC6255", // red — milk load and its downward weight (+ milk lever arm)
+  loadSoft: "rgba(252, 98, 85, 0.20)",
+  yellow: "#FFD166", // yellow — hinge pivot & lever-arm accents
+  yellowSoft: "rgba(255, 209, 102, 0.18)",
+  blue: "#58C4DD",
+  orange: "#FF9F43",
+  geom: "#E5ECF6",
+} as const;
+
+// Full-color cut-out Dev — never dimmed, veiled, tinted, or lit.
+// Subtle drop shadow lifts the edge cleanly off the dark grid.
+const DEV_FILTER = "drop-shadow(0 12px 24px rgba(0, 0, 0, 0.50))";
+
+// Sprite pixel dimensions (verified from input/ph-muscle/media/*.png)
+// All three poses share the same head/top-left registration within 1 px.
+const SPRITES = {
+  hold: { file: "devhold_1.png", w: 443, h: 720 },
+  half: { file: "dev_half_2.png", w: 422, h: 720 },
+  hug: { file: "dev_hug_1.png", w: 325, h: 720 },
+} as const;
+
+// Physical constants (from STAGING.md & Biceps.tsx)
+// Biceps.tsx: ELBOW(70,465), INSERT(114,464) -> 44 px, HAND(320,465) -> 250 px
+// 250 / 44 = 5.682, matching 11.6 in / 2.05 in = 5.659
+const LOAD_LB = 16;
+const MUSCLE_DIST_IN = 2.05;
+const MILK_DIST_IN = 11.6;
+const MUSCLE_FORCE_LB = (LOAD_LB * MILK_DIST_IN) / MUSCLE_DIST_IN; // 90.537 lb ("about 90")
+const HALF_MUSCLE_FORCE_LB = MUSCLE_FORCE_LB / 2; // 45.268 lb ("about 45")
+
+// Shared scale so Dev runs off the bottom edge of the 1920x1080 frame
+const DEV_SCALE = 1.5; // 720 * 1.5 = 1080
+const DEV_TOP = 6; // bottom at y = 1086 (runs off bottom edge)
+const DEV_LEFT_CENTER = 370; // s01, s02, s03_hold (huge Dev + open right for labels)
+const DEV_LEFT_DIAG = 140; // s05–s09 (Dev left, bars & labels right)
+const DEV_LEFT_HUG = 670; // s10 (Dev centered, smiling, resting)
+
+// Single exact force scale for BOTH straight arrows on Dev AND right-hand bars:
+// 3.8 px/lb -> 16 lb = 60.8 px, 90.54 lb = 344.0 px, 45.27 lb = 172.0 px
+// Upward green arrow at INSERT (y=702) ends at y=358 — cleanly below Dev's chin (y=297)!
+const PX_PER_LB = 3.8;
+const LOAD_LEN = LOAD_LB * PX_PER_LB; // 60.8
+const MUSCLE_LEN_FULL = MUSCLE_FORCE_LB * PX_PER_LB; // 344.0
+const MUSCLE_LEN_HALF = HALF_MUSCLE_FORCE_LB * PX_PER_LB; // 172.0
+
+// Right-side bars geometry (shared between s06 and s09)
+// Raised baseline gives room below bars for "weight" / "pull" (60 px) above lever-arm labels.
+const BAR_BASELINE_Y = 616;
+const BAR_W = 168;
+const BAR_RED_X = 1026;
+const BAR_GREEN_X = 1430;
+
+// Stacked distance measure Y coordinates (below forearm bar y=703.5)
+const MUSCLE_MEASURE_Y = 782;
+const MILK_MEASURE_Y = 948;
+
+// Door plan-view geometry (s04 — "From above")
+// Larger doorway fills the frame cleanly; closed door (0°), swung door (-15°),
+// tall 4x near-hinge arrow, and stacked distance brackets all fit inside safe margins.
+const DOOR_HINGE_X = 240;
+const DOOR_Y = 510;
+const DOOR_LEN = 1460;
+const DOOR_THICK = 54;
+const DOOR_HANDLE_D = 1320; // cleanly left of handle knob (1404 px)
+const DOOR_NEAR_D = DOOR_HANDLE_D / 4; // 330 px from hinge (1/4 distance -> 4x force)
+const DOOR_FORCE_FAR = 92.5; // px upward at handle
+const DOOR_FORCE_NEAR = DOOR_FORCE_FAR * (DOOR_HANDLE_D / DOOR_NEAR_D); // 370 px upward (exact F*d constant!)
+const DOOR_SWING_DEG = 15; // identical swing angle for both pushes
+
+// dev_hug_1.png measured elbow & jugs horizontal center (in sprite pixels)
+// Elbow joint center sits around x=96, y=478; center of the two hugged jugs sits around x=204.
+const HUG_ELBOW_PX = { x: 96, y: 478 };
+const HUG_JUGS_X_PX = 204;
+
+// Helper: convert devhold_1.png pixel coordinates to 1920x1080 screen coordinates
+function devPt(devLeft: number, p: { x: number; y: number }) {
+  return { x: devLeft + p.x * DEV_SCALE, y: DEV_TOP + p.y * DEV_SCALE };
+}
+
+function getDiagGeo(devLeft: number) {
+  const elbow = devPt(devLeft, ELBOW);
+  const insert = devPt(devLeft, INSERT);
+  const hand = devPt(devLeft, HAND);
+  const labelAnchor = devPt(devLeft, BICEPS_LABEL_ANCHOR);
+  const halfHand = { x: (elbow.x + hand.x) / 2, y: hand.y };
+  const chinY = DEV_TOP + 194 * DEV_SCALE; // 297 px
+  const leverPx = hand.x - elbow.x; // 375 px
+  const insertPx = insert.x - elbow.x; // 66 px (ratio 5.682)
+  return { elbow, insert, hand, labelAnchor, halfHand, chinY, leverPx, insertPx };
+}
+
+// =====================================================================
+// Shared Primitives
+// =====================================================================
+
+const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="phmGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="phmGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#phmGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#phmGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// Full-color Dev pose + optional unchanged <Biceps /> component locked to exact sprite box
+const DevFigure: React.FC<{
+  pose: "hold" | "half" | "hug";
+  left: number;
+  top?: number;
+  opacity?: number;
+  bicepsOpacity?: number;
+}> = ({ pose, left, top = DEV_TOP, opacity = 1, bicepsOpacity = 0 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const sp = SPRITES[pose];
+  const src = mediaSrc(sp.file);
+  const w = sp.w * DEV_SCALE;
+  const h = sp.h * DEV_SCALE;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {src ? (
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left,
+            top,
+            width: w,
+            height: h,
+            filter: DEV_FILTER,
+          }}
+        />
+      ) : null}
+      {/* Unchanged signed Biceps component in devhold_1.png coordinate space (443 x 720) */}
+      {bicepsOpacity > 0.01 && pose !== "hug" ? (
+        <svg
+          data-background="true"
+          viewBox="0 0 443 720"
+          style={{
+            position: "absolute",
+            left,
+            top,
+            width: 443 * DEV_SCALE,
+            height: 720 * DEV_SCALE,
+            overflow: "visible",
+            pointerEvents: "none",
+          }}
+        >
+          <Biceps opacity={bicepsOpacity} />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// Bold schematic arrow (shaft >= 10 px, solid head, dark casing over people)
+const ForceArrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaftWidth?: number;
+  headLength?: number;
+  headWidth?: number;
+  casing?: boolean;
+  opacity?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaftWidth = 12,
+  headLength = 26,
+  headWidth = 28,
+  casing = true,
+  opacity = 1,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 3 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const effHead = Math.min(headLength, len * 0.48);
+  const bx = x2 - ux * effHead;
+  const by = y2 - uy * effHead;
+  const pts = `${x2},${y2} ${bx + px * (headWidth / 2)},${by + py * (headWidth / 2)} ${bx - px * (headWidth / 2)},${by - py * (headWidth / 2)}`;
+
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 2}
+            y2={by + uy * 2}
+            stroke={PAL.bg}
+            strokeWidth={shaftWidth + 10}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={pts}
+            fill={PAL.bg}
+            stroke={PAL.bg}
+            strokeWidth={8}
+            strokeLinejoin="round"
+          />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 2}
+        y2={by + uy * 2}
+        stroke={color}
+        strokeWidth={shaftWidth}
+        strokeLinecap="butt"
+      />
+      <polygon points={pts} fill={color} />
+    </g>
+  );
+};
+
+// Equal curved turning arrow centered on elbow (radius r, sweep angle sweepDeg)
+const TurningArc: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  startDeg: number;
+  endDeg: number;
+  color: string;
+  opacity?: number;
+}> = ({ cx, cy, r, startDeg, endDeg, color, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const p0 = { x: cx + r * Math.cos(rad(startDeg)), y: cy + r * Math.sin(rad(startDeg)) };
+  const p1 = { x: cx + r * Math.cos(rad(endDeg)), y: cy + r * Math.sin(rad(endDeg)) };
+  const cw = endDeg > startDeg ? 1 : 0;
+  const d = `M ${p0.x} ${p0.y} A ${r} ${r} 0 0 ${cw} ${p1.x} ${p1.y}`;
+
+  // Tangent direction at endDeg in SVG coords (y down)
+  const dirSign = cw === 1 ? 1 : -1;
+  const tx = -Math.sin(rad(endDeg)) * dirSign;
+  const ty = Math.cos(rad(endDeg)) * dirSign;
+  const nx = -ty;
+  const ny = tx;
+  const headLen = 22;
+  const headW = 22;
+  const tipX = p1.x + tx * 6;
+  const tipY = p1.y + ty * 6;
+  const bx = tipX - tx * headLen;
+  const by = tipY - ty * headLen;
+  const pts = `${tipX},${tipY} ${bx + nx * (headW / 2)},${by + ny * (headW / 2)} ${bx - nx * (headW / 2)},${by - ny * (headW / 2)}`;
+
+  return (
+    <g opacity={opacity}>
+      <path d={d} fill="none" stroke={PAL.bg} strokeWidth={16} strokeLinecap="round" />
+      <polygon
+        points={pts}
+        fill={PAL.bg}
+        stroke={PAL.bg}
+        strokeWidth={7}
+        strokeLinejoin="round"
+      />
+      <path d={d} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round" />
+      <polygon points={pts} fill={color} />
+    </g>
+  );
+};
+
+// Right-angle square marker where a horizontal measure meets a vertical force line
+const RightAngle: React.FC<{
+  x: number;
+  y: number;
+  dx: number; // +1 right, -1 left
+  dy: number; // +1 down, -1 up
+  color: string;
+  size?: number;
+  opacity?: number;
+}> = ({ x, y, dx, dy, color, size = 14, opacity = 0.9 }) => (
+  <path
+    d={`M ${x + dx * size} ${y} L ${x + dx * size} ${y + dy * size} L ${x} ${y + dy * size}`}
+    fill="none"
+    stroke={color}
+    strokeWidth={3}
+    opacity={opacity}
+  />
+);
+
+// Pulsing "?" badge (short symbol allowed on silent holds & questions)
+const QuestionBadge: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  accent?: string;
+  opacity?: number;
+  pulse?: number;
+}> = ({ cx, cy, size = 112, accent = PAL.ink, opacity = 1, pulse = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: "rgba(15, 16, 21, 0.92)",
+        border: `6px solid ${accent}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        transform: `scale(${pulse})`,
+        boxShadow: "0 10px 30px rgba(0,0,0,0.55)",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: Math.round(size * 0.64),
+          fontWeight: FONT.weight.bold,
+          color: accent,
+          lineHeight: 1,
+        }}
+      >
+        ?
+      </div>
+    </div>
+  );
+};
+
+// Forearm lever bar + hinge dot + insertion dot + hand dot (drawn over Dev)
+const ForearmBar: React.FC<{
+  elbow: { x: number; y: number };
+  insert: { x: number; y: number };
+  hand: { x: number; y: number };
+  barP?: number;
+  hingeP?: number;
+  insertP?: number;
+  handP?: number;
+  pulseBar?: number;
+  highlightHinge?: number;
+  highlightInsert?: number;
+}> = ({
+  elbow,
+  insert,
+  hand,
+  barP = 1,
+  hingeP = 1,
+  insertP = 1,
+  handP = 1,
+  pulseBar = 1,
+  highlightHinge = 0,
+  highlightInsert = 0,
+}) => {
+  const endX = lerp(elbow.x, hand.x, barP);
+  return (
+    <g>
+      {barP > 0.01 ? (
+        <>
+          <line
+            x1={elbow.x}
+            y1={elbow.y}
+            x2={endX}
+            y2={hand.y}
+            stroke={PAL.bg}
+            strokeWidth={18}
+            strokeLinecap="round"
+          />
+          <line
+            x1={elbow.x}
+            y1={elbow.y}
+            x2={endX}
+            y2={hand.y}
+            stroke={PAL.geom}
+            strokeWidth={8 * pulseBar}
+            strokeLinecap="round"
+          />
+        </>
+      ) : null}
+
+      {handP > 0.01 ? (
+        <circle
+          cx={hand.x}
+          cy={hand.y}
+          r={13}
+          fill={PAL.load}
+          stroke={PAL.bg}
+          strokeWidth={5}
+          opacity={handP}
+        />
+      ) : null}
+
+      {insertP > 0.01 ? (
+        <g opacity={insertP}>
+          {highlightInsert > 0.01 ? (
+            <circle
+              cx={insert.x}
+              cy={insert.y}
+              r={26 + highlightInsert * 10}
+              fill="none"
+              stroke={PAL.muscle}
+              strokeWidth={4}
+              strokeOpacity={0.75 * (1 - highlightInsert * 0.4)}
+            />
+          ) : null}
+          <circle
+            cx={insert.x}
+            cy={insert.y}
+            r={13}
+            fill={PAL.muscle}
+            stroke={PAL.bg}
+            strokeWidth={5}
+          />
+        </g>
+      ) : null}
+
+      {hingeP > 0.01 ? (
+        <g opacity={hingeP}>
+          {highlightHinge > 0.01 ? (
+            <circle
+              cx={elbow.x}
+              cy={elbow.y}
+              r={34 + highlightHinge * 12}
+              fill="none"
+              stroke={PAL.yellow}
+              strokeWidth={5}
+              strokeOpacity={0.85 * (1 - highlightHinge * 0.4)}
+            />
+          ) : null}
+          <circle
+            cx={elbow.x}
+            cy={elbow.y}
+            r={24}
+            fill={PAL.yellowSoft}
+            stroke={PAL.bg}
+            strokeWidth={10}
+          />
+          <circle cx={elbow.x} cy={elbow.y} r={24} fill="none" stroke={PAL.yellow} strokeWidth={6} />
+          <circle cx={elbow.x} cy={elbow.y} r={8.5} fill={PAL.yellow} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Stacked distance measures BELOW Dev's forearm bar (elbow -> insert, elbow -> load)
+const StackedLeverMeasures: React.FC<{
+  devLeft: number;
+  milkFrac?: number; // 1 = full 11.6 in, 0.5 = half 5.8 in
+  milkP?: number;
+  muscleP?: number;
+  segP?: number; // 0..1 marks milk bar into ~5.68 segments of 2.05 in
+  showGhostFull?: boolean;
+  showLabels?: boolean;
+  milkLabelText?: string;
+  muscleLabelText?: string;
+  highlightMilk?: number;
+  highlightMuscle?: number;
+}> = ({
+  devLeft,
+  milkFrac = 1,
+  milkP = 1,
+  muscleP = 1,
+  segP = 0,
+  showGhostFull = false,
+  showLabels = true,
+  milkLabelText,
+  muscleLabelText,
+  highlightMilk = 0,
+  highlightMuscle = 0,
+}) => {
+  const g = getDiagGeo(devLeft);
+  const milkEndX = lerp(g.elbow.x, g.hand.x, milkFrac);
+  const leaderTargetX = 838;
+
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Dashed perpendicular force lines of action */}
+        {muscleP > 0.01 ? (
+          <g opacity={muscleP}>
+            <line
+              x1={g.elbow.x}
+              y1={g.elbow.y + 26}
+              x2={g.elbow.x}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={7}
+              strokeDasharray="10 10"
+              strokeOpacity={0.7}
+            />
+            <line
+              x1={g.elbow.x}
+              y1={g.elbow.y + 26}
+              x2={g.elbow.x}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.yellow}
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+              strokeOpacity={0.8}
+            />
+            <line
+              x1={g.insert.x}
+              y1={g.insert.y + 16}
+              x2={g.insert.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={7}
+              strokeDasharray="10 10"
+              strokeOpacity={0.7}
+            />
+            <line
+              x1={g.insert.x}
+              y1={g.insert.y + 16}
+              x2={g.insert.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.muscle}
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+              strokeOpacity={0.9}
+            />
+            {/* Short measure bar (elbow -> insert: 2.05 in) */}
+            <line
+              x1={g.elbow.x}
+              y1={MUSCLE_MEASURE_Y}
+              x2={lerp(g.elbow.x, g.insert.x, muscleP)}
+              y2={MUSCLE_MEASURE_Y}
+              stroke={PAL.bg}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.elbow.x}
+              y1={MUSCLE_MEASURE_Y}
+              x2={lerp(g.elbow.x, g.insert.x, muscleP)}
+              y2={MUSCLE_MEASURE_Y}
+              stroke={PAL.muscle}
+              strokeWidth={9 + highlightMuscle * 4}
+              strokeLinecap="butt"
+            />
+            <line
+              x1={g.elbow.x}
+              y1={MUSCLE_MEASURE_Y - 18}
+              x2={g.elbow.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.elbow.x}
+              y1={MUSCLE_MEASURE_Y - 18}
+              x2={g.elbow.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.muscle}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.insert.x}
+              y1={MUSCLE_MEASURE_Y - 18}
+              x2={g.insert.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.insert.x}
+              y1={MUSCLE_MEASURE_Y - 18}
+              x2={g.insert.x}
+              y2={MUSCLE_MEASURE_Y + 18}
+              stroke={PAL.muscle}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <RightAngle x={g.insert.x} y={MUSCLE_MEASURE_Y} dx={-1} dy={-1} color={PAL.muscle} size={13} />
+            {showLabels && muscleLabelText ? (
+              <>
+                <line
+                  x1={g.insert.x + 8}
+                  y1={MUSCLE_MEASURE_Y}
+                  x2={leaderTargetX}
+                  y2={MUSCLE_MEASURE_Y}
+                  stroke={PAL.bg}
+                  strokeWidth={9}
+                />
+                <line
+                  x1={g.insert.x + 8}
+                  y1={MUSCLE_MEASURE_Y}
+                  x2={leaderTargetX}
+                  y2={MUSCLE_MEASURE_Y}
+                  stroke={PAL.muscle}
+                  strokeWidth={3.5}
+                />
+                <circle cx={leaderTargetX} cy={MUSCLE_MEASURE_Y} r={7} fill={PAL.muscle} />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {milkP > 0.01 ? (
+          <g opacity={milkP}>
+            {/* Ghost of full 11.6 in distance when halved */}
+            {showGhostFull ? (
+              <g opacity={0.55}>
+                <line
+                  x1={g.hand.x}
+                  y1={g.hand.y + 16}
+                  x2={g.hand.x}
+                  y2={MILK_MEASURE_Y + 18}
+                  stroke={PAL.load}
+                  strokeWidth={3}
+                  strokeDasharray="8 10"
+                />
+                <line
+                  x1={milkEndX}
+                  y1={MILK_MEASURE_Y}
+                  x2={g.hand.x}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.bg}
+                  strokeWidth={12}
+                  strokeDasharray="12 10"
+                />
+                <line
+                  x1={milkEndX}
+                  y1={MILK_MEASURE_Y}
+                  x2={g.hand.x}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.load}
+                  strokeWidth={4}
+                  strokeDasharray="12 10"
+                />
+                <line
+                  x1={g.hand.x}
+                  y1={MILK_MEASURE_Y - 14}
+                  x2={g.hand.x}
+                  y2={MILK_MEASURE_Y + 14}
+                  stroke={PAL.load}
+                  strokeWidth={4}
+                />
+              </g>
+            ) : null}
+
+            {/* Perpendicular drop line from current load point */}
+            <line
+              x1={milkEndX}
+              y1={g.hand.y + 16}
+              x2={milkEndX}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={7}
+              strokeDasharray="10 10"
+              strokeOpacity={0.7}
+            />
+            <line
+              x1={milkEndX}
+              y1={g.hand.y + 16}
+              x2={milkEndX}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.load}
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+              strokeOpacity={0.9}
+            />
+
+            {/* Main milk lever-arm bar */}
+            {segP <= 0.01 ? (
+              <>
+                <line
+                  x1={g.elbow.x}
+                  y1={MILK_MEASURE_Y}
+                  x2={lerp(g.elbow.x, milkEndX, milkP)}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.bg}
+                  strokeWidth={18}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={g.elbow.x}
+                  y1={MILK_MEASURE_Y}
+                  x2={lerp(g.elbow.x, milkEndX, milkP)}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.load}
+                  strokeWidth={9 + highlightMilk * 4}
+                  strokeLinecap="butt"
+                />
+              </>
+            ) : (
+              <>
+                <line
+                  x1={g.elbow.x}
+                  y1={MILK_MEASURE_Y}
+                  x2={milkEndX}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.bg}
+                  strokeWidth={18}
+                />
+                <line
+                  x1={g.elbow.x}
+                  y1={MILK_MEASURE_Y}
+                  x2={milkEndX}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.load}
+                  strokeWidth={9}
+                  strokeOpacity={0.35}
+                />
+                {/* Show exact 2.05 in step-offs across the 11.6 in bar (5 full + 0.68 -> nearly 6!) */}
+                {[0, 1, 2, 3, 4, 5].map((i) => {
+                  const a = clamp((segP - i * 0.13) / 0.25);
+                  if (a <= 0.01) return null;
+                  const sx = g.elbow.x + i * g.insertPx;
+                  const ex = Math.min(milkEndX, sx + g.insertPx);
+                  return (
+                    <g key={`seg-${i}`} opacity={a}>
+                      <line
+                        x1={sx + 3}
+                        y1={MILK_MEASURE_Y}
+                        x2={Math.max(sx + 3, ex - 3)}
+                        y2={MILK_MEASURE_Y}
+                        stroke={i === 0 ? PAL.muscle : PAL.yellow}
+                        strokeWidth={10}
+                      />
+                      <line
+                        x1={sx}
+                        y1={MILK_MEASURE_Y - 17}
+                        x2={sx}
+                        y2={MILK_MEASURE_Y + 17}
+                        stroke={PAL.bg}
+                        strokeWidth={8}
+                      />
+                      <line
+                        x1={sx}
+                        y1={MILK_MEASURE_Y - 17}
+                        x2={sx}
+                        y2={MILK_MEASURE_Y + 17}
+                        stroke={PAL.ink}
+                        strokeWidth={4}
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  );
+                })}
+              </>
+            )}
+
+            {/* End ticks */}
+            <line
+              x1={g.elbow.x}
+              y1={MILK_MEASURE_Y - 18}
+              x2={g.elbow.x}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.elbow.x}
+              y1={MILK_MEASURE_Y - 18}
+              x2={g.elbow.x}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={segP > 0.05 ? PAL.ink : PAL.load}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={milkEndX}
+              y1={MILK_MEASURE_Y - 18}
+              x2={milkEndX}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={PAL.bg}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <line
+              x1={milkEndX}
+              y1={MILK_MEASURE_Y - 18}
+              x2={milkEndX}
+              y2={MILK_MEASURE_Y + 18}
+              stroke={segP > 0.85 ? PAL.ink : PAL.load}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <RightAngle x={milkEndX} y={MILK_MEASURE_Y} dx={-1} dy={-1} color={PAL.load} size={13} />
+
+            {showLabels && milkLabelText ? (
+              <>
+                <line
+                  x1={milkEndX + 8}
+                  y1={MILK_MEASURE_Y}
+                  x2={leaderTargetX}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.bg}
+                  strokeWidth={9}
+                />
+                <line
+                  x1={milkEndX + 8}
+                  y1={MILK_MEASURE_Y}
+                  x2={leaderTargetX}
+                  y2={MILK_MEASURE_Y}
+                  stroke={PAL.load}
+                  strokeWidth={3.5}
+                />
+                <circle cx={leaderTargetX} cy={MILK_MEASURE_Y} r={7} fill={PAL.load} />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {showLabels && muscleP > 0.01 && muscleLabelText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 862,
+            top: MUSCLE_MEASURE_Y - 66,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.muscle,
+            lineHeight: 1.08,
+            opacity: muscleP,
+            whiteSpace: "pre-line",
+            transform: `translateX(${lerp(14, 0, muscleP)}px)`,
+          }}
+        >
+          {muscleLabelText}
+        </div>
+      ) : null}
+
+      {showLabels && milkP > 0.01 && milkLabelText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 862,
+            top: MILK_MEASURE_Y - 66,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.load,
+            lineHeight: 1.08,
+            opacity: milkP,
+            whiteSpace: "pre-line",
+            transform: `translateX(${lerp(14, 0, milkP)}px)`,
+          }}
+        >
+          {milkLabelText}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// Compact crisp pill label for arrow names ("pull", "weight", "push")
+const ArrowTag: React.FC<{
+  text: string;
+  left: number;
+  top: number;
+  color: string;
+  opacity?: number;
+  fontSize?: number;
+}> = ({ text, left, top, color, opacity = 1, fontSize = 60 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left,
+        top,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.0,
+        whiteSpace: "nowrap",
+        backgroundColor: "rgba(15, 16, 21, 0.88)",
+        padding: "4px 14px",
+        borderRadius: 10,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Shared right-hand force comparison bars (exact same PX_PER_LB scale as arrows on Dev!)
+const ForceBars: React.FC<{
+  greenLen: number;
+  opacity?: number;
+  ghostTopLen?: number; // optional dashed ghost height (used in s09 for old 90 lb bar)
+  redLabel?: string;
+  redLabelP?: number;
+  greenLabel?: string;
+  greenLabelP?: number;
+  redBarName?: string;
+  greenBarName?: string;
+}> = ({
+  greenLen,
+  opacity = 1,
+  ghostTopLen,
+  redLabel,
+  redLabelP = 0,
+  greenLabel,
+  greenLabelP = 0,
+  redBarName,
+  greenBarName,
+}) => {
+  if (opacity <= 0.01) return null;
+  const maxRef = ghostTopLen ? Math.max(ghostTopLen, greenLen) : MUSCLE_LEN_FULL;
+  const greenTopY = BAR_BASELINE_Y - greenLen;
+
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+      >
+        {/* Dashed guide lines at multiples of 16 lb (1x..6x) */}
+        {[1, 2, 3, 4, 5, 6].map((k) => {
+          const hy = BAR_BASELINE_Y - k * LOAD_LEN;
+          return (
+            <line
+              key={`gl-${k}`}
+              x1={956}
+              y1={hy}
+              x2={1680}
+              y2={hy}
+              stroke={k === 6 ? PAL.yellow : PAL.lineDim}
+              strokeWidth={k === 6 ? 3.2 : 3}
+              strokeDasharray="10 12"
+              strokeOpacity={k === 6 ? 0.55 : 0.42}
+            />
+          );
+        })}
+
+        {/* Shared baseline */}
+        <line x1={944} y1={BAR_BASELINE_Y} x2={1692} y2={BAR_BASELINE_Y} stroke={PAL.ink} strokeWidth={6} />
+
+        {/* Red bar: 16 lb */}
+        <rect
+          x={BAR_RED_X}
+          y={BAR_BASELINE_Y - LOAD_LEN}
+          width={BAR_W}
+          height={LOAD_LEN}
+          rx={6}
+          fill={PAL.loadSoft}
+          stroke={PAL.load}
+          strokeWidth={6}
+        />
+
+        {/* Ghost outline of old 90.5 lb bar when shrinking to half in s09 */}
+        {ghostTopLen && ghostTopLen > greenLen + 4 ? (
+          <rect
+            x={BAR_GREEN_X}
+            y={BAR_BASELINE_Y - ghostTopLen}
+            width={BAR_W}
+            height={ghostTopLen}
+            rx={6}
+            fill="none"
+            stroke={PAL.muscle}
+            strokeWidth={3.5}
+            strokeDasharray="10 10"
+            strokeOpacity={0.55}
+          />
+        ) : null}
+
+        {/* Green bar: exact scale */}
+        <rect
+          x={BAR_GREEN_X}
+          y={greenTopY}
+          width={BAR_W}
+          height={Math.max(4, greenLen)}
+          rx={6}
+          fill={PAL.muscleSoft}
+          stroke={PAL.muscle}
+          strokeWidth={6}
+        />
+
+        {/* Reference height tick at 90 lb height */}
+        {maxRef > 0 && ghostTopLen ? (
+          <line
+            x1={BAR_GREEN_X - 18}
+            y1={BAR_BASELINE_Y - maxRef / 2}
+            x2={BAR_GREEN_X + BAR_W + 18}
+            y2={BAR_BASELINE_Y - maxRef / 2}
+            stroke={PAL.yellow}
+            strokeWidth={3.2}
+            strokeDasharray="8 8"
+            strokeOpacity={0.7}
+          />
+        ) : null}
+      </svg>
+
+      {redLabel && redLabelP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: BAR_RED_X + BAR_W / 2 - 190,
+            top: BAR_BASELINE_Y - LOAD_LEN - 82,
+            width: 380,
+            textAlign: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.load,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+            opacity: opacity * redLabelP,
+            transform: `translateY(${lerp(8, 0, redLabelP)}px)`,
+          }}
+        >
+          {redLabel}
+        </div>
+      ) : null}
+
+      {greenLabel && greenLabelP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: BAR_GREEN_X + BAR_W / 2 - 220,
+            top: greenTopY - 178,
+            width: 440,
+            display: "flex",
+            justifyContent: "center",
+            opacity: opacity * greenLabelP,
+            transform: `translateY(${lerp(10, 0, greenLabelP)}px)`,
+          }}
+        >
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 72,
+              fontWeight: FONT.weight.bold,
+              color: PAL.muscle,
+              lineHeight: 1.05,
+              whiteSpace: "pre-line",
+              backgroundColor: "rgba(15, 16, 21, 0.88)",
+              padding: "6px 18px",
+              borderRadius: 12,
+            }}
+          >
+            {greenLabel}
+          </div>
+        </div>
+      ) : null}
+
+      {redBarName ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: BAR_RED_X + BAR_W / 2 - 150,
+            top: BAR_BASELINE_Y + 14,
+            width: 300,
+            textAlign: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.load,
+            lineHeight: 1.0,
+            whiteSpace: "nowrap",
+            opacity,
+          }}
+        >
+          {redBarName}
+        </div>
+      ) : null}
+
+      {greenBarName ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: BAR_GREEN_X + BAR_W / 2 - 150,
+            top: BAR_BASELINE_Y + 14,
+            width: 300,
+            textAlign: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.muscle,
+            lineHeight: 1.0,
+            whiteSpace: "nowrap",
+            opacity,
+          }}
+        >
+          {greenBarName}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =====================================================================
+// SCENE 1: s01 — Dev large holding jugs, "About 16 pounds", "?" at upper arm
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_CENTER);
+
+  const fJugs = at("two jugs", { offsetSec: -0.25 });
+  const fLevel = at("forearm level", { offsetSec: -0.25 });
+  const fSixteen = at("about 16", { offsetSec: -0.25 });
+  const fMuscle = at("muscle", { offsetSec: -0.35 });
+
+  const introP = fadeIn(frame, 0, 12);
+  const jugsP = easeOutCubic(progress(frame, fJugs, 16));
+  const levelP = easeOutCubic(progress(frame, fLevel, 16));
+  const labelP = easeOutCubic(progress(frame, fSixteen, 14));
+  const qP = easeOutCubic(progress(frame, fMuscle, 14));
+  const qPulse = frame >= fMuscle ? 1 + 0.05 * Math.sin(((frame - fMuscle) / fps) * 4.5) : 1;
+
+  // Gentle settle on jugs ring
+  const jugCenter = { x: DEV_LEFT_CENTER + 350 * DEV_SCALE, y: DEV_TOP + 575 * DEV_SCALE };
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="hold" left={DEV_LEFT_CENTER} opacity={introP} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Level horizontal reference along forearm on "forearm level" */}
+        {levelP > 0.01 ? (
+          <g opacity={levelP}>
+            <line
+              x1={g.elbow.x}
+              y1={g.elbow.y}
+              x2={lerp(g.elbow.x, g.hand.x, levelP)}
+              y2={g.hand.y}
+              stroke={PAL.bg}
+              strokeWidth={14}
+              strokeLinecap="round"
+            />
+            <line
+              x1={g.elbow.x}
+              y1={g.elbow.y}
+              x2={lerp(g.elbow.x, g.hand.x, levelP)}
+              y2={g.hand.y}
+              stroke={PAL.geom}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeDasharray="16 12"
+            />
+            <circle cx={g.elbow.x} cy={g.elbow.y} r={10} fill={PAL.yellow} stroke={PAL.bg} strokeWidth={4} />
+            <circle cx={g.hand.x} cy={g.hand.y} r={11} fill={PAL.load} stroke={PAL.bg} strokeWidth={4} />
+          </g>
+        ) : null}
+
+        {/* Label's own line pointing straight to the jugs (no selection circle) */}
+        {labelP > 0.01 ? (
+          <g opacity={labelP}>
+            {labelP > 0.01 ? (
+              <>
+                <line
+                  x1={DEV_LEFT_CENTER + 432 * DEV_SCALE}
+                  y1={jugCenter.y - 38}
+                  x2={lerp(DEV_LEFT_CENTER + 432 * DEV_SCALE, 1156, labelP)}
+                  y2={jugCenter.y - 38}
+                  stroke={PAL.bg}
+                  strokeWidth={10}
+                />
+                <line
+                  x1={DEV_LEFT_CENTER + 432 * DEV_SCALE}
+                  y1={jugCenter.y - 38}
+                  x2={lerp(DEV_LEFT_CENTER + 432 * DEV_SCALE, 1156, labelP)}
+                  y2={jugCenter.y - 38}
+                  stroke={PAL.load}
+                  strokeWidth={5}
+                />
+              </>
+            ) : null}
+            <circle
+              cx={DEV_LEFT_CENTER + 432 * DEV_SCALE}
+              cy={jugCenter.y - 38}
+              r={labelP > 0.01 ? 9 : 11}
+              fill={PAL.load}
+              stroke={PAL.bg}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {labelP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1180,
+            top: jugCenter.y - 84,
+            fontSize: 72,
+            fontWeight: FONT.weight.bold,
+            color: PAL.load,
+            lineHeight: 1.08,
+            whiteSpace: "nowrap",
+            opacity: labelP,
+            transform: `translateX(${lerp(18, 0, labelP)}px)`,
+          }}
+        >
+          About 16 pounds
+        </div>
+      ) : null}
+
+      {/* "?" at front of Dev's upper arm on "muscle" */}
+      {qP > 0.01 ? (
+        <QuestionBadge
+          cx={g.labelAnchor.x - 10}
+          cy={g.labelAnchor.y}
+          size={112}
+          accent={PAL.muscle}
+          opacity={qP}
+          pulse={qPulse}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// TITLE CARD — exact shared <BrandTitle />
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// Shared three-choice list for s02 (cued in) and s03_hold (persisted)
+const ChoiceList: React.FC<{
+  lessP: number;
+  sixteenP: number;
+  moreP: number;
+}> = ({ lessP, sixteenP, moreP }) => {
+  const items = [
+    { text: "Less than 16 pounds", p: lessP, top: 195 },
+    { text: "About 16", p: sixteenP, top: 285 },
+    { text: "Far more", p: moreP, top: 375 },
+  ];
+  return (
+    <>
+      {items.map((item) =>
+        item.p > 0.01 ? (
+          <div
+            key={item.text}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1120,
+              top: item.top,
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: PAL.ink,
+              lineHeight: 1.08,
+              whiteSpace: "nowrap",
+              opacity: item.p,
+              transform: `translateX(${lerp(16, 0, item.p)}px)`,
+              pointerEvents: "none",
+            }}
+          >
+            {item.text}
+          </div>
+        ) : null
+      )}
+    </>
+  );
+};
+
+// =====================================================================
+// SCENE 2: s02 — Dev stays at full color; signed <Biceps /> appears OVER upper arm
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_CENTER);
+
+  const fBiceps = at("biceps", { offsetSec: -0.4 });
+  const fLess = at("less than", { offsetSec: -0.2 });
+  const fSixteen = at("about 16", { offsetSec: -0.2 });
+  const fMore = at("far more", { offsetSec: -0.2 });
+  const fGuess = at("guess", { offsetSec: -0.3 });
+
+  const bicepsP = easeOutCubic(progress(frame, fBiceps, 16));
+  const lessP = easeOutCubic(progress(frame, fLess, 10));
+  const sixteenP = easeOutCubic(progress(frame, fSixteen, 10));
+  const moreP = easeOutCubic(progress(frame, fMore, 10));
+  const sixteenPulse =
+    frame >= fSixteen && frame < fMore
+      ? 1 + 0.35 * Math.sin(((frame - fSixteen) / fps) * 6)
+      : 0;
+  const morePulse =
+    frame >= fMore ? Math.max(0, Math.sin(((frame - fMore) / fps) * 4.5)) * 0.8 : 0;
+  const guessP = easeOutCubic(progress(frame, fGuess, 14));
+
+  const labelX = 1138;
+  const labelY = g.labelAnchor.y - 42;
+
+  return (
+    <SchematicBackdrop>
+      {/* Dev never fades — full color with unchanged <Biceps /> over upper arm */}
+      <DevFigure pose="hold" left={DEV_LEFT_CENTER} bicepsOpacity={bicepsP} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Leader from BICEPS_LABEL_ANCHOR across chest to "Biceps" (cream #EEE8D6) */}
+        {bicepsP > 0.01 ? (
+          <g opacity={bicepsP}>
+            <line
+              x1={g.labelAnchor.x}
+              y1={g.labelAnchor.y}
+              x2={lerp(g.labelAnchor.x, labelX - 24, bicepsP)}
+              y2={g.labelAnchor.y}
+              stroke={PAL.bg}
+              strokeWidth={11}
+            />
+            <line
+              x1={g.labelAnchor.x}
+              y1={g.labelAnchor.y}
+              x2={lerp(g.labelAnchor.x, labelX - 24, bicepsP)}
+              y2={g.labelAnchor.y}
+              stroke={PAL.cream}
+              strokeWidth={5.5}
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle ring at the biceps tendon insertion on "less than" */}
+        {lessP > 0.01 ? (
+          <g opacity={lessP}>
+            <circle
+              cx={g.insert.x}
+              cy={g.insert.y}
+              r={18 + morePulse * 14}
+              fill="none"
+              stroke={PAL.muscle}
+              strokeWidth={4}
+              strokeOpacity={0.75}
+            />
+            <circle cx={g.insert.x} cy={g.insert.y} r={9} fill={PAL.muscle} stroke={PAL.bg} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Subtle red pulse at hand on "about 16" */}
+        {sixteenPulse > 0.01 ? (
+          <circle
+            cx={g.hand.x}
+            cy={g.hand.y}
+            r={22 + sixteenPulse * 12}
+            fill="none"
+            stroke={PAL.load}
+            strokeWidth={5}
+            strokeOpacity={0.85}
+          />
+        ) : null}
+      </svg>
+
+      {bicepsP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: labelX,
+            top: labelY,
+            fontSize: 72,
+            fontWeight: FONT.weight.bold,
+            color: PAL.cream,
+            lineHeight: 1.05,
+            opacity: bicepsP,
+          }}
+        >
+          Biceps
+        </div>
+      ) : null}
+
+      <ChoiceList lessP={lessP} sixteenP={sixteenP} moreP={moreP} />
+
+      {/* Question badge fades in on "guess", carrying directly into s03_hold */}
+      {guessP > 0.01 ? (
+        <QuestionBadge
+          cx={g.labelAnchor.x - 10}
+          cy={g.labelAnchor.y}
+          size={112}
+          accent={PAL.ink}
+          opacity={guessP}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 3: s03_hold — Silent 5 s hold; "?" at biceps, three choices persist
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { frame, fps, durationSec } = useScene();
+  const g = getDiagGeo(DEV_LEFT_CENTER);
+  const pulse = 1 + 0.04 * Math.sin((frame / fps) * 3.8);
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="hold" left={DEV_LEFT_CENTER} bicepsOpacity={1} />
+
+      <QuestionBadge
+        cx={g.labelAnchor.x - 10}
+        cy={g.labelAnchor.y}
+        size={116}
+        accent={PAL.ink}
+        pulse={pulse}
+      />
+
+      <ChoiceList lessP={1} sixteenP={1} moreP={1} />
+
+      <CountdownRing durationSec={durationSec} size={96} strokeWidth={7} x={1720} y={922} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 4: s04 — Answer on Dev ("16 pounds" weight, "About 90 pounds" pull,
+// exact s06 scale 3.8 px/lb), then forearm morphs into large plan-view door
+// ("From above") with "push" arrows and distance brackets.
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_CENTER);
+
+  const fAnswer = at("about 90", { offsetSec: -0.5 });
+  const fDoorCue = at("think about a door", { offsetSec: -0.35 });
+  const fPushFar = at("Push it near the handle", { offsetSec: -0.1 });
+  const fSwingFar = at("swings easily", { offsetSec: -0.15 });
+  const fPushNear = at("Push it close to the hinges", { offsetSec: -0.15 });
+  const fShove = at("have to shove", { offsetSec: -0.25 });
+  const fWhere = at("Where you push", { offsetSec: -0.15 });
+  const fTorque = at("torque", { offsetSec: -0.1 });
+  const fLeverArm = at("lever arm", { offsetSec: -0.1 });
+
+  // Phase A (0 -> fDoorCue): Show exact-scale red weight arrow (16 lb) and green pull arrow (~90 lb) on Dev
+  const devOutP = easeInOutCubic(progress(frame, fDoorCue, 18));
+  const morphP = easeInOutCubic(progress(frame, fDoorCue, 22));
+  const barShowP = easeOutCubic(progress(frame, 0, 14));
+  const weightP = easeOutCubic(progress(frame, 0, 14));
+  const pullP = easeOutCubic(progress(frame, Math.max(0, fAnswer), 14));
+  const devArrowsAlpha = 1 - devOutP;
+
+  // Interpolate bar from Dev's forearm to large plan-view door
+  const barX0 = lerp(g.elbow.x, DOOR_HINGE_X, morphP);
+  const barY0 = lerp(g.elbow.y, DOOR_Y, morphP);
+  const barLen = lerp(g.leverPx, DOOR_LEN, morphP);
+  const barThick = lerp(10, DOOR_THICK, morphP);
+
+  // Door swing angle (same 15° swing for both pushes!)
+  // Starts slightly before fSwingFar so the door is actively swinging on "swings easily",
+  // driven by the light push at the handle, and settles back cleanly before the near-hinge push.
+  const farSwingIn = easeInOutCubic(progress(frame, fSwingFar - 14, 24));
+  const farSwingReset = easeInOutCubic(progress(frame, fPushNear - 20, 18));
+  const nearSwingIn = easeInOutCubic(progress(frame, fShove, 34));
+  const nearSwingReset = easeInOutCubic(progress(frame, fWhere + 36, 22));
+  const doorAngleDeg =
+    morphP < 0.99
+      ? 0
+      : -DOOR_SWING_DEG *
+        Math.max(farSwingIn * (1 - farSwingReset), nearSwingIn * (1 - nearSwingReset));
+
+  const doorRad = (doorAngleDeg * Math.PI) / 180;
+  // Unit vectors along the door and perpendicular upward from the door
+  const ux = Math.cos(doorRad);
+  const uy = Math.sin(doorRad);
+  const nx = uy; // points upward when doorAngleDeg <= 0
+  const ny = -ux;
+
+  // Push arrow visibilities
+  const farArrowP = easeOutCubic(progress(frame, fPushFar, 14));
+  const nearArrowP = easeOutCubic(progress(frame, fPushNear, 14));
+  const labelP = easeOutCubic(progress(frame, fShove, 14));
+  const torqueDefP = easeOutCubic(progress(frame, fTorque, 14));
+  const leverArmDefP = easeOutCubic(progress(frame, fLeverArm, 10));
+  const farArrowGhost = nearArrowP > 0.01 ? lerp(1, 0.35, nearArrowP) : 1;
+
+  // Coordinates along the rotated door
+  const farBase = {
+    x: DOOR_HINGE_X + ux * DOOR_HANDLE_D,
+    y: DOOR_Y + uy * DOOR_HANDLE_D,
+  };
+  const nearBase = {
+    x: DOOR_HINGE_X + ux * DOOR_NEAR_D,
+    y: DOOR_Y + uy * DOOR_NEAR_D,
+  };
+  const handleTip = {
+    x: DOOR_HINGE_X + ux * (DOOR_LEN - 56),
+    y: DOOR_Y + uy * (DOOR_LEN - 56),
+  };
+
+  // Faint swing arc path
+  const arcEndX = DOOR_HINGE_X + Math.cos((-DOOR_SWING_DEG * Math.PI) / 180) * DOOR_LEN;
+  const arcEndY = DOOR_Y + Math.sin((-DOOR_SWING_DEG * Math.PI) / 180) * DOOR_LEN;
+
+  // Opening-phase arrow geometry (EXACT same PX_PER_LB scale as s06!)
+  const devWeightEndY = g.hand.y + 4 + LOAD_LEN;
+  const devPullEndY = g.insert.y - 4 - MUSCLE_LEN_FULL;
+  const devWeightLeaderY = (g.hand.y + 4 + devWeightEndY) / 2;
+  const devPullLeaderY = (g.insert.y - 4 + devPullEndY) / 2 - 42;
+  const devLabelX = 1072;
+
+  return (
+    <SchematicBackdrop>
+      {/* Dev holds into the opening of s04 with exact-scale force arrows & big answer labels */}
+      {devOutP < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: devArrowsAlpha }}>
+          <DevFigure pose="hold" left={DEV_LEFT_CENTER} bicepsOpacity={1} />
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Red weight arrow (16 lb) on hand — exact 3.8 px/lb scale */}
+            {weightP > 0.01 ? (
+              <g opacity={weightP}>
+                <ForceArrow
+                  x1={g.hand.x}
+                  y1={g.hand.y + 4}
+                  x2={g.hand.x}
+                  y2={devWeightEndY}
+                  color={PAL.load}
+                  shaftWidth={12}
+                  headLength={24}
+                  headWidth={26}
+                />
+                <line
+                  x1={g.hand.x + 18}
+                  y1={devWeightLeaderY}
+                  x2={lerp(g.hand.x + 18, devLabelX - 24, weightP)}
+                  y2={devWeightLeaderY}
+                  stroke={PAL.bg}
+                  strokeWidth={10}
+                />
+                <line
+                  x1={g.hand.x + 18}
+                  y1={devWeightLeaderY}
+                  x2={lerp(g.hand.x + 18, devLabelX - 24, weightP)}
+                  y2={devWeightLeaderY}
+                  stroke={PAL.load}
+                  strokeWidth={4.5}
+                />
+                <circle
+                  cx={devLabelX - 24}
+                  cy={devWeightLeaderY}
+                  r={8}
+                  fill={PAL.load}
+                />
+              </g>
+            ) : null}
+
+            {/* Green pull arrow (~90.5 lb) at biceps insertion — exact 3.8 px/lb scale */}
+            {pullP > 0.01 ? (
+              <g opacity={pullP}>
+                <ForceArrow
+                  x1={g.insert.x}
+                  y1={g.insert.y - 4}
+                  x2={g.insert.x}
+                  y2={devPullEndY}
+                  color={PAL.muscle}
+                  shaftWidth={14}
+                  headLength={32}
+                  headWidth={32}
+                />
+                <line
+                  x1={g.insert.x + 20}
+                  y1={devPullLeaderY}
+                  x2={lerp(g.insert.x + 20, devLabelX - 24, pullP)}
+                  y2={devPullLeaderY}
+                  stroke={PAL.bg}
+                  strokeWidth={10}
+                />
+                <line
+                  x1={g.insert.x + 20}
+                  y1={devPullLeaderY}
+                  x2={lerp(g.insert.x + 20, devLabelX - 24, pullP)}
+                  y2={devPullLeaderY}
+                  stroke={PAL.muscle}
+                  strokeWidth={4.5}
+                />
+                <circle
+                  cx={devLabelX - 24}
+                  cy={devPullLeaderY}
+                  r={8}
+                  fill={PAL.muscle}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {weightP > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: devLabelX,
+                top: devWeightLeaderY - 82,
+                opacity: weightP,
+                lineHeight: 1.04,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 60,
+                  fontWeight: FONT.weight.bold,
+                  color: PAL.load,
+                }}
+              >
+                weight
+              </div>
+              <div
+                style={{
+                  fontSize: 78,
+                  fontWeight: FONT.weight.bold,
+                  color: PAL.load,
+                }}
+              >
+                16 pounds
+              </div>
+            </div>
+          ) : null}
+
+          {pullP > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: devLabelX,
+                top: devPullLeaderY - 82,
+                opacity: pullP,
+                lineHeight: 1.04,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 60,
+                  fontWeight: FONT.weight.bold,
+                  color: PAL.muscle,
+                }}
+              >
+                pull
+              </div>
+              <div
+                style={{
+                  fontSize: 82,
+                  fontWeight: FONT.weight.bold,
+                  color: PAL.muscle,
+                }}
+              >
+                About 90 pounds
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <pattern id="phmWallHatch" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="22" stroke="#475569" strokeWidth="5" strokeOpacity="0.45" />
+          </pattern>
+        </defs>
+
+        {/* Architectural doorway walls & shaded swing sector (fades in with door) */}
+        {morphP > 0.05 ? (
+          <g opacity={morphP}>
+            {/* Left wall stub */}
+            <rect
+              x={96}
+              y={DOOR_Y - 36}
+              width={DOOR_HINGE_X - 96}
+              height={72}
+              rx={4}
+              fill="#1E2535"
+              stroke={PAL.lineDim}
+              strokeWidth={6}
+            />
+            <rect
+              x={96}
+              y={DOOR_Y - 36}
+              width={DOOR_HINGE_X - 96}
+              height={72}
+              rx={4}
+              fill="url(#phmWallHatch)"
+            />
+
+            {/* Right wall jamb */}
+            <rect
+              x={DOOR_HINGE_X + DOOR_LEN}
+              y={DOOR_Y - 36}
+              width={1824 - (DOOR_HINGE_X + DOOR_LEN)}
+              height={72}
+              rx={4}
+              fill="#1E2535"
+              stroke={PAL.lineDim}
+              strokeWidth={6}
+            />
+            <rect
+              x={DOOR_HINGE_X + DOOR_LEN}
+              y={DOOR_Y - 36}
+              width={1824 - (DOOR_HINGE_X + DOOR_LEN)}
+              height={72}
+              rx={4}
+              fill="url(#phmWallHatch)"
+            />
+
+            {/* Shaded 15° swing sweep wedge — fills top half and reads clearly as plan view */}
+            <path
+              d={`M ${DOOR_HINGE_X} ${DOOR_Y} L ${DOOR_HINGE_X + DOOR_LEN} ${DOOR_Y} A ${DOOR_LEN} ${DOOR_LEN} 0 0 0 ${arcEndX} ${arcEndY} Z`}
+              fill="rgba(88, 196, 221, 0.07)"
+            />
+
+            {/* Dashed swing path arc */}
+            <path
+              d={`M ${DOOR_HINGE_X + DOOR_LEN} ${DOOR_Y} A ${DOOR_LEN} ${DOOR_LEN} 0 0 0 ${arcEndX} ${arcEndY}`}
+              fill="none"
+              stroke={PAL.blue}
+              strokeWidth={4.5}
+              strokeDasharray="16 14"
+              strokeOpacity={0.62}
+            />
+            {/* Horizontal closed-door guide */}
+            <line
+              x1={DOOR_HINGE_X}
+              y1={DOOR_Y}
+              x2={DOOR_HINGE_X + DOOR_LEN}
+              y2={DOOR_Y}
+              stroke={PAL.lineDim}
+              strokeWidth={3.5}
+              strokeDasharray="12 12"
+              strokeOpacity={0.55}
+            />
+          </g>
+        ) : null}
+
+        {/* The bar (morphs seamlessly from Dev's forearm to thick plan-view door) */}
+        {barShowP > 0.01 || morphP > 0.01 ? (
+          <g
+            transform={`rotate(${doorAngleDeg} ${barX0} ${barY0})`}
+            opacity={Math.max(barShowP, morphP)}
+          >
+            <rect
+              x={barX0}
+              y={barY0 - barThick / 2}
+              width={barLen}
+              height={barThick}
+              rx={morphP > 0.5 ? 7 : 5}
+              fill={morphP > 0.5 ? "#333D54" : PAL.geom}
+              stroke={PAL.geom}
+              strokeWidth={6}
+            />
+          </g>
+        ) : null}
+
+        {/* Door handle knob at free end (both sides, plan view) */}
+        {morphP > 0.45 ? (
+          <g opacity={clamp((morphP - 0.45) / 0.55)}>
+            <line
+              x1={handleTip.x - nx * 50}
+              y1={handleTip.y - ny * 50}
+              x2={handleTip.x + nx * 50}
+              y2={handleTip.y + ny * 50}
+              stroke={PAL.yellow}
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={handleTip.x + nx * 50}
+              cy={handleTip.y + ny * 50}
+              r={13}
+              fill={PAL.yellow}
+              stroke={PAL.bg}
+              strokeWidth={4}
+            />
+            <circle
+              cx={handleTip.x - nx * 50}
+              cy={handleTip.y - ny * 50}
+              r={13}
+              fill={PAL.yellow}
+              stroke={PAL.bg}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {/* Yellow hinge pivot pin (solid dark backing so bar never pokes through) */}
+        {barShowP > 0.01 || morphP > 0.01 ? (
+          <g opacity={Math.max(barShowP, morphP)}>
+            <circle
+              cx={barX0}
+              cy={barY0}
+              r={lerp(24, 38, morphP)}
+              fill={PAL.bg}
+              stroke={PAL.bg}
+              strokeWidth={10}
+            />
+            <circle
+              cx={barX0}
+              cy={barY0}
+              r={lerp(24, 38, morphP)}
+              fill={PAL.yellowSoft}
+              stroke={PAL.yellow}
+              strokeWidth={6.5}
+            />
+            <circle cx={barX0} cy={barY0} r={11.5} fill={PAL.yellow} />
+          </g>
+        ) : null}
+
+        {/* Distance brackets cleanly BELOW the tall 4x arrow (zero crossings!) */}
+        {farArrowP > 0.01 ? (
+          <g opacity={farArrowP * (nearArrowP > 0.01 ? 0.68 : 0.95)}>
+            <line
+              x1={DOOR_HINGE_X}
+              y1={988}
+              x2={DOOR_HINGE_X + DOOR_HANDLE_D}
+              y2={988}
+              stroke={PAL.yellow}
+              strokeWidth={8}
+            />
+            <line x1={DOOR_HINGE_X} y1={968} x2={DOOR_HINGE_X} y2={1008} stroke={PAL.yellow} strokeWidth={7} />
+            <line
+              x1={DOOR_HINGE_X + DOOR_HANDLE_D}
+              y1={968}
+              x2={DOOR_HINGE_X + DOOR_HANDLE_D}
+              y2={1008}
+              stroke={PAL.yellow}
+              strokeWidth={7}
+            />
+            <line
+              x1={DOOR_HINGE_X + DOOR_HANDLE_D}
+              y1={DOOR_Y + DOOR_THICK / 2 + DOOR_FORCE_FAR + 14}
+              x2={DOOR_HINGE_X + DOOR_HANDLE_D}
+              y2={968}
+              stroke={PAL.yellow}
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+              strokeOpacity={0.55}
+            />
+            <line
+              x1={DOOR_HINGE_X}
+              y1={DOOR_Y + 46}
+              x2={DOOR_HINGE_X}
+              y2={968}
+              stroke={PAL.yellow}
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+              strokeOpacity={0.45}
+            />
+          </g>
+        ) : null}
+
+        {nearArrowP > 0.01 ? (
+          <g opacity={nearArrowP}>
+            <line
+              x1={DOOR_HINGE_X}
+              y1={934}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={934}
+              stroke={PAL.muscle}
+              strokeWidth={10}
+            />
+            <line x1={DOOR_HINGE_X} y1={914} x2={DOOR_HINGE_X} y2={954} stroke={PAL.muscle} strokeWidth={7} />
+            <line
+              x1={DOOR_HINGE_X + DOOR_NEAR_D}
+              y1={914}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={954}
+              stroke={PAL.muscle}
+              strokeWidth={7}
+            />
+          </g>
+        ) : null}
+
+        {/* Small green push arrow at handle (1x force, perpendicular to door) */}
+        {farArrowP > 0.01 ? (
+          <ForceArrow
+            x1={farBase.x - nx * (DOOR_FORCE_FAR + 30)}
+            y1={farBase.y - ny * (DOOR_FORCE_FAR + 30)}
+            x2={farBase.x - nx * 30}
+            y2={farBase.y - ny * 30}
+            color={PAL.muscle}
+            shaftWidth={14}
+            headLength={28}
+            headWidth={30}
+            opacity={farArrowP * farArrowGhost}
+          />
+        ) : null}
+
+        {/* Large green push arrow near hinge (4x force, exact same F*d) */}
+        {nearArrowP > 0.01 ? (
+          <ForceArrow
+            x1={nearBase.x - nx * (DOOR_FORCE_NEAR + 30)}
+            y1={nearBase.y - ny * (DOOR_FORCE_NEAR + 30)}
+            x2={nearBase.x - nx * 30}
+            y2={nearBase.y - ny * 30}
+            color={PAL.muscle}
+            shaftWidth={16}
+            headLength={36}
+            headWidth={36}
+            opacity={nearArrowP}
+          />
+        ) : null}
+
+        {/* Lever-arm callout bracket above door on exact short hinge -> push line */}
+        {leverArmDefP > 0.01 ? (
+          <g opacity={leverArmDefP}>
+            <line
+              x1={DOOR_HINGE_X}
+              y1={382}
+              x2={DOOR_HINGE_X}
+              y2={460}
+              stroke={PAL.yellow}
+              strokeWidth={3.5}
+              strokeDasharray="8 8"
+              strokeOpacity={0.75}
+            />
+            <line
+              x1={DOOR_HINGE_X + DOOR_NEAR_D}
+              y1={382}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={474}
+              stroke={PAL.muscle}
+              strokeWidth={3.5}
+              strokeDasharray="8 8"
+              strokeOpacity={0.85}
+            />
+            <line
+              x1={DOOR_HINGE_X}
+              y1={382}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={382}
+              stroke={PAL.bg}
+              strokeWidth={14}
+            />
+            <line
+              x1={DOOR_HINGE_X}
+              y1={382}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={382}
+              stroke={PAL.muscle}
+              strokeWidth={8}
+            />
+            <line
+              x1={DOOR_HINGE_X}
+              y1={364}
+              x2={DOOR_HINGE_X}
+              y2={400}
+              stroke={PAL.muscle}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={DOOR_HINGE_X + DOOR_NEAR_D}
+              y1={364}
+              x2={DOOR_HINGE_X + DOOR_NEAR_D}
+              y2={400}
+              stroke={PAL.muscle}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <RightAngle
+              x={DOOR_HINGE_X + DOOR_NEAR_D}
+              y={382}
+              dx={-1}
+              dy={1}
+              color={PAL.muscle}
+              size={13}
+            />
+            <line
+              x1={DOOR_HINGE_X + DOOR_NEAR_D + 8}
+              y1={382}
+              x2={614}
+              y2={382}
+              stroke={PAL.bg}
+              strokeWidth={9}
+            />
+            <line
+              x1={DOOR_HINGE_X + DOOR_NEAR_D + 8}
+              y1={382}
+              x2={614}
+              y2={382}
+              stroke={PAL.muscle}
+              strokeWidth={3.5}
+            />
+            <circle cx={614} cy={382} r={7} fill={PAL.muscle} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "From above" while the plan-view door is on screen */}
+      {morphP > 0.25 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 66,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.inkMuted,
+            lineHeight: 1.05,
+            opacity: clamp((morphP - 0.25) / 0.55),
+          }}
+        >
+          From above
+        </div>
+      ) : null}
+
+      {/* "push" arrow name on first door arrow (handle) */}
+      {farArrowP > 0.01 && nearArrowP < 0.5 ? (
+        <ArrowTag
+          text="push"
+          left={Math.round(farBase.x - nx * 84) - 188}
+          top={Math.round(farBase.y - ny * 84) - 34}
+          color={PAL.muscle}
+          opacity={farArrowP * (1 - nearArrowP * 2)}
+        />
+      ) : null}
+
+      {/* "push" arrow name on the large near-hinge arrow */}
+      {nearArrowP > 0.01 ? (
+        <ArrowTag
+          text="push"
+          left={Math.round(nearBase.x - nx * 210) + 34}
+          top={Math.round(nearBase.y - ny * 210) - 34}
+          color={PAL.muscle}
+          opacity={nearArrowP}
+        />
+      ) : null}
+
+      {labelP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 930,
+            top: 686,
+            fontSize: 72,
+            fontWeight: FONT.weight.bold,
+            color: PAL.muscle,
+            lineHeight: 1.12,
+            whiteSpace: "pre-line",
+            opacity: labelP,
+            transform: `translateY(${lerp(12, 0, labelP)}px)`,
+          }}
+        >
+          {"Near the hinge:\npush hard"}
+        </div>
+      ) : null}
+
+      {torqueDefP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 176,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            lineHeight: 1.08,
+            whiteSpace: "nowrap",
+            backgroundColor: "rgba(15, 16, 21, 0.88)",
+            padding: "6px 16px",
+            borderRadius: 10,
+            opacity: torqueDefP,
+            transform: `translateY(${lerp(10, 0, torqueDefP)}px)`,
+          }}
+        >
+          Torque = force × lever arm
+        </div>
+      ) : null}
+
+      {leverArmDefP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 634,
+            top: 312,
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: PAL.muscle,
+            lineHeight: 1.08,
+            whiteSpace: "pre-line",
+            backgroundColor: "rgba(15, 16, 21, 0.88)",
+            padding: "6px 14px",
+            borderRadius: 10,
+            opacity: leverArmDefP,
+            transform: `translateX(${lerp(10, 0, leverArmDefP)}px)`,
+          }}
+        >
+          {"Lever arm:\nhinge to line of push"}
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 5: s05 — Door bar becomes Dev's forearm; stacked lever-arm
+// measures below the arm with labels (stay into s06)
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_DIAG);
+
+  const fHinge = at("elbow is a hinge", { offsetSec: -0.25 });
+  const fMilk = at("nearly 12 inches", { offsetSec: -0.35 });
+  const fMuscle = at("little over 2 inches", { offsetSec: -0.45 });
+  const fLikeDoor = at("like pushing that door", { offsetSec: -0.1 });
+
+  // Continuous morph from horizontal door bar into Dev's forearm bar
+  const morphP = easeInOutCubic(progress(frame, 0, 22));
+  const devInP = easeOutCubic(progress(frame, Math.max(0, fHinge - 10), 18));
+  const milkP = easeOutCubic(progress(frame, fMilk, 18));
+  const muscleP = easeOutCubic(progress(frame, fMuscle, 18));
+  const pulseEnd =
+    frame >= fLikeDoor ? 0.5 + 0.5 * Math.sin(((frame - fLikeDoor) / fps) * 5.2) : 0;
+
+  const barX0 = lerp(DOOR_HINGE_X, g.elbow.x, morphP);
+  const barY0 = lerp(DOOR_Y, g.elbow.y, morphP);
+  const barLen = lerp(DOOR_LEN, g.leverPx, morphP);
+  const barThick = lerp(DOOR_THICK, 10, morphP);
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="hold" left={DEV_LEFT_DIAG} opacity={devInP} bicepsOpacity={devInP} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Morphing bar -> settles cleanly onto Dev's horizontal forearm */}
+        {morphP < 0.99 ? (
+          <g>
+            <rect
+              x={barX0}
+              y={barY0 - barThick / 2}
+              width={barLen}
+              height={barThick}
+              rx={5}
+              fill={morphP < 0.5 ? "#333D54" : PAL.geom}
+              stroke={PAL.geom}
+              strokeWidth={6}
+            />
+            <circle cx={barX0} cy={barY0} r={lerp(30, 24, morphP)} fill={PAL.yellowSoft} stroke={PAL.yellow} strokeWidth={6} />
+            <circle cx={barX0} cy={barY0} r={9} fill={PAL.yellow} />
+          </g>
+        ) : (
+          <ForearmBar
+            elbow={g.elbow}
+            insert={g.insert}
+            hand={g.hand}
+            hingeP={1}
+            insertP={muscleP}
+            handP={milkP}
+            highlightHinge={pulseEnd}
+            highlightInsert={pulseEnd}
+          />
+        )}
+      </svg>
+
+      {/* Stacked perpendicular distance measures BELOW the arm (labels persist into s06) */}
+      <StackedLeverMeasures
+        devLeft={DEV_LEFT_DIAG}
+        milkP={milkP}
+        muscleP={muscleP}
+        milkLabelText={"Hinge to milk:\nnearly 12 inches"}
+        muscleLabelText={"Hinge to biceps pull:\njust over 2 inches"}
+        highlightMuscle={pulseEnd}
+      />
+
+      {/* Key-term label tied directly to the short biceps lever-arm leader (s05 only) */}
+      {muscleP > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, opacity: muscleP, pointerEvents: "none" }}
+          >
+            <line
+              x1={838}
+              y1={MUSCLE_MEASURE_Y}
+              x2={838}
+              y2={608}
+              stroke={PAL.bg}
+              strokeWidth={9}
+            />
+            <line
+              x1={838}
+              y1={MUSCLE_MEASURE_Y}
+              x2={838}
+              y2={608}
+              stroke={PAL.muscle}
+              strokeWidth={3.5}
+            />
+            <circle cx={838} cy={608} r={7} fill={PAL.muscle} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 862,
+              top: 538,
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: PAL.muscle,
+              lineHeight: 1.08,
+              opacity: muscleP,
+              whiteSpace: "pre-line",
+              transform: `translateX(${lerp(14, 0, muscleP)}px)`,
+            }}
+          >
+            {"Lever arm:\nhinge to line of pull"}
+          </div>
+        </>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 6: s06 — Equal curved turning arrows, ~5.7x segments, then
+// straight force arrows + bars to ONE exact scale (3.8 px/lb)
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_DIAG);
+
+  const fTurnUp = at("turn the arm up", { offsetSec: -0.25 });
+  const fTurnDown = at("exactly as hard", { offsetSec: -0.25 });
+  const fSixFar = at("nearly six times", { offsetSec: -0.25 });
+  const fSixHard = at("six times as hard", { offsetSec: -0.35 });
+  const fSixteen = at("16 pounds", { offsetSec: -0.35 });
+  const fNinety = at("about 90", { offsetSec: -0.35 });
+
+  const turnUpP = easeOutCubic(progress(frame, fTurnUp, 14));
+  const turnDownP = easeOutCubic(progress(frame, fTurnDown, 14));
+  const segP = easeOutCubic(progress(frame, fSixFar, 34));
+  // Straight force arrows and comparison bars appear ONLY at their true 16 : 90.5 ratio!
+  const arrowsP = easeOutCubic(progress(frame, fSixHard, 14));
+  const redLblP = easeOutCubic(progress(frame, fSixteen, 12));
+  const greenLblP = easeOutCubic(progress(frame, fNinety, 14));
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="hold" left={DEV_LEFT_DIAG} bicepsOpacity={1} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ForearmBar elbow={g.elbow} insert={g.insert} hand={g.hand} />
+
+        {/* Equal and opposite curved turning arrows centered on elbow (same r=58, same 76° sweep) */}
+        <TurningArc
+          cx={g.elbow.x}
+          cy={g.elbow.y}
+          r={58}
+          startDeg={-114}
+          endDeg={-190}
+          color={PAL.muscle}
+          opacity={turnUpP * lerp(1, 0.85, arrowsP)}
+        />
+        <TurningArc
+          cx={g.elbow.x}
+          cy={g.elbow.y}
+          r={58}
+          startDeg={14}
+          endDeg={90}
+          color={PAL.load}
+          opacity={turnDownP * lerp(1, 0.85, arrowsP)}
+        />
+
+        {/* Straight force arrows drawn to ONE scale (3.8 px/lb): 16 lb down, 90.5 lb up */}
+        {arrowsP > 0.01 ? (
+          <g opacity={arrowsP}>
+            <ForceArrow
+              x1={g.hand.x}
+              y1={g.hand.y + 4}
+              x2={g.hand.x}
+              y2={g.hand.y + 4 + LOAD_LEN}
+              color={PAL.load}
+              shaftWidth={12}
+              headLength={24}
+              headWidth={26}
+            />
+            <ForceArrow
+              x1={g.insert.x}
+              y1={g.insert.y - 4}
+              x2={g.insert.x}
+              y2={g.insert.y - 4 - MUSCLE_LEN_FULL}
+              color={PAL.muscle}
+              shaftWidth={14}
+              headLength={32}
+              headWidth={32}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Stacked distance measures & labels persist from s05 */}
+      <StackedLeverMeasures
+        devLeft={DEV_LEFT_DIAG}
+        milkP={1}
+        muscleP={1}
+        segP={segP}
+        milkLabelText={"Hinge to milk:\nnearly 12 inches"}
+        muscleLabelText={"Hinge to biceps pull:\njust over 2 inches"}
+      />
+
+      {/* Arrow names on first appearance in this part of the film */}
+      <ArrowTag
+        text="pull"
+        left={Math.round(g.insert.x + 26)}
+        top={Math.round(g.insert.y - 290)}
+        color={PAL.muscle}
+        opacity={arrowsP}
+      />
+
+      {/* Right-hand proportional bars from one baseline */}
+      <ForceBars
+        greenLen={MUSCLE_LEN_FULL}
+        opacity={arrowsP}
+        redLabel="16 pounds"
+        redLabelP={redLblP}
+        greenLabel={"about 90\npounds"}
+        greenLabelP={greenLblP}
+        redBarName="weight"
+        greenBarName="pull"
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 7: s07 — ONE-frame swap to dev_half_1.png; long measure halves;
+// "Halfway in". Forces stay hidden!
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_DIAG);
+
+  const fSwap = at("slides", { offsetSec: -0.05 });
+  const fHalf = at("halfway", { offsetSec: -0.3 });
+  const fAsk = at("How hard", { offsetSec: -0.3 });
+
+  const isHalf = frame >= fSwap; // ONE-frame swap: jugs, load dot, drop line, and measure all change together
+  const milkFrac = isHalf ? 0.5 : 1;
+  const labelP = easeOutCubic(progress(frame, fHalf, 14));
+  const qP = easeOutCubic(progress(frame, fAsk, 14));
+  const qPulse = frame >= fAsk ? 1 + 0.05 * Math.sin(((frame - fAsk) / fps) * 4.5) : 1;
+
+  const activeLoadPt = isHalf ? g.halfHand : g.hand;
+
+  return (
+    <SchematicBackdrop>
+      {/* One-frame swap: devhold_1 -> dev_half_1; upper arm matches (diff mean 5.8) so Biceps stays */}
+      <DevFigure pose={isHalf ? "half" : "hold"} left={DEV_LEFT_DIAG} bicepsOpacity={1} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ForearmBar elbow={g.elbow} insert={g.insert} hand={activeLoadPt} />
+      </svg>
+
+      {/* Short green measure unchanged; long red measure halves against faint full ghost */}
+      <StackedLeverMeasures
+        devLeft={DEV_LEFT_DIAG}
+        milkFrac={milkFrac}
+        milkP={1}
+        muscleP={1}
+        showGhostFull={isHalf}
+        showLabels={false}
+      />
+
+      {labelP > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 980,
+            top: 410,
+            fontSize: 72,
+            fontWeight: FONT.weight.bold,
+            color: PAL.yellow,
+            lineHeight: 1.08,
+            opacity: labelP,
+            transform: `translateY(${lerp(12, 0, labelP)}px)`,
+          }}
+        >
+          Halfway in
+        </div>
+      ) : null}
+
+      {/* Question mark where the hidden upward biceps arrow will go — NO arrow yet */}
+      {qP > 0.01 ? (
+        <QuestionBadge
+          cx={g.insert.x}
+          cy={g.insert.y - 165}
+          size={104}
+          accent={PAL.muscle}
+          opacity={qP}
+          pulse={qPulse}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 8: s08_hold — Silent 5 s hold; "90, 45, or 16 pounds?"
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const { frame, fps, durationSec } = useScene();
+  const g = getDiagGeo(DEV_LEFT_DIAG);
+  const pulse = 1 + 0.045 * Math.sin((frame / fps) * 3.8);
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="half" left={DEV_LEFT_DIAG} bicepsOpacity={1} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ForearmBar elbow={g.elbow} insert={g.insert} hand={g.halfHand} />
+      </svg>
+
+      <StackedLeverMeasures
+        devLeft={DEV_LEFT_DIAG}
+        milkFrac={0.5}
+        milkP={1}
+        muscleP={1}
+        showGhostFull
+        showLabels={false}
+      />
+
+      <QuestionBadge
+        cx={g.insert.x}
+        cy={g.insert.y - 165}
+        size={108}
+        accent={PAL.muscle}
+        pulse={pulse}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 380,
+          fontSize: 72,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          lineHeight: 1.15,
+          whiteSpace: "pre-line",
+        }}
+      >
+        {"90, 45, or 16\npounds?"}
+      </div>
+
+      <CountdownRing durationSec={durationSec} size={96} strokeWidth={7} x={1720} y={922} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 9: s09 — Green arrow & bar shrink to half (45 lb); "About 45 pounds"
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const g = getDiagGeo(DEV_LEFT_DIAG);
+
+  const fHalfFar = at("half as far", { offsetSec: -0.1 });
+  const fHalfHard = at("half as hard", { offsetSec: -0.1 });
+  const fRealArm = at("real arm", { offsetSec: -0.1 });
+
+  // Shrink smoothly from 90.5 lb ghost height down to exact half (45.27 lb)
+  const shrinkP = easeInOutCubic(progress(frame, 4, 24));
+  const greenLen = lerp(MUSCLE_LEN_FULL, MUSCLE_LEN_HALF, shrinkP);
+  const labelP = easeOutCubic(progress(frame, 0, 14));
+  const farPulse =
+    frame >= fHalfFar && frame < fHalfHard
+      ? 0.5 + 0.5 * Math.sin(((frame - fHalfFar) / fps) * 5.2)
+      : 0;
+  const torqueP = easeOutCubic(progress(frame, fHalfHard, 16));
+  const barPulse =
+    frame >= fRealArm ? 1 + 0.25 * Math.sin(((frame - fRealArm) / fps) * 4.5) : 1;
+
+  return (
+    <SchematicBackdrop>
+      <DevFigure pose="half" left={DEV_LEFT_DIAG} bicepsOpacity={1} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ForearmBar elbow={g.elbow} insert={g.insert} hand={g.halfHand} pulseBar={barPulse} />
+
+        {/* Equal smaller curved turning arrows echo half the torque on "half as hard" */}
+        <TurningArc
+          cx={g.elbow.x}
+          cy={g.elbow.y}
+          r={48}
+          startDeg={-118}
+          endDeg={-186}
+          color={PAL.muscle}
+          opacity={torqueP * 0.85}
+        />
+        <TurningArc
+          cx={g.elbow.x}
+          cy={g.elbow.y}
+          r={48}
+          startDeg={18}
+          endDeg={86}
+          color={PAL.load}
+          opacity={torqueP * 0.85}
+        />
+
+        {/* Faint dashed ghost of old 90.5 lb upward arrow */}
+        <line
+          x1={g.insert.x}
+          y1={g.insert.y - 4}
+          x2={g.insert.x}
+          y2={g.insert.y - 4 - MUSCLE_LEN_FULL}
+          stroke={PAL.muscle}
+          strokeWidth={3.5}
+          strokeDasharray="10 10"
+          strokeOpacity={0.55}
+        />
+
+        {/* Short leader from red downward arrow to "weight" on dark ground right of jugs */}
+        <path
+          d={`M ${g.halfHand.x + 12} ${g.halfHand.y + 42} L 536 840 L 642 840`}
+          fill="none"
+          stroke={PAL.bg}
+          strokeWidth={10}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${g.halfHand.x + 12} ${g.halfHand.y + 42} L 536 840 L 642 840`}
+          fill="none"
+          stroke={PAL.load}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={642} cy={840} r={7} fill={PAL.load} />
+
+        {/* Downward 16 lb arrow at halfway load point */}
+        <ForceArrow
+          x1={g.halfHand.x}
+          y1={g.halfHand.y + 4}
+          x2={g.halfHand.x}
+          y2={g.halfHand.y + 4 + LOAD_LEN}
+          color={PAL.load}
+          shaftWidth={12}
+          headLength={24}
+          headWidth={26}
+        />
+
+        {/* Upward green arrow shrinks from 90.5 lb to exact half (45.27 lb) */}
+        <ForceArrow
+          x1={g.insert.x}
+          y1={g.insert.y - 4}
+          x2={g.insert.x}
+          y2={g.insert.y - 4 - greenLen}
+          color={PAL.muscle}
+          shaftWidth={14}
+          headLength={30}
+          headWidth={30}
+        />
+      </svg>
+
+      <StackedLeverMeasures
+        devLeft={DEV_LEFT_DIAG}
+        milkFrac={0.5}
+        milkP={1}
+        muscleP={1}
+        showGhostFull
+        showLabels={false}
+        highlightMilk={farPulse}
+      />
+
+      <ArrowTag
+        text="pull"
+        left={Math.round(g.insert.x + 26)}
+        top={Math.round(g.insert.y - 160)}
+        color={PAL.muscle}
+        opacity={1}
+      />
+      <ArrowTag
+        text="weight"
+        left={650}
+        top={804}
+        color={PAL.load}
+        opacity={1}
+      />
+
+      <ForceBars
+        greenLen={greenLen}
+        ghostTopLen={MUSCLE_LEN_FULL}
+        opacity={1}
+        redLabel="16 pounds"
+        redLabelP={1}
+        greenLabel={"About 45\npounds"}
+        greenLabelP={labelP}
+        redBarName="weight"
+        greenBarName="pull"
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 10: s10 — dev_hug_1.png: jugs against chest, tiny load distance
+// measure, NO words, NO Biceps (upper arm moved forward). Rest.
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fPull = at("Pull the weight", { offsetSec: -0.1 });
+  const fFight = at("less to fight", { offsetSec: -0.1 });
+
+  const elbow = devPt(DEV_LEFT_HUG, HUG_ELBOW_PX);
+  const jugsX = DEV_LEFT_HUG + HUG_JUGS_X_PX * DEV_SCALE;
+  const measureY = elbow.y + 132;
+
+  // Faint ghost of the original full lever arm contracts visually toward the tiny distance
+  const ghostP = easeInOutCubic(progress(frame, fPull, 28));
+  const fullGhostEnd = elbow.x + 375; // 11.6 in distance at same scale for pure visual comparison
+  const calmPulse =
+    frame >= fFight ? 0.5 + 0.5 * Math.sin(((frame - fFight) / fps) * 3.8) : 0;
+
+  return (
+    <SchematicBackdrop>
+      {/* One-frame swap to smiling Dev hugging the jugs; no Biceps (arm pose changed) */}
+      <DevFigure pose="hug" left={DEV_LEFT_HUG} />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Dashed perpendicular drop line from elbow */}
+        <line
+          x1={elbow.x}
+          y1={elbow.y + 20}
+          x2={elbow.x}
+          y2={measureY + 20}
+          stroke={PAL.bg}
+          strokeWidth={8}
+          strokeDasharray="10 10"
+          strokeOpacity={0.75}
+        />
+        <line
+          x1={elbow.x}
+          y1={elbow.y + 20}
+          x2={elbow.x}
+          y2={measureY + 20}
+          stroke={PAL.yellow}
+          strokeWidth={3.5}
+          strokeDasharray="10 10"
+          strokeOpacity={0.9}
+        />
+
+        {/* Dashed perpendicular drop line from hugged jugs center */}
+        <line
+          x1={jugsX}
+          y1={elbow.y + 20}
+          x2={jugsX}
+          y2={measureY + 20}
+          stroke={PAL.bg}
+          strokeWidth={8}
+          strokeDasharray="10 10"
+          strokeOpacity={0.75}
+        />
+        <line
+          x1={jugsX}
+          y1={elbow.y + 20}
+          x2={jugsX}
+          y2={measureY + 20}
+          stroke={PAL.load}
+          strokeWidth={3.5}
+          strokeDasharray="10 10"
+          strokeOpacity={0.9}
+        />
+
+        {/* Faint dashed comparison tail showing how much shorter this is than holding out far */}
+        {ghostP < 0.99 ? (
+          <line
+            x1={jugsX}
+            y1={measureY}
+            x2={lerp(fullGhostEnd, jugsX, ghostP)}
+            y2={measureY}
+            stroke={PAL.load}
+            strokeWidth={4}
+            strokeDasharray="12 12"
+            strokeOpacity={0.45 * (1 - ghostP * 0.6)}
+          />
+        ) : null}
+
+        {/* Tiny solid red load-distance measure (no words!) */}
+        <line
+          x1={elbow.x}
+          y1={measureY}
+          x2={jugsX}
+          y2={measureY}
+          stroke={PAL.bg}
+          strokeWidth={20}
+          strokeLinecap="round"
+        />
+        <line
+          x1={elbow.x}
+          y1={measureY}
+          x2={jugsX}
+          y2={measureY}
+          stroke={PAL.load}
+          strokeWidth={10 + calmPulse * 3}
+          strokeLinecap="butt"
+        />
+        <line
+          x1={elbow.x}
+          y1={measureY - 18}
+          x2={elbow.x}
+          y2={measureY + 18}
+          stroke={PAL.bg}
+          strokeWidth={12}
+          strokeLinecap="round"
+        />
+        <line
+          x1={elbow.x}
+          y1={measureY - 18}
+          x2={elbow.x}
+          y2={measureY + 18}
+          stroke={PAL.yellow}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <line
+          x1={jugsX}
+          y1={measureY - 18}
+          x2={jugsX}
+          y2={measureY + 18}
+          stroke={PAL.bg}
+          strokeWidth={12}
+          strokeLinecap="round"
+        />
+        <line
+          x1={jugsX}
+          y1={measureY - 18}
+          x2={jugsX}
+          y2={measureY + 18}
+          stroke={PAL.load}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <RightAngle x={jugsX} y={measureY} dx={-1} dy={-1} color={PAL.load} size={13} />
+
+        {/* Subtle dashed horizontal link from elbow hinge to hugged jugs line */}
+        <line
+          x1={elbow.x}
+          y1={elbow.y}
+          x2={jugsX}
+          y2={elbow.y}
+          stroke={PAL.bg}
+          strokeWidth={12}
+          strokeLinecap="round"
+        />
+        <line
+          x1={elbow.x}
+          y1={elbow.y}
+          x2={jugsX}
+          y2={elbow.y}
+          stroke={PAL.geom}
+          strokeWidth={6}
+          strokeDasharray="10 10"
+        />
+
+        {/* Subtle elbow hinge dot */}
+        <circle cx={elbow.x} cy={elbow.y} r={20} fill={PAL.bg} stroke={PAL.bg} strokeWidth={9} />
+        <circle cx={elbow.x} cy={elbow.y} r={20} fill={PAL.yellowSoft} stroke={PAL.yellow} strokeWidth={5.5} />
+        <circle cx={elbow.x} cy={elbow.y} r={8} fill={PAL.yellow} />
+
+        {/* Subtle load dot at hugged jugs center */}
+        <circle cx={jugsX} cy={elbow.y} r={11} fill={PAL.load} stroke={PAL.bg} strokeWidth={4} />
+      </svg>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// END CARD — exact shared <BrandEnd />
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};
