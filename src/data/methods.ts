@@ -1410,7 +1410,7 @@ export const METHODS: Method[] = [
     aka: ['intravital imaging', 'FUCCI', 'light-sheet'],
     category: 'cells-imaging',
     summary: 'Filming living cells and tissues over time to see events in order, track single cells and measure rates.',
-    film: libFilm('live-cell-imaging', "Live-Cell Time-Lapse Imaging", 194.2, KOKORO),
+    film: libFilm('live-cell-imaging', "Live-Cell Time-Lapse Imaging", 154.3, KOKORO),
     atLevel: [
       { level: 'high-school', line: "A movie of living cells shows organelles moving and touching, which one frozen diagram or picture cannot show.", card: "Film living cells to see parts move; one picture freezes them." },
       { level: 'college', line: "Track each cell until its fate is clear; one frame, or a green cell alone, does not show a completed cycle.", card: "Follow each cell to the end; one frame does not show its fate." },
@@ -2097,7 +2097,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring metabolic rate, heat balance and fuel handling from oxygen use, carbon dioxide output, temperature and glucose clamps.',
     lessons: ['cardiac-output-venous-return', 'citric-acid-cycle', 'endocrine-system', 'exercise-physiology', 'gas-exchange', 'gluconeogenesis', 'insulin-glucagon-glucose', 'organism-problems', 'pentose-phosphate-pathway', 'pressure-volume-loops', 'protein-turnover-amino-acid-catabolism', 'proton-motive-force', 'releasing-energy-from-food', 'size-and-scaling', 'skeletal-muscle-mechanics', 'skin-and-human-heat', 'thermoregulation', 'thyroid-hormone', 'tissues-and-homeostasis'],
     terms: ['respirometry', 'respirometer', 'indirect calorimetry', 'calorimetry', 'oxygen electrode', 'Warburg manometer', 'glucose clamp'],
-    film: libFilm('respirometry-and-calorimetry', "Respirometry and Calorimetry", 197.0, KOKORO),
+    film: libFilm('respirometry-and-calorimetry', "Respirometry", 156.9, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Measure the oxygen going in and coming out of living cells; the gap shows how fast they use oxygen.", card: "Oxygen in minus oxygen out shows how fast cells use it." },
       { level: 'college', line: "Oxygen and carbon dioxide give total fuel burned only at steady state; tracers are needed to say where the fuel came from.", card: "Gas exchange gives total fuel burned; tracers show where it came from." },
@@ -2177,7 +2177,7 @@ export const METHODS: Method[] = [
     lessons: ['animal-body-plans', 'antigen-receptors-and-checkpoints', 'building-a-tree-of-life', 'calcium-signaling', 'classification-changes', 'detecting-a-signal', 'domains-kingdoms-and-dna', 'evidence-for-change', 'evidence-for-evolution', 'gpcrs-and-g-proteins', 'how-signaling-evolved', 'hox-and-hindbrain', 'microcephaly-and-malformations', 'neuronal-polarity', 'partners-layers-self-avoidance', 'phosphorylation-switch', 'radial-migration', 'ras-to-mapk', 'reading-phylogenetic-trees', 'receptor-field-guide', 'semaphorins'],
     terms: ['sequence alignment', 'BLAST', 'hydropathy plot', 'synteny'],
     film: {
-      ...libFilm('sequence-alignment-and-homology', "Sequence Alignment and Homology Search", 197.7, KOKORO),
+      ...libFilm('sequence-alignment-and-homology', "Sequence Alignment and Homology Search", 167.8, KOKORO),
       notes: [{ text: 'The E-value line is a log scale: each tick is ten times the one to its left, so 10⁻⁶ means a millionth of a chance hit expected. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
     },
     atLevel: [
@@ -2418,7 +2418,7 @@ export const METHODS: Method[] = [
     summary: 'Seeing internal anatomy, airflow and movement in 3D without cutting, with X-ray CT and synchrotron imaging.',
     lessons: ['gas-exchange', 'plant-transport', 'size-and-scaling'],
     terms: ['microCT', 'micro-CT', 'microtomography'],
-    film: libFilm('x-ray-microct', "X-ray Microtomography, From Shadows to Controls", 193.9, KOKORO),
+    film: libFilm('x-ray-microct', "X-ray Microtomography, From Shadows to Controls", 150.5, KOKORO),
     atLevel: [
       { level: 'college', line: "Scan the same stem before and after cutting; conduits full before and empty after were emptied by the cut.", card: "Scan before and after cutting to catch bubbles the cut made." },
     ],
