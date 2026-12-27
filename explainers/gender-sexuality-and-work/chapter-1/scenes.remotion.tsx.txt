@@ -1,0 +1,2647 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img, clamp, easeOutCubic, useScene } from "../../engine/src";
+import { CLOSE_TRAYS, LABEL_FONT, PALETTE, type CameraState } from "./data";
+
+// ---------------------------------------------------------------------------
+// Painted background plate (always scale >= 1.06, strictly Remotion <Img>)
+// ---------------------------------------------------------------------------
+export const PaintedPlate: React.FC<{
+  file: string;
+  camera: CameraState;
+  opacity?: number;
+}> = ({ file, camera, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  const src = mediaSrc(file);
+  if (!src) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "50% 50%",
+          transform: `translate(${camera.tx}px, ${camera.ty}px) scale(${camera.scale})`,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Seamless close two-tray backdrop built ONLY from desk_piles.jpg (Round 2)
+// Zero hands, sleeves, pen, mug, or edges anywhere in frame!
+// ---------------------------------------------------------------------------
+const TrayCrop: React.FC<{
+  src: string;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}> = ({ src, sx, sy, sw, sh, dx, dy, dw, dh }) => {
+  // Scale desk_piles.jpg so the exact source rectangle fills (dw, dh)
+  const scaleX = dw / sw;
+  const scaleY = dh / sh;
+  const featherMask =
+    "linear-gradient(to right, transparent 0%, black 4.5%, black 95.5%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: dx,
+        top: dy,
+        width: dw,
+        height: dh,
+        overflow: "hidden",
+        WebkitMaskImage: featherMask,
+        maskImage: featherMask,
+        WebkitMaskComposite: "source-in",
+        maskComposite: "intersect",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: -sx * scaleX,
+          top: -sy * scaleY,
+          width: 1920 * scaleX,
+          height: 1080 * scaleY,
+          maxWidth: "none",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+export const CloseDeskBackdrop: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  const src = mediaSrc("desk_piles.jpg");
+  if (!src) return null;
+
+  // Clean upper-left/center wood grain strip: sx=60..1200, sy=8..140 (zero pen/mug/hands/tray slivers)
+  const stripSx = 60;
+  const stripSy = 8;
+  const stripSw = 1140;
+  const stripSh = 132;
+  const scale = 1920 / stripSw;
+  const sliceH = Math.ceil(stripSh * scale); // ~223 px
+  const sliceCount = 5; // covers 1115 px > 1080 px
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        backgroundColor: "#A96532",
+      }}
+    >
+      {/* Seamless mirrored wood grain slices */}
+      {Array.from({ length: sliceCount }, (_, i) => (
+        <div
+          key={i}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: i * sliceH,
+            width: 1920,
+            height: sliceH + 1,
+            overflow: "hidden",
+            transform: i % 2 === 1 ? "scaleY(-1)" : undefined,
+          }}
+        >
+          <Img
+            src={src}
+            style={{
+              position: "absolute",
+              left: -stripSx * scale,
+              top: -stripSy * scale,
+              width: 1920 * scale,
+              height: 1080 * scale,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+        </div>
+      ))}
+
+      {/* Subtle warm depth gradient toward bottom wood strip */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(to bottom, rgba(46,36,30,0.04) 0%, rgba(46,36,30,0.0) 60%, rgba(46,36,30,0.12) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Enlarged LEFT pale tray (x 60..916, y 64..700) */}
+      <TrayCrop
+        src={src}
+        sx={35}
+        sy={185}
+        sw={720}
+        sh={475}
+        dx={CLOSE_TRAYS.left.x}
+        dy={CLOSE_TRAYS.left.y}
+        dw={CLOSE_TRAYS.left.w}
+        dh={CLOSE_TRAYS.left.h}
+      />
+
+      {/* Enlarged RIGHT pale tray (x 1004..1860, y 64..700) */}
+      <TrayCrop
+        src={src}
+        sx={1145}
+        sy={185}
+        sw={745}
+        sh={475}
+        dx={CLOSE_TRAYS.right.x}
+        dy={CLOSE_TRAYS.right.y}
+        dw={CLOSE_TRAYS.right.w}
+        dh={CLOSE_TRAYS.right.h}
+      />
+    </div>
+  );
+};
+
+// Full-frame SVG overlay strictly outside camera transforms
+export const OverlaySvg: React.FC<{ zIndex?: number; children?: React.ReactNode }> = ({
+  zIndex,
+  children,
+}) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      overflow: "visible",
+      zIndex,
+    }}
+  >
+    {children}
+  </svg>
+);
+
+// ---------------------------------------------------------------------------
+// Cut-out manila folder (folder_plain.png / folder_card.png)
+// One-frame swap when card appears (never cross-faded)
+// ---------------------------------------------------------------------------
+export const FolderCutout: React.FC<{
+  hasCard: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tiltDeg?: number;
+  lift?: number; // 0 = resting, 1 = lifted mid-slide
+  opacity?: number;
+  zIndex?: number;
+}> = ({
+  hasCard,
+  x,
+  y,
+  width,
+  height,
+  tiltDeg = 0,
+  lift = 0,
+  opacity = 1,
+  zIndex = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  const src = mediaSrc(hasCard ? "folder_card.png" : "folder_plain.png");
+  if (!src) return null;
+  const shadowY = 5 + lift * 9;
+  const shadowBlur = 8 + lift * 12;
+  const shadowAlpha = 0.28 + lift * 0.14;
+  const scale = 1 + lift * 0.045;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y - lift * 10,
+        width,
+        height,
+        opacity,
+        zIndex,
+        transformOrigin: "50% 50%",
+        transform: `rotate(${tiltDeg}deg) scale(${scale})`,
+        filter: `drop-shadow(0 ${shadowY.toFixed(1)}px ${shadowBlur.toFixed(1)}px rgba(46, 36, 30, ${shadowAlpha.toFixed(2)}))`,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Feathered wavy-edge watercolor vignette (guess_woman.jpg / guess_man.jpg)
+// Crops ~4% paper border, uses soft wavy/ellipse feather + multiply over pale wall.
+// Optional warm paper backing prevents dark beams from bleeding through (s08).
+// ---------------------------------------------------------------------------
+export const GuessWash: React.FC<{
+  file: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  paperBack?: number; // 0 for pure pale wall (s05), ~0.90 for ceiling beams (s08)
+  translateY?: number;
+  insetScale?: number; // slight zoom to crop raw paper margin cleanly
+}> = ({
+  file,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  paperBack = 0,
+  translateY = 0,
+  insetScale = 1.09,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  const src = mediaSrc(file);
+  if (!src) return null;
+  const maskUrl =
+    "radial-gradient(ellipse 49% 48% at 50% 50%, black 72%, rgba(0,0,0,0.88) 84%, rgba(0,0,0,0.38) 93%, transparent 99%)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y + translateY,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {paperBack > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: -14,
+            background: `radial-gradient(ellipse 48% 46% at 50% 50%, rgba(246, 239, 226, ${paperBack}) 64%, rgba(246, 239, 226, ${paperBack * 0.72}) 80%, rgba(246, 239, 226, 0) 99%)`,
+          }}
+        />
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          mixBlendMode: paperBack > 0.01 ? "normal" : "multiply",
+          WebkitMaskImage: maskUrl,
+          maskImage: maskUrl,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "50% 25%",
+            display: "block",
+            transformOrigin: "50% 50%",
+            transform: `scale(${insetScale})`,
+            mixBlendMode: paperBack > 0.01 ? "multiply" : "normal",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Cream paper tag (HTML text node so DOM auditor measures exact pixel bounds)
+// ---------------------------------------------------------------------------
+export const PaperTag: React.FC<{
+  x: number;
+  y: number;
+  lines: string[];
+  opacity?: number;
+  fontSize?: number;
+  fontWeight?: number;
+  paddingX?: number;
+  paddingY?: number;
+  accentLeftColor?: string;
+  textAlign?: "left" | "center";
+  fixedNumberReason?: string;
+  underlineProgress?: number;
+  underlineColor?: string;
+  translateY?: number;
+  translateX?: number;
+  bare?: boolean;
+  maxWidth?: number;
+  zIndex?: number;
+}> = ({
+  x,
+  y,
+  lines,
+  opacity = 1,
+  fontSize = LABEL_FONT.size,
+  fontWeight = 600,
+  paddingX = 20,
+  paddingY = 10,
+  accentLeftColor,
+  textAlign = "left",
+  fixedNumberReason,
+  underlineProgress = 0,
+  underlineColor = PALETTE.terracotta,
+  translateY = 0,
+  translateX = 0,
+  bare = false,
+  maxWidth,
+  zIndex = 30,
+}) => {
+  if (opacity <= 0.002) return null;
+  const fixedAttr = fixedNumberReason
+    ? { "data-fixed-number": fixedNumberReason }
+    : {};
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        zIndex,
+        transform: `translate(${translateX}px, ${translateY}px)`,
+        backgroundColor: bare ? "transparent" : PALETTE.cream,
+        border: bare ? "none" : `2px solid ${PALETTE.creamEdge}`,
+        borderLeft:
+          !bare && accentLeftColor
+            ? `7px solid ${accentLeftColor}`
+            : bare
+              ? "none"
+              : `2px solid ${PALETTE.creamEdge}`,
+        borderRadius: bare ? 0 : 8,
+        padding: bare ? 0 : `${paddingY}px ${paddingX}px`,
+        boxShadow: bare ? "none" : `0 5px 14px ${PALETTE.paperShadow}`,
+        maxWidth,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        {...fixedAttr}
+        style={{
+          fontFamily: LABEL_FONT.family,
+          fontSize,
+          fontWeight,
+          lineHeight: 1.14,
+          color: PALETTE.ink,
+          textAlign,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {lines.map((line, i) => (
+          <div key={i}>{line}</div>
+        ))}
+      </div>
+      {underlineProgress > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: bare ? 0 : paddingX,
+            right: bare ? 0 : paddingX,
+            bottom: bare ? -6 : 6,
+            height: 5,
+            borderRadius: 3,
+            backgroundColor: underlineColor,
+            transformOrigin: "0% 50%",
+            transform: `scaleX(${clamp(underlineProgress)})`,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Thin ink-brown leader line with anchor dot (always 2.5 px, clear of text)
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  midX?: number;
+  midY?: number;
+  drawProgress: number;
+  opacity?: number;
+  color?: string;
+  showEndDot?: boolean;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  midX,
+  midY,
+  drawProgress,
+  opacity = 1,
+  color = PALETTE.ink,
+  showEndDot = true,
+}) => {
+  const p = easeOutCubic(clamp(drawProgress));
+  if (opacity <= 0.002 || p <= 0.002) return null;
+  const d =
+    midX !== undefined && midY !== undefined
+      ? `M ${x1} ${y1} L ${midX} ${midY} L ${x2} ${y2}`
+      : `M ${x1} ${y1} L ${x2} ${y2}`;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={1}
+        strokeDasharray={1}
+        strokeDashoffset={1 - p}
+      />
+      {showEndDot ? (
+        <circle cx={x2} cy={y2} r={5.5} fill={color} opacity={clamp((p - 0.7) / 0.3)} />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Flat round metallic coin (Round 2: 60 px diameter -> r = 30, zero numbers/$)
+// ---------------------------------------------------------------------------
+export const CoinDisc: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  fill: string;
+  rim: string;
+  opacity?: number;
+}> = ({ cx, cy, r = 30, fill, rim, opacity = 1 }) => {
+  if (opacity <= 0.002) return null;
+  const ry = r * 0.62;
+  const edgeDrop = Math.max(5, r * 0.2);
+  return (
+    <g opacity={opacity}>
+      <ellipse cx={cx} cy={cy + edgeDrop + 2} rx={r} ry={ry} fill="rgba(46,36,30,0.24)" />
+      {/* Coin thickness side wall */}
+      <path
+        d={`M ${cx - r} ${cy} L ${cx - r} ${cy + edgeDrop} A ${r} ${ry} 0 0 0 ${cx + r} ${cy + edgeDrop} L ${cx + r} ${cy} Z`}
+        fill={rim}
+      />
+      {/* Top face */}
+      <ellipse cx={cx} cy={cy} rx={r} ry={ry} fill={fill} stroke={rim} strokeWidth={2.2} />
+      {/* Inner milled bevel */}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={r * 0.72}
+        ry={ry * 0.72}
+        fill="none"
+        stroke="rgba(246, 239, 226, 0.55)"
+        strokeWidth={1.8}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Cream envelope (Round 2 large sizes: 86x56 tapering to 56x38, zero numbers)
+// ---------------------------------------------------------------------------
+export const EnvelopeIcon: React.FC<{
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  accent?: "teal" | "terracotta";
+  rotDeg?: number;
+  opacity?: number;
+}> = ({ cx, cy, w, h, accent, rotDeg = 0, opacity = 1 }) => {
+  if (opacity <= 0.002) return null;
+  const x = -w / 2;
+  const y = -h / 2;
+  const dotColor = accent === "teal" ? PALETTE.teal : PALETTE.terracotta;
+  const dotR = Math.max(4.5, Math.min(7.5, h * 0.14));
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotDeg})`} opacity={opacity}>
+      <rect
+        x={x + 2}
+        y={y + 4}
+        width={w}
+        height={h}
+        rx={3}
+        fill="rgba(46, 36, 30, 0.24)"
+      />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={3}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={2.4}
+      />
+      <path
+        d={`M ${x + 2} ${y + 2} L 0 ${y + h * 0.58} L ${x + w - 2} ${y + 2}`}
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={2.0}
+        strokeLinejoin="round"
+      />
+      {accent ? (
+        <circle cx={x + w - dotR - 5} cy={y + h - dotR - 4} r={dotR} fill={dotColor} />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Black-and-white soccer ball icon (Round 2: 58 px diameter -> r = 29)
+// ---------------------------------------------------------------------------
+export const SoccerBallIcon: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+}> = ({ cx, cy, r = 29, opacity = 1 }) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={r} fill="#FAF7F0" stroke={PALETTE.ink} strokeWidth={2.8} />
+      <polygon
+        points={`0,${-r * 0.36} ${r * 0.35},${-r * 0.11} ${r * 0.22},${r * 0.3} ${-r * 0.22},${r * 0.3} ${-r * 0.35},${-r * 0.11}`}
+        fill={PALETTE.ink}
+      />
+      <line x1={0} y1={-r * 0.36} x2={0} y2={-r} stroke={PALETTE.ink} strokeWidth={2.2} />
+      <line x1={r * 0.35} y1={-r * 0.11} x2={r * 0.94} y2={-r * 0.3} stroke={PALETTE.ink} strokeWidth={2.2} />
+      <line x1={r * 0.22} y1={r * 0.3} x2={r * 0.6} y2={r * 0.8} stroke={PALETTE.ink} strokeWidth={2.2} />
+      <line x1={-r * 0.22} y1={r * 0.3} x2={-r * 0.6} y2={r * 0.8} stroke={PALETTE.ink} strokeWidth={2.2} />
+      <line x1={-r * 0.35} y1={-r * 0.11} x2={-r * 0.94} y2={-r * 0.3} stroke={PALETTE.ink} strokeWidth={2.2} />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Matching upright cream record sheet (Round 2: 220 x 274 px, 2x larger!)
+// Two matching horizontal rows: 3 equal ink-brown bar marks + neutral check mark
+// Row 2 receives the identical 58 px soccer ball icon on its spoken cue.
+// ---------------------------------------------------------------------------
+export const RecordSheet: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  soccerOpacity?: number;
+  soccerLift?: number;
+  liftY?: number;
+}> = ({ x, y, opacity = 1, soccerOpacity = 0, soccerLift = 0, liftY = 0 }) => {
+  if (opacity <= 0.002) return null;
+  const w = 220;
+  const h = 274;
+  return (
+    <g transform={`translate(${x} ${y + liftY})`} opacity={opacity}>
+      {/* Contact shadow */}
+      <rect x={6} y={10} width={w} height={h} rx={9} fill="rgba(46, 36, 30, 0.30)" />
+      {/* Backing sheet */}
+      <rect
+        x={0}
+        y={0}
+        width={w}
+        height={h}
+        rx={9}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={3.2}
+      />
+      {/* Dark binder clip */}
+      <rect x={w / 2 - 36} y={-16} width={72} height={28} rx={5} fill={PALETTE.ink} />
+      <rect
+        x={w / 2 - 20}
+        y={-26}
+        width={40}
+        height={15}
+        rx={4}
+        fill="#5C4E45"
+        stroke={PALETTE.ink}
+        strokeWidth={2.4}
+      />
+
+      {/* Row 1: 3 equal ink-brown bar marks + neutral check mark */}
+      <rect x={26} y={54} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <rect x={26} y={78} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <rect x={26} y={102} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <path
+        d="M 148 84 L 160 98 L 186 66"
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Row divider */}
+      <line x1={22} y1={142} x2={w - 22} y2={142} stroke={PALETTE.creamEdge} strokeWidth={3} />
+
+      {/* Row 2: 3 equal ink-brown bar marks + identical 58 px soccer ball */}
+      <rect x={26} y={172} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <rect x={26} y={196} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <rect x={26} y={220} width={96} height={10} rx={3} fill={PALETTE.inkSoft} />
+      <SoccerBallIcon
+        cx={166}
+        cy={201 - soccerLift * 14}
+        r={29}
+        opacity={soccerOpacity}
+      />
+    </g>
+  );
+};
+
+// ===== data.ts =====
+// Constants, strict color key, camera helpers, and deterministic trajectories
+// for pf-soc-gender-sexuality-and-work-2 (STAGING.md v2 + Round 2 overrides, 27 Dec 2026)
+
+export interface CameraState {
+  scale: number;
+  tx: number;
+  ty: number;
+}
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+
+/**
+ * Clamps camera transform so a 1920x1080 plate scaled by >= 1.06 never exposes an edge.
+ */
+export function clampCamera(cam: CameraState): CameraState {
+  const scale = Math.max(1.06, cam.scale);
+  const maxTx = ((scale - 1) * FRAME_W) / 2 - 1;
+  const maxTy = ((scale - 1) * FRAME_H) / 2 - 1;
+  return {
+    scale,
+    tx: Math.max(-maxTx, Math.min(maxTx, cam.tx)),
+    ty: Math.max(-maxTy, Math.min(maxTy, cam.ty)),
+  };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number): CameraState {
+  const c = Math.max(0, Math.min(1, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * c,
+    tx: a.tx + (b.tx - a.tx) * c,
+    ty: a.ty + (b.ty - a.ty) * c,
+  });
+}
+
+// Strict film color key (one color, one meaning; no pink/blue gender coding)
+export const PALETTE = {
+  teal: "#2D6E73", // recommended / women without children
+  tealSoft: "#4B8F94",
+  terracotta: "#B85D43", // mothers / expectation accent
+  terracottaSoft: "#D07D63",
+  slateGray: "#6E7478", // fathers
+  slateRim: "#4F5458",
+  warmGray: "#9DA1A3", // non-father man coins
+  warmGrayRim: "#6E7274",
+  ink: "#2E241E", // neutral text, outlines, record lines, leader lines
+  inkSoft: "#594A40",
+  cream: "#F6EFE2", // paper tags, envelopes, reply cards, sheets
+  creamEdge: "#C9BDA8",
+  paperShadow: "rgba(46, 36, 30, 0.24)",
+  folderShadow: "rgba(46, 36, 30, 0.30)",
+  folderLiftShadow: "rgba(46, 36, 30, 0.42)",
+} as const;
+
+export const LABEL_FONT = {
+  family:
+    '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  size: 46,
+  barNumSize: 42,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Round 2 close two-tray geometry (s02 after 1.0 s, s02_hold, s03)
+// Exact same size for ALL 20 folders (aspect ratio 1.281:1 matching cutouts)
+// ---------------------------------------------------------------------------
+export const FOLDER_SIZE = {
+  w: 176,
+  h: 137,
+} as const;
+
+export const CLOSE_TRAYS = {
+  left: { x: 60, y: 64, w: 856, h: 636 },
+  right: { x: 1004, y: 64, w: 856, h: 636 },
+} as const;
+
+export const HERO_S01_SIZE = {
+  w: 430,
+  h: 336,
+} as const;
+
+export const HERO_S04_SIZE = {
+  w: 310,
+  h: 242,
+} as const;
+
+export interface FolderSlot {
+  x: number;
+  y: number;
+  tilt: number;
+}
+
+// Lower-right waiting row: 10 unsorted card folders (left-on-top-of-right so
+// each folder's right 105 px — covering the full crayon card at 45%-92% — stays visible!)
+export const UNSORTED_CARD_SLOTS: FolderSlot[] = Array.from({ length: 10 }, (_, i) => ({
+  x: 695 + i * 105,
+  y: 730,
+  tilt: ((i % 3) - 1) * 0.9,
+}));
+
+// Lower-left waiting stack: 10 unsorted plain folders fanned tight above lower-left label
+// Spans x = 108..536 (159 px clear left of card waiting row at x = 695)
+export const UNSORTED_PLAIN_SLOTS: FolderSlot[] = Array.from({ length: 10 }, (_, i) => ({
+  x: 108 + i * 28,
+  y: 730,
+  tilt: (((i + 1) % 3) - 1) * 1.0,
+}));
+
+// Upper tray band (plain folders, s02): RIGHT = 8 (4x2), LEFT = 2 (2x1)
+export const PLAIN_RIGHT_SLOTS: FolderSlot[] = [
+  { x: 1049, y: 82, tilt: -0.9 },
+  { x: 1243, y: 82, tilt: 0.7 },
+  { x: 1437, y: 82, tilt: -0.5 },
+  { x: 1631, y: 82, tilt: 1.0 },
+  { x: 1049, y: 229, tilt: 0.8 },
+  { x: 1243, y: 229, tilt: -1.1 },
+  { x: 1437, y: 229, tilt: 0.6 },
+  { x: 1631, y: 229, tilt: -0.8 },
+];
+
+export const PLAIN_LEFT_SLOTS: FolderSlot[] = [
+  { x: 294, y: 156, tilt: 1.1 },
+  { x: 488, y: 156, tilt: -0.9 },
+];
+
+// Mixed sort order for plain folders (0..9 -> side + slot index)
+export const PLAIN_SORT_ORDER: Array<{ side: "R" | "L"; slot: FolderSlot }> = [
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[0] }, // 0
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[4] }, // 1
+  { side: "L", slot: PLAIN_LEFT_SLOTS[0] },  // 2
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[1] }, // 3
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[5] }, // 4
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[2] }, // 5
+  { side: "L", slot: PLAIN_LEFT_SLOTS[1] },  // 6
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[6] }, // 7
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[3] }, // 8
+  { side: "R", slot: PLAIN_RIGHT_SLOTS[7] }, // 9
+];
+
+if (
+  PLAIN_SORT_ORDER.filter((d) => d.side === "R").length !== 8 ||
+  PLAIN_SORT_ORDER.filter((d) => d.side === "L").length !== 2
+) {
+  throw new Error("Plain folder sort must be 8 RIGHT and 2 LEFT.");
+}
+
+// Lower tray band (card folders, s03): RIGHT = 5 (3+2), LEFT = 5 (3+2)
+export const CARD_RIGHT_SLOTS: FolderSlot[] = [
+  { x: 1146, y: 402, tilt: -0.8 },
+  { x: 1340, y: 402, tilt: 1.0 },
+  { x: 1534, y: 402, tilt: -0.6 },
+  { x: 1243, y: 549, tilt: 0.9 },
+  { x: 1437, y: 549, tilt: -0.9 },
+];
+
+export const CARD_LEFT_SLOTS: FolderSlot[] = [
+  { x: 202, y: 402, tilt: 0.9 },
+  { x: 396, y: 402, tilt: -0.7 },
+  { x: 590, y: 402, tilt: 1.1 },
+  { x: 299, y: 549, tilt: -0.9 },
+  { x: 493, y: 549, tilt: 0.7 },
+];
+
+export const CARD_SORT_ORDER: Array<{ side: "R" | "L"; slot: FolderSlot }> = [
+  { side: "R", slot: CARD_RIGHT_SLOTS[0] }, // 0
+  { side: "L", slot: CARD_LEFT_SLOTS[0] },  // 1
+  { side: "L", slot: CARD_LEFT_SLOTS[1] },  // 2
+  { side: "R", slot: CARD_RIGHT_SLOTS[1] }, // 3
+  { side: "L", slot: CARD_LEFT_SLOTS[2] },  // 4
+  { side: "R", slot: CARD_RIGHT_SLOTS[2] }, // 5
+  { side: "L", slot: CARD_LEFT_SLOTS[3] },  // 6
+  { side: "R", slot: CARD_RIGHT_SLOTS[3] }, // 7
+  { side: "L", slot: CARD_LEFT_SLOTS[4] },  // 8
+  { side: "R", slot: CARD_RIGHT_SLOTS[4] }, // 9
+];
+
+if (
+  CARD_SORT_ORDER.filter((d) => d.side === "R").length !== 5 ||
+  CARD_SORT_ORDER.filter((d) => d.side === "L").length !== 5
+) {
+  throw new Error("Card folder sort must be 5 RIGHT and 5 LEFT.");
+}
+
+// ---------------------------------------------------------------------------
+// Round 2 large corner bars (s03 only, lower-left wood strip — ~1/4 frame high!)
+// ---------------------------------------------------------------------------
+export const CORNER_BARS = {
+  baselineY: 1004,
+  fullHeight: 280, // 100% scale reference (~26% of frame height; zero ticks)
+  barWidth: 96,
+  tealX: 120,
+  terraX: 264,
+  tealValue: 84,
+  terraValue: 47,
+  tealHeight: 235, // Math.round(0.84 * 280) = 235
+  terraHeight: 132, // Math.round(0.47 * 280) = 132
+} as const;
+
+if (Math.abs(CORNER_BARS.terraHeight / CORNER_BARS.tealHeight - 47 / 84) > 0.01) {
+  throw new Error("Corner bar heights must match the exact 47 / 84 ratio.");
+}
+
+// ---------------------------------------------------------------------------
+// Round 2 skyline outgoing envelopes & 2x reply stacks (s06)
+// ---------------------------------------------------------------------------
+function seeded(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+export interface OutgoingEnvelope {
+  id: number;
+  startSec: number;
+  durSec: number;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  arcLift: number;
+  accent: "teal" | "terracotta";
+  rotEnd: number;
+}
+
+const BUILDING_DOORS: Array<[number, number]> = [
+  [445, 515],
+  [545, 495],
+  [650, 520],
+  [755, 465],
+  [880, 445],
+  [975, 505],
+  [1090, 490],
+  [1195, 455],
+  [1295, 475],
+  [1340, 510],
+  [820, 540],
+  [1035, 548],
+  [605, 462],
+  [1155, 422],
+];
+
+export const OUTGOING_ENVELOPES: OutgoingEnvelope[] = Array.from({ length: 24 }, (_, i) => {
+  const door = BUILDING_DOORS[i % BUILDING_DOORS.length];
+  const pass = Math.floor(i / BUILDING_DOORS.length);
+  const spreadX = (seeded(i * 13) - 0.5) * 44 + (pass === 1 ? 14 : -8);
+  const spreadY = (seeded(i * 17) - 0.5) * 28 + (pass === 1 ? -10 : 6);
+  return {
+    id: i,
+    startSec: 0.2 + i * 0.26 + seeded(i * 3) * 0.06,
+    durSec: 1.25 + seeded(i * 7) * 0.28,
+    startX: 60 + seeded(i * 5) * 48,
+    startY: 585 + seeded(i * 11) * 70,
+    targetX: door[0] + spreadX,
+    targetY: door[1] + spreadY,
+    arcLift: 110 + seeded(i * 19) * 115,
+    accent: i % 2 === 0 ? "teal" : "terracotta",
+    rotEnd: (seeded(i * 23) - 0.5) * 18,
+  };
+});
+
+export const REPLY_STACKS = {
+  baselineY: 955,
+  cardW: 260,
+  cardStep: 50, // 2x larger visible card height (zero numbers written)
+  tealX: 1255,
+  tealCount: 10, // 500 px tall (top y = 455)
+  terraX: 1555,
+  terraCount: 4, // 200 px tall (top y = 755; ratio 2.5x > 2x)
+} as const;
+
+if (REPLY_STACKS.tealCount / REPLY_STACKS.terraCount <= 2) {
+  throw new Error("Reply stack count for women without children must exceed 2x mothers.");
+}
+
+export interface IncomingReply {
+  id: number;
+  side: "teal" | "terracotta";
+  stackIndex: number;
+  startSec: number;
+  durSec: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+}
+
+export const INCOMING_REPLIES: IncomingReply[] = [
+  ...Array.from({ length: REPLY_STACKS.tealCount }, (_, idx) => {
+    const door = BUILDING_DOORS[(idx * 3 + 1) % BUILDING_DOORS.length];
+    return {
+      id: idx,
+      side: "teal" as const,
+      stackIndex: idx,
+      startSec: 8.65 + idx * 0.28,
+      durSec: 0.72,
+      fromX: door[0],
+      fromY: door[1],
+      toX: REPLY_STACKS.tealX + REPLY_STACKS.cardW / 2,
+      toY: REPLY_STACKS.baselineY - idx * REPLY_STACKS.cardStep - REPLY_STACKS.cardStep / 2,
+    };
+  }),
+  ...Array.from({ length: REPLY_STACKS.terraCount }, (_, idx) => {
+    const door = BUILDING_DOORS[(idx * 2 + 4) % BUILDING_DOORS.length];
+    return {
+      id: 100 + idx,
+      side: "terracotta" as const,
+      stackIndex: idx,
+      startSec: 9.2 + idx * 0.65,
+      durSec: 0.72,
+      fromX: door[0],
+      fromY: door[1],
+      toX: REPLY_STACKS.terraX + REPLY_STACKS.cardW / 2,
+      toY: REPLY_STACKS.baselineY - idx * REPLY_STACKS.cardStep - REPLY_STACKS.cardStep / 2,
+    };
+  }),
+];
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CloseDeskBackdrop,
+  CoinDisc,
+  EnvelopeIcon,
+  FolderCutout,
+  GuessWash,
+  LeaderLine,
+  OverlaySvg,
+  PaintedPlate,
+  PaperTag,
+  RecordSheet,
+} from "./components";
+import {
+  CARD_SORT_ORDER,
+  CORNER_BARS,
+  FOLDER_SIZE,
+  HERO_S01_SIZE,
+  HERO_S04_SIZE,
+  INCOMING_REPLIES,
+  LABEL_FONT,
+  OUTGOING_ENVELOPES,
+  PALETTE,
+  PLAIN_SORT_ORDER,
+  REPLY_STACKS,
+  UNSORTED_CARD_SLOTS,
+  UNSORTED_PLAIN_SLOTS,
+  clampCamera,
+  lerpCamera,
+} from "./data";
+
+// ---------------------------------------------------------------------------
+// Shared camera endpoints for seamless scene-to-scene handovers
+// ---------------------------------------------------------------------------
+const WAIT_S01_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const WAIT_S01_END = clampCamera({ scale: 1.12, tx: -30, ty: -12 });
+
+const DESK_S01_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const DESK_S01_END = clampCamera({ scale: 1.09, tx: -10, ty: -6 });
+
+const DESK_S02_EST_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const DESK_S02_EST_END = clampCamera({ scale: 1.16, tx: 0, ty: 34 });
+
+const WAIT_MAN_S04_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const WAIT_MAN_S04_END = clampCamera({ scale: 1.11, tx: -22, ty: -10 });
+
+const READER_S05_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const READER_S05_MID = clampCamera({ scale: 1.09, tx: -10, ty: -10 });
+const READER_S05_END = clampCamera({ scale: 1.07, tx: -4, ty: -6 });
+
+const SKYLINE_S06_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const SKYLINE_S06_END = clampCamera({ scale: 1.11, tx: -30, ty: -10 });
+
+const REST_S07_START = clampCamera({ scale: 1.06, tx: 0, ty: 0 });
+const REST_S07_END = clampCamera({ scale: 1.11, tx: -36, ty: -12 });
+const REST_S08_END = clampCamera({ scale: 1.11, tx: -28, ty: -10 });
+
+// Smooth parabolic slide helper for sorting folders across the desk
+function slideArc(
+  from: { x: number; y: number; tilt: number },
+  to: { x: number; y: number; tilt: number },
+  tRaw: number,
+  arcLiftPx = 28
+): { x: number; y: number; tilt: number; lift: number } {
+  const t = clamp(tRaw);
+  const e = easeInOutCubic(t);
+  const lift = Math.sin(t * Math.PI);
+  const crossing = (from.x < 960 && to.x > 960) || (from.x > 960 && to.x < 960);
+  const midDip = crossing ? -arcLiftPx : 0;
+  return {
+    x: lerp(from.x, to.x, e),
+    y: lerp(from.y, to.y, e) + midDip * lift,
+    tilt: lerp(from.tilt, to.tilt, e) + lift * (to.x > from.x ? 2.2 : -2.2),
+    lift,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// s01 — 12.50 s (waiting.jpg 0.00-4.46 s -> desk_piles.jpg)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  // Keep waiting.jpg 100% visible through t=4.46 s (verified at 1.5 s & 3.5 s)
+  const cutStart = Math.round(4.46 * fps);
+  const cutDur = 10;
+  const cutP = progress(frame, cutStart, cutDur);
+  const deskOpacity = easeInOutCubic(cutP);
+
+  const waitCam = lerpCamera(
+    WAIT_S01_START,
+    WAIT_S01_END,
+    easeInOutCubic(progress(frame, 0, cutStart + cutDur))
+  );
+  const deskCam = lerpCamera(
+    DESK_S01_START,
+    DESK_S01_END,
+    easeInOutCubic(progress(frame, cutStart, durationInFrames - cutStart))
+  );
+
+  // Cue timings
+  const exampleEnter = Math.round(0.6 * fps);
+  const cardSwapFrame = at("parent");
+  const cardLabelFrame = at("group");
+  const helpFrame = at("help her");
+  const hurtFrame = at("hurt her");
+  const noDiffFrame = at("make no difference");
+
+  // One-frame swap to folder_card.png (never cross-faded)
+  const rightHasCard = frame >= cardSwapFrame;
+  const swapSettleT = progress(frame, cardSwapFrame, 14);
+  const swapLift = rightHasCard ? (1 - easeOutCubic(swapSettleT)) * 0.55 : 0;
+
+  // Subtle vertical nudge (zero hint toward either tray)
+  let nudgeY = 0;
+  if (frame >= helpFrame) {
+    const tUp = easeInOutCubic(progress(frame, helpFrame, 12));
+    const tDown = easeInOutCubic(progress(frame, hurtFrame, 14));
+    const tSettle = easeInOutCubic(progress(frame, noDiffFrame, 16));
+    nudgeY = lerp(0, -18, tUp) + lerp(0, 36, tDown) + lerp(0, -18, tSettle);
+  }
+
+  const exampleOpacity = fadeIn(frame, exampleEnter, 10);
+  const cardLabelOpacity = fadeIn(frame, cardLabelFrame, 10);
+  const leaderDraw = progress(frame, cardLabelFrame, 16);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      {/* Part A: waiting.jpg (two women from behind, natural unbleached skin) */}
+      <PaintedPlate file="waiting.jpg" camera={waitCam} opacity={1 - deskOpacity * 0.999} />
+
+      {/* Part B: desk_piles.jpg with two large 430x336 folders side by side */}
+      <PaintedPlate file="desk_piles.jpg" camera={deskCam} opacity={deskOpacity} />
+
+      {deskOpacity > 0.002 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: deskOpacity }}>
+          <FolderCutout
+            hasCard={false}
+            x={265}
+            y={260}
+            width={HERO_S01_SIZE.w}
+            height={HERO_S01_SIZE.h}
+            tiltDeg={-0.9}
+            zIndex={2}
+          />
+          <FolderCutout
+            hasCard={rightHasCard}
+            x={1190}
+            y={260 + nudgeY}
+            width={HERO_S01_SIZE.w}
+            height={HERO_S01_SIZE.h}
+            tiltDeg={0.8}
+            lift={swapLift}
+            zIndex={3}
+          />
+
+          <OverlaySvg zIndex={20}>
+            <LeaderLine
+              x1={1470}
+              y1={720}
+              x2={1490}
+              y2={420 + nudgeY}
+              drawProgress={leaderDraw}
+              opacity={cardLabelOpacity}
+            />
+          </OverlaySvg>
+
+          <PaperTag
+            x={1255}
+            y={730}
+            lines={["Parent-teacher group,", "two children"]}
+            opacity={cardLabelOpacity}
+            fontSize={44}
+            paddingX={18}
+            accentLeftColor={PALETTE.terracotta}
+          />
+        </div>
+      ) : null}
+
+      <PaperTag
+        x={108}
+        y={64}
+        lines={["A made-up example"]}
+        opacity={exampleOpacity}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — 3.80 s (engine BrandTitle only)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// Shared CLOSE two-tray world for s02 (after 1.0 s) -> s02_hold -> s03
+// Hands, sleeves, desk edge, pen, and mug are ALL out of frame!
+// ---------------------------------------------------------------------------
+const CloseDeskWorld: React.FC<{
+  worldOpacity?: number;
+  worldCamera?: { scale: number; tx: number; ty: number };
+  warmLightShift?: { cxPct: number; alpha: number };
+  plainSortProgress: (i: number) => number;
+  cardSortProgress: (i: number) => number;
+  demoCardProgress?: number;
+  demoIsPlain?: boolean;
+  waitingCardNudgeY?: number;
+  waitingCardWaveOffset?: (i: number) => number;
+  equalityPairSettleY?: number;
+  barsOpacity?: number;
+  terraBarFill?: number;
+}> = ({
+  worldOpacity = 1,
+  worldCamera,
+  warmLightShift,
+  plainSortProgress,
+  cardSortProgress,
+  demoCardProgress = 0,
+  demoIsPlain = false,
+  waitingCardNudgeY = 0,
+  waitingCardWaveOffset,
+  equalityPairSettleY = 0,
+  barsOpacity = 0,
+  terraBarFill = 0,
+}) => {
+  const { baselineY, barWidth, tealX, terraX, tealHeight, terraHeight } = CORNER_BARS;
+  const terraH = terraHeight * easeOutCubic(clamp(terraBarFill));
+
+  if (worldOpacity <= 0.002) return null;
+
+  const hasCam =
+    worldCamera !== undefined &&
+    (Math.abs(worldCamera.scale - 1) > 0.0001 ||
+      Math.abs(worldCamera.tx) > 0.05 ||
+      Math.abs(worldCamera.ty) > 0.05);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: worldOpacity, overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 50%",
+          transform: hasCam
+            ? `translate(${worldCamera.tx}px, ${worldCamera.ty}px) scale(${worldCamera.scale})`
+            : undefined,
+        }}
+      >
+        <CloseDeskBackdrop />
+
+        {/* Quiet warm sunlight sweep across desk wood/trays only (no people, under folders & tags) */}
+        {warmLightShift && warmLightShift.alpha > 0.001 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              background: `radial-gradient(ellipse 52% 62% at ${warmLightShift.cxPct.toFixed(1)}% 42%, rgba(255, 240, 206, ${warmLightShift.alpha.toFixed(4)}) 0%, rgba(255, 240, 206, 0) 72%)`,
+            }}
+          />
+        ) : null}
+
+        {/* 10 card folders (176x137 px): waiting row lower-right -> lower tray bands in s03 */}
+        {/* Z-order LEFT-ON-TOP-OF-RIGHT (20 - i) keeps every crayon card 100% visible! */}
+        {UNSORTED_CARD_SLOTS.map((srcSlot, i) => {
+          const dest = CARD_SORT_ORDER[i].slot;
+          const t = clamp(cardSortProgress(i));
+          let pos = slideArc(srcSlot, dest, t, 28);
+          let hasCard = true;
+          let z = 20 - i;
+          let extraLift = 0;
+          if (t <= 0.001) {
+            pos.y += waitingCardNudgeY;
+            if (waitingCardWaveOffset) {
+              const wave = clamp(waitingCardWaveOffset(i));
+              extraLift = wave * 0.85;
+            }
+          } else if (t < 1) {
+            z = 50 + i;
+          } else if (i === 5) {
+            pos.y += equalityPairSettleY;
+            z = 30 + i;
+          }
+
+          // Demo card folder in s02 ("sometimes a mother's, and sometimes not")
+          if (i === 5 && demoCardProgress > 0.001 && t <= 0.001) {
+            const demoSpot = { x: 872, y: 390, tilt: 0 };
+            pos = slideArc(srcSlot, demoSpot, demoCardProgress, 20);
+            hasCard = !demoIsPlain;
+            z = 70;
+          }
+
+          return (
+            <FolderCutout
+              key={`card-${i}`}
+              hasCard={hasCard}
+              x={pos.x}
+              y={pos.y}
+              width={FOLDER_SIZE.w}
+              height={FOLDER_SIZE.h}
+              tiltDeg={pos.tilt}
+              lift={Math.max(pos.lift * 0.85, extraLift)}
+              zIndex={z}
+            />
+          );
+        })}
+
+        {/* 10 plain folders (176x137 px): lower-left fanned stack -> upper tray bands in s02 */}
+        {UNSORTED_PLAIN_SLOTS.map((srcSlot, i) => {
+          const dest = PLAIN_SORT_ORDER[i].slot;
+          const t = clamp(plainSortProgress(i));
+          const pos = slideArc(srcSlot, dest, t, 32);
+          let z = 25 + i;
+          if (t > 0.001 && t < 1) {
+            z = 60 + i;
+          } else if (t >= 1 && i === 5) {
+            pos.y += equalityPairSettleY;
+          }
+          return (
+            <FolderCutout
+              key={`plain-${i}`}
+              hasCard={false}
+              x={pos.x}
+              y={pos.y}
+              width={FOLDER_SIZE.w}
+              height={FOLDER_SIZE.h}
+              tiltDeg={pos.tilt}
+              lift={pos.lift * 0.85}
+              zIndex={z}
+            />
+          );
+        })}
+      </div>
+
+      {/* Round 2 large corner bars (s03 ONLY, lower-left wood strip, ~1/4 frame high!) */}
+      {barsOpacity > 0.002 ? (
+        <>
+          <OverlaySvg zIndex={28}>
+            <g opacity={barsOpacity}>
+              {/* Baseline (zero ticks!) */}
+              <line
+                x1={tealX - 20}
+                y1={baselineY}
+                x2={terraX + barWidth + 20}
+                y2={baselineY}
+                stroke={PALETTE.cream}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              {/* Teal bar (84% -> 235 px) */}
+              <rect
+                x={tealX}
+                y={baselineY - tealHeight}
+                width={barWidth}
+                height={tealHeight}
+                rx={5}
+                fill={PALETTE.teal}
+                stroke={PALETTE.cream}
+                strokeWidth={2.5}
+              />
+              {/* Terracotta bar (47% -> 132 px) */}
+              {terraH > 1 ? (
+                <rect
+                  x={terraX}
+                  y={baselineY - terraH}
+                  width={barWidth}
+                  height={terraH}
+                  rx={5}
+                  fill={PALETTE.terracotta}
+                  stroke={PALETTE.cream}
+                  strokeWidth={2.5}
+                />
+              ) : null}
+            </g>
+          </OverlaySvg>
+
+          {/* Exact spoken bar numbers (42 px, data-fixed-number) */}
+          <div
+            style={{
+              position: "absolute",
+              left: tealX,
+              width: barWidth,
+              top: baselineY - tealHeight - 62,
+              display: "flex",
+              justifyContent: "center",
+              opacity: barsOpacity,
+              zIndex: 29,
+              pointerEvents: "none",
+            }}
+          >
+            <div
+              data-fixed-number="reported study figure"
+              style={{
+                backgroundColor: PALETTE.cream,
+                border: `2px solid ${PALETTE.creamEdge}`,
+                borderRadius: 6,
+                padding: "4px 12px",
+                boxShadow: "0 3px 10px rgba(46,36,30,0.24)",
+                fontFamily: LABEL_FONT.family,
+                fontSize: LABEL_FONT.barNumSize,
+                lineHeight: 1.0,
+                fontWeight: 700,
+                color: PALETTE.ink,
+                textAlign: "center",
+              }}
+            >
+              84
+            </div>
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: terraX,
+              width: barWidth,
+              top: baselineY - terraHeight - 62,
+              display: "flex",
+              justifyContent: "center",
+              opacity: barsOpacity * clamp((terraBarFill - 0.12) / 0.45),
+              zIndex: 29,
+              pointerEvents: "none",
+            }}
+          >
+            <div
+              data-fixed-number="reported study figure"
+              style={{
+                backgroundColor: PALETTE.cream,
+                border: `2px solid ${PALETTE.creamEdge}`,
+                borderRadius: 6,
+                padding: "4px 12px",
+                boxShadow: "0 3px 10px rgba(46,36,30,0.24)",
+                fontFamily: LABEL_FONT.family,
+                fontSize: LABEL_FONT.barNumSize,
+                lineHeight: 1.0,
+                fontWeight: 700,
+                color: PALETTE.ink,
+                textAlign: "center",
+              }}
+            >
+              47
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s02 — 19.275 s (establishing 0-1 s -> CLOSE two-tray view, sorting plain 10)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  // Establishing shot 0.00-1.00 s, smooth zoom-crossfade 1.00-1.80 s to close trays
+  const closeStart = Math.round(1.0 * fps);
+  const closeDur = Math.round(0.8 * fps);
+  const closeT = easeInOutCubic(progress(frame, closeStart, closeDur));
+  const estCam = lerpCamera(DESK_S02_EST_START, DESK_S02_EST_END, closeT);
+
+  const collegeFrame = at("college students");
+  const demoStart = at("the same application");
+  const demoSwap = at("sometimes not");
+  const sortStart = at("for the women");
+  const eightyFourFrame = at("recommend hiring", { end: true });
+  const howManyFrame = at("how many of the mothers");
+  const choice1Frame = at("about as many");
+  const choice2Frame = at("about half");
+  const choice3Frame = at("almost none");
+
+  // Demo card folder slides up to center gap, swaps 1 frame to plain, returns
+  const demoIn = progress(frame, demoStart, 34);
+  const demoOut = progress(frame, demoSwap + 24, 24);
+  const demoCardProgress = demoOut > 0 ? 1 - demoOut : demoIn;
+  const demoIsPlain = frame >= demoSwap && frame < demoSwap + 44;
+
+  // Sort ONLY the 10 plain folders (~0.34 s stagger, 0.48 s glide)
+  const plainSortProgress = (i: number) =>
+    progress(frame, sortStart + i * Math.round(0.34 * fps), Math.round(0.48 * fps));
+
+  // Subtle lift nudge on the 10 waiting card folders on "How many of the mothers?"
+  const nudgeT = progress(frame, howManyFrame, 26);
+  const waitingCardNudgeY = -10 * Math.sin(nudgeT * Math.PI);
+
+  // Quiet camera drift & warm light onset from "almost none" into s02_hold
+  const tailDriftT = easeInOutCubic(
+    progress(frame, choice3Frame, Math.max(1, durationInFrames - choice3Frame))
+  );
+  const worldCamera = {
+    scale: lerp(1, 1.018, tailDriftT),
+    tx: lerp(0, -8, tailDriftT),
+    ty: lerp(0, -4, tailDriftT),
+  };
+  const warmLightShift = {
+    cxPct: 24,
+    alpha: lerp(0, 0.025, tailDriftT),
+  };
+
+  const collegeOpacity = fadeWindow(frame, collegeFrame, howManyFrame, 10, 10);
+  const label84Opacity = fadeIn(frame, eightyFourFrame, 10);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      {/* Establishing full desk (0-1.0 s only, fades out cleanly by 1.8 s) */}
+      <PaintedPlate
+        file="desk_piles.jpg"
+        camera={estCam}
+        opacity={1 - closeT * 0.999}
+      />
+
+      {/* Close two-tray world (hands, desk edge, pen, mug ALL out of frame!) */}
+      <CloseDeskWorld
+        worldOpacity={closeT}
+        worldCamera={worldCamera}
+        warmLightShift={warmLightShift}
+        plainSortProgress={plainSortProgress}
+        cardSortProgress={() => 0}
+        demoCardProgress={demoCardProgress}
+        demoIsPlain={demoIsPlain}
+        waitingCardNudgeY={waitingCardNudgeY}
+      />
+
+      {/* Lower-left wood strip label cleanly below plain waiting stack */}
+      <PaperTag
+        x={96}
+        y={888}
+        lines={["College students rated", "made-up applications"]}
+        opacity={collegeOpacity}
+        fontSize={44}
+        paddingX={16}
+      />
+
+      {/* Below waiting card row (23 px clear below y=867) */}
+      <PaperTag
+        x={1232}
+        y={888}
+        lines={["Women without children:", "84% recommended for hire"]}
+        opacity={label84Opacity}
+        fontSize={44}
+        paddingX={16}
+        accentLeftColor={PALETTE.teal}
+        fixedNumberReason="reported study figure"
+      />
+
+      {/* Three prediction choice tags slide into lower-left wood strip */}
+      <PaperTag
+        x={96}
+        y={728}
+        lines={["About as many"]}
+        opacity={fadeIn(frame, choice1Frame, 10)}
+        translateX={lerp(-24, 0, easeOutCubic(progress(frame, choice1Frame, 10)))}
+      />
+      <PaperTag
+        x={96}
+        y={824}
+        lines={["About half"]}
+        opacity={fadeIn(frame, choice2Frame, 10)}
+        translateX={lerp(-24, 0, easeOutCubic(progress(frame, choice2Frame, 10)))}
+      />
+      <PaperTag
+        x={96}
+        y={920}
+        lines={["Almost none"]}
+        opacity={fadeIn(frame, choice3Frame, 10)}
+        translateX={lerp(-24, 0, easeOutCubic(progress(frame, choice3Frame, 10)))}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s02_hold — 5.00 s (silent hold; CLOSE two-tray view; zero hint)
+// ---------------------------------------------------------------------------
+const s02_hold: React.FC = () => {
+  const { frame, fps, p } = useScene();
+  const sec = frame / fps;
+
+  // Slow continuous camera arc (~3% zoom) matching s02's end (1.018, -8, -4)
+  // and returning cleanly to (1.000, 0, 0) for s03 — zero jump, zero hint.
+  const worldCamera = {
+    scale: 1.0 + 0.018 * (1 - p) + 0.024 * Math.sin(Math.PI * p),
+    tx: -8 * (1 - p) + 12 * Math.sin(Math.PI * p) * Math.cos(Math.PI * p),
+    ty: -4 * (1 - p) - 6 * Math.sin(Math.PI * p),
+  };
+
+  // Quiet warm light sweeping softly across the desk wood & trays
+  const warmLightShift = {
+    cxPct: lerp(24, 78, p),
+    alpha: 0.025 * (1 - p) + 0.045 * Math.sin(Math.PI * p),
+  };
+
+  // Gentle symmetric scanning lift across all 10 waiting card folders (zero hint)
+  const waitingCardWaveOffset = (i: number) => {
+    const startSec = 0.15 + i * 0.4;
+    const durSec = 0.95;
+    const t = (sec - startSec) / durSec;
+    if (t <= 0 || t >= 1) return 0;
+    return Math.sin(t * Math.PI);
+  };
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <CloseDeskWorld
+        worldCamera={worldCamera}
+        warmLightShift={warmLightShift}
+        plainSortProgress={() => 1}
+        cardSortProgress={() => 0}
+        waitingCardWaveOffset={waitingCardWaveOffset}
+      />
+
+      <PaperTag
+        x={1232}
+        y={888}
+        lines={["Women without children:", "84% recommended for hire"]}
+        fontSize={44}
+        paddingX={16}
+        accentLeftColor={PALETTE.teal}
+        fixedNumberReason="reported study figure"
+      />
+
+      <PaperTag x={96} y={728} lines={["About as many"]} />
+      <PaperTag x={96} y={824} lines={["About half"]} />
+      <PaperTag x={96} y={920} lines={["Almost none"]} />
+
+      <CountdownRing
+        durationSec={5}
+        x={1744}
+        y={590}
+        size={68}
+        strokeWidth={6}
+        color={PALETTE.ink}
+        trackColor="rgba(46, 36, 30, 0.25)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — 6.475 s (CLOSE two-tray view — THE SHOT THAT CARRIES THE IDEA)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const halfFrame = at("about half");
+  const fortySevenFrame = at("about half", { end: true });
+  const testedFrame = at("tested to be");
+
+  // Choices fade cleanly out; "About half" gets terracotta underline first
+  const otherChoiceOpacity = fadeOut(frame, halfFrame, 10);
+  const halfUnderline = progress(frame, halfFrame, 10);
+  const halfChoiceOpacity = fadeOut(frame, halfFrame + 16, 10);
+
+  // Sort ALL 10 card folders right-to-left so folders never slide out from under
+  // neighbors AND x >= 1232 clears completely before the 84% tag glides up at 1.02 s.
+  // Right six (i = 9..4) land in trays by 1.01 s; left four (i = 3..0) pace to 2.78 s.
+  const cardSortProgress = (i: number) => {
+    if (i >= 4) {
+      const rank = 9 - i; // 0 for i=9 .. 5 for i=4
+      const start = Math.round((0.1 + rank * 0.11) * fps);
+      return progress(frame, start, Math.round(0.36 * fps));
+    }
+    const rank = 3 - i; // 0 for i=3 .. 3 for i=0
+    const start = Math.round((1.0 + rank * 0.42) * fps);
+    return progress(frame, start, Math.round(0.52 * fps));
+  };
+
+  // Glide 84% tag cleanly up to y = 732 only AFTER folders i = 4..9 have landed in trays
+  const tagGlideT = easeInOutCubic(
+    progress(frame, Math.round(1.02 * fps), Math.round(0.3 * fps))
+  );
+  const label84Y = lerp(888, 732, tagGlideT);
+
+  // Large corner bars (~1/4 frame high!) fade in at "47 percent"
+  const barsOpacity = fadeIn(frame, fortySevenFrame, 10);
+  const terraBarFill = progress(frame, fortySevenFrame, 32);
+
+  // Subtle simultaneous settle on one plain + one card pair on "tested to be"
+  const eqT = progress(frame, testedFrame, 20);
+  const equalityPairSettleY = 6 * Math.sin(eqT * Math.PI);
+
+  // Fade in 47% label right after 84% tag settles at y = 732 (during "47 percent")
+  const label47Opacity = fadeIn(frame, Math.round(1.34 * fps), 10);
+  const equalLabelOpacity = fadeIn(frame, testedFrame, 10);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <CloseDeskWorld
+        plainSortProgress={() => 1}
+        cardSortProgress={cardSortProgress}
+        equalityPairSettleY={equalityPairSettleY}
+        barsOpacity={barsOpacity}
+        terraBarFill={terraBarFill}
+      />
+
+      {/* Carried 84% comparison label gliding up to y = 732 */}
+      <PaperTag
+        x={1232}
+        y={label84Y}
+        lines={["Women without children:", "84% recommended for hire"]}
+        fontSize={44}
+        paddingX={16}
+        accentLeftColor={PALETTE.teal}
+        fixedNumberReason="reported study figure"
+      />
+
+      {/* Mothers 47% comparison label (y = 880, >= 28 px below 84% tag) */}
+      <PaperTag
+        x={1232}
+        y={880}
+        lines={["Mothers: 47%", "recommended for hire"]}
+        opacity={label47Opacity}
+        fontSize={44}
+        paddingX={16}
+        accentLeftColor={PALETTE.terracotta}
+        fixedNumberReason="reported study figure"
+      />
+
+      {/* Equal qualifications tag cleanly in open bottom-center wood band */}
+      <PaperTag
+        x={448}
+        y={824}
+        lines={["Equal qualifications,", "one file mentioned children"]}
+        opacity={equalLabelOpacity}
+        fontSize={44}
+        paddingX={18}
+      />
+
+      {/* Fading choice tags */}
+      <PaperTag x={96} y={728} lines={["About as many"]} opacity={otherChoiceOpacity} />
+      <PaperTag
+        x={96}
+        y={824}
+        lines={["About half"]}
+        opacity={halfChoiceOpacity}
+        underlineProgress={halfUnderline}
+        underlineColor={PALETTE.terracotta}
+      />
+      <PaperTag x={96} y={920} lines={["Almost none"]} opacity={otherChoiceOpacity} />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — 12.825 s (waiting_man.jpg 0-2.65 s -> desk_piles.jpg with 60 px coins)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  // Keep waiting_man.jpg 100% pure through t=2.55 s (verified at t=1.0 s)
+  const cutStart = Math.round(2.58 * fps);
+  const cutDur = 8;
+  const deskOpacity = easeInOutCubic(progress(frame, cutStart, cutDur));
+
+  const waitCam = lerpCamera(
+    WAIT_MAN_S04_START,
+    WAIT_MAN_S04_END,
+    easeInOutCubic(progress(frame, 0, cutStart + cutDur))
+  );
+  const deskCam = lerpCamera(
+    DESK_S01_START,
+    DESK_S01_END,
+    easeInOutCubic(progress(frame, cutStart, durationInFrames - cutStart))
+  );
+
+  const childrenFrame = at("children");
+  const slideStart = at("the students");
+  const coinsStart = at("suggested");
+  const higherFrame = at("higher");
+  const fatherCoinsStart = higherFrame;
+
+  const fatherHasCard = frame >= childrenFrame;
+  const swapLift = fatherHasCard
+    ? (1 - easeOutCubic(progress(frame, childrenFrame, 12))) * 0.45
+    : 0;
+
+  // Both 310x242 folders slide cleanly into RIGHT tray (35 px gap, right edge 1820)
+  const slideT = progress(frame, slideStart, Math.round(1.4 * fps));
+  const plainPos = slideArc(
+    { x: 300, y: 300, tilt: -0.8 },
+    { x: 1165, y: 300, tilt: -0.6 },
+    slideT,
+    22
+  );
+  const fatherPos = slideArc(
+    { x: 1250, y: 300, tilt: 0.7 },
+    { x: 1510, y: 300, tilt: 0.7 },
+    slideT,
+    18
+  );
+
+  // Round 2 LARGE coins: 60 px diameter (r = 30), shared baseline y = 508, step = 24 px
+  // Father's stack at x = 1582 keeps the entire clipped crayon card 100% unobstructed!
+  const plainCoinX = plainPos.x + 155; // lands at 1320
+  const fatherCoinX = fatherPos.x + 72; // lands at 1582
+  const coinBaseY = 508;
+  const coinStep = 24;
+
+  const payLabelOpacity = fadeIn(frame, higherFrame, 10);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate
+        file="waiting_man.jpg"
+        camera={waitCam}
+        opacity={1 - deskOpacity * 0.999}
+      />
+      <PaintedPlate file="desk_piles.jpg" camera={deskCam} opacity={deskOpacity} />
+
+      {deskOpacity > 0.002 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: deskOpacity }}>
+          <FolderCutout
+            hasCard={false}
+            x={plainPos.x}
+            y={plainPos.y}
+            width={HERO_S04_SIZE.w}
+            height={HERO_S04_SIZE.h}
+            tiltDeg={plainPos.tilt}
+            lift={plainPos.lift * 0.65}
+            zIndex={2}
+          />
+          <FolderCutout
+            hasCard={fatherHasCard}
+            x={fatherPos.x}
+            y={fatherPos.y}
+            width={HERO_S04_SIZE.w}
+            height={HERO_S04_SIZE.h}
+            tiltDeg={fatherPos.tilt}
+            lift={Math.max(swapLift, fatherPos.lift * 0.65)}
+            zIndex={3}
+          />
+
+          <OverlaySvg zIndex={20}>
+            {/* 5 light warm-gray 60 px coins on man without children */}
+            {Array.from({ length: 5 }, (_, i) => {
+              const enter = coinsStart + i * Math.round(0.24 * fps);
+              const t = progress(frame, enter, 9);
+              const op = fadeIn(frame, enter, 8);
+              const drop = lerp(-26, 0, easeOutCubic(t));
+              return (
+                <CoinDisc
+                  key={`plain-coin-${i}`}
+                  cx={plainCoinX}
+                  cy={coinBaseY - i * coinStep + drop}
+                  r={30}
+                  fill={PALETTE.warmGray}
+                  rim={PALETTE.warmGrayRim}
+                  opacity={op}
+                />
+              );
+            })}
+
+            {/* 6 slate-gray 60 px coins on father (visibly one coin step taller!) */}
+            {Array.from({ length: 6 }, (_, i) => {
+              const enter = fatherCoinsStart + i * Math.round(0.24 * fps);
+              const t = progress(frame, enter, 9);
+              const op = fadeIn(frame, enter, 8);
+              const drop = lerp(-26, 0, easeOutCubic(t));
+              return (
+                <CoinDisc
+                  key={`father-coin-${i}`}
+                  cx={fatherCoinX}
+                  cy={coinBaseY - i * coinStep + drop}
+                  r={30}
+                  fill={PALETTE.slateGray}
+                  rim={PALETTE.slateRim}
+                  opacity={op}
+                />
+              );
+            })}
+          </OverlaySvg>
+
+          <PaperTag
+            x={108}
+            y={64}
+            lines={["Fathers: higher suggested starting pay"]}
+            opacity={payLabelOpacity}
+            accentLeftColor={PALETTE.slateGray}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — 23.25 s (reader_desk.jpg + 850x444 alternating washes -> side-by-side
+// 700x365 comparison from manCue to end)
+// ZERO empty white ovals or placeholder shapes at any frame!
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  const appFrame = at("application");
+  const childrenFrame = at("children");
+  const readerFrame = at("but a reader");
+  const motherFrame = at("about a mother");
+  const fatherFrame = at("about a father");
+  const guessesFrame = at("guesses like that");
+  const genderFrame = at("gender");
+  const womanCue = at("being a woman");
+  const manCue = at("a man");
+
+  const midSplit = Math.round(18.5 * fps);
+  const preManCamAt = (f: number) =>
+    f < midSplit
+      ? lerpCamera(
+          READER_S05_START,
+          READER_S05_MID,
+          easeInOutCubic(progress(f, 0, midSplit))
+        )
+      : lerpCamera(
+          READER_S05_MID,
+          READER_S05_END,
+          easeInOutCubic(progress(f, midSplit, durationInFrames - midSplit))
+        );
+
+  // On manCue, gently tilt/zoom up onto the open cream wall so BOTH 700x365 washes
+  // sit side by side cleanly above the reader's head (zero overlap with her face/hair).
+  // Faster ease-out on camera drops her head clear before the left wash fades in.
+  const slideDur = Math.round(0.6 * fps);
+  const sideT = easeInOutCubic(progress(frame, manCue, slideDur));
+  const camSideT = easeOutCubic(progress(frame, manCue, slideDur));
+  const READER_S05_SIDE = clampCamera({ scale: 1.82, tx: 520, ty: 441 });
+  const cam =
+    frame < manCue
+      ? preManCamAt(frame)
+      : lerpCamera(preManCamAt(manCue), READER_S05_SIDE, camSideT);
+
+  const lineDraw = progress(frame, appFrame, 28);
+
+  // Pre-manCue alternating single-person guess washes (kept exactly as before):
+  // Beat 1: guess_woman (motherFrame -> fatherFrame - 12)
+  // Beat 2: guess_man (fatherFrame -> womanCue - 12)
+  // Beat 3: guess_woman (womanCue -> manCue - 12)
+  const w1 = fadeWindow(frame, motherFrame, fatherFrame - 12, 16, 12);
+  const w2 = fadeWindow(frame, womanCue, manCue - 12, 12, 10);
+  const womanPreOpacity = Math.max(w1, w2);
+
+  const m1 = fadeWindow(frame, fatherFrame, womanCue - 12, 16, 12);
+
+  // From manCue to end of s05: BOTH guess washes stand side by side on the cream wall
+  // Woman left (x=140, y=240, 700x365), Man right (x=1080, y=240, 700x365)
+  const SIDE_W = 700;
+  const SIDE_H = 365;
+  const SIDE_Y = 240;
+  const WOMAN_LEFT_X = 140;
+  const MAN_RIGHT_X = 1080;
+
+  const isSidePhase = frame >= manCue;
+  const womanFadeBack = fadeIn(frame, manCue + 4, 12);
+  const womanOpacity = isSidePhase ? womanFadeBack : womanPreOpacity;
+  const womanX = isSidePhase ? WOMAN_LEFT_X : 875;
+  const womanY = isSidePhase ? SIDE_Y : 124;
+  const womanW = isSidePhase ? SIDE_W : 850;
+  const womanH = isSidePhase ? SIDE_H : 444;
+
+  const manFadeFinal = fadeIn(frame, manCue, 12);
+  const manOpacity = isSidePhase ? manFadeFinal : m1;
+  // Man's wash slides/relocates from the single-wash spot to the right half over 0.6 s
+  const manX = isSidePhase ? lerp(875, MAN_RIGHT_X, sideT) : 875;
+  const manY = isSidePhase ? lerp(124, SIDE_Y, sideT) : 124;
+  const manW = isSidePhase ? lerp(850, SIDE_W, sideT) : 850;
+  const manH = isSidePhase ? lerp(444, SIDE_H, sideT) : 444;
+
+  // Clue folder slides onto the open wooden desk on "children" (2.36 s), settles
+  // forward slightly on "Guesses like that", and fades cleanly as camera tilts up on manCue.
+  const clueOpacity = fadeIn(frame, childrenFrame, 12) * fadeOut(frame, manCue, 10);
+  const clueEnterX = lerp(90, 0, easeOutCubic(progress(frame, childrenFrame, 18)));
+  const clueSettleY = lerp(0, 82, easeInOutCubic(progress(frame, guessesFrame, 20)));
+
+  // Soft ink-brown "?" painted on the blank wall on "But a reader may fill in the rest"
+  // (no box, no oval, no border); fades cleanly before guess_woman.jpg washes in.
+  const questionOpacity = fadeWindow(frame, readerFrame, motherFrame - 12, 14, 10);
+  const questionScale = lerp(0.92, 1.0, easeOutCubic(progress(frame, readerFrame, 16)));
+
+  const genderOpacity = fadeIn(frame, genderFrame, 12);
+  const genderX = isSidePhase ? lerp(875, 632, sideT) : 875;
+
+  // Tag positions: before manCue at (112, 124); from manCue centered over each wash at y=146
+  const womanTagX = isSidePhase ? 270 : 112;
+  const womanTagY = isSidePhase ? 146 : 124;
+  const manTagX = isSidePhase ? lerp(985, 1153, sideT) : 112;
+  const manTagY = isSidePhase ? 146 : 124;
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate file="reader_desk.jpg" camera={cam} />
+
+      {/* 3 subtle résumé lines locked to camera transform on her open folder sheet */}
+      {lineDraw > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              transformOrigin: "50% 50%",
+              transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.scale})`,
+            }}
+          >
+            <g opacity={0.62}>
+              {[0, 1, 2].map((i) => {
+                const seg = clamp((lineDraw - i * 0.25) / 0.5);
+                const xStart = 1170 - i * 4;
+                const yStart = 790 + i * 24;
+                return (
+                  <line
+                    key={i}
+                    x1={xStart}
+                    y1={yStart}
+                    x2={xStart + 150 * easeOutCubic(seg)}
+                    y2={yStart + 4}
+                    stroke={PALETTE.inkSoft}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </g>
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Neutral ink-brown "?" on quiet blank wall for "But a reader may fill in the rest" */}
+      {questionOpacity > 0.002 ? (
+        <OverlaySvg zIndex={12}>
+          <g
+            opacity={questionOpacity * 0.72}
+            transform={`translate(1300 340) scale(${questionScale}) translate(-1300 -340)`}
+          >
+            <path
+              d="M 1246 276 C 1246 234 1272 214 1304 214 C 1338 214 1362 235 1362 266 C 1362 302 1330 315 1312 330 C 1302 339 1299 351 1299 370"
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={30}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={1299} cy={422} r={19} fill={PALETTE.ink} />
+          </g>
+        </OverlaySvg>
+      ) : null}
+
+      {/* Feathered watercolor washes directly on quiet cream wall (zero white box!) */}
+      <GuessWash
+        file="guess_woman.jpg"
+        x={womanX}
+        y={womanY}
+        width={womanW}
+        height={womanH}
+        opacity={womanOpacity}
+        insetScale={1.05}
+      />
+      <GuessWash
+        file="guess_man.jpg"
+        x={manX}
+        y={manY}
+        width={manW}
+        height={manH}
+        opacity={manOpacity}
+        insetScale={1.05}
+      />
+
+      {/* Clue card folder resting physically on the open wooden desk right of her folder */}
+      <FolderCutout
+        hasCard={true}
+        x={1545 + clueEnterX}
+        y={748 + clueSettleY}
+        width={220}
+        height={172}
+        tiltDeg={4}
+        opacity={clueOpacity}
+        zIndex={10}
+      />
+
+      {/* Scene term tag */}
+      <PaperTag
+        x={genderX}
+        y={54}
+        lines={["Gender: roles and expectations"]}
+        opacity={genderOpacity}
+        fontSize={44}
+        paddingY={8}
+      />
+
+      <PaperTag
+        x={womanTagX}
+        y={womanTagY}
+        lines={["Will she leave early?"]}
+        opacity={womanOpacity}
+        fontSize={44}
+        accentLeftColor={PALETTE.terracotta}
+      />
+      <PaperTag
+        x={manTagX}
+        y={manTagY}
+        lines={["Someone depends on him"]}
+        opacity={manOpacity}
+        fontSize={44}
+        accentLeftColor={PALETTE.slateGray}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — 16.80 s (skyline.jpg — HUGE 86x56 envelopes & 2x reply stacks)
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, fps, p, at } = useScene();
+  const camera = lerpCamera(SKYLINE_S06_START, SKYLINE_S06_END, easeInOutCubic(p));
+
+  const sixHundredFrame = at("to more than", { end: true });
+  const twiceFrame = at("twice");
+  const variedFrame = at("in other studies");
+
+  const label600Opacity = fadeIn(frame, sixHundredFrame, 10);
+  const labelTwiceOpacity = fadeIn(frame, twiceFrame, 10);
+  const labelVariedOpacity = fadeIn(frame, variedFrame, 10);
+  const leaderDraw = progress(frame, twiceFrame, 18);
+
+  const sec = frame / fps;
+
+  const tealLanded = INCOMING_REPLIES.filter(
+    (r) => r.side === "teal" && sec >= r.startSec + r.durSec
+  ).length;
+  const terraLanded = INCOMING_REPLIES.filter(
+    (r) => r.side === "terracotta" && sec >= r.startSec + r.durSec
+  ).length;
+
+  const driftT = progress(frame, variedFrame, 68);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate file="skyline.jpg" camera={camera} />
+
+      <OverlaySvg zIndex={18}>
+        {/* Ground shadow bar beneath the two huge reply stacks */}
+        <line
+          x1={REPLY_STACKS.tealX - 24}
+          y1={REPLY_STACKS.baselineY + 5}
+          x2={REPLY_STACKS.terraX + REPLY_STACKS.cardW + 24}
+          y2={REPLY_STACKS.baselineY + 5}
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          opacity={fadeIn(frame, at("women without children"), 12) * 0.8}
+        />
+
+        {/* Large outgoing cream envelopes (86x56 px tapering to 56x38 px) */}
+        {OUTGOING_ENVELOPES.map((env) => {
+          const t = (sec - env.startSec) / env.durSec;
+          if (t < 0) return null;
+          if (t >= 1) {
+            return (
+              <EnvelopeIcon
+                key={`landed-${env.id}`}
+                cx={env.targetX}
+                cy={env.targetY}
+                w={46}
+                h={30}
+                accent={env.accent}
+                rotDeg={env.rotEnd}
+                opacity={0.86}
+              />
+            );
+          }
+          const e = easeInOutCubic(t);
+          const cx = lerp(env.startX, env.targetX, e);
+          const cy = lerp(env.startY, env.targetY, e) - Math.sin(t * Math.PI) * env.arcLift;
+          const w = lerp(86, 56, e);
+          const h = lerp(56, 38, e);
+          const op = t < 0.06 ? t / 0.06 : 1;
+          return (
+            <EnvelopeIcon
+              key={`out-${env.id}`}
+              cx={cx}
+              cy={cy}
+              w={w}
+              h={h}
+              accent={env.accent}
+              rotDeg={lerp(-6, env.rotEnd, e)}
+              opacity={op}
+            />
+          );
+        })}
+
+        {/* Flying incoming reply envelopes */}
+        {INCOMING_REPLIES.map((r) => {
+          const t = (sec - r.startSec) / r.durSec;
+          if (t < 0 || t >= 1) return null;
+          const e = easeInOutCubic(t);
+          const cx = lerp(r.fromX, r.toX, e);
+          const cy = lerp(r.fromY, r.toY, e) - Math.sin(t * Math.PI) * 60;
+          return (
+            <EnvelopeIcon
+              key={`fly-${r.id}`}
+              cx={cx}
+              cy={cy}
+              w={lerp(36, 56, e)}
+              h={lerp(24, 38, e)}
+              accent={r.side}
+              opacity={t < 0.1 ? t / 0.1 : 1}
+            />
+          );
+        })}
+
+        {/* 2x larger reply stacks — Teal (women without children: 10 cards, 500 px tall) */}
+        {Array.from({ length: tealLanded }, (_, idx) => {
+          const yTop = REPLY_STACKS.baselineY - (idx + 1) * REPLY_STACKS.cardStep;
+          const h = REPLY_STACKS.cardStep - 3;
+          return (
+            <g key={`teal-card-${idx}`}>
+              <rect
+                x={REPLY_STACKS.tealX + 4}
+                y={yTop + 4}
+                width={REPLY_STACKS.cardW}
+                height={h}
+                rx={4}
+                fill="rgba(46,36,30,0.24)"
+              />
+              <rect
+                x={REPLY_STACKS.tealX}
+                y={yTop}
+                width={REPLY_STACKS.cardW}
+                height={h}
+                rx={4}
+                fill={PALETTE.cream}
+                stroke={PALETTE.ink}
+                strokeWidth={2}
+              />
+              <rect
+                x={REPLY_STACKS.tealX}
+                y={yTop}
+                width={10}
+                height={h}
+                rx={2}
+                fill={PALETTE.teal}
+              />
+              <path
+                d={`M ${REPLY_STACKS.tealX + 20} ${yTop + 3} L ${REPLY_STACKS.tealX + REPLY_STACKS.cardW / 2 + 4} ${yTop + h * 0.56} L ${REPLY_STACKS.tealX + REPLY_STACKS.cardW - 12} ${yTop + 3}`}
+                fill="none"
+                stroke={PALETTE.creamEdge}
+                strokeWidth={1.8}
+              />
+            </g>
+          );
+        })}
+
+        {/* 2x larger reply stacks — Terracotta (mothers: 4 cards, 200 px tall) */}
+        {Array.from({ length: terraLanded }, (_, idx) => {
+          const yTop = REPLY_STACKS.baselineY - (idx + 1) * REPLY_STACKS.cardStep;
+          const h = REPLY_STACKS.cardStep - 3;
+          return (
+            <g key={`terra-card-${idx}`}>
+              <rect
+                x={REPLY_STACKS.terraX + 4}
+                y={yTop + 4}
+                width={REPLY_STACKS.cardW}
+                height={h}
+                rx={4}
+                fill="rgba(46,36,30,0.24)"
+              />
+              <rect
+                x={REPLY_STACKS.terraX}
+                y={yTop}
+                width={REPLY_STACKS.cardW}
+                height={h}
+                rx={4}
+                fill={PALETTE.cream}
+                stroke={PALETTE.ink}
+                strokeWidth={2}
+              />
+              <rect
+                x={REPLY_STACKS.terraX}
+                y={yTop}
+                width={10}
+                height={h}
+                rx={2}
+                fill={PALETTE.terracotta}
+              />
+              <path
+                d={`M ${REPLY_STACKS.terraX + 20} ${yTop + 3} L ${REPLY_STACKS.terraX + REPLY_STACKS.cardW / 2 + 4} ${yTop + h * 0.56} L ${REPLY_STACKS.terraX + REPLY_STACKS.cardW - 12} ${yTop + 3}`}
+                fill="none"
+                stroke={PALETTE.creamEdge}
+                strokeWidth={1.8}
+              />
+            </g>
+          );
+        })}
+
+        {/* Distant drifting envelopes for "In other studies, the results have varied" */}
+        {driftT > 0.01 ? (
+          <>
+            <EnvelopeIcon
+              cx={lerp(960, 620, easeInOutCubic(driftT))}
+              cy={lerp(330, 295, driftT)}
+              w={56}
+              h={38}
+              accent="teal"
+              rotDeg={-7}
+              opacity={fadeIn(frame, variedFrame, 12) * 0.9}
+            />
+            <EnvelopeIcon
+              cx={lerp(1080, 760, easeInOutCubic(driftT))}
+              cy={lerp(388, 355, driftT)}
+              w={56}
+              h={38}
+              accent="terracotta"
+              rotDeg={6}
+              opacity={fadeIn(frame, variedFrame, 12) * 0.9}
+            />
+          </>
+        ) : null}
+
+        {/* Thin leader line from upper-right tag straight down to top of teal stack */}
+        <LeaderLine
+          x1={1385}
+          y1={276}
+          x2={1385}
+          y2={REPLY_STACKS.baselineY - REPLY_STACKS.tealCount * REPLY_STACKS.cardStep - 10}
+          drawProgress={leaderDraw}
+          opacity={labelTwiceOpacity}
+        />
+      </OverlaySvg>
+
+      <PaperTag
+        x={108}
+        y={60}
+        lines={["Over 600 job openings in one city"]}
+        opacity={label600Opacity}
+        fontSize={44}
+        fixedNumberReason="reported study figure"
+      />
+
+      <PaperTag
+        x={1020}
+        y={145}
+        lines={["Women without children:", "over twice the interview invitations"]}
+        opacity={labelTwiceOpacity}
+        fontSize={42}
+        paddingX={16}
+        accentLeftColor={PALETTE.teal}
+      />
+
+      <PaperTag
+        x={108}
+        y={905}
+        lines={["Results varied across studies"]}
+        opacity={labelVariedOpacity}
+        fontSize={44}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — 19.75 s (restaurant.jpg — NO bubble! 2x matching record sheets)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, p, at } = useScene();
+  const restFrame = at("a restaurant");
+  const serversFrame = at("two servers");
+  const heSoccerFrame = at("soccer");
+  const sheSoccerFrame = at("her daughter's");
+  const askFrame = at("what is the manager");
+  const herRecordFrame = at("her record");
+  const expectationFrame = at("expectation");
+
+  // Keep slow drift alive through the tail of s07 into s07_hold (zero stall)
+  const baseCam = lerpCamera(
+    REST_S07_START,
+    REST_S07_END,
+    lerp(easeInOutCubic(p), p, 0.5)
+  );
+  const tailT = easeInOutCubic(
+    progress(frame, expectationFrame, Math.max(1, durationInFrames - expectationFrame))
+  );
+  const camera = lerpCamera(
+    baseCam,
+    clampCamera({ scale: 1.124, tx: -46, ty: -16 }),
+    tailT
+  );
+
+  const exampleOpacity = fadeWindow(frame, restFrame, askFrame, 10, 10);
+  const sheetsOpacity = fadeIn(frame, serversFrame, 14);
+  const sheetsLift = lerp(24, 0, easeOutCubic(progress(frame, serversFrame, 18)));
+
+  const heSoccerOp = fadeIn(frame, heSoccerFrame, 10);
+  const heSoccerLift = 1 - easeOutCubic(progress(frame, heSoccerFrame, 14));
+  const sheSoccerOp = fadeIn(frame, sheSoccerFrame, 10);
+  const sheSoccerLift = 1 - easeOutCubic(progress(frame, sheSoccerFrame, 14));
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate file="restaurant.jpg" camera={camera} />
+
+      <OverlaySvg zIndex={18}>
+        {/* Two 2x larger identical upright cream record sheets (220x274 px) */}
+        <RecordSheet
+          x={1110}
+          y={415}
+          opacity={sheetsOpacity}
+          soccerOpacity={heSoccerOp}
+          soccerLift={heSoccerLift}
+          liftY={sheetsLift}
+        />
+        <RecordSheet
+          x={1374}
+          y={415}
+          opacity={sheetsOpacity}
+          soccerOpacity={sheSoccerOp}
+          soccerLift={sheSoccerLift}
+          liftY={sheetsLift}
+        />
+      </OverlaySvg>
+
+      <PaperTag x={108} y={60} lines={["A made-up example"]} opacity={exampleOpacity} />
+
+      {/* BELOW both sheets so neither server's head is ever covered! */}
+      <PaperTag
+        x={1196}
+        y={710}
+        lines={["Same record"]}
+        opacity={sheetsOpacity}
+        fontSize={44}
+      />
+
+      {/* Two choices on the clear wooden host counter */}
+      <PaperTag
+        x={860}
+        y={818}
+        lines={["Her record"]}
+        opacity={fadeIn(frame, herRecordFrame, 10)}
+        fontSize={44}
+        translateX={lerp(-20, 0, easeOutCubic(progress(frame, herRecordFrame, 10)))}
+      />
+      <PaperTag
+        x={860}
+        y={912}
+        lines={["An expectation"]}
+        opacity={fadeIn(frame, expectationFrame, 10)}
+        fontSize={44}
+        translateX={lerp(-20, 0, easeOutCubic(progress(frame, expectationFrame, 10)))}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold — 5.00 s (silent hold; NO bubble; zero hint toward answer)
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { frame, fps, p } = useScene();
+  const sec = frame / fps;
+
+  // Slow continuous camera drift (~3% peak over REST_S07_END), starting at exact
+  // s07 end (1.124, -46, -16) and returning cleanly to REST_S07_END for s08.
+  const camera = clampCamera({
+    scale: 1.11 + 0.014 * (1 - p) + 0.028 * Math.sin(Math.PI * p),
+    tx: -36 - 10 * (1 - p) - 20 * Math.sin(Math.PI * p) + 10 * Math.sin(2 * Math.PI * p),
+    ty: -12 - 4 * (1 - p) - 8 * Math.sin(Math.PI * p) + 4 * Math.sin(2 * Math.PI * p),
+  });
+
+  // Gentle symmetric lift & settle on each identical record sheet (zero hint, no light over people)
+  const leftT = clamp((sec - 0.35) / 1.8);
+  const rightT = clamp((sec - 2.45) / 1.8);
+  const leftLiftY = leftT > 0 && leftT < 1 ? -12 * Math.sin(leftT * Math.PI) : 0;
+  const rightLiftY = rightT > 0 && rightT < 1 ? -12 * Math.sin(rightT * Math.PI) : 0;
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate file="restaurant.jpg" camera={camera} />
+
+      <OverlaySvg zIndex={18}>
+        <RecordSheet x={1110} y={415} soccerOpacity={1} liftY={leftLiftY} />
+        <RecordSheet x={1374} y={415} soccerOpacity={1} liftY={rightLiftY} />
+      </OverlaySvg>
+
+      <PaperTag x={1196} y={710} lines={["Same record"]} fontSize={44} />
+      <PaperTag x={860} y={818} lines={["Her record"]} fontSize={44} />
+      <PaperTag x={860} y={912} lines={["An expectation"]} fontSize={44} />
+
+      <CountdownRing
+        durationSec={5}
+        x={1744}
+        y={946}
+        size={68}
+        strokeWidth={6}
+        color={PALETTE.cream}
+        trackColor="rgba(46, 36, 30, 0.42)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — 6.45 s (pale guess_woman.jpg thought bubble ONLY over HER!)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, p, at } = useScene();
+  const camera = lerpCamera(REST_S07_END, REST_S08_END, easeInOutCubic(p));
+
+  const expFrame = at("an expectation");
+  const recordsFrame = at("their records");
+  const guessFrame = at("only the manager's");
+
+  const herRecOpacity = fadeOut(frame, expFrame, 10);
+  const expUnderline = progress(frame, expFrame, 10);
+  const expOpacity = fadeOut(frame, expFrame + 16, 10);
+
+  // Unified lift on both big record sheets proving equality
+  const eqT = progress(frame, recordsFrame, 24);
+  const sheetLiftY = -10 * Math.sin(eqT * Math.PI);
+
+  const oldTagOp = fadeOut(frame, recordsFrame, 8);
+  const newTagOp = fadeIn(frame, recordsFrame + 4, 10);
+
+  // Thought bubble carrying guess_woman.jpg ONLY over the female server!
+  const guessOpacity = fadeIn(frame, guessFrame, 14);
+
+  return (
+    <SceneFrame background={PALETTE.cream}>
+      <PaintedPlate file="restaurant.jpg" camera={camera} />
+
+      <OverlaySvg zIndex={18}>
+        <RecordSheet x={1110} y={415} soccerOpacity={1} liftY={sheetLiftY} />
+        <RecordSheet x={1374} y={415} soccerOpacity={1} liftY={sheetLiftY} />
+      </OverlaySvg>
+
+      {/* Pale wavy-edged thought bubble carrying guess_woman.jpg ONLY over HER */}
+      <GuessWash
+        file="guess_woman.jpg"
+        x={1410}
+        y={58}
+        width={360}
+        height={202}
+        opacity={guessOpacity}
+        paperBack={0.92}
+        insetScale={1.05}
+      />
+
+      {/* Same record -> Same records BELOW both sheets */}
+      <PaperTag x={1196} y={710} lines={["Same record"]} opacity={oldTagOp} fontSize={44} />
+      <PaperTag x={1184} y={710} lines={["Same records"]} opacity={newTagOp} fontSize={44} />
+
+      {/* Different guess beside the thought bubble (>= 40 px clear left of x=1410) */}
+      <PaperTag
+        x={992}
+        y={124}
+        lines={["Different guess"]}
+        opacity={guessOpacity}
+        fontSize={44}
+        paddingX={16}
+        accentLeftColor={PALETTE.terracotta}
+      />
+
+      {/* Fading choice tags */}
+      <PaperTag x={860} y={818} lines={["Her record"]} opacity={herRecOpacity} fontSize={44} />
+      <PaperTag
+        x={860}
+        y={912}
+        lines={["An expectation"]}
+        opacity={expOpacity}
+        fontSize={44}
+        underlineProgress={expUnderline}
+        underlineColor={PALETTE.terracotta}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — 3.90 s (engine BrandEnd only)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s02_hold,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};

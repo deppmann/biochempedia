@@ -23,19 +23,18 @@ WHAT CHANGES IN EACH SPOKEN SCENE (computed / driven from real state):
   s03_hs_steps      : Hex hops to High school; BLUE net gathers a first sample, marks turn GOLD, releases them to mix,
                       then gathers a second sample into a holding ring and highlights recaptures.
   s04_hs_assumptions: Mark enlarges for readability; border closes; 4 ORANGE boundary error icons appear & cross out;
-                      dots drift past net equally; observed vs estimated share bars build (computed 20/90 = 22.2%).
-  s05_hs_uses       : Pond shifts left; three unnumbered job icons pop in one per clause (fin tag, leg band, trail camera).
+                      dots drift past net equally; stacked observed vs estimated share bar outlines appear before fill.
   s06_col_formula   : Hex hops to College; share equality rearranges into Lincoln-Petersen formula; 50, 90, 20 drop into
                       slots and compute 50x90=4,500 then 4,500÷20=225.
   s07_col_predict   : BLUE net lowers; GOLD dots veer around net along ORANGE avoidance arcs while TEAL enter freely;
                       holding ring '90 total' and question card appear.
-  s09_col_answer    : ValueTracker drops recaptures 20->10 (computed 4500/r bar doubles 225->450), then raises recaptures
-                      schematically so GOLD dots increase in ring and estimate bar drops below 225.
-  s10_grad_controls : Hex hops to Graduate; double-marked dot drops bar tag (detected), then both tags (counted unmarked);
-                      BLUE search ring sweeps two adjacent ponds (one GOLD found via dashed ORANGE arrow, one none found).
-  s11_grad_missing  : Border turns dashed; 3-visit sighting row reveals 'alive but missed' only after visit 3; compact
-                      stack yields detection estimate; 'last seen' branches into missed / died / left for good.
-  s12_grad_enabled  : Pond shifts left; three schematic icons pop in one per clause (caliper+band, blank table, site grid).
+  s09_col_answer    : Holding ring snaps cleanly between 20, 10, 0, and >20 GOLD dots (no intermediate counts) beside
+                      a 3-column ruled Field Tally Table with inline horizontal bars.
+  s10_grad_controls : Hex hops to Graduate; magnified double-marked dot drops bar tag then both tags beside a ruled
+                      Double-Tag Field Tally table (10 both, 10 round-only, ? no tags) and comparison strips.
+  s11_grad_missing  : Border turns dashed ('open pond'); ruled 3-visit Field Sighting Log fills A, B (reed hide,
+                      green 'gap = alive'), and C ('vanished' branching into died?, left?, missed?).
+  s12_grad_enabled  : Schematic pond with one large GOLD fin tag labeled 'fisheries: estimate fish stocks'.
   s13_close         : Corner badge grows into full HopLadder(here=3); each rung's title fills on its spoken cue beside pond.
 """
 
@@ -475,7 +474,7 @@ class S02G7Analogy(SpokenScene):
 
         # Cue 'capture' (transcript: "marker capture")
         self.at("capture")
-        mr_lab = T("mark-recapture", size=34, color=TEXT, weight=BOLD).move_to([0.15, 3.05, 0])
+        mr_lab = T("mark-recapture", size=34, color=TEXT, weight=BOLD).move_to([0.15, 3.22, 0])
         self.play(FadeIn(mr_lab, shift=DOWN * 0.1), run_time=0.45)
 
         # Cue 'paint 20 beads gold'
@@ -506,8 +505,9 @@ class S02G7Analogy(SpokenScene):
         for b in batch:
             b.set_color(GOLD)
 
-        # Cue 'return them' — arc UP over the top lid (clear of '20 marked' and jar side wall)
-        # while fading gold beads into the window immediately so there is no gap.
+        # Cue 'return them' — lift lid slightly, arc scoop up beside mouth (full size),
+        # tilt scoop to pour 20 beads in a staggered stream into the jar, THEN show gold
+        # beads inside the window and close the lid back down.
         self.at("return them")
         rng = np.random.default_rng(42)
         wc = jar.win_bg.get_center()
@@ -525,21 +525,45 @@ class S02G7Analogy(SpokenScene):
             gold_in_win.add(gb)
             jar.beads.add(gb)
 
-        lid_top = jar.lid.get_top() + UP * 0.14
-        self.play(FadeOut(marked_cnt), run_time=0.2)
+        lid_rest = jar.lid.get_center().copy()
+        pour_pos = np.array([2.05, 1.90, 0.0])
+        mouth_pos = np.array([jar.body.get_center()[0], jar.lid.get_bottom()[1] - 0.05, 0.0])
+        batch_delta = batch.get_center() - scoop.get_center()
+
+        self.play(FadeOut(marked_cnt), run_time=0.18)
         self.play(
-            batch.animate(path_arc=0.22).scale(0.32).move_to(lid_top),
-            scoop.animate(path_arc=0.22).scale(0.75).move_to(lid_top + RIGHT * 0.55 + UP * 0.08),
-            *[gb.animate.set_opacity(1.0) for gb in gold_in_win],
+            jar.lid.animate.move_to(lid_rest + LEFT * 1.18 + UP * 0.24).rotate(0.14),
+            scoop.animate(path_arc=0.25).move_to(pour_pos),
+            batch.animate(path_arc=0.25).move_to(pour_pos + batch_delta),
+            run_time=0.52,
+        )
+        # Tilt the scoop toward the jar mouth while pouring the 20 beads in a staggered stream
+        pour_anims = []
+        for idx, b in enumerate(batch):
+            jx = rng.uniform(-0.22, 0.22)
+            target = mouth_pos + np.array([jx, -0.10, 0.0])
+            pour_anims.append(
+                b.animate(path_arc=0.45).move_to(target).set_opacity(0.0)
+            )
+        self.play(
+            scoop.animate.rotate(0.72, about_point=scoop.cup.get_center()),
+            LaggedStart(*pour_anims, lag_ratio=0.04, run_time=0.72),
             run_time=0.75,
         )
-        self.play(FadeOut(batch), FadeOut(scoop), run_time=0.18)
+        # Only after the beads drop into the open jar neck do gold beads appear in the window
+        self.play(
+            *[gb.animate.set_opacity(1.0) for gb in gold_in_win],
+            jar.lid.animate.rotate(-0.14).move_to(lid_rest),
+            FadeOut(scoop),
+            FadeOut(batch),
+            run_time=0.42,
+        )
         jar.swirl = 1.6
         self.wait(0.35)
         jar.swirl = 1.0
 
         # Cue 'scoop 5'
-        self.at("scoop 5")
+        self.at("scoop five")
         scoop2 = make_scoop(radius=0.80, handle_len=0.95).move_to([3.85, 1.18, 0])
         five = VGroup(
             Dot(radius=0.105, color=GOLD),
@@ -584,15 +608,31 @@ class S03HsSteps(SpokenScene):
         catch_c = np.array([-1.6, -0.15, 0.0])
         self.play(net.animate.move_to(catch_c + UP * 0.55), run_time=0.65)
 
-        # Gather 8 dots into net ring
+        # Gather 8 dots into net ring and keep all other unmarked TEAL dots outside with clear margin
         first_dots = list(pond.dots[:8])
+        other_dots = list(pond.dots[8:])
         pond.swim_on = False
         ring_c = net.ring.get_center()
+        ring_keepout = net.ring.radius + 0.30
+        ct = pond.water.get_center()
+        rx = pond.water.width * 0.44
+        ry = pond.water.height * 0.41
         offsets_8 = [
             np.array([0.42 * np.cos(a), 0.42 * np.sin(a), 0])
             for a in np.linspace(0, TAU, 8, endpoint=False)
         ]
-        self.play(*[d.animate.move_to(ring_c + off) for d, off in zip(first_dots, offsets_8)], run_time=0.55)
+        gather_anims = [d.animate.move_to(ring_c + off) for d, off in zip(first_dots, offsets_8)]
+        for d in other_dots:
+            p = d.get_center().copy()
+            diff = p[:2] - ring_c[:2]
+            dist = float(np.linalg.norm(diff))
+            if dist < ring_keepout:
+                nrm = diff / dist if dist > 1e-4 else np.array([1.0, 0.0])
+                p[:2] = ring_c[:2] + nrm * ring_keepout
+                p[0] = float(np.clip(p[0], ct[0] - rx, ct[0] + rx))
+                p[1] = float(np.clip(p[1], ct[1] - ry, ct[1] + ry))
+                gather_anims.append(d.animate.move_to(p))
+        self.play(*gather_anims, run_time=0.55)
 
         # Cue 'mark each individual'
         self.at("mark each individual")
@@ -658,15 +698,15 @@ class S03HsSteps(SpokenScene):
 class S04HsAssumptions(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        pond = make_pond(center=(-1.35, -0.30, 0), w=7.2, h=4.3, n_unmarked=22, n_marked=8, seed=13, n_reeds=4)
+        pond = make_pond(center=(-1.65, -0.35, 0), w=6.1, h=4.2, n_unmarked=22, n_marked=8, seed=13, n_reeds=4)
         self.add(badge, pond)
 
         # Cue 'marks must stay readable'
         self.at("marks must stay readable")
         pond.swim_on = False
         hero = pond.dots[-1]
-        hero.move_to([-1.2, 0.25, 0])
-        mark_lab = T("readable mark", size=28, color=GOLD, weight=BOLD).move_to([-1.35, 2.25, 0])
+        hero.move_to([-1.55, 0.25, 0])
+        mark_lab = T("readable mark", size=28, color=TEXT, weight=BOLD).move_to([-1.65, 2.22, 0])
         mark_lab.set_z_index(8)
         self.play(hero.animate.scale(2.4), FadeIn(mark_lab), run_time=0.55)
         self.play(hero.animate.scale(1 / 2.4), run_time=0.35)
@@ -676,7 +716,11 @@ class S04HsAssumptions(SpokenScene):
         self.at("stay closed")
         closed_lab = T("assumed closed", size=28, color=TEXT, weight=BOLD).next_to(pond.water, UP, buff=0.18)
         closed_lab.set_z_index(8)
-        self.play(swap(mark_lab, closed_lab, run_time=0.45), pond.border.animate.set_stroke(width=6.0, color=GREY), run_time=0.45)
+        self.play(
+            swap(mark_lab, closed_lab, run_time=0.45),
+            pond.border.animate.set_stroke(width=6.0, color=GREY),
+            run_time=0.45,
+        )
 
         # Four ORANGE error icons clearly outside border, crossed out one per word
         def error_icon(symbol_mob, text_str, pos, lab_dir, lab_buff=0.16):
@@ -689,40 +733,44 @@ class S04HsAssumptions(SpokenScene):
 
         # arrivals (left border, inward arrow)
         self.at("arrivals")
-        a_sym = Arrow(LEFT * 0.45, RIGHT * 0.15, color=ORANGE, stroke_width=4.5, buff=0)
-        a_grp, a_s = error_icon(a_sym, "arrivals", [-5.80, 0.22, 0], UP, lab_buff=0.34)
+        a_sym = Arrow(LEFT * 0.42, RIGHT * 0.14, color=ORANGE, stroke_width=4.5, buff=0)
+        a_grp, a_s = error_icon(a_sym, "arrivals", [-5.48, 0.22, 0], UP, lab_buff=0.34)
         a_x = cross_out(a_s)
-        self.play(FadeIn(a_grp), Create(a_x), run_time=0.38)
+        self.play(FadeIn(a_grp), Create(a_x), run_time=0.32)
+        self.play(a_s.animate.scale(1.18), rate_func=there_and_back, run_time=0.18)
 
         # departures (right border, outward arrow)
         self.at("departures")
-        d_sym = Arrow(LEFT * 0.15, RIGHT * 0.45, color=ORANGE, stroke_width=4.5, buff=0)
-        d_grp, d_s = error_icon(d_sym, "departures", [3.32, 0.22, 0], UP, lab_buff=0.34)
+        d_sym = Arrow(LEFT * 0.14, RIGHT * 0.42, color=ORANGE, stroke_width=4.5, buff=0)
+        d_grp, d_s = error_icon(d_sym, "departures", [2.42, 0.22, 0], UP, lab_buff=0.34)
         d_x = cross_out(d_s)
-        self.play(FadeIn(d_grp), Create(d_x), run_time=0.38)
+        self.play(FadeIn(d_grp), Create(d_x), run_time=0.32)
+        self.play(d_s.animate.scale(1.18), rate_func=there_and_back, run_time=0.18)
 
         # births (bottom left, plus)
         self.at("births")
         b_sym = T("+", size=38, color=ORANGE, weight=BOLD)
-        b_grp, b_s = error_icon(b_sym, "births", [-3.2, -2.95, 0], LEFT)
+        b_grp, b_s = error_icon(b_sym, "births", [-3.25, -2.95, 0], LEFT)
         b_x = cross_out(b_s)
-        self.play(FadeIn(b_grp), Create(b_x), run_time=0.38)
+        self.play(FadeIn(b_grp), Create(b_x), run_time=0.32)
+        self.play(b_s.animate.scale(1.18), rate_func=there_and_back, run_time=0.18)
 
         # deaths (bottom right, X)
         self.at("deaths")
         t_sym = T("×", size=38, color=ORANGE, weight=BOLD)
-        t_grp, t_s = error_icon(t_sym, "deaths", [0.45, -2.95, 0], RIGHT)
+        t_grp, t_s = error_icon(t_sym, "deaths", [-0.15, -2.95, 0], RIGHT)
         t_x = cross_out(t_s)
-        self.play(FadeIn(t_grp), Create(t_x), run_time=0.38)
+        self.play(FadeIn(t_grp), Create(t_x), run_time=0.32)
+        self.play(t_s.animate.scale(1.18), rate_func=there_and_back, run_time=0.18)
 
-        # Cue 'equal chances of capture'
-        self.at("equal chances of capture")
-        net = make_net(radius=0.68, handle_len=1.0).move_to([-1.35, -0.30, 0])
+        # Cue 'with equal capture chance'
+        # GOLD and TEAL dots drift past BLUE net at equal rates AND both bar outlines appear
+        # BEFORE 'marked share' is spoken.
+        self.at("with equal capture chance")
+        net = make_net(radius=0.66, handle_len=0.95).move_to([-1.65, -0.35, 0])
         eq_lab = T("equal capture chance", size=24, color=BLUE, weight=BOLD).next_to(pond.water, DOWN, buff=0.18)
         eq_lab.set_z_index(8)
 
-        # Guide 4 GOLD and 4 TEAL dots straight through the center of the blue net ring
-        # at equal rates so the picture matches "equal chances of capture".
         rc = net.ring.get_center().copy()
         gold_pass = [d for d in pond.dots if d.is_marked][:4]
         teal_pass = [d for d in pond.dots if not d.is_marked][:4]
@@ -731,7 +779,7 @@ class S04HsAssumptions(SpokenScene):
             pass_dots.append(g_d)
             pass_dots.append(t_d)
 
-        lane_span = 2.6
+        lane_span = 2.25
         lane_specs = []
         for idx, d in enumerate(pass_dots):
             d.vel = np.array([0.0, 0.0, 0.0])
@@ -739,7 +787,7 @@ class S04HsAssumptions(SpokenScene):
             y_off = -0.30 + (idx % 4) * 0.20
             x_rel = -lane_span + (idx / len(pass_dots)) * (2.0 * lane_span)
             d.move_to([rc[0] + x_rel, rc[1] + y_off, 0.0])
-            lane_specs.append([d, dir_x, 1.05, y_off])
+            lane_specs.append([d, dir_x, 1.0, y_off])
 
         def stream_through_net(mob, dt):
             if dt <= 0:
@@ -756,72 +804,150 @@ class S04HsAssumptions(SpokenScene):
                 d.move_to([nx, nrc[1] + y_off, 0.0])
 
         net.add_updater(stream_through_net)
+
+        # Stacked share bar outlines in the right third (no numbers on either bar)
+        bar_w = 3.75
+        bar_h = 0.62
+        frac = 20.0 / 90.0  # schematic visual alignment matching worked example ratio
+        bx = 4.02
+        top_y = 0.45
+        bot_y = -1.25
+
+        top_outline = Rectangle(
+            width=bar_w, height=bar_h,
+            fill_opacity=0.0,
+            stroke_color=TEXT, stroke_width=2.8,
+        ).move_to([bx, top_y, 0])
+        top_outline.set_z_index(5)
+        top_outline.layout_ok = True
+        top_lab = T("second catch (observed)", size=24, color=TEXT, weight=BOLD).next_to(top_outline, UP, buff=0.16)
+        top_lab.set_z_index(6)
+
+        bot_raw = Rectangle(width=bar_w, height=bar_h, stroke_color=TEXT, stroke_width=2.6).move_to([bx, bot_y, 0])
+        bot_outline = DashedVMobject(bot_raw, num_dashes=34, dashed_ratio=0.58)
+        bot_outline.set_z_index(4)
+        bot_outline.layout_ok = True
+        bot_lab = T("whole pond (estimated)", size=24, color=TEXT, weight=BOLD).next_to(bot_raw, UP, buff=0.16)
+        bot_lab.set_z_index(6)
+
         self.play(
             FadeOut(a_grp), FadeOut(a_x), FadeOut(d_grp), FadeOut(d_x),
             FadeOut(b_grp), FadeOut(b_x), FadeOut(t_grp), FadeOut(t_x),
             FadeIn(net), FadeIn(eq_lab),
-            run_time=0.45,
+            Create(top_outline), FadeIn(top_lab),
+            Create(bot_outline), FadeIn(bot_lab),
+            run_time=0.65,
         )
 
-        # Cue 'the second' — build observed vs estimated share bars beside the pond
-        self.at("the second")
-        bar_w = 3.2
-        bar_h = 0.56
-        frac = 20 / 90.0  # matches the College example 20 of 90 = 22.2%
-        bx = 4.45
+        # Cue 'marked share' — stop streaming, enclose a discrete sample of 2 GOLD + 7 TEAL dots
+        # (2/9 ≈ 22% gold) inside the BLUE net while keeping all other pond dots outside the net ring,
+        # and fill top bar GOLD left + TEAL right with crisp vertical white tick.
+        self.at("marked share")
+        net.remove_updater(stream_through_net)
+        sample_gold = [d for d in pond.dots if d.is_marked][:2]
+        sample_teal = [d for d in pond.dots if not d.is_marked][:7]
+        sample_all = sample_gold + sample_teal
+        sample_set = set(sample_all)
 
-        obs_t = Rectangle(width=bar_w * (1 - frac), height=bar_h, fill_color=TEAL, fill_opacity=0.88,
-                          stroke_color=TEXT, stroke_width=2.0)
-        obs_g = Rectangle(width=bar_w * frac, height=bar_h, fill_color=GOLD, fill_opacity=0.95,
-                          stroke_color=TEXT, stroke_width=2.0)
-        obs_bar = VGroup(obs_g, obs_t).arrange(RIGHT, buff=0).move_to([bx, 0.35, 0])
-        obs_lab = T("second catch (observed)", size=24, color=TEXT).next_to(obs_bar, UP, buff=0.14)
+        # Restore drifting velocities for any former lane dots that are NOT in the net sample
+        rng_out = np.random.default_rng(53)
+        for d in pond.dots:
+            if d in sample_set:
+                d.vel = np.array([0.0, 0.0, 0.0])
+            elif float(np.linalg.norm(d.vel[:2])) < 0.05:
+                ang = rng_out.uniform(0, TAU)
+                spd = rng_out.uniform(0.45, 0.80)
+                d.vel = np.array([np.cos(ang) * spd, np.sin(ang) * spd, 0.0])
 
-        est_t = Rectangle(width=bar_w * (1 - frac), height=bar_h, fill_opacity=0.0,
-                          stroke_color=TEAL, stroke_width=2.8)
-        est_g = Rectangle(width=bar_w * frac, height=bar_h, fill_opacity=0.0,
-                          stroke_color=GOLD, stroke_width=3.2)
-        est_bar = VGroup(est_g, est_t).arrange(RIGHT, buff=0).move_to([bx, -1.05, 0])
-        est_lab = T("estimated pond share", size=24, color=TEXT).next_to(est_bar, UP, buff=0.14)
-        est_tag = scope_tag("schematic")
+        nrc = net.ring.get_center().copy()
+        ring_keepout = net.ring.radius + 0.26
+        sample_targets = [
+            nrc + np.array([-0.16, 0.0, 0.0]),
+            nrc + np.array([0.16, 0.0, 0.0]),
+        ]
+        for ang in np.linspace(PI / 2.0, PI / 2.0 + TAU, 7, endpoint=False):
+            sample_targets.append(nrc + np.array([0.45 * np.cos(ang), 0.45 * np.sin(ang), 0.0]))
 
-        self.play(
-            FadeIn(obs_lab), FadeIn(obs_bar, shift=RIGHT * 0.2),
-            FadeIn(est_lab), Create(est_bar), FadeIn(est_tag),
-            run_time=0.75,
-        )
+        def push_outside_net(pos, vel):
+            p = pos.copy()
+            v = vel.copy()
+            diff = p[:2] - nrc[:2]
+            dist = float(np.linalg.norm(diff))
+            if dist < ring_keepout:
+                nrm = diff / dist if dist > 1e-4 else np.array([-1.0, 0.0])
+                p[:2] = nrc[:2] + nrm * ring_keepout
+                vn = float(np.dot(v[:2], nrm))
+                if vn < 0:
+                    v[:2] = v[:2] - 2.0 * vn * nrm
+            return p, v
 
-        self.finish()
+        dot_move_anims = [
+            d.animate.move_to(tgt) for d, tgt in zip(sample_all, sample_targets)
+        ]
+        for d in pond.dots:
+            if d not in sample_set:
+                safe_p, safe_v = push_outside_net(d.get_center(), d.vel)
+                if float(np.linalg.norm(safe_p - d.get_center())) > 1e-3:
+                    d.vel = safe_v
+                    dot_move_anims.append(d.animate.move_to(safe_p))
 
+        split_x = bx - bar_w / 2.0 + bar_w * frac
+        top_g = Rectangle(
+            width=bar_w * frac, height=bar_h - 0.05,
+            fill_color=GOLD, fill_opacity=0.95, stroke_width=0,
+        ).move_to([bx - bar_w / 2.0 + (bar_w * frac) / 2.0, top_y, 0])
+        top_t = Rectangle(
+            width=bar_w * (1.0 - frac), height=bar_h - 0.05,
+            fill_color=TEAL, fill_opacity=0.88, stroke_width=0,
+        ).move_to([split_x + (bar_w * (1.0 - frac)) / 2.0, top_y, 0])
+        top_tick = Line([split_x, top_y - bar_h / 2.0 - 0.10, 0], [split_x, top_y + bar_h / 2.0 + 0.10, 0],
+                        color=TEXT, stroke_width=3.6)
+        for m in (top_g, top_t, top_tick):
+            m.layout_ok = True
+        top_g.set_z_index(3)
+        top_t.set_z_index(3)
+        top_tick.set_z_index(6)
 
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        pond = make_pond(center=(-3.25, -0.60, 0), w=5.6, h=4.0, n_unmarked=20, n_marked=6, seed=13, n_reeds=3)
-        self.add(badge, pond)
+        self.play(FadeIn(top_g), FadeIn(top_t), Create(top_tick), *dot_move_anims, run_time=0.55)
 
-        # Pop in three unnumbered objects one per clause (no people, no animals, no big cards)
-        self.at("fisheries managers")
-        tag_icon = icon_fin_tag().move_to([1.35, 1.05, 0])
-        tag_lab = T("fisheries manager", size=28, color=TEXT).next_to(tag_icon, RIGHT, buff=0.32)
-        g1 = VGroup(tag_icon, tag_lab)
-        self.play(FadeIn(g1, shift=UP * 0.15), run_time=0.45)
+        def keep_outside_net(mob, dt):
+            for d in mob.dots:
+                if d in sample_set:
+                    continue
+                p, v = push_outside_net(d.get_center(), d.vel)
+                d.move_to(p)
+                d.vel = v
 
-        self.at("wildlife biologists")
-        band_icon = icon_leg_band().move_to([1.35, -0.35, 0])
-        band_lab = T("wildlife biologist", size=28, color=TEXT).next_to(band_icon, RIGHT, buff=0.32)
-        g2 = VGroup(band_icon, band_lab)
-        self.play(FadeIn(g2, shift=UP * 0.15), run_time=0.45)
+        pond.add_updater(keep_outside_net)
 
-        self.at("conservation ecologists")
-        cam_icon = icon_trail_camera().move_to([1.35, -1.75, 0])
-        cam_lab = T("conservation ecologist", size=28, color=TEXT).next_to(cam_icon, RIGHT, buff=0.32)
-        g3 = VGroup(cam_icon, cam_lab)
-        self.play(FadeIn(g3, shift=UP * 0.15), run_time=0.45)
+        # Cue 'estimates marked share' — guide line down + fill bottom bar aligned beneath top tick
+        self.at("estimates marked share")
+        guide = DashedLine(
+            [split_x, top_y - bar_h / 2.0 - 0.10, 0],
+            [split_x, bot_y + bar_h / 2.0 + 0.05, 0],
+            color=TEXT, stroke_width=2.0, dash_length=0.10,
+        ).set_opacity(0.55)
+        guide.set_z_index(2)
+        guide.layout_ok = True
 
-        # Clear cleanly at end of sentence (last word ends ~10.28s)
-        self.wait(max(0.1, 10.15 - self.elapsed()))
-        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.38)
+        bot_g = Rectangle(
+            width=bar_w * frac, height=bar_h - 0.05,
+            fill_color=GOLD, fill_opacity=0.78, stroke_width=0,
+        ).move_to([bx - bar_w / 2.0 + (bar_w * frac) / 2.0, bot_y, 0])
+        bot_t = Rectangle(
+            width=bar_w * (1.0 - frac), height=bar_h - 0.05,
+            fill_color=TEAL, fill_opacity=0.68, stroke_width=0,
+        ).move_to([split_x + (bar_w * (1.0 - frac)) / 2.0, bot_y, 0])
+        bot_tick = Line([split_x, bot_y - bar_h / 2.0 - 0.08, 0], [split_x, bot_y + bar_h / 2.0 + 0.08, 0],
+                        color=TEXT, stroke_width=3.2)
+        for m in (bot_g, bot_t, bot_tick):
+            m.layout_ok = True
+        bot_g.set_z_index(3)
+        bot_t.set_z_index(3)
+        bot_tick.set_z_index(6)
+
+        self.play(Create(guide), FadeIn(bot_g), FadeIn(bot_t), Create(bot_tick), run_time=0.60)
+
         self.finish()
 
 
@@ -888,23 +1014,98 @@ def _predict_world():
     """Shared picture for s07_col_predict and s08_pause."""
     pond = make_pond(center=(-3.35, -0.62, 0), w=5.6, h=4.0, n_unmarked=20, n_marked=8, seed=13, n_reeds=3)
     net = make_net(radius=0.72, handle_len=1.05).move_to([-2.4, -0.62, 0])
-    pond.avoid_net = net.ring
+    # Use a strict exclusion updater covering BOTH the net rim and handle
+    pond.avoid_net = None
+    ring_c = net.ring.get_center().copy()
+    ring_keepout = net.ring.radius + 0.56
+    h_start = net.handle.get_start()[:2].copy()
+    h_end = net.handle.get_end()[:2].copy()
+    h_vec = h_end - h_start
+    h_len2 = float(np.dot(h_vec, h_vec))
+    handle_keepout = 0.42
 
-    # Thin ORANGE avoidance arcs curving around the net
-    arc1 = Arc(radius=1.08, start_angle=PI * 0.68, angle=PI * 0.72, arc_center=net.ring.get_center(),
-               stroke_color=ORANGE, stroke_width=2.8)
-    arc2 = Arc(radius=1.08, start_angle=-PI * 0.35, angle=PI * 0.70, arc_center=net.ring.get_center(),
-               stroke_color=ORANGE, stroke_width=2.8)
+    def _push_outside(p, vel):
+        # 1) Keep clear of net ring
+        diff = p[:2] - ring_c[:2]
+        dist = float(np.linalg.norm(diff))
+        if dist < ring_keepout:
+            nrm = diff / dist if dist > 1e-4 else np.array([-1.0, 0.0])
+            p[:2] = ring_c[:2] + nrm * ring_keepout
+            vn = float(np.dot(vel[:2], nrm))
+            if vn < 0:
+                vel[:2] = vel[:2] - 2.0 * vn * nrm
+        # 2) Keep clear of net handle segment
+        if h_len2 > 1e-6:
+            t = float(np.clip(np.dot(p[:2] - h_start, h_vec) / h_len2, 0.0, 1.0))
+            closest = h_start + t * h_vec
+            hdiff = p[:2] - closest
+            hdist = float(np.linalg.norm(hdiff))
+            if hdist < handle_keepout:
+                hnrm = hdiff / hdist if hdist > 1e-4 else np.array([-1.0, 0.0])
+                p[:2] = closest + hnrm * handle_keepout
+                vn = float(np.dot(vel[:2], hnrm))
+                if vn < 0:
+                    vel[:2] = vel[:2] - 2.0 * vn * hnrm
+        return p, vel
+
+    # Push any marked dots starting inside the keepout zone cleanly outside
+    for d in pond.dots:
+        if d.is_marked:
+            p, v = _push_outside(d.get_center().copy(), d.vel.copy())
+            d.move_to(p)
+            d.vel = v
+
+    def enforce_avoid(mob, dt):
+        if not mob.swim_on:
+            return
+        for d in mob.dots:
+            if d.is_marked:
+                p, v = _push_outside(d.get_center().copy(), d.vel.copy())
+                d.move_to(p)
+                d.vel = v
+
+    pond.add_updater(enforce_avoid)
+
+    # ORANGE avoidance curved arrows curving around the net rim (with clear arrowheads)
+    arc1 = Arc(radius=1.08, start_angle=PI * 1.38, angle=-PI * 0.72, arc_center=ring_c,
+               stroke_color=ORANGE, stroke_width=3.2)
+    arc1.add_tip(tip_length=0.18, tip_width=0.15)
+    arc2 = Arc(radius=1.08, start_angle=-PI * 0.35, angle=PI * 0.70, arc_center=ring_c,
+               stroke_color=ORANGE, stroke_width=3.2)
+    arc2.add_tip(tip_length=0.18, tip_width=0.15)
     arc1.layout_ok = True
     arc2.layout_ok = True
-    avoid_lab = T("avoid net", size=24, color=ORANGE, weight=BOLD).next_to(pond.water, UP, buff=0.16)
-    avoid_lab.set_z_index(8)
+    arc1.set_z_index(5)
+    arc2.set_z_index(5)
 
-    # Holding ring at right-middle
-    holding = Circle(radius=0.68, stroke_color=BLUE, stroke_width=4.0, fill_color=BLUE, fill_opacity=0.14)
-    holding.move_to([1.35, -0.55, 0])
-    holding.layout_ok = True
-    ring_lab = T("90 total", size=26, color=BLUE, weight=BOLD).next_to(holding, DOWN, buff=0.14)
+    # Attach 'avoid net' label right on/beside the left avoidance arc (with subtle dark pill)
+    avoid_txt = T("avoid net", size=22, color=ORANGE, weight=BOLD)
+    avoid_pill = RoundedRectangle(
+        corner_radius=0.08, width=avoid_txt.width + 0.18, height=avoid_txt.height + 0.12,
+        fill_color="#12181E", fill_opacity=0.88, stroke_color=ORANGE, stroke_width=1.6,
+    )
+    avoid_lab = VGroup(avoid_pill, avoid_txt.move_to(avoid_pill.get_center()))
+    avoid_lab.move_to([ring_c[0] - 1.72, ring_c[1] + 0.76, 0])
+    avoid_lab.set_z_index(8)
+    avoid_pill.layout_ok = True
+
+    # Holding ring at right-middle with neutral placeholder dots + '?' (no recapture answer revealed)
+    holding_ring = Circle(radius=0.68, stroke_color=BLUE, stroke_width=4.0, fill_color=BLUE, fill_opacity=0.14)
+    holding_ring.move_to([1.35, -0.55, 0])
+    holding_ring.layout_ok = True
+    hc = holding_ring.get_center()
+    placeholder_dots = VGroup()
+    for n_r, rad in ((8, 0.28), (14, 0.50)):
+        for k in range(n_r):
+            ang = k * TAU / n_r + 0.2
+            pd = Dot(radius=0.048, color="#6B7E91").move_to(hc + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0]))
+            pd.set_opacity(0.62)
+            pd.layout_ok = True
+            placeholder_dots.add(pd)
+    q_mark = T("?", size=38, color=TEXT, weight=BOLD).move_to(hc)
+    q_mark.set_z_index(6)
+    q_mark.layout_ok = True
+    ring_lab = T("90 total", size=26, color=BLUE, weight=BOLD).next_to(holding_ring, DOWN, buff=0.14)
 
     # Formula at right
     f_head = T("Estimated total =", size=28, color=TEXT).move_to([3.4, 1.35, 0])
@@ -914,7 +1115,7 @@ def _predict_world():
     formula = VGroup(f_head, f_num, f_div, f_den)
     formula.den = f_den
 
-    return pond, net, VGroup(arc1, arc2, avoid_lab), VGroup(holding, ring_lab), formula
+    return pond, net, VGroup(arc1, arc2, avoid_lab), VGroup(holding_ring, placeholder_dots, q_mark, ring_lab), formula
 
 
 class S07ColPredict(SpokenScene):
@@ -951,202 +1152,323 @@ class S08Pause(PredictPause):
 class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        pond = make_pond(center=(-3.85, -0.45, 0), w=4.6, h=4.1, n_unmarked=18, n_marked=6, seed=13, n_reeds=3)
+        # Left third: schematic pond with BLUE '90 total' holding ring holding exactly 90 dots;
+        # keep '90 total' strictly ABOVE the pond and '<k> marked' strictly BELOW the pond
+        # so no reeds or moving dots ever cross either label.
+        pond = make_pond(center=(-3.95, -0.42, 0), w=4.2, h=3.08, n_unmarked=14, n_marked=4, seed=13, n_reeds=3)
         self.add(badge, pond)
 
-        # ValueTracker for recaptures drives denominator, estimate bar height, and readout label
-        recap_vt = ValueTracker(20.0)
-        bar_base_y = -2.25
-        bar_x = 4.35
-        scale_h = 3.0 / 450.0  # 450 -> 3.0 scene units tall, 225 -> 1.5
-
-        # Fixed catch totals + holding ring ('90 total') with 18 dots (5 individuals per dot)
-        ring_c = np.array([0.45, -0.55, 0.0])
-        holding = Circle(radius=1.08, stroke_color=BLUE, stroke_width=4.0, fill_color=BLUE, fill_opacity=0.12).move_to(ring_c)
+        ring_c = np.array([-3.95, -0.42, 0.0])
+        ring_r = 1.22
+        holding = Circle(
+            radius=ring_r, stroke_color=BLUE, stroke_width=4.0,
+            fill_color="#12181E", fill_opacity=0.84,
+        ).move_to(ring_c)
+        holding.set_z_index(4)
         holding.layout_ok = True
-        ring_lab = T("90 total", size=26, color=BLUE, weight=BOLD).next_to(holding, DOWN, buff=0.16)
+        ring_lab = T("90 total", size=26, color=BLUE, weight=BOLD).next_to(pond.water, UP, buff=0.16)
+        ring_lab.set_z_index(8)
+
+        # Pack exactly 90 dots in 5 concentric rings (6 + 12 + 18 + 24 + 30 = 90)
         ring_dots = VGroup()
-        for i in range(18):
-            ang = i * TAU / 18.0
-            rad = 0.72 if i % 2 == 0 else 0.40
-            d = Dot(radius=0.09, color=GOLD if i < 4 else TEAL).move_to(ring_c + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0]))
+        counts = [(6, 0.24), (12, 0.46), (18, 0.68), (24, 0.90), (30, 1.09)]
+        rng = np.random.default_rng(31)
+        dot_positions = []
+        for n_ring, rad in counts:
+            for k in range(n_ring):
+                ang = k * TAU / n_ring + 0.15
+                dot_positions.append(ring_c + np.array([np.cos(ang) * rad, np.sin(ang) * rad, 0.0]))
+        perm = rng.permutation(len(dot_positions))
+        for idx in range(90):
+            d = Dot(radius=0.062, color=TEAL).move_to(dot_positions[perm[idx]])
             d.layout_ok = True
             ring_dots.add(d)
+        ring_dots.set_z_index(5)
 
-        # Formula with live denominator: compute integer divisor FIRST so every frame is true arithmetic
-        f_head = M("4,500 ÷", size=30, color=TEXT).move_to([-0.15, 1.35, 0])
+        def set_marked_count(k):
+            for i, d in enumerate(ring_dots):
+                d.set_color(GOLD if i < k else TEAL)
 
-        def _exact_terms():
-            r_int = max(1, int(round(recap_vt.get_value())))
-            q_val = 4500.0 / r_int
-            q_int = int(round(q_val))
-            op = "=" if 4500 % r_int == 0 else "≈"
-            return r_int, op, q_int
+        # Baseline starts at 20 GOLD dots
+        set_marked_count(20)
+        count_lab = T("20 marked", size=26, color=GOLD, weight=BOLD).next_to(pond.water, DOWN, buff=0.18)
+        count_lab.set_z_index(8)
+        self.add(holding, ring_dots, ring_lab, count_lab)
 
-        den_num = always_redraw(lambda: M(
-            f"{_exact_terms()[0]}", size=32,
-            color=ORANGE if _exact_terms()[0] < 20 else GOLD,
-        ).next_to(f_head, RIGHT, buff=0.18))
-        eq_sign = always_redraw(lambda: M(
-            _exact_terms()[1], size=30, color=TEXT,
-        ).move_to([1.95, 1.35, 0]))
-        est_num = always_redraw(lambda: M(
-            f"{_exact_terms()[2]}", size=34, color=TEXT,
-        ).next_to(eq_sign, RIGHT, buff=0.18))
+        # Right two-thirds: ruled 3-column Field Tally Table
+        x0, x1 = -1.38, 6.18
+        xc1, xc2 = 0.52, 2.55  # column dividers (wide enough for 'Recaptures' header)
+        bar_x0 = xc2 + 2.16    # shared left edge for all inline horizontal bars
+        tbl_top, tbl_bot = 1.62, -1.98
+        hdr_bot = 0.92
+        row_h = (hdr_bot - tbl_bot) / 4.0  # 0.725 each
 
-        # Live estimate bar (always agrees with displayed integer divisor/quotient)
-        est_bar = always_redraw(lambda: Rectangle(
-            width=1.35,
-            height=max(0.2, (4500.0 / _exact_terms()[0]) * scale_h),
-            fill_color=TEXT, fill_opacity=0.22,
-            stroke_color=TEXT, stroke_width=3.2,
-        ).move_to([bar_x, bar_base_y + max(0.2, (4500.0 / _exact_terms()[0]) * scale_h) / 2, 0]))
-        ref_line = DashedLine([bar_x - 1.0, bar_base_y + 225 * scale_h, 0],
-                              [bar_x + 1.0, bar_base_y + 225 * scale_h, 0],
-                              color=GREY, stroke_width=2.2)
-        ref_lab = M("225", size=22, color=GREY).next_to(ref_line, LEFT, buff=0.10)
-        bar_val = always_redraw(lambda: M(
-            f"{_exact_terms()[2]}", size=30, color=TEXT,
-        ).move_to([bar_x, bar_base_y + max(0.2, (4500.0 / _exact_terms()[0]) * scale_h) + 0.30, 0]))
-        bar_cap = T("estimate", size=26, color=TEXT).move_to([bar_x, bar_base_y - 0.34, 0])
+        title = T("Field tally (50 × 90 = 4,500)", size=28, color=TEXT, weight=BOLD).move_to([(x0 + x1) / 2, 2.08, 0])
+        panel = Rectangle(
+            width=x1 - x0, height=tbl_top - tbl_bot,
+            fill_color="#141B22", fill_opacity=0.95,
+            stroke_color=GREY, stroke_width=2.4,
+        ).move_to([(x0 + x1) / 2, (tbl_top + tbl_bot) / 2, 0])
+        hdr_bg = Rectangle(
+            width=x1 - x0, height=tbl_top - hdr_bot,
+            fill_color="#25303C", fill_opacity=1.0,
+            stroke_color=GREY, stroke_width=1.8,
+        ).move_to([(x0 + x1) / 2, (tbl_top + hdr_bot) / 2, 0])
 
-        self.add(holding, ring_lab, ring_dots, f_head, den_num, eq_sign, est_num,
-                 ref_line, ref_lab, est_bar, bar_val, bar_cap)
+        grid = VGroup()
+        for xv in (xc1, xc2):
+            grid.add(Line([xv, tbl_top, 0], [xv, tbl_bot, 0], color=GREY, stroke_width=1.8))
+        for r in range(1, 4):
+            yv = hdr_bot - r * row_h
+            grid.add(Line([x0, yv, 0], [x1, yv, 0], color=GREY, stroke_width=1.6))
+        for m in (panel, hdr_bg, *grid):
+            m.layout_ok = True
 
-        # Cue 'too high'
-        self.at("too high")
-        ans_lab = T("Too high", size=34, color=ORANGE, weight=BOLD).move_to([0.55, 2.25, 0])
-        self.play(FadeIn(ans_lab, shift=DOWN * 0.1), run_time=0.4)
+        hy = (tbl_top + hdr_bot) / 2
+        h_run = T("Run", size=24, color=TEXT, weight=BOLD).move_to([x0 + 0.18, hy, 0], aligned_edge=LEFT)
+        h_rec = T("Recaptures", size=24, color=TEXT, weight=BOLD).move_to([(xc1 + xc2) / 2, hy, 0])
+        h_est = T("Estimate", size=24, color=TEXT, weight=BOLD).move_to([xc2 + 0.18, hy, 0], aligned_edge=LEFT)
 
-        # Cue 'with 10 recaptures' — drop 20 -> 10 (bar doubles 225 -> 450)
+        def row_y(idx):
+            return hdr_bot - (idx + 0.5) * row_h
+
+        # Row 1 (baseline already present on scene start)
+        r0y = row_y(0)
+        r1_run = T("Baseline", size=24, color=TEXT).move_to([x0 + 0.18, r0y, 0], aligned_edge=LEFT)
+        r1_rec = Text("20", font="Menlo", font_size=24, color=GOLD, weight=BOLD).move_to([(xc1 + xc2) / 2, r0y, 0])
+        r1_est = Text("225", font="Menlo", font_size=24, color=TEXT).move_to([xc2 + 0.16, r0y, 0], aligned_edge=LEFT)
+        r1_bar = Rectangle(width=0.68, height=0.26, fill_color=TEXT, fill_opacity=0.88, stroke_width=0)
+        r1_bar.move_to([bar_x0, r0y, 0], aligned_edge=LEFT)
+        r1_bar.layout_ok = True
+        row1 = VGroup(r1_run, r1_rec, r1_est, r1_bar)
+
+        self.add(title, panel, hdr_bg, grid, h_run, h_rec, h_est, row1)
+
+        # Cue 'with 10 recaptures' — snap straight 20 -> 10 (no intermediate integers!)
         self.at("with 10 recaptures")
-        self.play(
-            recap_vt.animate.set_value(10.0),
-            ring_dots[2].animate.set_color(TEAL),
-            ring_dots[3].animate.set_color(TEAL),
-            run_time=1.35,
-        )
+        set_marked_count(10)
+        new_lab10 = T("10 marked", size=26, color=ORANGE, weight=BOLD).move_to(count_lab.get_center())
+        new_lab10.set_z_index(8)
 
-        # Cue 'if marked animals are easier' — symbolic schematic comparison (no unmentioned 35/129)
-        self.at("if marked animals are easier")
-        sch_tag = scope_tag("schematic")
-        low_lab = T("Runs low", size=34, color=ORANGE, weight=BOLD).move_to([0.55, 2.25, 0])
+        r1y = row_y(1)
+        r2_run = T("Avoids net", size=24, color=TEXT).move_to([x0 + 0.18, r1y, 0], aligned_edge=LEFT)
+        r2_rec = Text("10", font="Menlo", font_size=24, color=ORANGE, weight=BOLD).move_to([(xc1 + xc2) / 2, r1y, 0])
+        r2_est_num = Text("450", font="Menlo", font_size=24, color=TEXT).move_to([xc2 + 0.16, r1y, 0], aligned_edge=LEFT)
+        r2_est_hi = T("(high)", size=23, color=ORANGE, weight=BOLD).next_to(r2_est_num, RIGHT, buff=0.10)
+        r2_bar = Rectangle(width=1.36, height=0.26, fill_color=ORANGE, fill_opacity=0.92, stroke_width=0)
+        r2_bar.move_to([bar_x0, r1y, 0], aligned_edge=LEFT)
+        r2_bar.layout_ok = True
+        row2 = VGroup(r2_run, r2_rec, r2_est_num, r2_est_hi, r2_bar)
 
-        # Freeze numeric formula/bar into static copies so we can swap cleanly to schematic labels
-        f_more = M("more", size=32, color=GOLD).next_to(f_head, RIGHT, buff=0.18)
-        f_arrow = M("→", size=30, color=TEXT).next_to(f_more, RIGHT, buff=0.18)
-        f_lower = T("lower", size=32, color=TEXT, weight=BOLD).next_to(f_arrow, RIGHT, buff=0.18)
-        sch_formula = VGroup(f_more, f_arrow, f_lower)
+        self.remove(count_lab)
+        count_lab = new_lab10
+        self.add(count_lab)
+        self.play(FadeIn(row2, shift=UP * 0.08), run_time=0.45)
 
-        # Replace always_redraw numeric objects before swapping
-        old_den = M("10", size=32, color=ORANGE).move_to(den_num.get_center())
-        old_eq = M("=", size=30, color=TEXT).move_to(eq_sign.get_center())
-        old_est = M("450", size=34, color=TEXT).move_to(est_num.get_center())
-        old_formula = VGroup(old_den, old_eq, old_est)
-        self.remove(den_num, eq_sign, est_num)
-        self.add(old_formula)
+        # Cue 'with zero' — snap straight to 0 GOLD dots (all 90 TEAL)
+        self.at("with zero")
+        set_marked_count(0)
+        new_lab0 = T("0 marked", size=26, color=ORANGE, weight=BOLD).move_to(count_lab.get_center())
+        new_lab0.set_z_index(8)
 
-        bar_h_vt = ValueTracker(450.0 * scale_h)
-        sch_bar = always_redraw(lambda: Rectangle(
-            width=1.35,
-            height=max(0.2, bar_h_vt.get_value()),
-            fill_color=TEXT, fill_opacity=0.22,
-            stroke_color=TEXT, stroke_width=3.2,
-        ).move_to([bar_x, bar_base_y + max(0.2, bar_h_vt.get_value()) / 2, 0]))
-        old_bar_val = M("450", size=30, color=TEXT).move_to(bar_val.get_center())
-        sch_bar_val = T("lower", size=28, color=TEXT, weight=BOLD)
-        sch_bar_val.set_opacity(0.0)
-        sch_bar_val.add_updater(lambda m: m.move_to([bar_x, bar_base_y + max(0.2, bar_h_vt.get_value()) + 0.30, 0]))
-        self.remove(est_bar, bar_val)
-        self.add(sch_bar, old_bar_val, sch_bar_val)
+        r2y = row_y(2)
+        r3_run = T("Zero run", size=24, color=ORANGE).move_to([x0 + 0.18, r2y, 0], aligned_edge=LEFT)
+        r3_rec = Text("0", font="Menlo", font_size=24, color=ORANGE, weight=BOLD).move_to([(xc1 + xc2) / 2, r2y, 0])
+        r3_est = T("no estimate", size=24, color=ORANGE, weight=BOLD).move_to([xc2 + 0.16, r2y, 0], aligned_edge=LEFT)
+        row3 = VGroup(r3_run, r3_rec, r3_est)
 
-        # Swap header out and 'Runs low' + 'schematic' in together so 'schematic' never shows under 'Too high'
-        self.play(
-            FadeOut(ans_lab),
-            FadeOut(old_formula),
-            FadeOut(old_bar_val),
-            run_time=0.28,
-        )
-        self.play(
-            FadeIn(low_lab, shift=DOWN * 0.1),
-            FadeIn(sch_tag),
-            FadeIn(sch_formula),
-            sch_bar_val.animate.set_opacity(1.0),
-            bar_h_vt.animate.set_value(135.0 * scale_h),
-            *[ring_dots[i].animate.set_color(GOLD) for i in range(2, 8)],
-            run_time=1.05,
-        )
+        self.remove(count_lab)
+        count_lab = new_lab0
+        self.add(count_lab)
+        self.play(FadeIn(row3, shift=UP * 0.08), run_time=0.45)
+
+        # Cue 'easier to catch' — snap straight to >20 GOLD dots (28 marked) as an example
+        self.at("easier to catch")
+        set_marked_count(28)
+        new_lab_gt = T("e.g. > 20 marked", size=26, color=GOLD, weight=BOLD).move_to(count_lab.get_center())
+        new_lab_gt.set_z_index(8)
+
+        r3y = row_y(3)
+        r4_run = T("Easier", size=24, color=TEXT).move_to([x0 + 0.18, r3y, 0], aligned_edge=LEFT)
+        r4_rec = Text("e.g. > 20", font="Menlo", font_size=22, color=GOLD, weight=BOLD).move_to([(xc1 + xc2) / 2, r3y, 0])
+        r4_est_num = Text("< 225", font="Menlo", font_size=23, color=TEXT).move_to([xc2 + 0.16, r3y, 0], aligned_edge=LEFT)
+        r4_est_lo = T("(low)", size=22, color=ORANGE, weight=BOLD).next_to(r4_est_num, RIGHT, buff=0.08)
+        r4_bar_raw = Rectangle(width=0.46, height=0.26, stroke_color=ORANGE, stroke_width=2.6)
+        r4_bar_raw.move_to([bar_x0, r3y, 0], aligned_edge=LEFT)
+        r4_bar = DashedVMobject(r4_bar_raw, num_dashes=12, dashed_ratio=0.6)
+        r4_bar.layout_ok = True
+        row4 = VGroup(r4_run, r4_rec, r4_est_num, r4_est_lo, r4_bar)
+
+        self.remove(count_lab)
+        count_lab = new_lab_gt
+        self.add(count_lab)
+        self.play(FadeIn(row4, shift=UP * 0.08), run_time=0.45)
 
         self.finish()
 
 
 class S10GradControls(SpokenScene):
     def construct(self):
-        # Start on College (2), hop to Graduate (3) on "what could fool"
+        # Start on College (2), hop to Graduate (3) on first spoken words
         badge = level_badge(2)
-        pond = make_pond(center=(-3.35, -0.62, 0), w=5.6, h=4.0, n_unmarked=20, n_marked=6, seed=17, n_reeds=3)
+        pond = make_pond(center=(-3.95, 0.72, 0), w=4.2, h=1.72, n_unmarked=12, n_marked=4, seed=17, n_reeds=2)
         self.add(badge, pond)
 
-        self.at("what could fool")
+        # Magnified double-tag diagram card beneath pond on left third
+        card_c = np.array([-3.95, -1.58, 0.0])
+        diag_card = RoundedRectangle(
+            corner_radius=0.18, width=4.2, height=2.35,
+            fill_color="#141B22", fill_opacity=0.95,
+            stroke_color=GREY, stroke_width=2.2,
+        ).move_to(card_c)
+        diag_card.layout_ok = True
+
+        dm_dot = Dot(radius=0.38, color=GOLD).move_to(card_c + UP * 0.12)
+        dm_dot.set_z_index(4)
+        round_tag = Circle(
+            radius=0.14, fill_color=GOLD, fill_opacity=1.0,
+            stroke_color=TEXT, stroke_width=2.0,
+        ).move_to(dm_dot.get_center() + LEFT * 0.44 + UP * 0.24)
+        bar_tag = Rectangle(
+            width=0.38, height=0.15, fill_color=GOLD, fill_opacity=1.0,
+            stroke_color=TEXT, stroke_width=2.0,
+        ).move_to(dm_dot.get_center() + RIGHT * 0.48 + UP * 0.24)
+        round_lab = T("round", size=22, color=TEXT).next_to(round_tag, UP, buff=0.08)
+        bar_lab = T("bar", size=22, color=TEXT).next_to(bar_tag, UP, buff=0.08)
+        dm_lab = T("double-marked", size=24, color=GOLD, weight=BOLD).move_to(card_c + DOWN * 0.72)
+
+        # Right two-thirds: Double-Tag Field Tally (same dark matte ruled style as s09)
+        x0, x1 = -1.45, 6.05
+        xc1, xc2 = 1.45, 3.05
+        tbl_top, tbl_bot = 1.72, -1.18
+        hdr_bot = 1.08
+        row_h = (hdr_bot - tbl_bot) / 3.0  # 0.753 each
+
+        title = T("Double-tag tally (50 marked, 90 caught)", size=26, color=TEXT, weight=BOLD).move_to([(x0 + x1) / 2, 2.16, 0])
+        panel = Rectangle(
+            width=x1 - x0, height=tbl_top - tbl_bot,
+            fill_color="#141B22", fill_opacity=0.95,
+            stroke_color=GREY, stroke_width=2.4,
+        ).move_to([(x0 + x1) / 2, (tbl_top + tbl_bot) / 2, 0])
+        hdr_bg = Rectangle(
+            width=x1 - x0, height=tbl_top - hdr_bot,
+            fill_color="#25303C", fill_opacity=1.0,
+            stroke_color=GREY, stroke_width=1.8,
+        ).move_to([(x0 + x1) / 2, (tbl_top + hdr_bot) / 2, 0])
+
+        grid = VGroup()
+        for xv in (xc1, xc2):
+            grid.add(Line([xv, tbl_top, 0], [xv, tbl_bot, 0], color=GREY, stroke_width=1.8))
+        for r in range(1, 3):
+            yv = hdr_bot - r * row_h
+            grid.add(Line([x0, yv, 0], [x1, yv, 0], color=GREY, stroke_width=1.6))
+        for m in (panel, hdr_bg, *grid):
+            m.layout_ok = True
+
+        hy = (tbl_top + hdr_bot) / 2
+        h_tags = T("Tags seen", size=24, color=TEXT, weight=BOLD).move_to([x0 + 0.22, hy, 0], aligned_edge=LEFT)
+        h_cnt = T("Count", size=24, color=TEXT, weight=BOLD).move_to([(xc1 + xc2) / 2, hy, 0])
+        h_stat = T("Status", size=24, color=TEXT, weight=BOLD).move_to([xc2 + 0.20, hy, 0], aligned_edge=LEFT)
+
+        def row_y(idx):
+            return hdr_bot - (idx + 0.5) * row_h
+
+        def mini_round(pos, col=GOLD):
+            c = Circle(radius=0.11, fill_color=col, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.5).move_to(pos)
+            c.layout_ok = True
+            return c
+
+        def mini_bar(pos, col=GOLD):
+            b = Rectangle(width=0.30, height=0.12, fill_color=col, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.5).move_to(pos)
+            b.layout_ok = True
+            return b
+
+        self.add(diag_card, dm_dot, round_tag, bar_tag, round_lab, bar_lab, dm_lab,
+                 title, panel, hdr_bg, grid, h_tags, h_cnt, h_stat)
+
+        # Hop to Graduate on first spoken words
+        self.at("lost marks")
         hop_badge(self, badge, 3, run_time=0.6)
 
-        # Cue 'double marking' — inset at right: one dot with two different GOLD tag shapes
-        self.at("double marking")
-        inset_box = RoundedRectangle(corner_radius=0.2, width=4.6, height=3.8,
-                                     stroke_color=GREY, stroke_width=2.5, fill_color="#12181E", fill_opacity=0.88)
-        inset_box.move_to([2.95, -0.15, 0])
-        inset_box.layout_ok = True
+        # Cue 'both' — Row 1: [round + bar icons] | 10 | recaptured
+        self.at("both")
+        r0y = row_y(0)
+        r1_icons = VGroup(mini_round([x0 + 0.55, r0y, 0]), mini_bar([x0 + 1.05, r0y, 0]))
+        r1_cnt = Text("10", font="Menlo", font_size=24, color=TEXT).move_to([(xc1 + xc2) / 2, r0y, 0])
+        r1_stat = T("recaptured", size=24, color=TEXT).move_to([xc2 + 0.20, r0y, 0], aligned_edge=LEFT)
+        self.play(FadeIn(r1_icons), FadeIn(r1_cnt), FadeIn(r1_stat), run_time=0.45)
 
-        dm_dot = Dot(radius=0.38, color=TEAL).move_to([2.95, 0.35, 0])
-        round_tag = Circle(radius=0.14, fill_color=GOLD, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).next_to(dm_dot, UL, buff=-0.06)
-        bar_tag = Rectangle(width=0.36, height=0.14, fill_color=GOLD, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).next_to(dm_dot, UR, buff=-0.06)
-        dm_lab = T("double-marked", size=28, color=GOLD, weight=BOLD).next_to(dm_dot, DOWN, buff=0.45)
-        self.play(FadeIn(inset_box), FadeIn(dm_dot), FadeIn(round_tag), FadeIn(bar_tag), FadeIn(dm_lab), run_time=0.55)
-
-        # Cue 'missing one' — bar tag drops away, GREEN label 'tag loss detected'
-        self.at("missing one")
-        det_lab = T("tag loss detected", size=28, color=GREEN, weight=BOLD).move_to([2.95, -1.25, 0])
-        self.play(bar_tag.animate.shift(DOWN * 0.95 + RIGHT * 0.35).set_opacity(0.25), FadeIn(det_lab), run_time=0.65)
-
-        # Cue 'losing both tags' — separate ORANGE case: dot becomes plain TEAL 'counted as unmarked'
-        self.at("losing both tags")
-        both_hdr = T("if both lost", size=28, color=ORANGE, weight=BOLD).move_to([2.95, 1.25, 0])
-        unm_lab = T("counted as unmarked", size=26, color=ORANGE).move_to([2.95, -1.25, 0])
+        # Cue 'only the round one' — drop bar tag on magnified dot; Row 2 with blank Status
+        self.at("only the round one")
+        r1y = row_y(1)
+        r2_icons = VGroup(mini_round([x0 + 0.55, r1y, 0]))
+        r2_cnt = Text("10", font="Menlo", font_size=24, color=TEXT).move_to([(xc1 + xc2) / 2, r1y, 0])
         self.play(
-            FadeOut(dm_lab), FadeOut(bar_tag),
-            FadeIn(both_hdr),
-            round_tag.animate.shift(DOWN * 0.95 + LEFT * 0.35).set_opacity(0.0),
-            swap(det_lab, unm_lab, run_time=0.5),
-            run_time=0.65,
+            bar_tag.animate.shift(DOWN * 0.72 + RIGHT * 0.20).set_opacity(0.22),
+            FadeOut(bar_lab),
+            FadeIn(r2_icons), FadeIn(r2_cnt),
+            run_time=0.55,
         )
 
-        # Cue 'searching nearby ponds' — clear inset, show adjacent pond with dashed ORANGE arrow & BLUE search ring
-        self.at("searching nearby ponds")
-        self.play(FadeOut(inset_box), FadeOut(dm_dot), FadeOut(round_tag), FadeOut(both_hdr), FadeOut(unm_lab), run_time=0.4)
+        # Cue 'falling off' — Row 2 Status fills with 'loss caught' in GREEN
+        self.at("falling off")
+        r2_stat = T("loss caught", size=24, color=GREEN, weight=BOLD).move_to([xc2 + 0.20, r1y, 0], aligned_edge=LEFT)
+        self.play(FadeIn(r2_stat), run_time=0.4)
 
-        closed_lab = T("assumed closed", size=26, color=TEXT, weight=BOLD).next_to(pond.water, UP, buff=0.14)
-        p1 = RoundedRectangle(corner_radius=0.35, width=2.9, height=1.55,
-                              fill_color=POND_WATER, fill_opacity=0.82, stroke_color=GREY, stroke_width=3.2).move_to([3.0, 0.85, 0])
-        p1.layout_ok = True
-        esc_dot = Dot(radius=0.13, color=GOLD).move_to([3.0, 0.85, 0])
-        esc_arrow = DashedLine(pond.water.get_right() + UP * 0.45, esc_dot.get_left() + LEFT * 0.14,
-                               color=ORANGE, stroke_width=3.5, dash_length=0.14)
-        search_ring = Circle(radius=0.62, stroke_color=BLUE, stroke_width=4.0, fill_color=BLUE, fill_opacity=0.12).move_to([2.15, 0.85, 0])
-        search_ring.layout_ok = True
+        # Cue '450' — highlight Row 2 ORANGE with 'missed if bar-only' + ORANGE strip below table
+        self.at("450")
+        r2_hl = Rectangle(
+            width=x1 - x0 - 0.06, height=row_h - 0.04,
+            fill_color=ORANGE, fill_opacity=0.16,
+            stroke_color=ORANGE, stroke_width=2.2,
+        ).move_to([(x0 + x1) / 2, r1y, 0])
+        r2_hl.set_z_index(1)
+        r2_hl.layout_ok = True
+        r2_note = T("missed if bar-only", size=22, color=ORANGE, weight=BOLD).move_to([xc2 + 0.20, r1y, 0], aligned_edge=LEFT)
 
-        self.play(FadeIn(closed_lab), FadeIn(p1), FadeIn(search_ring), run_time=0.45)
-        self.play(search_ring.animate.move_to(esc_dot.get_center()), Create(esc_arrow), FadeIn(esc_dot), run_time=0.75)
-        found_lab = T("marked animal found: it left", size=24, color=GREEN, weight=BOLD).next_to(p1, DOWN, buff=0.12)
-        self.play(FadeIn(found_lab), run_time=0.35)
+        orange_strip = RoundedRectangle(
+            corner_radius=0.10, width=x1 - x0, height=0.56,
+            fill_color=ORANGE, fill_opacity=0.16,
+            stroke_color=ORANGE, stroke_width=2.6,
+        ).move_to([(x0 + x1) / 2, -2.44, 0])
+        orange_strip.layout_ok = True
+        orange_txt = T("Bar only: 10 → 450", size=26, color=ORANGE, weight=BOLD).move_to(orange_strip.get_center())
 
-        # Cue 'finding none' — sweep second pond, no GOLD dots found, keep 'assumed closed' on main pond
-        self.at("finding none")
-        p2 = RoundedRectangle(corner_radius=0.35, width=2.9, height=1.55,
-                              fill_color=POND_WATER, fill_opacity=0.82, stroke_color=GREY, stroke_width=3.2).move_to([3.0, -1.65, 0])
-        p2.layout_ok = True
-        none_lab = T("none found", size=26, color=TEXT, weight=BOLD).next_to(p2, DOWN, buff=0.12)
-        self.play(FadeIn(p2), search_ring.animate.move_to(p2.get_center() + LEFT * 0.65), run_time=0.5)
-        self.play(search_ring.animate.move_to(p2.get_center() + RIGHT * 0.65), FadeIn(none_lab), run_time=0.75)
+        self.play(
+            FadeIn(r2_hl),
+            swap(r2_stat, r2_note, run_time=0.4),
+            FadeIn(orange_strip), FadeIn(orange_txt),
+            run_time=0.5,
+        )
+
+        # Cue '225' — GREEN-bordered summary strip above ORANGE strip
+        self.at("225")
+        green_strip = RoundedRectangle(
+            corner_radius=0.10, width=x1 - x0, height=0.56,
+            fill_color=GREEN, fill_opacity=0.14,
+            stroke_color=GREEN, stroke_width=2.6,
+        ).move_to([(x0 + x1) / 2, -1.72, 0])
+        green_strip.layout_ok = True
+        green_txt = T("Either tag (10 + 10): 20 → 225", size=25, color=GREEN, weight=BOLD).move_to(green_strip.get_center())
+        self.play(FadeIn(green_strip), FadeIn(green_txt), run_time=0.45)
+
+        # Cue 'lose both' — drop both tags, dot turns plain TEAL; Row 3 in ORANGE inside table
+        self.at("lose both")
+        unm_lab = T("counted as unmarked", size=22, color=ORANGE, weight=BOLD).move_to(dm_lab.get_center())
+        r2y = row_y(2)
+        r3_icons = T("no tags", size=23, color=ORANGE).move_to([x0 + 0.22, r2y, 0], aligned_edge=LEFT)
+        r3_cnt = Text("70", font="Menlo", font_size=24, color=ORANGE, weight=BOLD).move_to([(xc1 + xc2) / 2, r2y, 0])
+        r3_stat = T("looks unmarked\n(? lost both)", size=22, color=ORANGE, weight=BOLD, line_spacing=0.98).move_to([xc2 + 0.20, r2y, 0], aligned_edge=LEFT)
+
+        self.play(
+            round_tag.animate.shift(DOWN * 0.72 + LEFT * 0.20).set_opacity(0.0),
+            bar_tag.animate.set_opacity(0.0),
+            FadeOut(round_lab),
+            dm_dot.animate.set_color(TEAL),
+            swap(dm_lab, unm_lab, run_time=0.4),
+            FadeIn(r3_icons), FadeIn(r3_cnt), FadeIn(r3_stat),
+            run_time=0.6,
+        )
 
         self.finish()
 
@@ -1154,67 +1476,178 @@ class S10GradControls(SpokenScene):
 class S11GradMissing(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        pond = make_pond(center=(-3.5, 0.05, 0), w=4.8, h=3.2, n_unmarked=16, n_marked=6, seed=17, n_reeds=3)
-        closed_lab = T("assumed closed", size=24, color=TEXT, weight=BOLD).next_to(pond.water, UP, buff=0.12)
+        # Left third: schematic pond
+        pond = make_pond(center=(-4.0, -0.45, 0), w=4.1, h=3.6, n_unmarked=12, n_marked=5, seed=17, n_reeds=3)
+        closed_lab = T("assumed closed", size=24, color=TEXT, weight=BOLD).next_to(pond.water, UP, buff=0.14)
         self.add(badge, pond, closed_lab)
 
-        # Cue 'die or move' — border turns dashed and loses 'assumed closed'
-        self.at("die or move")
+        # Right two-thirds: 3-visit Sighting Log (dark matte ruled style matching s09/s10)
+        x0, x1 = -1.45, 6.05
+        # Columns: Tag | V1 | V2 | V3 | Read
+        xc_tag, xc_v1, xc_v2, xc_v3 = -0.35, 0.85, 2.05, 3.25
+        tbl_top, tbl_bot = 1.68, -1.08
+        hdr_bot = 1.12
+        leg_bot = 0.72
+        row_h = (leg_bot - tbl_bot) / 3.0  # 0.60 each
+
+        title = T("Field sighting log", size=28, color=TEXT, weight=BOLD).move_to([(x0 + x1) / 2, 2.12, 0])
+        panel = Rectangle(
+            width=x1 - x0, height=tbl_top - tbl_bot,
+            fill_color="#141B22", fill_opacity=0.95,
+            stroke_color=GREY, stroke_width=2.4,
+        ).move_to([(x0 + x1) / 2, (tbl_top + tbl_bot) / 2, 0])
+        hdr_bg = Rectangle(
+            width=x1 - x0, height=tbl_top - hdr_bot,
+            fill_color="#25303C", fill_opacity=1.0,
+            stroke_color=GREY, stroke_width=1.8,
+        ).move_to([(x0 + x1) / 2, (tbl_top + hdr_bot) / 2, 0])
+        leg_bg = Rectangle(
+            width=x1 - x0, height=hdr_bot - leg_bot,
+            fill_color="#1B232C", fill_opacity=1.0,
+            stroke_color=GREY, stroke_width=1.2,
+        ).move_to([(x0 + x1) / 2, (hdr_bot + leg_bot) / 2, 0])
+
+        grid = VGroup()
+        for xv in (xc_tag, xc_v1, xc_v2, xc_v3):
+            grid.add(Line([xv, tbl_top, 0], [xv, hdr_bot, 0], color=GREY, stroke_width=1.6))
+            grid.add(Line([xv, leg_bot, 0], [xv, tbl_bot, 0], color=GREY, stroke_width=1.6))
+        for r in range(1, 3):
+            yv = leg_bot - r * row_h
+            grid.add(Line([x0, yv, 0], [x1, yv, 0], color=GREY, stroke_width=1.5))
+        for m in (panel, hdr_bg, leg_bg, *grid):
+            m.layout_ok = True
+
+        hy = (tbl_top + hdr_bot) / 2
+        h_tag = T("Tag", size=24, color=TEXT, weight=BOLD).move_to([(x0 + xc_tag) / 2, hy, 0])
+        h_v1 = T("V1", size=24, color=TEXT, weight=BOLD).move_to([(xc_tag + xc_v1) / 2, hy, 0])
+        h_v2 = T("V2", size=24, color=TEXT, weight=BOLD).move_to([(xc_v1 + xc_v2) / 2, hy, 0])
+        h_v3 = T("V3", size=24, color=TEXT, weight=BOLD).move_to([(xc_v2 + xc_v3) / 2, hy, 0])
+        h_rd = T("Read", size=24, color=TEXT, weight=BOLD).move_to([xc_v3 + 0.18, hy, 0], aligned_edge=LEFT)
+
+        ly = (hdr_bot + leg_bot) / 2
+        leg_dot = Dot(radius=0.09, color=GOLD).move_to([x0 + 0.45, ly, 0])
+        leg_dot.layout_ok = True
+        leg_seen = T("= seen", size=22, color=TEXT).next_to(leg_dot, RIGHT, buff=0.12)
+        leg_dash = Line([0, 0, 0], [0.28, 0, 0], color=GREY, stroke_width=4.0).move_to([x0 + 2.0, ly, 0])
+        leg_dash.layout_ok = True
+        leg_miss = T("= not seen", size=22, color=TEXT).next_to(leg_dash, RIGHT, buff=0.12)
+        leg_ring = Circle(radius=0.12, stroke_color=GREEN, stroke_width=3.5, fill_opacity=0).move_to([x0 + 4.0, ly, 0])
+        leg_ring.layout_ok = True
+        leg_alive = T("= alive, not seen", size=22, color=TEXT).next_to(leg_ring, RIGHT, buff=0.12)
+
+        def row_y(idx):
+            return leg_bot - (idx + 0.5) * row_h
+
+        def v_cx(col_idx):
+            bounds = [(xc_tag, xc_v1), (xc_v1, xc_v2), (xc_v2, xc_v3)]
+            return (bounds[col_idx][0] + bounds[col_idx][1]) / 2
+
+        def seen_dot(col_idx, r_idx):
+            d = Dot(radius=0.13, color=GOLD).move_to([v_cx(col_idx), row_y(r_idx), 0])
+            d.layout_ok = True
+            return d
+
+        def miss_dash(col_idx, r_idx):
+            l = Line([0, 0, 0], [0.34, 0, 0], color=GREY, stroke_width=4.5).move_to([v_cx(col_idx), row_y(r_idx), 0])
+            l.layout_ok = True
+            return l
+
+        self.add(title, panel, hdr_bg, leg_bg, grid, h_tag, h_v1, h_v2, h_v3, h_rd,
+                 leg_dot, leg_seen, leg_dash, leg_miss, leg_ring, leg_alive)
+
+        # Cue 'not closed' — border turns dashed labeled 'open pond'
+        self.at("not closed")
         dashed_b = DashedVMobject(
-            RoundedRectangle(corner_radius=0.55, width=4.8, height=3.2, stroke_color=GREY, stroke_width=3.5).move_to(pond.water.get_center()),
-            num_dashes=34, dashed_ratio=0.55,
+            RoundedRectangle(corner_radius=0.55, width=4.1, height=3.6, stroke_color=GREY, stroke_width=3.5).move_to(pond.water.get_center()),
+            num_dashes=32, dashed_ratio=0.55,
         )
         dashed_b.set_z_index(3)
         dashed_b.layout_ok = True
-        self.play(FadeOut(closed_lab), Transform(pond.border, dashed_b), run_time=0.65)
+        open_lab = T("open pond", size=24, color=TEXT, weight=BOLD).next_to(pond.water, UP, buff=0.14)
+        self.play(swap(closed_lab, open_lab, run_time=0.45), Transform(pond.border, dashed_b), run_time=0.55)
 
-        # Cue 'an animal seen after a gap' — build 3-visit row along bottom
-        self.at("an animal seen after a gap")
-        v1 = T("visit 1: seen", size=26, color=GOLD, weight=BOLD).move_to([-3.5, -2.55, 0])
-        v2 = T("visit 2: not seen", size=26, color=GREY).move_to([0.3, -2.55, 0])
-        v3 = T("visit 3: seen", size=26, color=GOLD, weight=BOLD).move_to([4.1, -2.55, 0])
-        self.play(FadeIn(v1), run_time=0.35)
-        self.play(FadeIn(v2), run_time=0.35)
-        self.play(FadeIn(v3), run_time=0.35)
+        # Cue 'tag a is seen every visit' — Row 1 fills left to right
+        self.at("tag a is seen every visit")
+        a_lab = T("A", size=24, color=TEXT, weight=BOLD).move_to([(x0 + xc_tag) / 2, row_y(0), 0])
+        a_v1, a_v2, a_v3 = seen_dot(0, 0), seen_dot(1, 0), seen_dot(2, 0)
+        a_rd = T("all 3", size=24, color=TEXT).move_to([xc_v3 + 0.18, row_y(0), 0], aligned_edge=LEFT)
+        self.play(FadeIn(a_lab), FadeIn(a_v1), run_time=0.25)
+        self.play(FadeIn(a_v2), run_time=0.25)
+        self.play(FadeIn(a_v3), FadeIn(a_rd), run_time=0.30)
 
-        # Cue 'alive but missed' — only AFTER visit 3 appears, change 'not seen' to GREEN 'alive but missed'
-        self.at("alive but missed")
-        v2_green = T("alive but missed", size=26, color=GREEN, weight=BOLD).move_to([0.3, -2.55, 0])
-        self.play(swap(v2, v2_green, run_time=0.5), run_time=0.5)
+        # Cue 'tag b is seen' — Row 2 starts with V1 GOLD dot
+        self.at("tag b is seen")
+        b_lab = T("B", size=24, color=TEXT, weight=BOLD).move_to([(x0 + xc_tag) / 2, row_y(1), 0])
+        b_v1 = seen_dot(0, 1)
+        self.play(FadeIn(b_lab), FadeIn(b_v1), run_time=0.32)
 
-        # Cue 'across many animals' — compact stack of schematic sighting rows (words only, no digit codes)
-        self.at("across many animals")
-        rows_txt = [
-            "seen   —   seen   —   seen",
-            "seen   —   not seen   —   seen",
-            "seen   —   seen   —   not seen",
-            "not seen   —   seen   —   seen",
-        ]
-        stack = VGroup(*[T(r, size=24, color=TEXT) for r in rows_txt]).arrange(DOWN, buff=0.22, aligned_edge=LEFT)
-        stack.move_to([2.6, 0.75, 0])
-        det_ro = boxed_label("detection estimate", color=BLUE, size=26, stroke=2.8, fill_opacity=0.14)
-        det_ro.next_to(stack, UP, buff=0.25)
-        self.play(FadeIn(det_ro), FadeIn(stack, shift=UP * 0.15), run_time=0.65)
+        # Cue 'missed on visit' — V2 fills GRAY dash while a GOLD dot tucks behind a GRAY reed stroke
+        self.at("missed on visit")
+        b_v2 = miss_dash(1, 1)
+        reed_target = pond.reeds[0].get_center() + DOWN * 0.15
+        hidden_dot = [d for d in pond.dots if d.is_marked][0]
+        self.play(FadeIn(b_v2), hidden_dot.animate.move_to(reed_target), run_time=0.45)
 
-        # Cue 'apparent survival' — final row 'last seen' branches into 3 equal outcomes
-        self.at("apparent survival")
-        last_s = T("last seen", size=26, color=GOLD, weight=BOLD).move_to([0.75, -1.05, 0])
-        out_m = T("missed", size=24, color=TEXT).move_to([4.15, -0.45, 0])
-        out_d = T("died", size=24, color=TEXT).move_to([4.15, -1.05, 0])
-        out_l = T("left for good", size=24, color=ORANGE, weight=BOLD).move_to([4.15, -1.65, 0])
-        arr_m = Line(last_s.get_right() + RIGHT * 0.12, out_m.get_left() + LEFT * 0.12, color=GREY, stroke_width=2.5)
-        arr_d = Line(last_s.get_right() + RIGHT * 0.12, out_d.get_left() + LEFT * 0.12, color=GREY, stroke_width=2.5)
-        arr_l = DashedLine(last_s.get_right() + RIGHT * 0.12, out_l.get_left() + LEFT * 0.12, color=ORANGE, stroke_width=2.8, dash_length=0.12)
-        surv_tag = T("apparent survival estimate (schematic)", size=24, color=TEXT, weight=BOLD).move_to([2.85, -2.55, 0])
-        self.play(
-            FadeOut(stack), FadeOut(det_ro),
-            FadeOut(v1), FadeOut(v2_green), FadeOut(v3),
-            run_time=0.32,
+        # Cue 'then seen again' — ONLY now does V3 fill with a GOLD dot
+        self.at("then seen again")
+        b_v3 = seen_dot(2, 1)
+        self.play(FadeIn(b_v3), run_time=0.35)
+
+        # Cue 'alive' — V2 flips from GRAY dash to GREEN ring; Read shows 'gap = alive' in GREEN
+        self.at("alive")
+        green_ring = Circle(radius=0.17, stroke_color=GREEN, stroke_width=4.0, fill_opacity=0).move_to(b_v2.get_center())
+        green_ring.layout_ok = True
+        b_rd = T("gap = alive", size=24, color=GREEN, weight=BOLD).move_to([xc_v3 + 0.18, row_y(1), 0], aligned_edge=LEFT)
+        self.play(swap(b_v2, green_ring, run_time=0.42), FadeIn(b_rd), run_time=0.42)
+
+        # Cue 'tag c vanishes' — Row 3: C | GOLD | dash | dash | vanished (ORANGE)
+        self.at("tag c vanishes")
+        c_lab = T("C", size=24, color=TEXT, weight=BOLD).move_to([(x0 + xc_tag) / 2, row_y(2), 0])
+        c_v1 = seen_dot(0, 2)
+        c_v2 = miss_dash(1, 2)
+        c_v3 = miss_dash(2, 2)
+        c_rd = T("vanished", size=24, color=ORANGE, weight=BOLD).move_to([xc_v3 + 0.18, row_y(2), 0], aligned_edge=LEFT)
+        self.play(FadeIn(c_lab), FadeIn(c_v1), FadeIn(c_v2), FadeIn(c_v3), FadeIn(c_rd), run_time=0.48)
+
+        # Cue 'died' — dashed ORANGE exit arrow from pond + 3 equal branches beneath Row 3 + note
+        self.at("died")
+        exit_arr = DashedLine(
+            pond.water.get_right() + DOWN * 0.33 + LEFT * 0.15,
+            pond.water.get_right() + DOWN * 0.33 + RIGHT * 0.40,
+            color=ORANGE, stroke_width=3.8, dash_length=0.12,
         )
+        exit_tip = Arrow(
+            pond.water.get_right() + DOWN * 0.33 + RIGHT * 0.15,
+            pond.water.get_right() + DOWN * 0.33 + RIGHT * 0.47,
+            color=ORANGE, stroke_width=3.8, buff=0, max_tip_length_to_length_ratio=0.45,
+        )
+        exit_arr.layout_ok = True
+        exit_tip.layout_ok = True
+
+        # Three equal-weight branches fanning beneath Row 3
+        root = np.array([(x0 + x1) / 2, tbl_bot - 0.04, 0.0])
+        branch_xs = [0.25, 2.30, 4.35]
+        branch_y = -1.92
+        branch_labels = ["died?", "left?", "missed?"]
+        branches = VGroup()
+        b_lines = VGroup()
+        for bx, txt in zip(branch_xs, branch_labels):
+            ln = Line(root, [bx, branch_y + 0.24, 0], color=ORANGE, stroke_width=2.8)
+            ln.layout_ok = True
+            chip = RoundedRectangle(
+                corner_radius=0.10, width=1.65, height=0.48,
+                fill_color=ORANGE, fill_opacity=0.14,
+                stroke_color=ORANGE, stroke_width=2.4,
+            ).move_to([bx, branch_y, 0])
+            chip.layout_ok = True
+            lb = T(txt, size=24, color=TEXT, weight=BOLD).move_to(chip.get_center())
+            b_lines.add(ln)
+            branches.add(VGroup(chip, lb))
+
+        note = T("Log alone cannot tell them apart", size=24, color=TEXT, weight=BOLD).move_to([(x0 + x1) / 2, -2.72, 0])
         self.play(
-            FadeIn(last_s), Create(arr_m), Create(arr_d), Create(arr_l),
-            FadeIn(out_m), FadeIn(out_d), FadeIn(out_l),
-            FadeIn(surv_tag),
+            Create(exit_arr), FadeIn(exit_tip),
+            Create(b_lines), FadeIn(branches), FadeIn(note),
             run_time=0.55,
         )
 
@@ -1224,30 +1657,17 @@ class S11GradMissing(SpokenScene):
 class S12GradEnabled(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        pond = make_pond(center=(-3.35, -0.62, 0), w=5.4, h=3.9, n_unmarked=18, n_marked=6, seed=17, n_reeds=3)
+        pond = make_pond(center=(-1.85, -0.45, 0), w=7.2, h=4.3, n_unmarked=22, n_marked=7, seed=17, n_reeds=4)
         self.add(badge, pond)
 
-        self.at("natural selection")
-        c_icon = icon_caliper_and_band().move_to([1.55, 1.05, 0])
-        c_lab = T("natural selection", size=28, color=TEXT).next_to(c_icon, RIGHT, buff=0.30)
-        g1 = VGroup(c_icon, c_lab)
-        self.play(FadeIn(g1, shift=UP * 0.15), run_time=0.45)
+        # One large GOLD fin tag labeled 'fisheries: estimate fish stocks'; nothing else.
+        tag_icon = icon_fin_tag().scale(1.65).move_to([3.85, 0.25, 0])
+        tag_lab = T("fisheries: estimate\nfish stocks", size=30, color=TEXT, weight=BOLD, line_spacing=1.2)
+        tag_lab.move_to([3.85, -1.05, 0])
 
-        self.at("survival by age")
-        t_icon = icon_blank_table().move_to([1.55, -0.35, 0])
-        t_lab = T("survival by age", size=28, color=TEXT).next_to(t_icon, RIGHT, buff=0.30)
-        g2 = VGroup(t_icon, t_lab)
-        self.play(FadeIn(g2, shift=UP * 0.15), run_time=0.45)
+        self.at("fisheries managers")
+        self.play(FadeIn(tag_icon, scale=0.88), FadeIn(tag_lab, shift=UP * 0.12), run_time=0.6)
 
-        self.at("site occupancy")
-        s_icon = icon_site_grid().move_to([1.55, -1.75, 0])
-        s_lab = T("site occupancy", size=28, color=TEXT).next_to(s_icon, RIGHT, buff=0.30)
-        g3 = VGroup(s_icon, s_lab)
-        self.play(FadeIn(g3, shift=UP * 0.15), run_time=0.45)
-
-        # Clear cleanly at end of sentence (~9.0s)
-        self.wait(max(0.1, 9.15 - self.elapsed()))
-        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.38)
         self.finish()
 
 
@@ -1281,7 +1701,7 @@ class S13Close(SpokenScene):
         self.play(FadeIn(lad.fill(2, "Lincoln-Petersen scales catches by recaptures")), run_time=0.4)
 
         self.at("you")
-        self.play(FadeIn(lad.fill(3, "Test marks, movement, and missed sightings")), run_time=0.4)
+        self.play(FadeIn(lad.fill(3, "Check lost marks and missing sightings")), run_time=0.4)
 
         self.finish()
 

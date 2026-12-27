@@ -24,16 +24,13 @@ SCENE-BY-SCENE MOTION (what changes and what computes it):
   s00_g7_hook       7 living cells drift smoothly inside the dish; a flash locks them in a rigid GRAY frame and '?' chips pulse beside two cells.
   s01_title         Standard TitleCard.
   s02_g7_flipbook   Frozen photo shrinks left; living dish moves center; clock ticks 0/5/10/15 min snapping 4 frame cards with a cell moving right; playback glides the cell through the exact same positions.
-  s03_hs_gfp        Hex hops 0->1; fixing droplet freezes one cell GRAY then clears; DNA bar gains GREEN GFP segment then shrinks as unlit tag dots appear; BLUE arrow lights dots GREEN, filter blocks BLUE, dark camera shows GREEN spots.
-  s04_hs_stage      Dish sits in warm chamber while thermometer climbs; two 0-10 min rulers flash BLUE (30 s vs 5 min) as chromosomes pull apart (dimming with flashes) vs a slow cell migrating brightly.
-  s05_hs_uses       Three labeled icons animate left to right: dropper pulsing on dish, cell cluster dividing 2->4, cell wrapping around a rod microbe.
-  s06_col_track     Hex hops 1->2; tracked cell moves right then divides while a TEAL path traces and branches; computed distance-time line rises in sync, stops at 'divides' dot, and shows rise-over-run triangle.
-  s07_col_predict   Computed Cell A (0,0)->(10,30) TEAL and Cell B (0,0)->(5,20) AMBER draw in both dish (with 10 µm bar) and plot; question card appears.
-  s08_pause         PredictPause holding dish, both computed tracks, plot, and question with countdown ring.
-  s09_col_answer    Plot shifts left; Cell B pulses; guide compares endpoint height (30 vs 20) then slope; three equations build in right half (3 vs 4 µm/min).
-  s10_grad_controls Hex hops 2->3; left filmed dish takes BLUE flashes while CORAL meter rises; center dark control stays unlit and reaches 4 cells vs 2; right untagged dish shows black camera then faint VIOLET haze.
-  s11_grad_limits   Side view lights only middle layer with BLUE sheet and drops CORAL damage bar; two dividing cells pause ('stop early', '?') then advance ('final fate': divide vs stalled); dish zooms out beside two distinct dishes.
-  s12_grad_enabled  Three objects animate left to right: branching lineage tree 1->2->4->8, organelle rim morphing MAGENTA->GOLD, 3D wireframe cell block sliced by sweeping BLUE plane.
+  s03_hs_gfp        Hex hops 0->1; fixing droplet freezes one cell GRAY then fades; living cell gains GREEN GFP gene segment; brief BLUE flash + filter passes GREEN into eyepiece; eyepiece expands into 4-frame realistic GFP fluorescence filmstrip with white corner bracket tracking the hero cell moving and splitting.
+  s04_hs_stage      Beat 1: painted plate_stage_chamber.png with warm-orange outline, thermometer chip, and 'warm chamber' label; Beat 2: stacked realistic fluorescence filmstrips (6 tight 30 s chromosome frames dimming right vs 3 sparse 5 min bright GFP cell frames).
+  s06_col_track     Hex hops 1->2; realistic GFP dish with live TEAL centroid-ring tracking + '1. moved' + '2. split' branching tracks synced to dark tracking readout plot with micro-jitter dots and rise-over-run slope triangle.
+  s07_col_predict   Same realistic GFP dish (with 10 µm bar) + dark tracking readout plot; organic TEAL Cell A (0,0)->(10,30) and AMBER Cell B (0,0)->(5,20) frame dots and tracks build in sync; question card pops.
+  s08_pause         PredictPause holding exact rebuilt s07_col_predict final frame for 4.5 s with no answer.
+  s09_col_answer    Plot shifts left; Cell B pulses with AMBER answer chip; guide compares 30 vs 20 then slope angles; three equations build in right half (3 vs 4 µm/min).
+  s10_grad_controls Hex hops 2->3; two side-by-side realistic GFP panels: left filmed dish receives brief BLUE flashes raising CORAL phototoxicity meter (stalls at 2 cells); right unlit dark control checked at start/end grows 2->4 cells; CORAL border + verdict pill.
   s13_close         Corner badge grows into full HopLadder while GREEN dish advances frame by frame; four rung lines fill on cues.
   s14_end           Standard EndCard with exact endLine.
 """
@@ -216,6 +213,224 @@ def dim_dish_anims(dish, stroke_op=0.45, cell_fill_op=0.06):
     return anims
 
 
+# ── Realistic GFP Fluorescence Micrograph Helpers (deterministic numpy/PIL) ──
+def _gauss_lobe(X, Y, cx, cy, sx, sy, angle=0.0):
+    dx = X - cx
+    dy = Y - cy
+    ca, sa = np.cos(angle), np.sin(angle)
+    xr = dx * ca + dy * sa
+    yr = -dx * sa + dy * ca
+    return np.exp(-0.5 * ((xr / max(sx, 1e-4)) ** 2 + (yr / max(sy, 1e-4)) ** 2))
+
+
+def _box_blur_2d(arr, radius=2, passes=2):
+    if radius <= 0:
+        return arr
+    out = arr.astype(np.float32)
+    k = 2 * radius + 1
+    for _ in range(passes):
+        # Horizontal pass
+        p = np.pad(out, ((0, 0), (radius, radius)), mode="edge")
+        cs = np.cumsum(p, axis=1)
+        out = (cs[:, k - 1:] - np.pad(cs[:, :-k], ((0, 0), (1, 0)))) / k
+        # Vertical pass
+        p = np.pad(out, ((radius, radius), (0, 0)), mode="edge")
+        cs = np.cumsum(p, axis=0)
+        out = (cs[k - 1:, :] - np.pad(cs[:-k, :], ((1, 0), (0, 0)))) / k
+    return out
+
+
+def _draw_single_cell_field(X, Y, cx, cy, rx, ry, angle, intensity, rng, granules=True, nuclear_dimple=True):
+    # Irregular layered radial-gradient cytoplasm from 3 overlapping lobes
+    f = 0.78 * _gauss_lobe(X, Y, cx, cy, rx, ry, angle)
+    for _ in range(3):
+        ox = rng.uniform(-0.28, 0.28) * rx
+        oy = rng.uniform(-0.28, 0.28) * ry
+        f += 0.24 * _gauss_lobe(X, Y, cx + ox, cy + oy, rx * rng.uniform(0.55, 0.85), ry * rng.uniform(0.55, 0.85), angle + rng.uniform(-0.6, 0.6))
+    # Subtle soft outer halo
+    f += 0.16 * _gauss_lobe(X, Y, cx, cy, rx * 1.45, ry * 1.45, angle)
+    # Soft cytoplasm profile (flatter bright interior, crisp smooth falloff)
+    f = np.clip(f, 0.0, 1.8)
+    body = np.tanh(f * 1.25)
+    # Subtle inner membrane rim bump
+    if nuclear_dimple:
+        nuc = _gauss_lobe(X, Y, cx + rng.uniform(-0.1, 0.1) * rx, cy + rng.uniform(-0.1, 0.1) * ry,
+                          rx * 0.34, ry * 0.34, angle)
+        body = body * (1.0 - 0.18 * nuc)
+    # Bright inner granules / puncta
+    if granules:
+        for _ in range(4):
+            ga = rng.uniform(0, TAU)
+            gr = rng.uniform(0.15, 0.55)
+            gx = cx + gr * rx * np.cos(ga)
+            gy = cy + gr * ry * np.sin(ga)
+            body += 0.42 * _gauss_lobe(X, Y, gx, gy, rx * 0.14, ry * 0.14, 0.0)
+    return np.clip(body * intensity, 0.0, 2.0)
+
+
+def render_gfp_micrograph(w=320, h=320, cells=(), seed=7, brightness=1.0, noise_std=5.8, vignette=0.52):
+    """Render a realistic near-black GFP fluorescence micrograph as an (h, w, 3) uint8 array."""
+    rng = np.random.default_rng(seed)
+    xs = np.linspace(0.0, 1.0, w, dtype=np.float32)
+    ys = np.linspace(0.0, 1.0, h, dtype=np.float32)
+    X, Y = np.meshgrid(xs, ys)
+
+    sharp = np.zeros((h, w), dtype=np.float32)
+    blurred = np.zeros((h, w), dtype=np.float32)
+
+    for c in cells:
+        cx, cy = c["pos"]
+        rx = c.get("rx", 0.075)
+        ry = c.get("ry", 0.060)
+        ang = c.get("angle", 0.0)
+        inten = c.get("intensity", 1.0) * brightness
+        split = c.get("split", 0.0)
+        blur_r = c.get("blur", 0)
+        gran = c.get("granules", True)
+        c_rng = np.random.default_rng(c.get("seed", seed + 17))
+
+        if split <= 0.05:
+            field = _draw_single_cell_field(X, Y, cx, cy, rx, ry, ang, inten, c_rng, granules=gran)
+        elif split < 0.85:
+            # Rounding up / dumbbell with two bright separating inner spots
+            sep = 0.045 * (split / 0.55)
+            f1 = _draw_single_cell_field(X, Y, cx - sep * 0.8, cy - sep * 0.25, rx * 0.92, ry * 0.98, ang, inten * 0.88, c_rng, granules=False, nuclear_dimple=False)
+            f2 = _draw_single_cell_field(X, Y, cx + sep * 0.8, cy + sep * 0.25, rx * 0.92, ry * 0.98, ang, inten * 0.88, c_rng, granules=False, nuclear_dimple=False)
+            # Bright separating inner spots
+            spot1 = 0.72 * inten * _gauss_lobe(X, Y, cx - sep * 0.9, cy - sep * 0.28, rx * 0.28, ry * 0.28, 0.0)
+            spot2 = 0.72 * inten * _gauss_lobe(X, Y, cx + sep * 0.9, cy + sep * 0.28, rx * 0.28, ry * 0.28, 0.0)
+            field = np.maximum(f1, f2) + 0.35 * np.minimum(f1, f2) + spot1 + spot2
+        else:
+            # Two distinct daughter cells side by side
+            sep = 0.088
+            f1 = _draw_single_cell_field(X, Y, cx - sep * 0.85, cy - sep * 0.32, rx * 0.80, ry * 0.80, ang - 0.2, inten * 0.98, c_rng, granules=gran)
+            f2 = _draw_single_cell_field(X, Y, cx + sep * 0.85, cy + sep * 0.32, rx * 0.80, ry * 0.80, ang + 0.2, inten * 0.98, c_rng, granules=gran)
+            field = np.maximum(f1, f2) + 0.15 * np.minimum(f1, f2)
+
+        if blur_r > 0:
+            blurred += _box_blur_2d(field, radius=int(blur_r), passes=2) * 0.55
+        else:
+            sharp += field
+
+    sig = np.clip(sharp + blurred, 0.0, 2.2)
+
+    # Map intensity to rich fluorescence green with hot core leaning pale mint-white
+    core = np.clip((sig - 0.78) * 1.15, 0.0, 1.0)
+    r_ch = 5.0 + 48.0 * np.clip(sig, 0.0, 1.0) + 150.0 * core
+    g_ch = 9.0 + 215.0 * np.clip(sig * 0.95, 0.0, 1.0) + 38.0 * core
+    b_ch = 7.0 + 58.0 * np.clip(sig, 0.0, 1.0) + 140.0 * core
+
+    # Camera sensor noise (fine Gaussian + faint Poisson-like read noise)
+    noise = rng.normal(0.0, noise_std, size=(h, w)).astype(np.float32)
+    r_ch += noise * 0.75
+    g_ch += noise * 1.10
+    b_ch += noise * 0.85
+
+    # Soft corner vignette
+    dist2 = ((X - 0.5) * 1.55) ** 2 + ((Y - 0.5) * 1.55) ** 2
+    vig = np.clip(1.0 - vignette * dist2, 0.28, 1.0)
+
+    rgb = np.stack([r_ch * vig, g_ch * vig, b_ch * vig], axis=-1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def render_chromo_micrograph(w=220, h=180, sep=0.05, brightness=1.0, seed=11, noise_std=6.2):
+    """Realistic near-black fluorescence frame showing paired GREEN chromosome bundles pulling apart."""
+    rng = np.random.default_rng(seed)
+    xs = np.linspace(0.0, 1.0, w, dtype=np.float32)
+    ys = np.linspace(0.0, 1.0, h, dtype=np.float32)
+    X, Y = np.meshgrid(xs, ys)
+
+    # Very faint cell outline halo around center
+    halo = 0.20 * brightness * _gauss_lobe(X, Y, 0.5, 0.5, 0.34, 0.32, 0.0)
+    halo = np.clip(halo, 0.0, 0.32)
+
+    # Two clusters of short elongated chromosome bars pulling apart from x=0.5
+    chromo = np.zeros((h, w), dtype=np.float32)
+    for side in (-1.0, 1.0):
+        cx = 0.5 + side * sep
+        for k, (oy, ang, ln) in enumerate([
+            (-0.14, 0.18 * side, 0.048),
+            (-0.04, -0.10 * side, 0.058),
+            (0.06, 0.12 * side, 0.055),
+            (0.15, -0.16 * side, 0.045),
+        ]):
+            ox = rng.uniform(-0.012, 0.012)
+            chromo += 1.05 * _gauss_lobe(X, Y, cx + ox, 0.5 + oy, ln, 0.020, ang)
+
+    chromo = np.clip(chromo * brightness, 0.0, 2.0)
+    sig = np.clip(halo + chromo, 0.0, 2.0)
+    core = np.clip((sig - 0.75) * 1.1, 0.0, 1.0)
+    r_ch = 5.0 + 46.0 * np.clip(sig, 0.0, 1.0) + 145.0 * core
+    g_ch = 9.0 + 220.0 * np.clip(sig * 0.96, 0.0, 1.0) + 35.0 * core
+    b_ch = 7.0 + 54.0 * np.clip(sig, 0.0, 1.0) + 135.0 * core
+
+    noise = rng.normal(0.0, noise_std, size=(h, w)).astype(np.float32)
+    dist2 = ((X - 0.5) * 1.5) ** 2 + ((Y - 0.5) * 1.5) ** 2
+    vig = np.clip(1.0 - 0.55 * dist2, 0.30, 1.0)
+    rgb = np.stack([(r_ch + noise * 0.75) * vig, (g_ch + noise * 1.05) * vig, (b_ch + noise * 0.8) * vig], axis=-1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def make_corner_bracket(center, size=0.68, arm=0.18, color=WHITE, stroke_width=3.2):
+    """Crisp white 4-corner tracking bracket around a hero cell."""
+    c = np.array(center, dtype=float)
+    h = size / 2.0
+    g = VGroup()
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            corner = c + np.array([sx * h, sy * h, 0.0])
+            g.add(
+                Line(corner, corner + np.array([-sx * arm, 0.0, 0.0]), color=color, stroke_width=stroke_width),
+                Line(corner, corner + np.array([0.0, -sy * arm, 0.0]), color=color, stroke_width=stroke_width),
+            )
+    g.layout_ok = True
+    return g
+
+
+def uv_to_img(img_mob, u, v):
+    """Convert normalized micrograph (u, v) with u in [0,1] left->right and v in [0,1] top->bottom to scene coords."""
+    cx, cy, _ = img_mob.get_center()
+    w, h = img_mob.width, img_mob.height
+    return np.array([cx + (u - 0.5) * w, cy + (0.5 - v) * h, 0.0])
+
+
+def make_dark_plot_grid(P, nx=4, ny=4, color=GREY, opacity=0.18):
+    """Subtle minor gridlines inside a Plot box."""
+    grid = VGroup()
+    x0, x1 = P.xr
+    y0, y1 = P.yr
+    for i in range(1, nx):
+        xv = x0 + (x1 - x0) * i / nx
+        grid.add(Line(P.pt(xv, y0), P.pt(xv, y1), color=color, stroke_width=1.0, stroke_opacity=opacity))
+    for j in range(1, ny):
+        yv = y0 + (y1 - y0) * j / ny
+        grid.add(Line(P.pt(x0, yv), P.pt(x1, yv), color=color, stroke_width=1.0, stroke_opacity=opacity))
+    grid.layout_ok = True
+    return grid
+
+
+def make_tracking_dish_bg(width=5.1, height=4.4, center=(-3.55, -0.55, 0.0), cells=(), seed=29):
+    """Reusable realistic GFP micrograph dish panel matching s03_hs_gfp."""
+    arr = render_gfp_micrograph(w=380, h=328, cells=cells, seed=seed, noise_std=5.5, vignette=0.52)
+    img = ImageMobject(arr)
+    img.set_width(width)
+    img.stretch_to_fit_height(height)
+    img.move_to(center)
+    frame = Rectangle(width=width, height=height, color=GRAY_FIX, stroke_width=2.8, fill_opacity=0).move_to(center)
+    frame.layout_ok = True
+    return img, frame
+
+
+def _s03_neighbors():
+    return [
+        dict(pos=(0.18, 0.24), rx=0.072, ry=0.058, angle=0.3, intensity=0.58, blur=3, seed=101),
+        dict(pos=(0.82, 0.22), rx=0.068, ry=0.055, angle=-0.4, intensity=0.52, blur=3, seed=102),
+        dict(pos=(0.24, 0.78), rx=0.078, ry=0.062, angle=0.5, intensity=0.72, blur=0, seed=103),
+        dict(pos=(0.76, 0.79), rx=0.065, ry=0.052, angle=-0.2, intensity=0.48, blur=4, seed=104),
+    ]
+
+
 # ── S00: Hook (no level badge per TASK.md) ────────────────────────────────
 class S00G7Hook(SpokenScene):
     def construct(self):
@@ -375,8 +590,15 @@ class S02G7Flipbook(SpokenScene):
         # Play those frames smoothly into continuous movie playback (highlight each card in sequence)
         self.at("turns slow cell motion")
         play_lbl = T("playback movie", size=28, color=TEAL, weight=BOLD).move_to([3.25, -2.18, 0])
-        self.play(FadeIn(play_lbl), t_min.animate.set_value(0.0), run_time=0.45)
-        for i in range(4):
+        # Reset cleanly to 0 min before playback starts (no backward sweep through 10 min)
+        t_min.set_value(0.0)
+        self.play(
+            FadeIn(play_lbl),
+            cards[0][0].animate.set_stroke(color=GOLD, width=5.0),
+            *[cards[j][0].animate.set_stroke(color=CREAM, width=2.6) for j in range(1, 4)],
+            run_time=0.45,
+        )
+        for i in range(1, 4):
             target_t = i * 5.0
             self.play(
                 t_min.animate.set_value(target_t),
@@ -388,904 +610,918 @@ class S02G7Flipbook(SpokenScene):
         # Keep gentle smooth playback through narration end
         rem = self.narration_s - self.elapsed() - 0.1
         if rem > 0.6:
-            self.play(t_min.animate.set_value(0.0), run_time=0.35)
-            self.play(t_min.animate.set_value(15.0), run_time=rem - 0.35, rate_func=linear)
+            t_min.set_value(0.0)
+            self.play(
+                cards[0][0].animate.set_stroke(color=GOLD, width=5.0),
+                *[cards[j][0].animate.set_stroke(color=CREAM, width=2.6) for j in range(1, 4)],
+                run_time=0.25,
+            )
+            self.play(t_min.animate.set_value(15.0), run_time=rem - 0.25, rate_func=linear)
         self.finish()
 
 
-# ── S03: High School — GFP Tag & Filter ───────────────────────────────────
+# ── S03: High School — GFP Tag, Filter & Real 4-Frame Filmstrip ──────────
 class S03HsGfp(SpokenScene):
     def construct(self):
         badge = level_badge(0)  # Start on Grade 7 so hop is visible
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Beat 1: Hex hops 0 -> 1 on "fixing and staining"
+        # Beat 1 (left-to-right compact setup): fixed cell -> GFP in gene -> brief blue flash + filter -> eyepiece
         self.at("fixing and staining", lead=0.1)
-        # Droplet + cell that freezes GRAY on left
-        fix_cell = make_cell(radius=0.68, color=CREAM, seed=31).move_to([-3.3, -0.55, 0])
-        droplet = Polygon([0, 0.36, 0], [0.22, -0.05, 0], [0, -0.26, 0], [-0.22, -0.05, 0],
-                          color=GRAY_FIX, fill_color=GRAY_FIX, fill_opacity=0.85, stroke_width=2)
-        droplet.round_corners(radius=0.10).move_to([-3.3, 0.95, 0])
-        fix_lbl = T("fixed and stained", size=26, color=GRAY_FIX).next_to(fix_cell, DOWN, buff=0.25)
+        fix_pos = np.array([-4.35, -0.55, 0.0])
+        fix_cell = make_cell(radius=0.72, color=CREAM, seed=31).move_to(fix_pos)
+        droplet = Polygon([0, 0.34, 0], [0.20, -0.05, 0], [0, -0.24, 0], [-0.20, -0.05, 0],
+                          color=GRAY_FIX, fill_color=GRAY_FIX, fill_opacity=0.88, stroke_width=2)
+        droplet.round_corners(radius=0.10).move_to(fix_pos + UP * 1.35)
+        fix_lbl = T("fixed = dead", size=28, color=GRAY_FIX).next_to(fix_cell, DOWN, buff=0.28)
         self.add(fix_cell)
         hop_badge(self, badge, 1, run_time=0.6)
 
-        self.play(droplet.animate.move_to([-3.3, 0.15, 0]), run_time=0.55)
+        self.play(droplet.animate.move_to(fix_pos + UP * 0.55), run_time=0.45)
         self.play(
-            FadeOut(droplet, run_time=0.25),
+            FadeOut(droplet, run_time=0.22),
             fix_cell.body.animate.set_stroke(color=GRAY_FIX, width=5).set_fill(color=GRAY_FIX, opacity=0.35),
-            FadeIn(fix_lbl, run_time=0.35),
+            FadeIn(fix_lbl, run_time=0.32),
         )
-        self.at("locking them")
-        lock_lbl = T("frozen", size=24, color=GRAY_FIX).next_to(fix_lbl, DOWN, buff=0.10)
-        self.play(FadeIn(lock_lbl), run_time=0.3)
 
-        # Fade out fixed droplet & cell completely before DNA beat
-        self.at("scientists write", lead=0.45)
-        self.play(FadeOut(VGroup(fix_cell, fix_lbl, lock_lbl)), run_time=0.45)
+        # On 'Instead': fixed cell quickly fades out; living cell with DNA bar + GREEN GFP segment appears
+        self.at("instead", lead=0.1)
+        self.play(FadeOut(VGroup(fix_cell, fix_lbl)), run_time=0.35)
 
-        # Beat 2: Living cell at center with simple DNA bar gaining GREEN GFP segment
-        cell = make_cell(radius=1.85, color=CREAM, fill_opacity=0.10, stroke_width=3.5, seed=42, granules=False)
-        cell.move_to([-1.1, -0.55, 0])
-        dna_bar = RoundedRectangle(corner_radius=0.06, width=2.45, height=0.46,
-                                   color=CREAM, stroke_width=3.0, fill_color=CREAM, fill_opacity=0.18)
-        dna_bar.move_to(cell.get_center())
-        dna_lbl = T("one gene", size=24, color=CREAM).next_to(dna_bar, UP, buff=0.22)
-        self.play(FadeIn(cell, scale=0.9), FadeIn(dna_bar), FadeIn(dna_lbl), run_time=0.65)
+        cell_pos = np.array([-1.75, -0.55, 0.0])
+        cell = make_cell(radius=1.55, color=CREAM, fill_opacity=0.10, stroke_width=3.5, seed=42, granules=False)
+        cell.move_to(cell_pos)
+        dna_bar = RoundedRectangle(corner_radius=0.06, width=2.15, height=0.44,
+                                   color=CREAM, stroke_width=2.8, fill_color=CREAM, fill_opacity=0.16)
+        dna_bar.move_to(cell_pos)
+        gene_lbl = T("GFP in one gene", size=28, color=GREEN_GFP).next_to(cell, DOWN, buff=0.26)
+        self.play(FadeIn(cell, scale=0.92), FadeIn(dna_bar), run_time=0.55)
 
         self.at("green fluorescent protein")
-        gfp_seg = RoundedRectangle(corner_radius=0.05, width=0.98, height=0.42,
-                                   color=GREEN_GFP, stroke_width=3.0, fill_color=GREEN_GFP, fill_opacity=0.65)
-        gfp_seg.move_to(dna_bar.get_center() + RIGHT * 0.25)
+        gfp_seg = RoundedRectangle(corner_radius=0.05, width=0.82, height=0.40,
+                                   color=GREEN_GFP, stroke_width=2.8, fill_color=GREEN_GFP, fill_opacity=0.72)
+        gfp_seg.move_to(dna_bar.get_center() + RIGHT * 0.20)
         gfp_txt = T("GFP", size=24, color=BG, weight=BOLD).move_to(gfp_seg)
         gfp_seg.layout_ok = True
         gfp_txt.layout_ok = True
-        self.play(FadeIn(gfp_seg, scale=0.4), FadeIn(gfp_txt), run_time=0.6)
-        # Slide the GFP segment gently into position and pulse its stroke while narrator finishes sentence
-        self.play(gfp_seg.animate.set_stroke(color=WHITE, width=4.0), rate_func=there_and_back, run_time=0.9)
-        self.play(cell.animate.scale(1.03), rate_func=there_and_back, run_time=1.0)
-        self.play(gfp_seg.animate.set_stroke(color=GREEN_GFP, width=3.5), run_time=0.4)
+        self.play(FadeIn(gfp_seg, scale=0.5), FadeIn(gfp_txt), FadeIn(gene_lbl), run_time=0.55)
 
-        # Beat 3: Cell builds tagged protein -> DNA shrinks away, unlit tag dots drift inside
-        self.at("builds the tagged protein")
-        tag_offsets = [(-0.75, 0.55), (0.65, 0.60), (0.05, -0.05), (-0.65, -0.65), (0.70, -0.55)]
-        tag_dots = VGroup(*[
-            Dot(cell.get_center() + np.array([dx, dy, 0.0]), radius=0.14,
-                color=GREEN_GFP, fill_opacity=0.18, stroke_color=GREEN_GFP, stroke_width=2.5)
-            for dx, dy in tag_offsets
-        ])
-        for d in tag_dots:
-            d.layout_ok = True
-        attach_cell_drift(tag_dots, amp=0.12, seed=55)
-        tag_lbl = T("GFP tag", size=26, color=GREEN_GFP).next_to(cell, DOWN, buff=0.22)
-        self.play(
-            FadeOut(VGroup(dna_bar, dna_lbl, gfp_seg, gfp_txt), scale=0.3),
-            FadeIn(tag_dots, scale=0.7),
-            FadeIn(tag_lbl),
-            run_time=0.8,
+        # Prepare Beat 1 eyepiece view (realistic GFP micrograph square)
+        eyepiece_pos = np.array([3.85, -0.55, 0.0])
+        neighbors = _s03_neighbors()
+        hero_f1 = dict(pos=(0.30, 0.48), rx=0.092, ry=0.072, angle=0.15, intensity=1.18, split=0.0, seed=201)
+        hero_f2 = dict(pos=(0.51, 0.46), rx=0.092, ry=0.072, angle=0.08, intensity=1.18, split=0.0, seed=202)
+        hero_f3 = dict(pos=(0.65, 0.48), rx=0.088, ry=0.086, angle=0.05, intensity=1.22, split=0.55, seed=203)
+        hero_f4 = dict(pos=(0.73, 0.48), rx=0.082, ry=0.074, angle=0.0, intensity=1.18, split=1.0, seed=204)
+
+        arr1 = render_gfp_micrograph(w=280, h=280, cells=neighbors + [hero_f1], seed=301, noise_std=6.0)
+        arr2 = render_gfp_micrograph(w=280, h=280, cells=neighbors + [hero_f2], seed=302, noise_std=6.0)
+        arr3 = render_gfp_micrograph(w=280, h=280, cells=neighbors + [hero_f3], seed=303, noise_std=6.0)
+        arr4 = render_gfp_micrograph(w=280, h=280, cells=neighbors + [hero_f4], seed=304, noise_std=6.0)
+
+        eyepiece_img = ImageMobject(arr1)
+        eyepiece_img.set_width(2.55)
+        eyepiece_img.move_to(eyepiece_pos)
+        eyepiece_border = Rectangle(width=2.55, height=2.55, color=GRAY_FIX, stroke_width=3.0, fill_opacity=0).move_to(eyepiece_pos)
+        eyepiece_border.layout_ok = True
+        eyepiece_lbl = T("eyepiece", size=24, color=TEXT).next_to(eyepiece_border, UP, buff=0.14)
+
+        # Brief blue flash arrow + filter bar + green pass arrows
+        self.at("brief blue flashes")
+        blue_in = Arrow([-4.75, -0.55, 0], [-3.38, -0.55, 0], buff=0, color=BLUE_EX, stroke_width=8, max_tip_length_to_length_ratio=0.24)
+        filter_bar = RoundedRectangle(corner_radius=0.04, width=0.20, height=2.85,
+                                      color=GOLD, stroke_width=2.5, fill_color=GOLD, fill_opacity=0.70).move_to([1.25, -0.55, 0])
+        filter_lbl = T("filter", size=26, color=GOLD).next_to(filter_bar, UP, buff=0.14)
+        blue_stop = Line([0.05, -0.15, 0], [1.08, -0.15, 0], color=BLUE_EX, stroke_width=5)
+        blue_x = VGroup(
+            Line([0.92, -0.32, 0], [1.14, 0.02, 0], color=BLUE_EX, stroke_width=4),
+            Line([1.14, -0.32, 0], [0.92, 0.02, 0], color=BLUE_EX, stroke_width=4),
         )
+        green_pass = Arrow([1.42, -0.55, 0], [2.46, -0.55, 0], buff=0, color=GREEN_GFP, stroke_width=6, max_tip_length_to_length_ratio=0.25)
 
-        # Beat 4: Blue light makes it glow green
-        self.at("blue light makes")
-        blue_in = Arrow([-4.6, -0.55, 0], [-2.95, -0.55, 0], buff=0, color=BLUE_EX, stroke_width=7, max_tip_length_to_length_ratio=0.22)
-        blue_lbl = T("blue light", size=26, color=BLUE_EX).next_to(blue_in, UP, buff=0.15)
-        green_outs = VGroup(*[
-            Arrow([0.85, -0.55 + dy, 0], [2.15, -0.55 + dy * 0.7, 0], buff=0, color=GREEN_GFP, stroke_width=5, max_tip_length_to_length_ratio=0.25)
-            for dy in (-0.45, 0.0, 0.45)
-        ])
-        self.play(GrowArrow(blue_in), FadeIn(blue_lbl), run_time=0.45)
+        self.play(FadeIn(filter_bar), FadeIn(filter_lbl), FadeIn(eyepiece_img), FadeIn(eyepiece_border), FadeIn(eyepiece_lbl), run_time=0.45)
+        # Brief BLUE pulse: turns on briefly and turns off immediately (no always-on glow)
+        self.play(GrowArrow(blue_in), Create(blue_stop), FadeIn(blue_x), run_time=0.25)
         self.play(
-            *[d.animate.set_fill(color=GREEN_GFP, opacity=1.0).set_stroke(color=WHITE, width=2.0) for d in tag_dots],
-            *[GrowArrow(a) for a in green_outs],
-            run_time=0.65,
+            cell.body.animate.set_fill(color=GREEN_GFP, opacity=0.32).set_stroke(color=GREEN_GFP, width=4.0),
+            GrowArrow(green_pass),
+            run_time=0.30,
         )
+        self.play(FadeOut(blue_in), FadeOut(blue_stop), FadeOut(blue_x), run_time=0.22)
 
-        # Beat 5: Filter blocks blue, passes only green to dark camera view
-        self.at("a filter blocks")
-        filter_bar = RoundedRectangle(corner_radius=0.04, width=0.22, height=3.2,
-                                      color=GOLD, stroke_width=2.5, fill_color=GOLD, fill_opacity=0.65)
-        filter_bar.move_to([2.35, -0.55, 0])
-        filter_lbl = T("filter", size=26, color=GOLD).next_to(filter_bar, UP, buff=0.16)
+        # Beat 2: on 'reveal only a green glow', eyepiece expands smoothly into 4-frame fluorescence filmstrip
+        self.at("reveal only a green glow")
+        beat1_rest = VGroup(cell, dna_bar, gfp_seg, gfp_txt, gene_lbl, filter_bar, filter_lbl, green_pass, eyepiece_lbl)
+        fw = 2.86
+        gap = 0.22
+        total_w = 4 * fw + 3 * gap
+        xs = [-total_w / 2 + fw / 2 + i * (fw + gap) for i in range(4)]
+        fy = -0.62
 
-        blue_reflected = VGroup(*[
-            Arrow([0.90, -0.55 + dy, 0], [2.18, -0.55 + dy, 0], buff=0, color=BLUE_EX, stroke_width=4, max_tip_length_to_length_ratio=0.24)
-            for dy in (-0.85, 0.85)
-        ])
-        green_pass = VGroup(*[
-            Arrow([2.52, -0.55 + dy, 0], [3.55, -0.55 + dy, 0], buff=0, color=GREEN_GFP, stroke_width=5, max_tip_length_to_length_ratio=0.28)
-            for dy in (-0.32, 0.32)
-        ])
-        cam_box = RoundedRectangle(corner_radius=0.14, width=2.45, height=2.55,
-                                   color=TEXT, stroke_width=3.0, fill_color="#050608", fill_opacity=1.0)
-        cam_box.move_to([4.90, -0.55, 0])
-        cam_lbl = T("camera view", size=24, color=TEXT).next_to(cam_box, UP, buff=0.16)
-        cam_spots = VGroup(*[
-            Dot(cam_box.get_center() + np.array([dx * 0.65, dy * 0.65, 0.0]), radius=0.13,
-                color=GREEN_GFP, fill_opacity=1.0)
-            for dx, dy in tag_offsets
-        ])
-        for s in cam_spots:
-            s.layout_ok = True
+        strip_border = RoundedRectangle(corner_radius=0.06, width=total_w + 0.28, height=fw + 0.28,
+                                        color=GRAY_FIX, stroke_width=3.2, fill_color="#0A0D10", fill_opacity=0.88).move_to([0, fy, 0])
+        strip_border.layout_ok = True
 
-        self.play(FadeIn(filter_bar), FadeIn(filter_lbl), FadeIn(cam_box), FadeIn(cam_lbl), run_time=0.55)
-        self.play(*[GrowArrow(a) for a in blue_reflected], run_time=0.45)
-        self.play(*[GrowArrow(a) for a in green_pass], FadeIn(cam_spots, scale=0.6), run_time=0.65)
-        # Keep the spots alive gently as the scene concludes
-        attach_cell_drift(cam_spots, amp=0.05, seed=55)
+        img2 = ImageMobject(arr2).set_width(fw).move_to([xs[1], fy, 0])
+        img3 = ImageMobject(arr3).set_width(fw).move_to([xs[2], fy, 0])
+        img4 = ImageMobject(arr4).set_width(fw).move_to([xs[3], fy, 0])
+        frames_borders = VGroup(*[
+            Rectangle(width=fw, height=fw, color=GRAY_FIX, stroke_width=2.0, fill_opacity=0).move_to([xs[i], fy, 0])
+            for i in range(4)
+        ])
+        frames_borders.layout_ok = True
+
+        headers = VGroup(*[
+            T(f"frame {i + 1}", size=28, color=TEXT).move_to([xs[i], fy + fw / 2 + 0.42, 0])
+            for i in range(4)
+        ])
+        schem_tag = T("schematic", size=24, color=GREY).move_to([5.45, 2.02, 0])
+
+        # Expand eyepiece directly into Frame 1 position as rest of Beat 1 fades
+        self.play(
+            FadeOut(beat1_rest, run_time=0.45),
+            FadeOut(eyepiece_border, run_time=0.25),
+            eyepiece_img.animate.set_width(fw).move_to([xs[0], fy, 0]),
+            run_time=0.75,
+        )
+        # Thin bare WHITE scale bar in bottom-right corner of first frame (no unit number yet)
+        sb_p1 = np.array([xs[0] + fw / 2 - 0.78, fy - fw / 2 + 0.22, 0.0])
+        sb_p2 = np.array([xs[0] + fw / 2 - 0.22, fy - fw / 2 + 0.22, 0.0])
+        scale_bar = Line(sb_p1, sb_p2, color=WHITE, stroke_width=4.0)
+        scale_bar.layout_ok = True
+
+        self.play(
+            FadeIn(strip_border),
+            FadeIn(frames_borders),
+            FadeIn(scale_bar),
+            FadeIn(headers[0]),
+            FadeIn(schem_tag),
+            run_time=0.35,
+        )
+        # Bring frame 1 above strip_border background
+        self.bring_to_front(eyepiece_img, scale_bar, frames_borders)
+
+        # Pop frames 2, 3, 4 on 'snapped at set intervals'
+        self.at("snapped at set")
+        self.play(FadeIn(img2, shift=RIGHT * 0.12), FadeIn(headers[1]), run_time=0.45)
+        self.play(FadeIn(img3, shift=RIGHT * 0.12), FadeIn(headers[2]), run_time=0.45)
+        self.play(FadeIn(img4, shift=RIGHT * 0.12), FadeIn(headers[3]), run_time=0.45)
+        self.bring_to_front(scale_bar, frames_borders)
+
+        # Crisp WHITE corner brackets tracking the migrating and dividing hero cell on 'moving and dividing'
+        self.at("moving and dividing")
+        b1 = make_corner_bracket(uv_to_img(eyepiece_img, 0.30, 0.48), size=0.82, arm=0.20, color=WHITE, stroke_width=3.2)
+        b2 = make_corner_bracket(uv_to_img(img2, 0.51, 0.46), size=0.82, arm=0.20, color=WHITE, stroke_width=3.2)
+        b3 = make_corner_bracket(uv_to_img(img3, 0.65, 0.48), size=0.92, arm=0.22, color=WHITE, stroke_width=3.2)
+        b4 = make_corner_bracket(uv_to_img(img4, 0.73, 0.48), size=1.06, arm=0.24, color=WHITE, stroke_width=3.2)
+        self.play(FadeIn(b1, scale=1.15), run_time=0.28)
+        self.play(FadeIn(b2, scale=1.15), run_time=0.28)
+        self.play(FadeIn(b3, scale=1.15), run_time=0.28)
+        self.play(FadeIn(b4, scale=1.15), run_time=0.28)
         self.finish()
 
 
-# ── S04: High School — Warm Stage & Interval Rulers ───────────────────────
+# ── S04: High School — Warm Chamber Plate & Fluorescence Filmstrips ──────
 class S04HsStage(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Warm stage chamber box with thin double warm-orange frame
-        stage_center = np.array([-3.75, -0.65, 0.0])
-        dish = make_dish(center=stage_center, radius=1.55, n_cells=5, seed=17,
-                         cell_color=GREEN_GFP, cell_radius=0.25, color=CREAM)
-        attach_cell_drift(dish.cells, amp=0.08, seed=19)
+        # Beat 1 (first ~3.5 s): painted plate plate_stage_chamber.png + warm-orange outline + thermometer chip + 'warm chamber'
+        plate_path = Path("media/plate_stage_chamber.png")
+        plate = ImageMobject(str(plate_path))
+        plate.set_width(14.22)
+        plate.move_to(ORIGIN)
+        plate.set_z_index(-5)
 
-        outer_box = RoundedRectangle(corner_radius=0.18, width=3.95, height=3.65,
-                                     color=WARM_STAGE, stroke_width=3.0, fill_opacity=0).move_to(stage_center)
-        inner_box = RoundedRectangle(corner_radius=0.14, width=3.72, height=3.42,
-                                     color=WARM_STAGE, stroke_width=1.8, fill_opacity=0).move_to(stage_center)
-        stage_lbl = T("warm chamber", size=26, color=WARM_STAGE).next_to(outer_box, UP, buff=0.14)
+        # Thin warm-orange highlight outline tightly matching the painted chamber top outer rim
+        chamber_ring = Ellipse(width=6.45, height=3.22, color=WARM_STAGE, stroke_width=4.0, fill_opacity=0.0)
+        chamber_ring.move_to([-1.78, 0.90, 0])
+        chamber_ring.layout_ok = True
 
-        # Thermometer climbing to a steady mark
-        temp_frac = ValueTracker(0.15)
-        therm_x = stage_center[0] + 2.28
-        therm_tube = RoundedRectangle(corner_radius=0.08, width=0.22, height=2.2,
-                                      color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=1.0)
-        therm_tube.move_to([therm_x, stage_center[1] + 0.1, 0])
-        therm_bulb = Circle(radius=0.18, color=WARM_STAGE, fill_color=WARM_STAGE, fill_opacity=1.0, stroke_width=2)
-        therm_bulb.move_to([therm_x, stage_center[1] - 1.02, 0])
-        therm_fill = always_redraw(lambda: Rectangle(
-            width=0.12, height=max(0.08, 1.85 * temp_frac.get_value()),
-            color=WARM_STAGE, fill_color=WARM_STAGE, fill_opacity=0.95, stroke_width=0,
-        ).move_to([therm_x, stage_center[1] - 0.85 + 0.925 * temp_frac.get_value(), 0]))
-        therm_mark = Line([therm_x - 0.2, stage_center[1] + 0.65, 0],
-                          [therm_x + 0.2, stage_center[1] + 0.65, 0], color=GOLD, stroke_width=3.0)
+        # Thermometer chip & large 'warm chamber' label in clean empty right region
+        temp_chip = RoundedRectangle(corner_radius=0.14, width=1.15, height=1.55,
+                                     color=WARM_STAGE, stroke_width=3.0, fill_color="#12161E", fill_opacity=0.88)
+        temp_chip.move_to([4.15, 0.15, 0])
+        t_stem = RoundedRectangle(corner_radius=0.08, width=0.18, height=0.85, color=TEXT, stroke_width=2.2, fill_color=BG, fill_opacity=1.0).move_to([4.15, 0.30, 0])
+        t_bulb = Circle(radius=0.15, color=WARM_STAGE, fill_color=WARM_STAGE, fill_opacity=1.0, stroke_width=0).move_to([4.15, -0.22, 0])
+        t_fill = Rectangle(width=0.10, height=0.58, color=WARM_STAGE, fill_color=WARM_STAGE, fill_opacity=1.0, stroke_width=0).move_to([4.15, 0.15, 0])
+        t_grp = VGroup(temp_chip, t_stem, t_bulb, t_fill)
+        t_grp.layout_ok = True
 
-        self.play(FadeIn(dish), FadeIn(outer_box), FadeIn(inner_box), FadeIn(stage_lbl),
-                  FadeIn(therm_tube), FadeIn(therm_bulb), FadeIn(therm_mark), run_time=0.65)
-        self.add(therm_fill)
-        self.play(temp_frac.animate.set_value(0.81), run_time=1.8, rate_func=smooth)
+        warm_lbl = T("warm chamber", size=34, color=WARM_STAGE, weight=BOLD).move_to([4.15, 1.48, 0])
+        warm_lbl.layout_ok = True
 
-        # Two schematic interval rulers at right: 0 to 10 min
-        self.at("the interval fits")
-        rx0, rx1 = -0.35, 5.75
-        y_top, y_bot = 0.85, -1.65
+        self.add(plate, badge)
+        self.play(Create(chamber_ring), FadeIn(t_grp), FadeIn(warm_lbl), run_time=0.8)
 
-        top_line = Line([rx0, y_top, 0], [rx1, y_top, 0], color=TEXT, stroke_width=3.5)
-        bot_line = Line([rx0, y_bot, 0], [rx1, y_bot, 0], color=TEXT, stroke_width=3.5)
-        top_ticks = VGroup(*[
-            Line([rx0 + (rx1 - rx0) * (k / 20), y_top - 0.14, 0],
-                 [rx0 + (rx1 - rx0) * (k / 20), y_top + 0.14, 0], color=BLUE_EX, stroke_width=2.5)
-            for k in range(21)
-        ])
-        bot_ticks = VGroup(*[
-            Line([rx0 + (rx1 - rx0) * (k / 2), y_bot - 0.20, 0],
-                 [rx0 + (rx1 - rx0) * (k / 2), y_bot + 0.20, 0], color=BLUE_EX, stroke_width=3.5)
-            for k in range(3)
-        ])
-        t0_lbl = M("0", size=22, color=GREY).next_to([rx0, y_bot - 0.34, 0], DOWN, buff=0.10)
-        t10_lbl = M("10 min", size=22, color=GREY).next_to([rx1, y_bot - 0.34, 0], DOWN, buff=0.10)
-
-        top_lbl = T("30 s  moving chromosomes", size=26, color=GREEN_GFP).move_to([(rx0 + rx1) / 2, y_top + 1.05, 0])
-        bot_lbl = T("5 min  slower change", size=26, color=TEAL).move_to([(rx0 + rx1) / 2, y_bot + 1.05, 0])
-
-        # Trackers for timeline cursor (0..10 min) and explicit excitation flashes
-        t_fast = ValueTracker(0.0)
-        t_slow = ValueTracker(0.0)
-        fast_active = ValueTracker(0.0)   # 1 while fast sweep runs, 0 before/after
-        slow_flash = ValueTracker(0.0)    # explicit 0..1 pulse for the 3 slow ticks
-        chromo_dim = ValueTracker(1.0)    # photobleaching dimming on top ruler
-
-        def fast_flash_val():
-            if fast_active.get_value() < 0.5:
-                return 0.0
-            t = t_fast.get_value()
-            dist = abs((t * 2.0) - round(t * 2.0))
-            if dist < 0.18:
-                return 1.0 - (dist / 0.18) * 0.25
-            return 0.0
-
-        def fast_x():
-            return rx0 + (rx1 - rx0) * (t_fast.get_value() / 10.0)
-
-        def slow_x():
-            return rx0 + (rx1 - rx0) * (t_slow.get_value() / 10.0)
-
-        fast_cursor = always_redraw(lambda: Line(
-            [fast_x(), y_top - 0.22, 0],
-            [fast_x(), y_top + 0.18, 0],
-            color=GOLD, stroke_width=2.5, stroke_opacity=0.85,
-        ))
-        slow_cursor = always_redraw(lambda: Line(
-            [slow_x(), y_bot - 0.22, 0],
-            [slow_x(), y_bot + 0.18, 0],
-            color=GOLD, stroke_width=2.5, stroke_opacity=0.85,
-        ))
-
-        def _make_fast_beam():
-            f = fast_flash_val()
-            x = fast_x()
-            sep = 0.12 + 0.28 * (t_fast.get_value() / 10.0)
-            beam = Rectangle(
-                width=2.0 * sep + 0.30, height=0.82,
-                color=BLUE_EX, stroke_width=1.8, stroke_opacity=0.85 * f,
-                fill_color=BLUE_EX, fill_opacity=0.38 * f,
-            ).move_to([x, y_top + 0.44, 0])
-            pulse = Line(
-                [x, y_top - 0.20, 0], [x, y_top + 0.20, 0],
-                color=BLUE_EX, stroke_width=7.0, stroke_opacity=0.95 * f,
-            )
-            g = VGroup(beam, pulse)
-            g.layout_ok = True
-            return g
-
-        def _make_slow_beam():
-            f = slow_flash.get_value()
-            x = slow_x()
-            beam = Rectangle(
-                width=0.56, height=0.88,
-                color=BLUE_EX, stroke_width=2.0, stroke_opacity=0.85 * f,
-                fill_color=BLUE_EX, fill_opacity=0.40 * f,
-            ).move_to([x, y_bot + 0.46, 0])
-            pulse = Line(
-                [x, y_bot - 0.24, 0], [x, y_bot + 0.24, 0],
-                color=BLUE_EX, stroke_width=8.0, stroke_opacity=0.95 * f,
-            )
-            g = VGroup(beam, pulse)
-            g.layout_ok = True
-            return g
-
-        fast_beam = always_redraw(_make_fast_beam)
-        slow_beam = always_redraw(_make_slow_beam)
-        fast_beam.layout_ok = True
-        slow_beam.layout_ok = True
-
-        # Chromosomes pulling apart (top ruler): dim outline between ticks, bright ONLY during BLUE flash
-        def _make_chromo():
-            f = fast_flash_val()
-            dim = chromo_dim.get_value()
-            cx = fast_x()
-            sep = 0.12 + 0.28 * (t_fast.get_value() / 10.0)
-            fill_op = (0.07 + 0.90 * f) * dim
-            stroke_op = (0.48 + 0.52 * f) * max(0.35, dim)
-            left_bar = RoundedRectangle(
-                corner_radius=0.05, width=0.14, height=0.46,
-                color=GREEN_GFP, fill_color=GREEN_GFP,
-                fill_opacity=fill_op, stroke_opacity=stroke_op, stroke_width=2.2,
-            ).move_to([cx - sep, y_top + 0.56, 0])
-            right_bar = RoundedRectangle(
-                corner_radius=0.05, width=0.14, height=0.46,
-                color=GREEN_GFP, fill_color=GREEN_GFP,
-                fill_opacity=fill_op, stroke_opacity=stroke_op, stroke_width=2.2,
-            ).move_to([cx + sep, y_top + 0.56, 0])
-            g = VGroup(left_bar, right_bar)
-            g.layout_ok = True
-            return g
-
-        # Slow cell (bottom ruler): dim outline between ticks, bright ONLY during BLUE flash
-        def _make_slow_cell():
-            f = slow_flash.get_value()
-            return Dot(
-                [slow_x(), y_bot + 0.56, 0],
-                radius=0.22, color=GREEN_GFP,
-                fill_opacity=0.07 + 0.92 * f,
-                stroke_color=GREEN_GFP, stroke_opacity=0.52 + 0.48 * f, stroke_width=2.6,
-            )
-
-        chromo = always_redraw(_make_chromo)
-        slow_cell = always_redraw(_make_slow_cell)
-
+        # Beat 2: on 'how often you take a frame', plate fades smoothly into dark ground for stacked filmstrips
+        self.at("how often you take")
         self.play(
-            Create(top_line), Create(top_ticks), FadeIn(top_lbl),
-            Create(bot_line), Create(bot_ticks), FadeIn(bot_lbl),
-            FadeIn(t0_lbl), FadeIn(t10_lbl),
-            run_time=0.8,
+            FadeOut(plate), FadeOut(chamber_ring), FadeOut(t_grp), FadeOut(warm_lbl),
+            run_time=0.65,
         )
-        self.add(fast_beam, slow_beam, fast_cursor, slow_cursor, chromo, slow_cell)
 
-        # Animate fast ruler on 'fast events' — brief blue flashes at every 30 s tick
-        self.at("fast events")
-        fast_active.set_value(1.0)
-        self.play(t_fast.animate.set_value(10.0), run_time=4.6, rate_func=linear)
-        fast_active.set_value(0.0)
+        # Full-width stacked comparison (no 'same time span' tag, no shared timeline bar)
+        fw = 1.90
+        fh = 1.32
+        gap = 0.14
+        top_total = 6 * fw + 5 * gap
+        xs6 = [-top_total / 2 + fw / 2 + i * (fw + gap) for i in range(6)]
+        y_top = 0.76
+        y_bot = -2.06
 
-        # Animate slower ruler on 'slower ones' — 3 ticks, 3 brief blue flashes (0, 5, 10 min)
+        schem_tag = T("schematic", size=24, color=GREY).move_to([5.55, 2.55, 0])
+        top_head = T("every 30 s: chromosomes (fades)", size=28, color=CREAM).move_to([0.0, 2.16, 0])
+        bot_head = T("every 5 min: slower cell (stays bright)", size=28, color=CREAM).move_to([0.0, -0.78, 0])
+
+        # 6 tight chromosome frames pulling apart & dimming rightward
+        seps = [0.055, 0.088, 0.125, 0.162, 0.200, 0.238]
+        brights_initial = [1.0, 0.90, 0.78, 0.64, 0.50, 0.36]
+        top_times = ["0", "30 s", "60 s", "90 s", "120 s", "150 s"]
+        top_imgs = []
+        top_borders = VGroup()
+        top_lbls = VGroup()
+        top_ticks = VGroup()
+        for i in range(6):
+            arr = render_chromo_micrograph(w=210, h=164, sep=seps[i], brightness=brights_initial[i], seed=400 + i)
+            im = ImageMobject(arr).set_width(fw).stretch_to_fit_height(fh).move_to([xs6[i], y_top, 0])
+            bd = Rectangle(width=fw, height=fh, color=GRAY_FIX, stroke_width=2.0, fill_opacity=0).move_to([xs6[i], y_top, 0])
+            bd.layout_ok = True
+            tl = T(top_times[i], size=24, color=TEXT).move_to([xs6[i], y_top - fh / 2 - 0.26, 0])
+            tk = Line([xs6[i], y_top + fh / 2 + 0.08, 0], [xs6[i], y_top + fh / 2 + 0.32, 0], color=BLUE_EX, stroke_width=5.0)
+            tk.layout_ok = True
+            top_imgs.append(im)
+            top_borders.add(bd)
+            top_lbls.add(tl)
+            top_ticks.add(tk)
+
+        # 3 sparse GFP cell frames (exact same width & height) at left, center, right
+        xs3 = [xs6[0], 0.0, xs6[5]]
+        bot_times = ["0", "5 min", "10 min"]
+        cell_us = [0.28, 0.52, 0.76]
+        bot_imgs = []
+        bot_borders = VGroup()
+        bot_lbls = VGroup()
+        bot_ticks = VGroup()
+        nb_s = [
+            dict(pos=(0.22, 0.24), rx=0.075, ry=0.065, intensity=0.45, blur=3, seed=501),
+            dict(pos=(0.80, 0.78), rx=0.072, ry=0.062, intensity=0.42, blur=3, seed=502),
+        ]
+        for i in range(3):
+            hero = dict(pos=(cell_us[i], 0.50), rx=0.115, ry=0.105, intensity=1.22, seed=520 + i)
+            arr = render_gfp_micrograph(w=210, h=164, cells=nb_s + [hero], seed=550 + i, brightness=1.0, noise_std=5.6)
+            im = ImageMobject(arr).set_width(fw).stretch_to_fit_height(fh).move_to([xs3[i], y_bot, 0])
+            bd = Rectangle(width=fw, height=fh, color=GRAY_FIX, stroke_width=2.0, fill_opacity=0).move_to([xs3[i], y_bot, 0])
+            bd.layout_ok = True
+            tl = T(bot_times[i], size=24, color=TEXT).move_to([xs3[i], y_bot - fh / 2 - 0.26, 0])
+            tk = Line([xs3[i], y_bot + fh / 2 + 0.08, 0], [xs3[i], y_bot + fh / 2 + 0.32, 0], color=BLUE_EX, stroke_width=5.0)
+            tk.layout_ok = True
+            bot_imgs.append(im)
+            bot_borders.add(bd)
+            bot_lbls.add(tl)
+            bot_ticks.add(tk)
+
+        self.play(FadeIn(schem_tag), FadeIn(top_head), FadeIn(top_ticks), run_time=0.45)
+
+        # Reveal top 6 chromosome frames rapidly with brief blue flash on each tick (no always-on glow)
+        self.at("fast changes")
+        for i in range(6):
+            flash_rect = Rectangle(width=fw, height=fh, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.38, stroke_width=3.5).move_to([xs6[i], y_top, 0])
+            flash_rect.layout_ok = True
+            self.play(
+                top_ticks[i].animate.set_stroke(color=WHITE, width=8.0),
+                FadeIn(top_imgs[i]), FadeIn(top_borders[i]), FadeIn(top_lbls[i]),
+                FadeIn(flash_rect),
+                run_time=0.18,
+            )
+            self.play(
+                FadeOut(flash_rect),
+                top_ticks[i].animate.set_stroke(color=BLUE_EX, width=4.0),
+                run_time=0.16,
+            )
+
+        # Bottom row: slower cell every 5 min (stays bright)
         self.at("slower ones")
-        self.play(slow_flash.animate.set_value(1.0), run_time=0.14)
-        self.play(slow_flash.animate.set_value(0.0), run_time=0.16)
-        self.play(t_slow.animate.set_value(5.0), run_time=0.65, rate_func=linear)
-        self.play(slow_flash.animate.set_value(1.0), run_time=0.14)
-        self.play(slow_flash.animate.set_value(0.0), run_time=0.16)
-        self.play(t_slow.animate.set_value(10.0), run_time=0.65, rate_func=linear)
-        self.play(slow_flash.animate.set_value(1.0), run_time=0.14)
-        self.play(slow_flash.animate.set_value(0.0), run_time=0.16)
+        self.play(FadeIn(bot_head), FadeIn(bot_ticks), run_time=0.35)
+        for i in range(3):
+            flash_rect = Rectangle(width=fw, height=fh, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.38, stroke_width=3.5).move_to([xs3[i], y_bot, 0])
+            flash_rect.layout_ok = True
+            self.play(
+                bot_ticks[i].animate.set_stroke(color=WHITE, width=8.0),
+                FadeIn(bot_imgs[i]), FadeIn(bot_borders[i]), FadeIn(bot_lbls[i]),
+                FadeIn(flash_rect),
+                run_time=0.22,
+            )
+            self.play(
+                FadeOut(flash_rect),
+                bot_ticks[i].animate.set_stroke(color=BLUE_EX, width=4.0),
+                run_time=0.18,
+            )
 
-        # Fade/dim the top ruler's GREEN chromosomes on 'harm cells and fade' while bottom stays bright
-        self.at("harm cells")
-        dim_lbl = T("fades faster", size=24, color=CORAL).next_to(top_line, DOWN, buff=0.22)
-        fast_active.set_value(1.0)
-        self.play(
-            chromo_dim.animate.set_value(0.28),
-            FadeIn(dim_lbl),
-            slow_flash.animate.set_value(1.0),
-            run_time=0.45,
-        )
-        self.play(slow_flash.animate.set_value(0.0), run_time=0.35)
-        fast_active.set_value(0.0)
+        # Emphasize dimming on top row rightward on 'frequent light fades'
+        self.at("frequent light fades")
+        dim_overlays = VGroup(*[
+            Rectangle(width=fw, height=fh, color=BG, fill_color=BG, fill_opacity=0.12 * i, stroke_width=0).move_to([xs6[i], y_top, 0])
+            for i in range(6)
+        ])
+        dim_overlays.layout_ok = True
+        self.play(FadeIn(dim_overlays), run_time=0.75)
         self.finish()
 
 
-# ── S05: High School — Common Uses (3 quick icons) ────────────────────────
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # 1) Cancer biologist: petri dish + dropper pulsing onto GREEN cells
-        self.at("cancer biologists", lead=0.1)
-        c_pos = np.array([-4.0, -0.35, 0.0])
-        c_dish = make_dish(center=c_pos, radius=1.22, n_cells=5, seed=3,
-                           cell_color=GREEN_GFP, cell_radius=0.22, color=CREAM)
-        dropper = Polygon([-0.14, 0.55, 0], [0.14, 0.55, 0], [0.06, 0.0, 0], [-0.06, 0.0, 0],
-                          color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.25)
-        dropper.move_to(c_pos + UP * 1.48)
-        drop_dot = Dot(c_pos + UP * 0.92, radius=0.10, color=BLUE_EX)
-        drop_dot.layout_ok = True
-        c_lbl = T("cancer biologist", size=26, color=TEXT).move_to(c_pos + DOWN * 1.72)
-        self.play(FadeIn(c_dish, scale=0.85), FadeIn(dropper), FadeIn(c_lbl), run_time=0.45)
-        self.play(FadeIn(drop_dot), drop_dot.animate.move_to(c_pos + UP * 0.15), run_time=0.55)
-        self.play(FadeOut(drop_dot), *[cell.body.animate.set_fill(opacity=0.45) for cell in c_dish.cells], run_time=0.35)
-        attach_cell_drift(c_dish.cells, amp=0.06, seed=3)
-
-        # 2) Developmental biologist: cluster of cells dividing 2 -> 4
-        self.at("developmental biologists", lead=0.1)
-        d_pos = np.array([0.0, -0.35, 0.0])
-        d_bg = Circle(radius=1.22, color=CREAM, stroke_width=3.0, fill_color="#161B26", fill_opacity=0.92).move_to(d_pos)
-        sep = ValueTracker(0.0)
-        d_cells = always_redraw(lambda: VGroup(
-            make_cell(radius=0.32, color=TEAL, seed=11, granules=False).move_to(d_pos + np.array([-0.36, -0.32 * sep.get_value(), 0])),
-            make_cell(radius=0.32, color=TEAL, seed=12, granules=False).move_to(d_pos + np.array([0.36, -0.32 * sep.get_value(), 0])),
-            make_cell(radius=0.32, color=TEAL, seed=13, granules=False).move_to(d_pos + np.array([-0.36, 0.34 * sep.get_value(), 0])).set_opacity(min(1.0, sep.get_value() * 1.5)),
-            make_cell(radius=0.32, color=TEAL, seed=14, granules=False).move_to(d_pos + np.array([0.36, 0.34 * sep.get_value(), 0])).set_opacity(min(1.0, sep.get_value() * 1.5)),
-        ))
-        d_lbl = T("developmental biologist", size=26, color=TEXT).move_to(d_pos + DOWN * 1.72)
-        self.play(FadeIn(d_bg, scale=0.85), FadeIn(d_lbl), run_time=0.4)
-        self.add(d_cells)
-        self.play(sep.animate.set_value(1.0), run_time=1.35, rate_func=smooth)
-
-        # 3) Immunologist: rounded cell outline wrapping around and enclosing a tiny rod microbe
-        self.at("immunologists", lead=0.1)
-        i_pos = np.array([4.0, -0.35, 0.0])
-        i_bg = Circle(radius=1.22, color=CREAM, stroke_width=3.0, fill_color="#161B26", fill_opacity=0.92).move_to(i_pos)
-        microbe = RoundedRectangle(corner_radius=0.10, width=0.52, height=0.20,
-                                   color=AMBER, fill_color=AMBER, fill_opacity=0.9, stroke_width=2.0).move_to(i_pos + RIGHT * 0.42)
-        engulf = ValueTracker(0.0)
-        mac = always_redraw(lambda: Arc(
-            radius=0.56,
-            start_angle=0.55 * (1.0 - engulf.get_value()),
-            angle=TAU - 1.10 * (1.0 - engulf.get_value()),
-            arc_center=i_pos + LEFT * (0.28 * (1.0 - engulf.get_value())),
-            color=GREEN_GFP, stroke_width=5.0,
-        ))
-        i_lbl = T("immunologist", size=26, color=TEXT).move_to(i_pos + DOWN * 1.72)
-        self.play(FadeIn(i_bg, scale=0.85), FadeIn(microbe), FadeIn(i_lbl), run_time=0.4)
-        self.add(mac)
-        self.play(
-            engulf.animate.set_value(1.0),
-            microbe.animate.move_to(i_pos),
-            run_time=1.25,
-            rate_func=smooth,
-        )
-        self.finish()
-
-
-# ── S06: College — Tracking & Speed = Distance / Time ─────────────────────
+# ── S06: College — Realistic Dish Tracking & Dark Readout Plot ───────────
 class S06ColTrack(SpokenScene):
     def construct(self):
         badge = level_badge(1)  # Start on High school
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Dish on left
-        dish_c = np.array([-3.45, -0.65, 0.0])
-        dish = make_dish(center=dish_c, radius=1.95, n_cells=5, seed=29,
-                         cell_color=GREEN_GFP, cell_radius=0.24, color=CREAM)
-        # Clear middle lane for tracked cell; gently drift remaining cell
-        for c in list(dish.cells):
-            if abs(c.get_center()[1] - dish_c[1]) < 0.65:
-                dish.cells.remove(c)
-        attach_cell_drift(dish.cells, amp=0.08, seed=29)
-        self.add(dish)
+        # LEFT HALF: large square realistic GFP fluorescence dish view
+        dish_c = np.array([-3.40, -0.58, 0.0])
+        dw, dh = 5.15, 4.45
+        neighbors = [
+            dict(pos=(0.20, 0.22), rx=0.068, ry=0.056, angle=0.3, intensity=0.58, blur=3, seed=601),
+            dict(pos=(0.82, 0.20), rx=0.065, ry=0.052, angle=-0.4, intensity=0.52, blur=3, seed=602),
+            dict(pos=(0.18, 0.80), rx=0.072, ry=0.058, angle=0.5, intensity=0.72, blur=0, seed=603),
+            dict(pos=(0.76, 0.82), rx=0.062, ry=0.050, angle=-0.2, intensity=0.48, blur=4, seed=604),
+        ]
+        # Background dish with steady neighbor cells
+        dish_img, dish_frame = make_tracking_dish_bg(width=dw, height=dh, center=dish_c, cells=neighbors, seed=610)
+        # Hero cell sprite rendered as its own transparent-feeling glowing GFP overlay (actually additive-like via ImageMobject or smooth vector halo layers)
+        # Wait: Manim ImageMobject with alpha works cleanly! Let's render a small RGBA hero cell sprite.
+        def make_hero_sprite(split=0.0, size_scene=1.15, seed=620):
+            w_s = 128
+            xs = np.linspace(0.0, 1.0, w_s, dtype=np.float32)
+            ys = np.linspace(0.0, 1.0, w_s, dtype=np.float32)
+            X, Y = np.meshgrid(xs, ys)
+            rng_s = np.random.default_rng(seed)
+            if split < 0.5:
+                f = _draw_single_cell_field(X, Y, 0.5, 0.5, 0.19, 0.15, 0.08, 1.25, rng_s, granules=True)
+            else:
+                f1 = _draw_single_cell_field(X, Y, 0.5, 0.30, 0.15, 0.14, 0.1, 1.20, rng_s, granules=True)
+                f2 = _draw_single_cell_field(X, Y, 0.5, 0.70, 0.15, 0.14, -0.1, 1.20, rng_s, granules=True)
+                f = np.maximum(f1, f2)
+            sig = np.clip(f, 0.0, 1.6)
+            core = np.clip((sig - 0.75) * 1.15, 0.0, 1.0)
+            r = np.clip(45 * sig + 165 * core, 0, 255)
+            g = np.clip(235 * sig + 20 * core, 0, 255)
+            b = np.clip(60 * sig + 150 * core, 0, 255)
+            a = np.clip(sig * 245.0, 0, 255)
+            rgba = np.stack([r, g, b, a], axis=-1).astype(np.uint8)
+            im = ImageMobject(rgba)
+            im.set_width(size_scene)
+            return im
+
+        # Bare WHITE corner scale bar (no unit numbers yet) & crisp 'schematic' tag top-right of dish
+        sb = Line(dish_c + np.array([dw / 2 - 1.05, -dh / 2 + 0.32, 0]),
+                  dish_c + np.array([dw / 2 - 0.30, -dh / 2 + 0.32, 0]), color=WHITE, stroke_width=4.0)
+        sb.layout_ok = True
+        dish_tag = T("schematic", size=24, color=GREY).move_to(dish_c + np.array([dw / 2 - 0.78, dh / 2 - 0.28, 0]))
+        dish_tag.layout_ok = True
+
+        # Timestamp indicator dot in bottom-left of dish
+        ts_dot = Dot(dish_c + np.array([-dw / 2 + 0.32, -dh / 2 + 0.32, 0]), radius=0.07, color=TEAL)
+        ts_dot.layout_ok = True
+
+        # Hero trajectory coordinates (u, v) on the dish
+        rng = np.random.default_rng(66)
+        n_steps = 7
+        move_uvs = [
+            (0.20 + (0.44 * i / (n_steps - 1)), 0.50 + float(rng.uniform(-0.025, 0.025)))
+            for i in range(n_steps)
+        ]
+        move_uvs[0] = (0.20, 0.50)
+        move_uvs[-1] = (0.64, 0.50)
+        move_pts = [uv_to_img(dish_img, u, v) for u, v in move_uvs]
+
+        hero_sprite = make_hero_sprite(split=0.0, size_scene=1.18, seed=620).move_to(move_pts[0])
+        self.add(dish_img, dish_frame, sb, dish_tag, ts_dot, hero_sprite)
 
         # Hop 1 -> 2 on "how do you"
         self.at("how do you", lead=0.1)
         hop_badge(self, badge, 2, run_time=0.6)
 
-        # Tracked cell and TEAL path
+        # RIGHT HALF: clean dark scientific tracking readout plot
+        P = Plot(box=(0.65, 5.95, -2.02, 1.35), xr=(0, 12), yr=(0, 12),
+                 xticks=[(0, "0")], yticks=[],
+                 xlabel="time (min)", ylabel="distance")
+        grid = make_dark_plot_grid(P, nx=4, ny=4, color=GREY, opacity=0.18)
+        plot_bg = Rectangle(width=5.30, height=3.37, color="#0C1016", fill_color="#0C1016", fill_opacity=0.85,
+                            stroke_color=GRAY_FIX, stroke_width=1.4).move_to([(0.65 + 5.95) / 2, (-2.02 + 1.35) / 2, 0])
+        plot_bg.layout_ok = True
+        plot_schem = T("schematic", size=22, color=GREY).move_to([5.25, 1.62, 0])
+        plot_schem.layout_ok = True
+
+        # Qualitative x-axis event markers synced to the movie (no unspoken numbers)
+        ev_moved_lbl = T("moved", size=22, color=TEAL).move_to(P.pt(4.0, 0) + DOWN * 0.36)
+        ev_split_lbl = T("split", size=22, color=WHITE).move_to(P.pt(8.5, 0) + DOWN * 0.36)
+
+        # Tracking overlay builds directly on top of the hero glowing cell
         self.at("linking one cell")
-        track_t = ValueTracker(0.0)
-        start_pt = dish_c + LEFT * 1.15
-        div_pt = dish_c + RIGHT * 0.45
+        rings = VGroup()
+        segs = VGroup()
+        for i in range(n_steps):
+            ring = Circle(radius=0.11, color=TEAL, stroke_width=3.0, fill_opacity=0.0).move_to(move_pts[i])
+            ring.layout_ok = True
+            if i == 0:
+                self.play(FadeIn(ring), run_time=0.20)
+            else:
+                seg = Line(move_pts[i - 1], move_pts[i], color=TEAL, stroke_width=4.0)
+                seg.layout_ok = True
+                self.play(
+                    hero_sprite.animate.move_to(move_pts[i]),
+                    Create(seg), FadeIn(ring),
+                    ts_dot.animate.set_opacity(0.35 if i % 2 else 1.0),
+                    run_time=0.32,
+                )
+                segs.add(seg)
+            rings.add(ring)
 
-        def tracked_xy(t):
-            return start_pt + (div_pt - start_pt) * np.clip(t / 10.0, 0.0, 1.0)
+        # Pill label '1. moved' under straight rightward segment
+        self.at("moved first")
+        moved_pill = boxed_label("1. moved", color=TEAL, size=24, fill_opacity=0.22, pad=0.14)
+        moved_pill.move_to((move_pts[0] + move_pts[-1]) / 2 + DOWN * 0.62)
+        moved_pill.box.set_fill(color=BG, opacity=0.88)
+        moved_pill.layout_ok = True
+        self.play(FadeIn(moved_pill, shift=UP * 0.10), run_time=0.35)
 
-        t_cell = always_redraw(lambda: make_cell(radius=0.27, color=GREEN_GFP, fill_opacity=0.28,
-                                                 stroke_width=3.5, seed=88, granules=False).move_to(tracked_xy(track_t.get_value())))
-        t_path = always_redraw(lambda: Line(start_pt, tracked_xy(track_t.get_value()) + RIGHT * 1e-4,
-                                            color=TEAL, stroke_width=4.5))
-        t_lbl = T("tracking", size=26, color=TEAL).next_to(dish, DOWN, buff=0.18)
-        self.add(t_path, t_cell)
-        self.play(FadeIn(t_lbl), track_t.animate.set_value(10.0), run_time=3.2, rate_func=linear)
-        # Keep gentle pulsing on the tracked cell until the branch cue
-        track_wait = max(0.2, self.t_of("moving before dividing") - 0.2 - self.elapsed())
-        if track_wait > 0.6:
-            self.play(t_cell.animate.scale(1.12), rate_func=there_and_back, run_time=min(1.6, track_wait * 0.6))
-
-        # Branching daughter cells on "moving before dividing"
-        self.at("moving before dividing")
-        d1_end = div_pt + np.array([0.65, 0.55, 0.0])
-        d2_end = div_pt + np.array([0.65, -0.55, 0.0])
-        branch1 = Line(div_pt, d1_end, color=TEAL, stroke_width=4.0)
-        branch2 = Line(div_pt, d2_end, color=TEAL, stroke_width=4.0)
-        d1 = make_cell(radius=0.23, color=GREEN_GFP, fill_opacity=0.28, stroke_width=3.0, seed=89, granules=False).move_to(div_pt)
-        d2 = make_cell(radius=0.23, color=GREEN_GFP, fill_opacity=0.28, stroke_width=3.0, seed=90, granules=False).move_to(div_pt)
-        order_lbl = T("order of events", size=24, color=GOLD).move_to(dish_c + UP * 2.25)
+        # Split at division mark with bold white-rimmed TEAL marker + two daughter tracks
+        self.at("then split")
+        div_pt = move_pts[-1]
+        d1_end = uv_to_img(dish_img, 0.80, 0.33)
+        d2_end = uv_to_img(dish_img, 0.80, 0.67)
+        d1_sprite = make_hero_sprite(split=0.0, size_scene=0.92, seed=621).move_to(div_pt)
+        d2_sprite = make_hero_sprite(split=0.0, size_scene=0.92, seed=622).move_to(div_pt)
+        branch1 = Line(div_pt, d1_end, color=TEAL, stroke_width=3.8)
+        branch2 = Line(div_pt, d2_end, color=TEAL, stroke_width=3.8)
+        branch1.layout_ok = True
+        branch2.layout_ok = True
+        div_mark = Dot(div_pt, radius=0.16, color=TEAL, stroke_color=WHITE, stroke_width=3.5)
+        div_mark.layout_ok = True
+        split_pill = boxed_label("2. split", color=WHITE, size=24, fill_opacity=0.20, pad=0.14)
+        split_pill.move_to(div_pt + DOWN * 1.15)
+        split_pill.box.set_fill(color=BG, opacity=0.88)
+        split_pill.layout_ok = True
         self.play(
-            FadeOut(t_cell, run_time=0.15),
+            FadeOut(hero_sprite, run_time=0.12),
+            FadeIn(d1_sprite, run_time=0.12), FadeIn(d2_sprite, run_time=0.12),
             Create(branch1), Create(branch2),
-            d1.animate.move_to(d1_end), d2.animate.move_to(d2_end),
-            FadeIn(order_lbl),
+            d1_sprite.animate.move_to(d1_end),
+            d2_sprite.animate.move_to(d2_end),
+            FadeIn(div_mark, scale=0.6),
+            FadeIn(split_pill, shift=UP * 0.10),
             run_time=1.0,
         )
 
-        # Right side: coordinate plot rising in sync
+        # Right half: plotting distance against time with micro-jitter frame dots
         self.at("plotting distance")
-        P = Plot(box=(0.45, 5.75, -1.75, 1.55), xr=(0, 12), yr=(0, 12),
-                 xticks=[0, 5, 10], yticks=[0, 5, 10],
-                 xlabel="time (min)", ylabel="distance")
-        pt_t = ValueTracker(0.0)
-        line_fn = lambda x: x
-        live_line = P.live_curve(line_fn, pt_t, color=TEAL, width=6, x0=0)
-        live_dot = P.dot(lambda: pt_t.get_value(), lambda: line_fn(pt_t.get_value()), color=TEAL, ring=TEXT, radius=0.11)
-        self.play(Create(P), run_time=0.7)
-        self.add(live_line, live_dot)
-        self.play(pt_t.animate.set_value(10.0), run_time=1.7, rate_func=linear)
-        div_lbl = T("divides", size=24, color=GOLD).next_to(P.pt(10, 10), UP, buff=0.26)
-        self.play(FadeIn(div_lbl), run_time=0.35)
+        self.play(FadeIn(plot_bg), Create(grid), Create(P), FadeIn(plot_schem), FadeIn(ev_moved_lbl), run_time=0.55)
 
-        # Dashed rise-over-run triangle on "distance divided by time"
-        self.at("distance divided by time")
-        p0, px, p1 = P.pt(2, 2), P.pt(9, 2), P.pt(9, 9)
-        run_ln = DashedLine(p0, px, color=GOLD, stroke_width=3.5)
-        rise_ln = DashedLine(px, p1, color=GOLD, stroke_width=3.5)
-        eq = M("speed = distance / time", size=28, color=GOLD).move_to([3.1, 2.35, 0])
+        rng_p = np.random.default_rng(77)
+        xs_data = np.linspace(0.0, 8.5, 9)
+        ys_data = np.clip(0.92 * xs_data + rng_p.uniform(-0.35, 0.35, size=9), 0.0, 9.2)
+        ys_data[0] = 0.0
+        ys_data[-1] = 8.0
+        plot_pts = [P.pt(x, y) for x, y in zip(xs_data, ys_data)]
+        data_dots = VGroup(*[
+            Dot(p, radius=0.09, color=TEAL, fill_opacity=0.72, stroke_color=WHITE, stroke_width=1.2)
+            for p in plot_pts
+        ])
+        data_dots.layout_ok = True
+        trend_line = VMobject(color=TEAL, stroke_width=4.5)
+        trend_line.set_points_as_corners(plot_pts)
+        trend_line.layout_ok = True
+
+        self.play(Create(trend_line), FadeIn(data_dots, lag_ratio=0.12), run_time=1.25)
+
+        split_vline = DashedLine(P.pt(8.5, 0), P.pt(8.5, 8.0), color=WHITE, stroke_width=2.5, dash_length=0.12)
+        split_vline.layout_ok = True
+        self.play(Create(split_vline), FadeIn(ev_split_lbl), run_time=0.45)
+
+        # Rise-over-run triangle labeled 'speed = distance / time'
+        self.at("whose slope is speed")
+        p0, px, p1 = P.pt(1.5, 1.4), P.pt(7.2, 1.4), P.pt(7.2, 6.7)
+        run_ln = DashedLine(p0, px, color=GOLD, stroke_width=3.8)
+        rise_ln = DashedLine(px, p1, color=GOLD, stroke_width=3.8)
+        run_ln.layout_ok = True
+        rise_ln.layout_ok = True
+        eq = M("speed = distance / time", size=28, color=GOLD).move_to([3.3, 2.28, 0])
         self.play(Create(run_ln), Create(rise_ln), FadeIn(eq), run_time=0.8)
         self.finish()
 
 
-# ── Shared Predict/Answer Plot Builder (computed from lesson numbers) ─────
-def make_speed_plot(box=(0.55, 5.75, -1.35, 1.85)):
-    P = Plot(box=box, xr=(0, 12), yr=(0, 35),
-             xticks=[0, 5, 10], yticks=[0, 10, 20, 30],
+# ── Shared Predict/Answer Realistic Dish & Dark Plot Builders ────────────
+def make_ab_readout_plot(box=(0.75, 5.95, -1.60, 1.65)):
+    P = Plot(box=box, xr=(0, 11.5), yr=(0, 35),
+             xticks=[0, 5, 10], yticks=[0, 20, 30],
              xlabel="time (min)", ylabel="distance (µm)")
-    note = T("µm = micrometers", size=22, color=GREY).next_to(P.ylabel, RIGHT, buff=0.35)
-    return P, note
+    bg = Rectangle(width=box[1] - box[0], height=box[3] - box[2],
+                   color="#0C1016", fill_color="#0C1016", fill_opacity=0.88,
+                   stroke_color=GRAY_FIX, stroke_width=1.4).move_to([(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, 0])
+    bg.layout_ok = True
+    grid = make_dark_plot_grid(P, nx=4, ny=4, color=GREY, opacity=0.18)
+    note = T("µm = micrometers", size=22, color=GREY).next_to(P.ylabel, RIGHT, buff=0.32)
+    return bg, grid, P, note
 
 
-def make_ab_dish(center=(-3.55, -0.35, 0.0), radius=1.80):
+def _ab_track_data():
+    """Deterministic organic frame-to-frame drift tracks for Cell A (30 µm, 10 min) and Cell B (20 µm, 5 min)."""
+    rng = np.random.default_rng(108)
+    ta = np.linspace(0.0, 10.0, 9)
+    ya = np.clip(3.0 * ta + rng.uniform(-0.85, 0.85, size=9), 0.0, 31.5)
+    ya[0], ya[-1] = 0.0, 30.0
+    tb = np.linspace(0.0, 5.0, 7)
+    yb = np.clip(4.0 * tb + rng.uniform(-0.80, 0.80, size=7), 0.0, 21.5)
+    yb[0], yb[-1] = 0.0, 20.0
+    return ta, ya, tb, yb
+
+
+def make_ab_realistic_dish(width=5.15, height=4.40, center=(-3.40, -0.35, 0.0), include_end_cells=True):
     c = np.array(center, dtype=float)
-    dish = make_dish(center=c, radius=radius, n_cells=0, seed=7,
-                     cell_color=GREEN_GFP, cell_radius=0.22, color=CREAM)
-    # 10 µm scale bar inside bottom of dish
-    bar_w = 0.80
-    sb = Line(c + np.array([-bar_w / 2, -radius + 0.45, 0]),
-              c + np.array([bar_w / 2, -radius + 0.45, 0]), color=TEXT, stroke_width=4.0)
-    sb_lbl = M("10 µm", size=22, color=TEXT).next_to(sb, UP, buff=0.06)
-    dish.scale_bar = VGroup(sb, sb_lbl)
-    dish.add(dish.scale_bar)
-    # Track paths computed proportionally: Cell A = 30 µm, Cell B = 20 µm
-    # 1 µm -> bar_w / 10 = 0.08 scene units
-    a0 = c + np.array([-1.20, 0.48, 0])
-    a1 = a0 + RIGHT * (30 * 0.08)
-    b0 = c + np.array([-1.20, -0.32, 0])
-    b1 = b0 + RIGHT * (20 * 0.08)
-    dish.a0, dish.a1, dish.b0, dish.b1 = a0, a1, b0, b1
-    return dish
+    cells = [
+        dict(pos=(0.42, 0.16), rx=0.064, ry=0.052, intensity=0.45, blur=3, seed=705),
+        dict(pos=(0.76, 0.84), rx=0.062, ry=0.050, intensity=0.42, blur=3, seed=706),
+    ]
+    if include_end_cells:
+        cells = [
+            dict(pos=(0.82, 0.34), rx=0.076, ry=0.062, intensity=1.18, seed=702),
+            dict(pos=(0.62, 0.64), rx=0.074, ry=0.060, intensity=1.18, seed=704),
+        ] + cells
+    img, frame = make_tracking_dish_bg(width=width, height=height, center=c, cells=cells, seed=710)
+    # Crisp WHITE corner scale bar labeled '10 µm'
+    bar_w = width * (0.64 / 3.0)  # proportional: 30 µm spans 0.64 of dish width
+    sb_p1 = c + np.array([width / 2 - bar_w - 0.35, -height / 2 + 0.34, 0.0])
+    sb_p2 = sb_p1 + RIGHT * bar_w
+    sb = Line(sb_p1, sb_p2, color=WHITE, stroke_width=4.0)
+    sb_lbl = M("10 µm", size=24, color=WHITE).next_to(sb, UP, buff=0.08)
+    sb.layout_ok = True
+    sb_lbl.layout_ok = True
+
+    # Dish waypoints matching Cell A (30 µm) and Cell B (20 µm)
+    a0 = uv_to_img(img, 0.18, 0.34)
+    a1 = uv_to_img(img, 0.82, 0.34)
+    b0 = uv_to_img(img, 0.18, 0.64)
+    b1 = uv_to_img(img, 0.62, 0.64)
+    rng = np.random.default_rng(715)
+    a_pts = [a0 + (a1 - a0) * (i / 8.0) + np.array([0.0, float(rng.uniform(-0.07, 0.07)) if 0 < i < 8 else 0.0, 0.0]) for i in range(9)]
+    b_pts = [b0 + (b1 - b0) * (i / 6.0) + np.array([0.0, float(rng.uniform(-0.07, 0.07)) if 0 < i < 6 else 0.0, 0.0]) for i in range(7)]
+    return img, frame, VGroup(sb, sb_lbl), a_pts, b_pts
 
 
-# ── S07: College — Predict ────────────────────────────────────────────────
+# ── S07: College — Predict (realistic GFP dish + readout plot) ───────────
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        tag = T("example numbers", size=24, color=GREY).move_to([4.1, -3.15, 0])
-        dish = make_ab_dish()
-        P, um_note = make_speed_plot()
-        self.add(badge, tag, dish, P, um_note)
+        tag = T("example numbers", size=24, color=GREY).move_to([5.05, 2.55, 0])
+        dish_img, dish_frame, scale_bar, a_pts, b_pts = make_ab_realistic_dish(include_end_cells=False)
+        plot_bg, grid, P, um_note = make_ab_readout_plot()
+        ta, ya, tb, yb = _ab_track_data()
 
-        # Cell A: 30 µm in 10 min (TEAL)
+        def make_gfp_cell_sprite(rx_norm, ry_norm, intensity=1.18, seed=702):
+            sw, sh = 128, 128
+            xs = np.linspace(0.0, 1.0, sw, dtype=np.float32)
+            ys = np.linspace(0.0, 1.0, sh, dtype=np.float32)
+            X, Y = np.meshgrid(xs, ys)
+            c_rng = np.random.default_rng(seed)
+            # Sprite covers 0.34 x 0.34 of dish normalized dimensions so halo fades cleanly to 0
+            span_u = 0.34
+            field = _draw_single_cell_field(X, Y, 0.5, 0.5, rx_norm / span_u, ry_norm / span_u, 0.0, intensity, c_rng, granules=True)
+            sig = np.clip(field, 0.0, 2.2)
+            core = np.clip((sig - 0.78) * 1.15, 0.0, 1.0)
+            r_ch = 48.0 * np.clip(sig, 0.0, 1.0) + 150.0 * core
+            g_ch = 215.0 * np.clip(sig * 0.95, 0.0, 1.0) + 38.0 * core
+            b_ch = 58.0 * np.clip(sig, 0.0, 1.0) + 140.0 * core
+            alpha = np.clip(sig * 1.35, 0.0, 1.0) * 255.0
+            rgba = np.stack([np.clip(r_ch, 0, 255), np.clip(g_ch, 0, 255), np.clip(b_ch, 0, 255), alpha], axis=-1).astype(np.uint8)
+            sp = ImageMobject(rgba)
+            sp.set_width(5.15 * span_u).stretch_to_fit_height(4.40 * span_u)
+            sp.layout_ok = True
+            return sp
+
+        a_cell = make_gfp_cell_sprite(0.076, 0.062, intensity=1.18, seed=702).move_to(a_pts[0])
+        b_cell = make_gfp_cell_sprite(0.074, 0.060, intensity=1.18, seed=704).move_to(b_pts[0])
+        dish_img.set_z_index(0)
+        a_cell.set_z_index(2)
+        b_cell.set_z_index(2)
+        dish_frame.set_z_index(4)
+        scale_bar.set_z_index(5)
+        self.add(badge, tag, dish_img, a_cell, b_cell, dish_frame, scale_bar, plot_bg, grid, P, um_note)
+
+        # Cell A: 30 µm in 10 min (TEAL) — single glowing cell glides rightward leaving its track behind
         self.at("cell a")
-        ta = ValueTracker(0.0)
-        fa = lambda x: 3.0 * x
-        line_a = P.live_curve(fa, ta, color=TEAL, width=6, x0=0)
-        dot_a = P.dot(lambda: ta.get_value(), lambda: fa(ta.get_value()), color=TEAL, ring=TEXT, radius=0.11)
-        track_a = always_redraw(lambda: Line(dish.a0, dish.a0 + (dish.a1 - dish.a0) * (ta.get_value() / 10.0) + RIGHT * 1e-4,
-                                             color=TEAL, stroke_width=4.5))
-        cell_a = always_redraw(lambda: Dot(dish.a0 + (dish.a1 - dish.a0) * (ta.get_value() / 10.0),
-                                           radius=0.16, color=TEAL, stroke_color=TEXT, stroke_width=2.0))
-        self.add(line_a, dot_a, track_a, cell_a)
-        self.play(ta.animate.set_value(10.0), run_time=1.8, rate_func=linear)
-        lbl_a = T("Cell A\n30 µm, 10 min", size=24, color=TEAL, line_spacing=0.9).next_to(P.pt(10, 30), DOWN, buff=0.52).shift(RIGHT * 0.55)
-        self.play(FadeIn(lbl_a), run_time=0.35)
+        a_plot_pts = [P.pt(x, y) for x, y in zip(ta, ya)]
+        a_track = VMobject(color=TEAL, stroke_width=4.5).set_points_as_corners(a_pts)
+        a_dots_dish = VGroup(*[Dot(p, radius=0.07, color=TEAL, stroke_color=WHITE, stroke_width=1.0) for p in a_pts])
+        a_end_dish = Dot(a_pts[-1], radius=0.14, color=TEAL, stroke_color=WHITE, stroke_width=2.2)
+        a_line = VMobject(color=TEAL, stroke_width=5.0).set_points_as_corners(a_plot_pts)
+        a_dots_plot = VGroup(*[Dot(p, radius=0.075, color=TEAL, fill_opacity=0.80) for p in a_plot_pts])
+        a_end_plot = Dot(a_plot_pts[-1], radius=0.13, color=TEAL, stroke_color=WHITE, stroke_width=2.2)
+        for m in (a_track, a_dots_dish, a_end_dish, a_line, a_dots_plot, a_end_plot):
+            m.layout_ok = True
+            m.set_z_index(3)
+        self.play(
+            MoveAlongPath(a_cell, a_track, rate_func=linear),
+            Create(a_track, rate_func=linear),
+            FadeIn(a_dots_dish, lag_ratio=0.12),
+            Create(a_line, rate_func=linear),
+            FadeIn(a_dots_plot, lag_ratio=0.12),
+            run_time=1.8,
+        )
+        lbl_a = T("Cell A\n30 µm, 10 min", size=24, color=TEAL, line_spacing=0.9).next_to(a_end_plot, DOWN, buff=0.82).shift(LEFT * 0.05)
+        self.play(FadeIn(a_end_dish), FadeIn(a_end_plot), FadeIn(lbl_a), run_time=0.35)
 
-        # Cell B: 20 µm in 5 min (AMBER)
+        # Cell B: 20 µm in 5 min (AMBER) — single glowing cell glides rightward leaving its track behind
         self.at("cell b")
-        tb = ValueTracker(0.0)
-        fb = lambda x: 4.0 * x
-        line_b = P.live_curve(fb, tb, color=AMBER, width=6, x0=0)
-        dot_b = P.dot(lambda: tb.get_value(), lambda: fb(tb.get_value()), color=AMBER, ring=TEXT, radius=0.11)
-        track_b = always_redraw(lambda: Line(dish.b0, dish.b0 + (dish.b1 - dish.b0) * (tb.get_value() / 5.0) + RIGHT * 1e-4,
-                                             color=AMBER, stroke_width=4.5))
-        cell_b = always_redraw(lambda: Dot(dish.b0 + (dish.b1 - dish.b0) * (tb.get_value() / 5.0),
-                                           radius=0.16, color=AMBER, stroke_color=TEXT, stroke_width=2.0))
-        self.add(line_b, dot_b, track_b, cell_b)
-        self.play(tb.animate.set_value(5.0), run_time=1.6, rate_func=linear)
-        lbl_b = T("Cell B\n20 µm, 5 min", size=24, color=AMBER, line_spacing=0.9).next_to(P.pt(5, 20), UL, buff=0.18)
-        self.play(FadeIn(lbl_b), run_time=0.35)
+        b_plot_pts = [P.pt(x, y) for x, y in zip(tb, yb)]
+        b_track = VMobject(color=AMBER, stroke_width=4.5).set_points_as_corners(b_pts)
+        b_dots_dish = VGroup(*[Dot(p, radius=0.07, color=AMBER, stroke_color=WHITE, stroke_width=1.0) for p in b_pts])
+        b_end_dish = Dot(b_pts[-1], radius=0.14, color=AMBER, stroke_color=WHITE, stroke_width=2.2)
+        b_line = VMobject(color=AMBER, stroke_width=5.0).set_points_as_corners(b_plot_pts)
+        b_dots_plot = VGroup(*[Dot(p, radius=0.075, color=AMBER, fill_opacity=0.80) for p in b_plot_pts])
+        b_end_plot = Dot(b_plot_pts[-1], radius=0.13, color=AMBER, stroke_color=WHITE, stroke_width=2.2)
+        for m in (b_track, b_dots_dish, b_end_dish, b_line, b_dots_plot, b_end_plot):
+            m.layout_ok = True
+            m.set_z_index(3)
+        self.play(
+            MoveAlongPath(b_cell, b_track, rate_func=linear),
+            Create(b_track, rate_func=linear),
+            FadeIn(b_dots_dish, lag_ratio=0.14),
+            Create(b_line, rate_func=linear),
+            FadeIn(b_dots_plot, lag_ratio=0.14),
+            run_time=1.6,
+        )
+        lbl_b = T("Cell B\n20 µm, 5 min", size=24, color=AMBER, line_spacing=0.9).next_to(b_end_plot, UL, buff=0.16)
+        self.play(FadeIn(b_end_dish), FadeIn(b_end_plot), FadeIn(lbl_b), run_time=0.35)
 
-        # Question card appears; dish fades slightly (preserve dark interior)
+        # Question card pops; dish dims slightly so tracks remain readable
         self.at("which cell moved")
-        q = question_card("Which cell moved faster?", y=-3.05, color=GOLD, size=30)
-        self.play(*dim_dish_anims(dish, stroke_op=0.45, cell_fill_op=0.05), FadeIn(q), run_time=0.55)
+        dim_veil = Rectangle(width=5.15, height=4.40, color=BG, fill_color=BG, fill_opacity=0.40, stroke_width=0).move_to(dish_img.get_center())
+        dim_veil.layout_ok = True
+        dim_veil.set_z_index(3)
+        q = question_card("Which cell moved faster?", y=-3.05, color=GOLD, size=32)
+        self.play(FadeIn(dim_veil), FadeIn(q), run_time=0.50)
         self.finish()
 
 
-# ── S08: Predict Pause (no level badge per TASK.md) ───────────────────────
+# ── S08: Predict Pause (exact final frame of s07_col_predict) ─────────────
 class S08Pause(PredictPause):
     QUESTION = "Which cell moved faster?"
     SECONDS = 4.5
-    CARD = {"y": -3.05, "size": 30}
+    CARD = {"y": -3.05, "size": 32}
 
     def backdrop(self):
-        tag = T("example numbers", size=24, color=GREY).move_to([4.1, -3.15, 0])
-        dish = make_ab_dish()
-        dish.rim.set_stroke(opacity=0.45)
-        dish[1].set_stroke(opacity=0.18)
-        ta = Line(dish.a0, dish.a1, color=TEAL, stroke_width=4.5).set_opacity(0.55)
-        ca = Dot(dish.a1, radius=0.16, color=TEAL, stroke_color=TEXT, stroke_width=2.0).set_opacity(0.55)
-        tb = Line(dish.b0, dish.b1, color=AMBER, stroke_width=4.5).set_opacity(0.55)
-        cb = Dot(dish.b1, radius=0.16, color=AMBER, stroke_color=TEXT, stroke_width=2.0).set_opacity(0.55)
+        tag = T("example numbers", size=24, color=GREY).move_to([5.05, 2.55, 0])
+        dish_img, dish_frame, scale_bar, a_pts, b_pts = make_ab_realistic_dish()
+        dim_veil = Rectangle(width=5.15, height=4.40, color=BG, fill_color=BG, fill_opacity=0.40, stroke_width=0).move_to(dish_img.get_center())
+        dim_veil.layout_ok = True
+        plot_bg, grid, P, um_note = make_ab_readout_plot()
+        ta, ya, tb, yb = _ab_track_data()
 
-        P, um_note = make_speed_plot()
-        la = P.curve(lambda x: 3.0 * x, 0, 10, color=TEAL, width=6)
-        da = Dot(P.pt(10, 30), radius=0.11, color=TEAL, stroke_color=TEXT, stroke_width=3)
-        lbl_a = T("Cell A\n30 µm, 10 min", size=24, color=TEAL, line_spacing=0.9).next_to(P.pt(10, 30), DOWN, buff=0.52).shift(RIGHT * 0.55)
+        a_plot_pts = [P.pt(x, y) for x, y in zip(ta, ya)]
+        a_track = VMobject(color=TEAL, stroke_width=4.5).set_points_as_corners(a_pts)
+        a_dots_dish = VGroup(*[Dot(p, radius=0.07, color=TEAL, stroke_color=WHITE, stroke_width=1.0) for p in a_pts])
+        a_end_dish = Dot(a_pts[-1], radius=0.14, color=TEAL, stroke_color=WHITE, stroke_width=2.2)
+        a_line = VMobject(color=TEAL, stroke_width=5.0).set_points_as_corners(a_plot_pts)
+        a_dots_plot = VGroup(*[Dot(p, radius=0.075, color=TEAL, fill_opacity=0.80) for p in a_plot_pts])
+        a_end_plot = Dot(a_plot_pts[-1], radius=0.13, color=TEAL, stroke_color=WHITE, stroke_width=2.2)
+        lbl_a = T("Cell A\n30 µm, 10 min", size=24, color=TEAL, line_spacing=0.9).next_to(a_end_plot, DOWN, buff=0.82).shift(LEFT * 0.05)
 
-        lb = P.curve(lambda x: 4.0 * x, 0, 5, color=AMBER, width=6)
-        db = Dot(P.pt(5, 20), radius=0.11, color=AMBER, stroke_color=TEXT, stroke_width=3)
-        lbl_b = T("Cell B\n20 µm, 5 min", size=24, color=AMBER, line_spacing=0.9).next_to(P.pt(5, 20), UL, buff=0.18)
-        return VGroup(tag, dish, ta, ca, tb, cb, P, um_note, la, da, lbl_a, lb, db, lbl_b)
+        b_plot_pts = [P.pt(x, y) for x, y in zip(tb, yb)]
+        b_track = VMobject(color=AMBER, stroke_width=4.5).set_points_as_corners(b_pts)
+        b_dots_dish = VGroup(*[Dot(p, radius=0.07, color=AMBER, stroke_color=WHITE, stroke_width=1.0) for p in b_pts])
+        b_end_dish = Dot(b_pts[-1], radius=0.14, color=AMBER, stroke_color=WHITE, stroke_width=2.2)
+        b_line = VMobject(color=AMBER, stroke_width=5.0).set_points_as_corners(b_plot_pts)
+        b_dots_plot = VGroup(*[Dot(p, radius=0.075, color=AMBER, fill_opacity=0.80) for p in b_plot_pts])
+        b_end_plot = Dot(b_plot_pts[-1], radius=0.13, color=AMBER, stroke_color=WHITE, stroke_width=2.2)
+        lbl_b = T("Cell B\n20 µm, 5 min", size=24, color=AMBER, line_spacing=0.9).next_to(b_end_plot, UL, buff=0.16)
+
+        return Group(
+            tag, dish_img, dish_frame, dim_veil, scale_bar,
+            a_track, a_dots_dish, a_end_dish, b_track, b_dots_dish, b_end_dish,
+            plot_bg, grid, P, um_note,
+            a_line, a_dots_plot, a_end_plot, lbl_a,
+            b_line, b_dots_plot, b_end_plot, lbl_b,
+        )
 
 
-# ── S09: College — Answer ─────────────────────────────────────────────────
+# ── S09: College — Answer (shifts readout plot left + stacked equations) ──
 class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("example numbers")
+        tag = T("example numbers", size=24, color=GREY).move_to([5.05, 2.55, 0])
+        plot_bg, grid, P, um_note = make_ab_readout_plot(box=(-5.15, -0.05, -2.25, 0.88))
+        ta, ya, tb, yb = _ab_track_data()
 
-        P, um_note = make_speed_plot(box=(-4.95, -0.10, -2.00, 1.25))
-        la = P.curve(lambda x: 3.0 * x, 0, 10, color=TEAL, width=6)
-        da = Dot(P.pt(10, 30), radius=0.11, color=TEAL, stroke_color=TEXT, stroke_width=3)
-        lbl_a = T("Cell A", size=26, color=TEAL).next_to(P.pt(10, 30), UP, buff=0.22)
+        a_pts = [P.pt(x, y) for x, y in zip(ta, ya)]
+        la = VMobject(color=TEAL, stroke_width=5.0).set_points_as_corners(a_pts)
+        adots = VGroup(*[Dot(p, radius=0.075, color=TEAL, fill_opacity=0.80) for p in a_pts])
+        da = Dot(a_pts[-1], radius=0.13, color=TEAL, stroke_color=WHITE, stroke_width=2.2)
+        lbl_a = T("Cell A", size=26, color=TEAL).next_to(da, UP, buff=0.18)
 
-        lb = P.curve(lambda x: 4.0 * x, 0, 5, color=AMBER, width=6)
-        db = Dot(P.pt(5, 20), radius=0.11, color=AMBER, stroke_color=TEXT, stroke_width=3)
-        lbl_b = T("Cell B", size=26, color=AMBER).next_to(P.pt(5, 20), UL, buff=0.16)
+        b_pts = [P.pt(x, y) for x, y in zip(tb, yb)]
+        lb = VMobject(color=AMBER, stroke_width=5.5).set_points_as_corners(b_pts)
+        bdots = VGroup(*[Dot(p, radius=0.075, color=AMBER, fill_opacity=0.85) for p in b_pts])
+        db = Dot(b_pts[-1], radius=0.13, color=AMBER, stroke_color=WHITE, stroke_width=2.2)
+        lbl_b = T("Cell B", size=26, color=AMBER).next_to(db, UL, buff=0.16)
 
-        self.add(badge, tag, P, um_note, la, da, lbl_a, lb, db, lbl_b)
+        self.add(badge, tag, plot_bg, grid, P, um_note, la, adots, da, lbl_a, lb, bdots, db, lbl_b)
 
-        # Highlight Cell B right away
-        ans_chip = boxed_label("Answer: Cell B", color=AMBER, size=32, fill_opacity=0.22).move_to([3.2, 2.05, 0])
-        self.play(FadeIn(ans_chip, scale=0.85), lb.animate.set_stroke(width=10), db.animate.scale(1.25), run_time=0.55)
-        pulse(lb, base=8.5, amp=2.2, speed=5.0)
+        # Bold AMBER answer chip above plot on 'Cell B'
+        ans_chip = boxed_label("Cell B", color=AMBER, size=34, fill_opacity=0.28).move_to([-2.35, 2.08, 0])
+        self.play(FadeIn(ans_chip, scale=0.82), lb.animate.set_stroke(width=9.5), db.animate.scale(1.28), run_time=0.55)
+        pulse(lb, base=8.0, amp=2.2, speed=5.0)
 
-        # Horizontal guide comparing 30 vs 20 on 'went farther'
+        # Horizontal dashed guide comparing 30 µm vs 20 µm
         self.at("went farther")
         guide_30 = DashedLine(P.pt(0, 30), P.pt(10, 30), color=TEAL, stroke_width=3.0)
         guide_20 = DashedLine(P.pt(0, 20), P.pt(5, 20), color=AMBER, stroke_width=3.0)
+        guide_30.layout_ok = True
+        guide_20.layout_ok = True
         self.play(Create(guide_30), Create(guide_20), run_time=0.7)
 
-        # Equations in right half (size >= 28)
+        # Three stacked equation lines in right half (size >= 28, spacious)
         self.at("speed is distance")
-        eq1 = M("speed = distance / time", size=30, color=TEXT).move_to([3.2, 0.75, 0])
-        self.play(FadeOut(guide_30), FadeOut(guide_20), FadeIn(eq1, shift=UP * 0.1), run_time=0.55)
+        eq1 = M("speed = distance / time", size=30, color=CREAM).move_to([3.20, 0.95, 0])
+        self.play(FadeOut(guide_30), FadeOut(guide_20), FadeIn(eq1, shift=UP * 0.12), run_time=0.55)
 
         self.at("cell a moved")
-        eq2 = M("Cell A: 30 / 10 = 3 µm/min", size=28, color=TEAL).move_to([3.2, -0.35, 0])
+        eq2 = M("Cell A: 30 / 10 = 3 µm/min", size=28, color=TEAL).move_to([3.20, -0.18, 0])
         tri_a = VGroup(
-            DashedLine(P.pt(0, 0), P.pt(10, 0), color=TEAL, stroke_width=2.5),
-            DashedLine(P.pt(10, 0), P.pt(10, 30), color=TEAL, stroke_width=2.5),
+            DashedLine(P.pt(0, 0), P.pt(10, 0), color=TEAL, stroke_width=2.6),
+            DashedLine(P.pt(10, 0), P.pt(10, 30), color=TEAL, stroke_width=2.6),
         )
-        self.play(FadeIn(eq2, shift=UP * 0.1), Create(tri_a), run_time=0.7)
+        tri_a.layout_ok = True
+        self.play(FadeIn(eq2, shift=UP * 0.12), Create(tri_a), run_time=0.7)
 
         self.at("cell b moved")
-        eq3 = M("Cell B: 20 / 5 = 4 µm/min", size=28, color=AMBER).move_to([3.2, -1.45, 0])
+        eq3 = M("Cell B: 20 / 5 = 4 µm/min", size=28, color=AMBER).move_to([3.20, -1.32, 0])
+        underline_b = Line(eq3.get_left() + DOWN * 0.30, eq3.get_right() + DOWN * 0.30, color=AMBER, stroke_width=5.0)
         tri_b = VGroup(
-            DashedLine(P.pt(0, 0), P.pt(5, 0), color=AMBER, stroke_width=3.0),
-            DashedLine(P.pt(5, 0), P.pt(5, 20), color=AMBER, stroke_width=3.0),
+            DashedLine(P.pt(0, 0), P.pt(5, 0), color=AMBER, stroke_width=3.2),
+            DashedLine(P.pt(5, 0), P.pt(5, 20), color=AMBER, stroke_width=3.2),
         )
-        slope_note = T("steeper slope = faster", size=26, color=AMBER).move_to([3.2, -2.45, 0])
-        self.play(FadeIn(eq3, shift=UP * 0.1), Create(tri_b), FadeIn(slope_note), run_time=0.75)
+        tri_b.layout_ok = True
+        self.play(FadeIn(eq3, shift=UP * 0.12), Create(underline_b), Create(tri_b), run_time=0.75)
         self.finish()
 
 
-# ── S10: Graduate — Controls & Phototoxicity ──────────────────────────────
+# ── S10: Graduate — Two-Panel Phototoxicity vs Dark Control ──────────────
 class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)  # Start on College
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Three comparison dish panels left to right
-        cx_l, cx_c, cx_r = -4.15, 0.0, 4.15
-        cy = -0.35
-        d_left = make_dish(center=(cx_l, cy, 0), radius=1.35, n_cells=2, seed=41,
-                           cell_color=GREEN_GFP, cell_radius=0.28, color=CREAM)
-        l_head = T("filmed dish", size=26, color=TEXT).move_to([cx_l, cy + 1.75, 0])
-        attach_cell_drift(d_left.cells, amp=0.05, seed=41)
-        self.add(d_left, l_head)
+        # Two spacious side-by-side panels
+        lx, rx = -3.15, 3.15
+        cy = -0.28
+        pw, ph = 5.45, 3.92
+        dw, dh = 4.95, 2.42
+        dy = cy + 0.54
+
+        schem_tag = T("schematic", size=24, color=GREY).move_to([5.55, 2.55, 0])
+        l_panel = RoundedRectangle(corner_radius=0.12, width=pw, height=ph, color=GRAY_FIX, stroke_width=2.6, fill_color="#0D1117", fill_opacity=0.80).move_to([lx, cy, 0])
+        l_panel.layout_ok = True
+        l_head = T("filmed dish", size=28, color=TEXT).move_to([lx, cy + ph / 2 + 0.28, 0])
+
+        # Realistic 2-cell GFP micrograph for filmed dish
+        cells_2 = [
+            dict(pos=(0.34, 0.50), rx=0.095, ry=0.135, intensity=1.18, seed=801),
+            dict(pos=(0.66, 0.50), rx=0.095, ry=0.135, intensity=1.18, seed=802),
+            dict(pos=(0.14, 0.24), rx=0.055, ry=0.075, intensity=0.42, blur=3, seed=803),
+            dict(pos=(0.86, 0.78), rx=0.052, ry=0.070, intensity=0.38, blur=3, seed=804),
+        ]
+        arr_2_l = render_gfp_micrograph(w=340, h=190, cells=cells_2, seed=810, noise_std=5.6)
+        l_img = ImageMobject(arr_2_l).set_width(dw).stretch_to_fit_height(dh).move_to([lx, dy, 0])
+        l_img_bd = Rectangle(width=dw, height=dh, color=GRAY_FIX, stroke_width=2.0, fill_opacity=0).move_to([lx, dy, 0])
+        l_img_bd.layout_ok = True
+        l_count = T("2 cells", size=26, color=TEXT).move_to([lx + 1.65, dy - dh / 2 + 0.30, 0])
+        l_count.layout_ok = True
+
+        self.add(l_panel, l_img, l_img_bd, l_head, l_count, schem_tag)
 
         # Hop 2 -> 3 on "what could fool"
         self.at("what could fool", lead=0.1)
         hop_badge(self, badge, 3, run_time=0.6)
 
-        # Panel 1: Filmed dish with repeated BLUE flashes + rising CORAL phototoxicity meter
-        self.at("imaging light")
-        tox = ValueTracker(0.05)
-        meter_bg = Rectangle(width=2.1, height=0.28, color=CORAL, stroke_width=2.5, fill_opacity=0.12).move_to([cx_l, cy - 1.85, 0])
-        meter_fill = always_redraw(lambda: Rectangle(
-            width=max(0.04, 2.04 * tox.get_value()), height=0.20,
-            color=CORAL, fill_color=CORAL, fill_opacity=0.95, stroke_width=0,
-        ).move_to([cx_l - 1.02 + 1.02 * tox.get_value(), cy - 1.85, 0]))
-        meter_lbl = T("phototoxicity", size=24, color=CORAL).next_to(meter_bg, DOWN, buff=0.12)
+        # Left mini timeline + CORAL phototoxicity meter
+        self.at("repeated blue light")
+        tl_y = dy - dh / 2 - 0.80
+        l_tl = Line([lx - 2.15, tl_y, 0], [lx + 2.15, tl_y, 0], color=TEXT, stroke_width=2.6)
+        l_st = T("start", size=22, color=GREY).next_to(l_tl.get_left(), DOWN, buff=0.14)
+        l_en = T("end", size=22, color=GREY).next_to(l_tl.get_right(), DOWN, buff=0.14)
+        n_ticks = 8
+        l_ticks = VGroup(*[
+            Line([lx - 1.95 + 3.90 * (i / (n_ticks - 1)), tl_y - 0.14, 0],
+                 [lx - 1.95 + 3.90 * (i / (n_ticks - 1)), tl_y + 0.14, 0], color=BLUE_EX, stroke_width=4.0)
+            for i in range(n_ticks)
+        ])
+        l_ticks.layout_ok = True
 
-        self.play(FadeIn(meter_bg), FadeIn(meter_lbl), run_time=0.45)
+        tox = ValueTracker(0.06)
+        meter_y = dy - dh / 2 - 0.34
+        meter_bg = Rectangle(width=2.65, height=0.26, color=CORAL, stroke_width=2.2, fill_opacity=0.12).move_to([lx + 0.90, meter_y, 0])
+        meter_fill = always_redraw(lambda: Rectangle(
+            width=max(0.05, 2.58 * tox.get_value()), height=0.19,
+            color=CORAL, fill_color=CORAL, fill_opacity=0.95, stroke_width=0,
+        ).move_to([lx + 0.90 - 1.29 + 1.29 * tox.get_value(), meter_y, 0]))
+        meter_lbl = T("phototoxicity", size=22, color=CORAL).move_to([lx - 1.45, meter_y, 0])
+        meter_bg.layout_ok = True
+        meter_fill.layout_ok = True
+
+        self.play(FadeIn(l_tl), FadeIn(l_st), FadeIn(l_en), FadeIn(l_ticks), FadeIn(meter_bg), FadeIn(meter_lbl), run_time=0.45)
         self.add(meter_fill)
 
-        # Repeated brief BLUE flashes while CORAL meter rises
-        for _ in range(3):
-            flash_l = Circle(radius=1.35, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.35, stroke_width=4).move_to([cx_l, cy, 0])
-            self.play(FadeIn(flash_l, run_time=0.14), tox.animate.set_value(min(0.88, tox.get_value() + 0.27)), run_time=0.45)
-            self.play(FadeOut(flash_l, run_time=0.22))
+        # Repeated brief BLUE flashes (turn off immediately) raising CORAL meter
+        for i in range(5):
+            flash_l = Rectangle(width=dw, height=dh, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.34, stroke_width=3.5).move_to([lx, dy, 0])
+            flash_l.layout_ok = True
+            self.play(FadeIn(flash_l), tox.animate.set_value(min(0.92, tox.get_value() + 0.17)), run_time=0.22)
+            self.play(FadeOut(flash_l), run_time=0.20)
 
-        # Panel 2: Dark control (warm stage, unlit, 2 -> 4 cells)
-        self.at("dark control", lead=0.3)
-        d_mid = make_dish(center=(cx_c, cy, 0), radius=1.35, n_cells=2, seed=42,
-                          cell_color=GREEN_GFP, cell_radius=0.26, color=CREAM)
-        m_head = T("dark control", size=26, color=CREAM).move_to([cx_c, cy + 1.75, 0])
-        unlit_lbl = T("unlit", size=24, color=CREAM).move_to([cx_c, cy - 1.85, 0])
-        # Crossed-out flash symbol
+        # Pause icon beside '2 cells' on 'even when they look'
+        self.at("even when they look")
+        pause_ic = VGroup(
+            Rectangle(width=0.10, height=0.32, color=WHITE, fill_color=WHITE, fill_opacity=1, stroke_width=0).shift(LEFT * 0.09),
+            Rectangle(width=0.10, height=0.32, color=WHITE, fill_color=WHITE, fill_opacity=1, stroke_width=0).shift(RIGHT * 0.09),
+        ).next_to(l_count, LEFT, buff=0.18)
+        pause_ic.layout_ok = True
+        self.play(FadeIn(pause_ic), run_time=0.30)
+
+        # RIGHT PANEL: unlit dark control checked only at start and end
+        self.at("match your filmed dish")
+        r_panel = RoundedRectangle(corner_radius=0.12, width=pw, height=ph, color=CREAM, stroke_width=2.8, fill_color="#0D1117", fill_opacity=0.80).move_to([rx, cy, 0])
+        r_panel.layout_ok = True
+        r_head = T("dark control", size=28, color=CREAM).move_to([rx, cy + ph / 2 + 0.28, 0])
+
+        arr_2_r = render_gfp_micrograph(w=340, h=190, cells=cells_2, seed=820, noise_std=5.6)
+        cells_4 = [
+            dict(pos=(0.28, 0.28), rx=0.068, ry=0.095, intensity=1.18, seed=831),
+            dict(pos=(0.38, 0.72), rx=0.068, ry=0.095, intensity=1.18, seed=832),
+            dict(pos=(0.62, 0.28), rx=0.068, ry=0.095, intensity=1.18, seed=833),
+            dict(pos=(0.73, 0.72), rx=0.068, ry=0.095, intensity=1.18, seed=834),
+            dict(pos=(0.12, 0.24), rx=0.050, ry=0.068, intensity=0.40, blur=3, seed=803),
+            dict(pos=(0.88, 0.78), rx=0.048, ry=0.065, intensity=0.36, blur=3, seed=804),
+        ]
+        arr_4_r = render_gfp_micrograph(w=340, h=190, cells=cells_4, seed=840, noise_std=5.6)
+
+        r_img_start = ImageMobject(arr_2_r).set_width(dw).stretch_to_fit_height(dh).move_to([rx, dy, 0])
+        r_img_end = ImageMobject(arr_4_r).set_width(dw).stretch_to_fit_height(dh).move_to([rx, dy, 0])
+        r_img_bd = Rectangle(width=dw, height=dh, color=CREAM, stroke_width=2.0, fill_opacity=0).move_to([rx, dy, 0])
+        r_img_bd.layout_ok = True
+
+        r_tl = Line([rx - 2.15, tl_y, 0], [rx + 2.15, tl_y, 0], color=TEXT, stroke_width=2.6)
+        r_st = T("start", size=22, color=GREY).next_to(r_tl.get_left(), DOWN, buff=0.08)
+        r_en = T("end", size=22, color=GREY).next_to(r_tl.get_right(), DOWN, buff=0.08)
+        r_tk_s = Dot([rx - 2.00, tl_y, 0], radius=0.09, color=CREAM)
+        r_tk_e = Dot([rx + 2.00, tl_y, 0], radius=0.09, color=CREAM)
+        # Crossed-out blue flash icon labeled 'unlit'
         no_flash = VGroup(
-            Circle(radius=0.22, color=CORAL, stroke_width=3),
-            Line([-0.15, -0.15, 0], [0.15, 0.15, 0], color=CORAL, stroke_width=3),
-        ).move_to([cx_c - 0.85, cy - 1.85, 0])
-        count_mid = T("2 cells", size=24, color=CREAM).next_to(unlit_lbl, DOWN, buff=0.10)
+            Circle(radius=0.15, color=BLUE_EX, stroke_width=2.6),
+            Line([-0.11, -0.11, 0], [0.11, 0.11, 0], color=CREAM, stroke_width=2.8),
+        ).move_to([rx - 0.55, meter_y, 0])
+        unlit_lbl = T("unlit", size=24, color=CREAM).next_to(no_flash, RIGHT, buff=0.14)
+        r_count_2 = T("2 cells", size=26, color=CREAM).move_to([rx + 1.65, dy - dh / 2 + 0.30, 0])
+        r_count_2.layout_ok = True
+
+        dark_veil = Rectangle(width=dw, height=dh, color="#06080B", fill_color="#06080B", fill_opacity=0.82, stroke_width=0).move_to([rx, dy, 0])
+        dark_veil.layout_ok = True
+        unlit_center = T("unlit", size=28, color=CREAM).move_to([rx, dy, 0])
+        unlit_center.layout_ok = True
+
         self.play(
-            *dim_dish_anims(d_left, stroke_op=0.55, cell_fill_op=0.06),
-            FadeIn(d_mid), FadeIn(m_head), FadeIn(unlit_lbl), FadeIn(no_flash), FadeIn(count_mid),
+            FadeIn(r_panel), FadeIn(r_head), FadeIn(r_img_start), FadeIn(r_img_bd),
+            FadeIn(r_tl), FadeIn(r_st), FadeIn(r_en), FadeIn(r_tk_s), FadeIn(r_tk_e),
+            FadeIn(no_flash), FadeIn(unlit_lbl), FadeIn(r_count_2),
             run_time=0.65,
         )
+        # Dim between start and end checks
+        self.at("checked only at")
+        self.play(FadeIn(dark_veil), FadeIn(unlit_center), run_time=0.55)
 
-        # Dark control reaches 4 cells while filmed dish lags at 2 cells
-        self.at("divide slower")
-        extra_c1 = make_cell(radius=0.25, color=GREEN_GFP, seed=61).move_to([cx_c - 0.45, cy + 0.45, 0])
-        extra_c2 = make_cell(radius=0.25, color=GREEN_GFP, seed=62).move_to([cx_c + 0.45, cy - 0.45, 0])
-        new_count_mid = T("4 cells", size=24, color=GREEN_GFP).next_to(unlit_lbl, DOWN, buff=0.10)
-        lag_lbl = T("lag = light damage", size=22, color=CORAL).move_to([cx_l, cy - 2.68, 0])
+        # Final check reveals 4 cells!
+        self.at("grows from two cells")
+        r_count_4 = T("4 cells", size=26, color=GREEN_GFP, weight=BOLD).move_to([rx + 1.65, dy - dh / 2 + 0.30, 0])
+        r_count_4.layout_ok = True
+        check_flash = Rectangle(width=dw, height=dh, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.30, stroke_width=3.5).move_to([rx, dy, 0])
+        check_flash.layout_ok = True
         self.play(
-            FadeIn(extra_c1, scale=0.6), FadeIn(extra_c2, scale=0.6),
-            swap(count_mid, new_count_mid, run_time=0.5),
-            FadeIn(lag_lbl),
-            run_time=0.9,
+            FadeOut(dark_veil), FadeOut(unlit_center), FadeOut(r_img_start),
+            FadeIn(r_img_end), FadeIn(check_flash),
+            swap(r_count_2, r_count_4, run_time=0.45),
+            run_time=0.45,
         )
+        self.play(FadeOut(check_flash), run_time=0.25)
 
-        # Panel 3: Untagged dish (no GFP) -> black, then faint VIOLET haze on 'any glow there'
-        self.at("untagged dish", lead=0.25)
-        d_right = make_dish(center=(cx_r, cy, 0), radius=1.35, n_cells=0, seed=43,
-                            color=CREAM, fill_color="#050608", fill_opacity=1.0)
-        r_head = T("untagged dish", size=26, color=TEXT).move_to([cx_r, cy + 1.75, 0])
-        r_sub = T("no GFP", size=24, color=GREY).move_to([cx_r, cy - 1.85, 0])
+        # Verdict pill + crisp CORAL border on left panel on 'while filmed cells'
+        self.at("while filmed cells")
+        verdict = boxed_label("filmed 2 vs dark 4 = light damage", color=CORAL, size=28, fill_opacity=0.22, pad=0.18)
+        verdict.move_to([0.0, -2.92, 0])
+        verdict.box.set_fill(color=BG, opacity=0.92)
         self.play(
-            *dim_dish_anims(d_mid, stroke_op=0.55, cell_fill_op=0.06),
-            extra_c1.body.animate.set_stroke(opacity=0.55).set_fill(opacity=0.06),
-            extra_c2.body.animate.set_stroke(opacity=0.55).set_fill(opacity=0.06),
-            FadeIn(d_right), FadeIn(r_head), FadeIn(r_sub),
-            run_time=0.55,
+            l_panel.animate.set_stroke(color=CORAL, width=5.0),
+            FadeIn(verdict, shift=UP * 0.12),
+            run_time=0.60,
         )
-        # First flash stays black
-        flash_r1 = Circle(radius=1.35, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.28, stroke_width=4).move_to([cx_r, cy, 0])
-        self.play(FadeIn(flash_r1, run_time=0.16))
-        self.play(FadeOut(flash_r1, run_time=0.22))
-
-        # Second flash shows faint VIOLET dashed haze
-        self.at("any glow there")
-        haze = DashedVMobject(Circle(radius=0.82, color=VIOLET, stroke_width=3.5), num_dashes=18).move_to([cx_r, cy, 0])
-        haze_fill = Circle(radius=0.82, color=VIOLET, fill_color=VIOLET, fill_opacity=0.18, stroke_width=0).move_to([cx_r, cy, 0])
-        bg_lbl = T("background,\nnot the tag", size=22, color=VIOLET, line_spacing=0.9).next_to(r_sub, DOWN, buff=0.10)
-        flash_r2 = Circle(radius=1.35, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.24, stroke_width=4).move_to([cx_r, cy, 0])
-        self.play(FadeIn(flash_r2, run_time=0.16), FadeIn(haze_fill), FadeIn(haze), FadeIn(bg_lbl), run_time=0.55)
-        self.play(FadeOut(flash_r2, run_time=0.25))
-        self.finish()
-
-
-# ── S11: Graduate — Light Sheet, Final Fate, Separate Dishes ─────────────
-class S11GradLimits(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Beat 1: Side view with thin horizontal BLUE light sheet lighting only middle layer
-        layers = VGroup()
-        for row_idx, ry in enumerate((0.85, -0.05, -0.95)):
-            col = GREEN_GFP if row_idx == 1 else GRAY_FIX
-            op = 0.85 if row_idx == 1 else 0.30
-            row = VGroup(*[
-                Circle(radius=0.28, color=col, stroke_width=2.8, fill_color=col, fill_opacity=op * 0.35)
-                .move_to([-1.2 + j * 0.8, ry, 0])
-                for j in range(4)
-            ])
-            layers.add(row)
-        side_box = RoundedRectangle(corner_radius=0.12, width=4.0, height=2.9,
-                                    color=CREAM, stroke_width=2.8, fill_opacity=0).move_to([0, -0.05, 0])
-        sheet = Rectangle(width=5.4, height=0.38, color=BLUE_EX, fill_color=BLUE_EX, fill_opacity=0.38, stroke_width=2.5)
-        sheet.layout_ok = True  # light sheet beam deliberately spans outside the dish side-view walls
-        sheet.move_to([-6.5, -0.05, 0])
-        sheet_lbl = T("slice in focus", size=28, color=BLUE_EX).move_to([0, 1.95, 0])
-
-        # CORAL damage bar drops low
-        dmg = ValueTracker(0.82)
-        dmg_bg = Rectangle(width=2.6, height=0.30, color=CORAL, stroke_width=2.5, fill_opacity=0.12).move_to([0, -2.05, 0])
-        dmg_fill = always_redraw(lambda: Rectangle(
-            width=max(0.06, 2.54 * dmg.get_value()), height=0.22,
-            color=CORAL, fill_color=CORAL, fill_opacity=0.95, stroke_width=0,
-        ).move_to([-1.27 + 1.27 * dmg.get_value(), -2.05, 0]))
-        dmg_lbl = T("light damage", size=24, color=CORAL).next_to(dmg_bg, DOWN, buff=0.12)
-
-        beat1 = VGroup(side_box, layers, sheet_lbl, dmg_bg, dmg_lbl)
-        self.play(FadeIn(side_box), FadeIn(layers), FadeIn(dmg_bg), FadeIn(dmg_lbl), run_time=0.55)
-        self.add(dmg_fill)
-        self.play(sheet.animate.move_to([0, -0.05, 0]), FadeIn(sheet_lbl), dmg.animate.set_value(0.22), run_time=1.35)
-        self.at("yet movies still")
-        self.play(FadeOut(beat1), FadeOut(sheet), FadeOut(dmg_fill), run_time=0.5)
-
-        # Beat 2: Two dividing cells — stop early vs final fate
-        c_top = make_cell(radius=0.55, color=GREEN_GFP, seed=71).move_to([-1.6, 0.45, 0])
-        c_bot = make_cell(radius=0.55, color=GREEN_GFP, seed=72).move_to([-1.6, -1.05, 0])
-        tl_line = Line([-3.5, -2.2, 0], [3.5, -2.2, 0], color=TEXT, stroke_width=3.5)
-        tl_t = ValueTracker(0.35)
-        cursor = always_redraw(lambda: Line(
-            [-3.5 + 7.0 * tl_t.get_value(), -2.48, 0],
-            [-3.5 + 7.0 * tl_t.get_value(), -1.92, 0],
-            color=GOLD, stroke_width=5.0,
-        ))
-        stop_lbl = T("stop early", size=28, color=GOLD).move_to([-1.05, -2.75, 0])
-        q1 = boxed_label("?", color=GOLD, size=30, box=(0.56, 0.56), pad=0.06).next_to(c_top, RIGHT, buff=0.28)
-        q2 = boxed_label("?", color=GOLD, size=30, box=(0.56, 0.56), pad=0.06).next_to(c_bot, RIGHT, buff=0.28)
-
-        self.play(FadeIn(c_top), FadeIn(c_bot), Create(tl_line), run_time=0.45)
-        self.add(cursor)
-        self.play(FadeIn(stop_lbl), FadeIn(q1), FadeIn(q2), run_time=0.5)
-
-        # Advance to final fate
-        self.at("track each cell")
-        fate_lbl = T("final fate", size=28, color=GREEN_GFP).move_to([2.8, -2.75, 0])
-        d1 = make_cell(radius=0.44, color=GREEN_GFP, seed=73).move_to([1.2, 0.72, 0])
-        d2 = make_cell(radius=0.44, color=GREEN_GFP, seed=74).move_to([1.2, -0.02, 0])
-        div_lbl = T("divided", size=26, color=GREEN_GFP).next_to(VGroup(d1, d2), RIGHT, buff=0.28)
-        pause_icon = VGroup(
-            Rectangle(width=0.14, height=0.44, color=TEXT, fill_color=TEXT, fill_opacity=1, stroke_width=0).shift(LEFT * 0.14),
-            Rectangle(width=0.14, height=0.44, color=TEXT, fill_color=TEXT, fill_opacity=1, stroke_width=0).shift(RIGHT * 0.14),
-        ).move_to([1.2, -1.15, 0])
-        stall_lbl = T("stalled", size=26, color=TEXT).next_to(pause_icon, RIGHT, buff=0.28)
-
-        self.play(
-            tl_t.animate.set_value(0.90),
-            FadeOut(q1), FadeOut(q2), swap(stop_lbl, fate_lbl, run_time=0.6),
-            FadeOut(c_top, run_time=0.25),
-            FadeIn(d1, shift=RIGHT * 0.8), FadeIn(d2, shift=RIGHT * 0.8), FadeIn(div_lbl),
-            c_bot.animate.shift(RIGHT * 0.5), FadeIn(pause_icon), FadeIn(stall_lbl),
-            run_time=1.25,
-        )
-
-        # Beat 3: Three separate dishes with visibly different cell counts & paths
-        self.at("test separate dishes")
-        beat2 = VGroup(c_bot, d1, d2, div_lbl, pause_icon, stall_lbl, tl_line, fate_lbl)
-        self.play(FadeOut(beat2), FadeOut(cursor), run_time=0.4)
-
-        dishes = VGroup(
-            make_dish(center=(-4.0, -0.45, 0), radius=1.35, n_cells=3, seed=101, cell_color=GREEN_GFP, cell_radius=0.24),
-            make_dish(center=(0.0, -0.45, 0), radius=1.35, n_cells=6, seed=102, cell_color=GREEN_GFP, cell_radius=0.21),
-            make_dish(center=(4.0, -0.45, 0), radius=1.35, n_cells=4, seed=103, cell_color=GREEN_GFP, cell_radius=0.23),
-        )
-        for i, d in enumerate(dishes):
-            attach_cell_drift(d.cells, amp=0.07 + 0.02 * i, seed=110 + i)
-        sep_lbl = T("separate dishes", size=30, color=TEXT).move_to([0, 1.55, 0])
-        self.play(FadeIn(dishes, scale=0.85), FadeIn(sep_lbl), run_time=0.8)
-        self.finish()
-
-
-# ── S12: Graduate — What Live Imaging Enabled (3 quick icons) ─────────────
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # 1) Lineage tracing: branching tree of dots (show root right away so frame is never empty)
-        x1 = -4.1
-        r0 = Dot([x1, 0.95, 0], radius=0.14, color=TEAL)
-        l1 = T("lineage tracing", size=26, color=TEXT).move_to([x1, -1.55, 0])
-        self.add(r0, l1)
-        self.at("lineage tracing", lead=0.1)
-        n1 = VGroup(Dot([x1 - 0.72, 0.05, 0], radius=0.12, color=TEAL), Dot([x1 + 0.72, 0.05, 0], radius=0.12, color=TEAL))
-        e1 = VGroup(Line(r0.get_center(), n1[0].get_center(), color=TEAL, stroke_width=3),
-                    Line(r0.get_center(), n1[1].get_center(), color=TEAL, stroke_width=3))
-        n2 = VGroup(
-            Dot([x1 - 1.12, -0.85, 0], radius=0.10, color=TEAL),
-            Dot([x1 - 0.34, -0.85, 0], radius=0.10, color=TEAL),
-            Dot([x1 + 0.34, -0.85, 0], radius=0.10, color=TEAL),
-            Dot([x1 + 1.12, -0.85, 0], radius=0.10, color=TEAL),
-        )
-        e2 = VGroup(
-            Line(n1[0].get_center(), n2[0].get_center(), color=TEAL, stroke_width=2.5),
-            Line(n1[0].get_center(), n2[1].get_center(), color=TEAL, stroke_width=2.5),
-            Line(n1[1].get_center(), n2[2].get_center(), color=TEAL, stroke_width=2.5),
-            Line(n1[1].get_center(), n2[3].get_center(), color=TEAL, stroke_width=2.5),
-        )
-        self.play(Create(e1), FadeIn(n1), run_time=0.65)
-        self.play(Create(e2), FadeIn(n2), run_time=0.65)
-
-        # 2) Organelle maturation: MAGENTA rim morphing smoothly to GOLD
-        self.at("organelles mature", lead=0.25)
-        x2 = 0.0
-        org_rim = Circle(radius=0.88, color=MAGENTA, stroke_width=10.0, fill_color=MAGENTA, fill_opacity=0.14).move_to([x2, 0.05, 0])
-        org_core = Dot([x2, 0.05, 0], radius=0.20, color=CREAM)
-        l2 = T("organelle maturation", size=26, color=TEXT).move_to([x2, -1.55, 0])
-        self.play(FadeIn(org_rim, scale=0.75), FadeIn(org_core), FadeIn(l2), run_time=0.45)
-        self.play(org_rim.animate.set_stroke(color=GOLD).set_fill(color=GOLD, opacity=0.18), run_time=1.35)
-
-        # 3) 3D tissue movies: wireframe block sliced by sweeping thin BLUE plane
-        self.at("three-dimensional movies", lead=0.15)
-        x3 = 4.1
-        front = Square(side_length=1.45, color=CREAM, stroke_width=2.5).move_to([x3 - 0.22, -0.10, 0])
-        back = Square(side_length=1.45, color=CREAM, stroke_width=2.0, stroke_opacity=0.55).move_to([x3 + 0.28, 0.30, 0])
-        edges = VGroup(*[
-            Line(front.get_corner(c), back.get_corner(c), color=CREAM, stroke_width=2.0, stroke_opacity=0.65)
-            for c in (UL, UR, DL, DR)
-        ])
-        s_t = ValueTracker(0.0)
-        slice_p = always_redraw(lambda: Polygon(
-            [x3 - 0.95 + 0.50 * s_t.get_value(), -0.82 + 0.40 * s_t.get_value(), 0],
-            [x3 + 0.50 + 0.50 * s_t.get_value(), -0.82 + 0.40 * s_t.get_value(), 0],
-            [x3 + 0.50 + 0.50 * s_t.get_value(), 0.63 + 0.40 * s_t.get_value(), 0],
-            [x3 - 0.95 + 0.50 * s_t.get_value(), 0.63 + 0.40 * s_t.get_value(), 0],
-            color=BLUE_EX, stroke_width=3.0, fill_color=BLUE_EX, fill_opacity=0.30,
-        ))
-        l3 = T("3D tissue movies", size=26, color=TEXT).move_to([x3, -1.55, 0])
-        self.play(FadeIn(VGroup(front, back, edges)), FadeIn(l3), run_time=0.45)
-        self.add(slice_p)
-        self.play(s_t.animate.set_value(1.0), run_time=1.35, rate_func=smooth)
         self.finish()
 
 

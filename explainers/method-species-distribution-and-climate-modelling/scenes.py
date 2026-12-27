@@ -1,1249 +1,1789 @@
-"""Species Distribution and Climate Modeling — Ladder Film
+# COLOUR MAP (fixed for the whole film; one colour per concept)
+#   FLOWER_TEAL (#3FB8C0) : the wildflower — sighting pins, chart dots, climate-envelope box,
+#                           painted map squares (solid) and projected squares (dashed TEAL)
+#   WARM_CORAL  (#F07058) : warmth — x axis, warming arrow, warmth slider, exiting squares flash, thermometer
+#   RAIN_BLUE   (#4DA6FF) : rain — y axis, rain slider
+#   HELD_GOLD   (#D4A843) : held-back sightings (College only) & level-badge current rung/label
+#   EMPTY_GRAY  (#B8BFC9) : spots surveyed and found empty (College only)
+#   NBR_PURPLE  (#A77BDB) : wetter neighbor slopes & climates with no sightings (Graduate only)
+#   WILT_BROWN  (#9B7B5C) : wilted / dead sprouts (Graduate seed plots only)
+#   TEXT/WHITE  (#E8EAF0) : thin map grid lines, neutral labels, question chips, check/X marks
+#   SLATE       (#242D39) : matches the plates' empty slate panel / sky
+#
+# ONE WORLD CARRIED THROUGH THE FILM:
+#   One wildflower on one broad main mountain, with a smaller, wetter neighbor peak across a valley.
+#   Top-down plate_map fills the left two thirds (x = -7.11..2.09); a 14 x 14 grid computes schematic
+#   warmth (falls with elevation) and rain (higher across the valley stream) per square. The chart in
+#   the empty right slate third (x = 2.09..7.11) plots those exact same values, labeled "schematic".
+#
+# SCENE-BY-SCENE: WHAT CHANGES ON SCREEN (and what it is computed from)
+#   s00_hook         : 24 TEAL pins drop in turn onto the main meadow belt; 3 '?' chips pop; CORAL thermometer fills upward.
+#   s01_title        : Standard TitleCard.
+#   s02_g7_filter    : Side view cross-fades to plate_map; pins land; pins send ticks to warmth/rain sliders; handles slide to min..max; 14x14 grid matches light up TEAL (0 on neighbor).
+#   s03_hs_match     : Hex hops Grade 7->High school; glow fades; odd-year stray tick flickers & fades; sliders rotate into x/y chart axes; pins fly to computed (warmth, rain) dots.
+#   s04_hs_box       : Vertical min/max warmth lines + horizontal min/max rain lines form the TEAL climate-envelope box; axis handles move to match the box edges.
+#   s05_hs_paint     : White scan line sweeps 14x14 grid row-by-row; each square sends a white dot to chart; squares inside box fill TEAL.
+#   s06_hs_warm      : Warming arrow appears; white square-dots shift +2.6 C right (rain fixed); exiting squares flash CORAL & unpaint; entering cooler squares light dashed TEAL; band climbs uphill.
+#   s07_hs_uses      : Map dims to 40%; 3 neutral icon+label vignettes (refuge shield, field+CORAL thermometer, zone+cross) pop & pulse in turn, then clear as map returns bright.
+#   s08_col_check    : Hex hops High school->College; 10 pins turn GOLD & leave chart; box shrinks from remaining 14 dots; map repaints thinner; 10 GRAY empty spots appear & check/blink.
+#   s09_col_predict  : Map splits into side-by-side Map A (thin ring) and Map B (all painted TEAL); identical 10 GOLD + 10 GRAY markers; tally board fills A:9/10, A:2/10, B:20; question banner.
+#   s10_pause        : PredictPause holds both maps, 20 markers, tally board, question banner + 4.5 s countdown ring.
+#   s11_col_answer   : Map A frames TEAL; wrong empty spots get white X; caught GOLD + blank GRAY get white checks; tallies complete A: 9 + 8 = 17 of 20, B: 10 + 0 = 10 of 20.
+#   s12_grad_limit   : Hex hops College->Graduate; full map/box restored; dashed TEAL arrow fades across valley with PURPLE '?'; neighbor squares outline PURPLE & fly dots above the box.
+#   s13_grad_control : Cross-fade to plate_seedplots; seeds drop into both plots; meadow sprouts grow; then control fails (droop to WILT_BROWN, 'control failed', test dimmed 'test tells nothing').
+#   s14_grad_read    : Both plots sprout; Outcome 1: wet slope wilts ('likely keeps it out'); Outcome 2: wet slope regrows & multiplies over Year 1..3 ('likely never reached'); map inset fills neighbor TEAL.
+#   s15_grad_enabled : plate_map dims to 40%; 3 neutral icon+label vignettes (Köppen-Geiger grid, range-shift mountain+lat, invasive coastline+pin) pop & pulse, then clear.
+#   s16_close        : plate_map at full brightness with TEAL ring + PURPLE neighbor squares; badge grows into full HopLadder; 4 rungs fill on spoken cues; arrow & PURPLE '?' pulse.
+#   s17_end          : Standard EndCard with exact take-home line.
 
-COLOUR MAP (fixed for the whole film, one colour per concept):
-  TEAL   (#3FB8C0) = focal species (plant sightings, matching/suitable/projected band, occupied envelope, seeds)
-  CORAL  (#EC6B56) = temperature (warmth ticks/band, heat rise, isotherm, thermometer, warming scenario arrow)
-  BLUE   (#4E81F0) = rainfall (rain ticks/band, rainfall axis)
-  GOLD   (#D4A843) = lag, error, missed/unreached patch, sink, inconclusive control, current ladder rung
-  PURPLE (#A078D6) = forest shade canopy
-  GRAY   (#838D9B) = neutral terrain, inactive grid squares, failed pins, neutral dividers
-  TEXT             = primary labels, formula text, ticks (full opacity)
-
-ONE WORLD CARRIED:
-  A schematic mountain slope cross-section (rolling foothills rising to a peak), computed from one
-  elevation function slope_y(x) so pins, grid squares, elevation bands, isotherms, meter scales,
-  and seed trajectories lock directly to the slope geometry.
-
-PER-SCENE CHANGES (what moves and what it is computed from):
-  s00_g7_hook      : 5 species pins drop onto cool mid-slope; CORAL warming lines sweep upslope; '?' appears.
-  s01_title        : Standard TitleCard.
-  s02_g7_recipe    : 30 seeded yearly warmth/rain ticks draw (with 1 extreme spike), compress to 30-yr range
-                     bands; scan sweep across the slope lights matching cool-slope zones in TEAL.
-  s03_hs_envelope  : Badge hops to High school; 5 sighting dots fly from map pins to computed (T, R) plot
-                     coords; smooth TEAL envelope traces around the cluster; 'estimated niche' settles.
-  s04_hs_project   : Scan sweep lights grid squares whose (T, R) falls inside the envelope; ValueTracker dT
-                     pushes every dot warmer, shifting the live TEAL band uphill along the slope.
-  s05_hs_uses      : 3 small object icons animate sequentially (refuge shield, field thermometer, disease zone).
-  s06_col_velocity : Badge hops to College; CORAL isotherm glides uphill on slope while stacked fraction builds;
-                     two elevation bars show computed tick spacing (steeper vs slower cooling) & climb arrows.
-  s07_col_predict  : Meter scale 0..+60 m aligns with isotherm; inputs 0.3 C/dec & 0.6 C/100m slide into fraction.
-  s08_pause        : PredictPause holds slope, scale, fraction, and question while 4.5 s ring empties.
-  s09_col_reveal   : Arithmetic steps compute 50 m; isotherm climbs via tracker to exact +50 m; species band
-                     climbs via tracker to exact +11 m opening GOLD lag bracket; 11/50 = 22% matched appears.
-  s10_grad_limits  : Badge hops to Graduate; dashed 'full niche' appears; unreached patch shades GOLD ('missed');
-                     TEAL seed arcs stream downhill to a GOLD 'sink' patch while fitted envelope bulges warmer.
-  s11_grad_controls: Inside & beyond transplant pin pairs step through 3 mutually exclusive states (each cleared
-                     before next): conditions set edge, unreached site, inconclusive under storm cloud.
-  s11b_grad_shade  : Two CORAL thermometers rise (open station vs under PURPLE forest shade); bracket marks gap.
-  s12_grad_enabled : 3 sequential icons (neutral-hue 1 km Koppen-Geiger grid, range-shift arrows, coastline pin).
-  s13_close        : Corner badge expands into full HopLadder at left; 4 rung titles fill in sync with narration.
-  s14_end          : Standard EndCard (verbatim take-home line).
-"""
+import numpy as np
+from pathlib import Path
 from bp_parts import *
 from bp_ladder import HopLadder
 
-# Override palette to guarantee crisp distinction on dark background
-TEAL = "#3FB8C0"
-CORAL = "#EC6B56"
-BLUE = "#4E81F0"
-GOLD = "#D4A843"
-PURPLE = "#A078D6"
-GRAY = "#838D9B"
+# ------------------------------------------------------------------ palette
+FLOWER_TEAL = "#3FB8C0"
+WARM_CORAL = "#F07058"
+RAIN_BLUE = "#4DA6FF"
+HELD_GOLD = "#D4A843"
+EMPTY_GRAY = "#B8BFC9"
+NBR_PURPLE = "#A77BDB"
+WILT_BROWN = "#9B7B5C"
+SLATE = "#242D39"
 
-# Neutral map hues for Koppen-Geiger grid (explicitly none of TEAL/CORAL/BLUE/GOLD/PURPLE)
-MAP_NEUTRALS = ["#6D7568", "#8B8472", "#5D656D", "#7A776A", "#9B9688", "#4E555A"]
-
+MEDIA = Path(__file__).resolve().parent / "media"
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
+# ------------------------------------------------------------------ climate model (deterministic)
+GRID_N = 14
+GX0, GX1 = -6.35, 1.91
+GY0, GY1 = -3.60, 3.60
+DW = (GX1 - GX0) / GRID_N
+DH = (GY1 - GY0) / GRID_N
 
-# ------------------------------------------------------------------ shared helpers
-def _badge_geometry(level_index):
-    """Mini hop ladder inside x: -6.3..-3.6, y: 1.7..3.5, about 1.6 units tall."""
-    x = -5.98
+MAIN_C = np.array([-3.20, 0.50])
+NBR_C = np.array([0.65, 2.55])
+WARM_SHIFT = 2.6  # schematic warming scenario step (C), rain held fixed
+
+
+def sq_center(r, c):
+    return np.array([GX0 + (c + 0.5) * DW, GY1 - (r + 0.5) * DH, 0.0])
+
+
+def climate(x, y):
+    e_main = np.exp(-(((x - MAIN_C[0]) / 2.25) ** 2 + ((y - MAIN_C[1]) / 2.05) ** 2))
+    e_nbr = 0.78 * np.exp(-(((x - NBR_C[0]) / 1.55) ** 2 + ((y - NBR_C[1]) / 1.40) ** 2))
+    elev = max(e_main, e_nbr)
+    warmth = 22.0 - 16.0 * elev + 0.25 * np.sin(x * 1.1 + y * 0.7)
+    rain_step = 1.0 / (1.0 + np.exp(-2.6 * (x + 0.68 * y - 0.18)))
+    rain = 62.0 + 18.0 * elev + 58.0 * rain_step + 2.0 * np.cos(x * 0.9 - y * 1.1)
+    return float(warmth), float(rain)
+
+
+def in_box(w, rn, box):
+    return box[0] <= w <= box[1] and box[2] <= rn <= box[3]
+
+
+def _build_world_data():
+    rng = np.random.default_rng(7)
+    squares = []
+    for r in range(GRID_N):
+        for c in range(GRID_N):
+            p = sq_center(r, c)
+            w, rn = climate(p[0], p[1])
+            squares.append((r, c, p, w, rn))
+
+    # 24 sighting pins scattered around the main mountain meadow ring (avoiding badge box)
+    candidates = []
+    for r, c, p, w, rn in squares:
+        x, y = p[0], p[1]
+        if x < -3.4 and y > 1.55:
+            continue
+        e_main = np.exp(-(((x - MAIN_C[0]) / 2.25) ** 2 + ((y - MAIN_C[1]) / 2.05) ** 2))
+        rain_step = 1.0 / (1.0 + np.exp(-2.6 * (x + 0.68 * y - 0.18)))
+        if 0.29 <= e_main <= 0.56 and rain_step < 0.12:
+            candidates.append((r, c, x, y, w, rn))
+
+    angles = [np.arctan2(y - MAIN_C[1], x - MAIN_C[0]) for (_, _, x, y, _, _) in candidates]
+    order = np.argsort(angles)
+    idxs = np.linspace(0, len(order) - 1, 24).round().astype(int)
+    pins = []
+    for idx_k, i in enumerate(idxs):
+        r, c, x, y, sw, sr = candidates[order[i]]
+        if idx_k == 4:
+            # Place one duplicate meadow-ring pin on (8,6) so train_box naturally covers 2 unoccupied visible cells
+            r, c = 8, 6
+            sp = sq_center(r, c)
+            x, y = sp[0], sp[1]
+            sw, sr = climate(x, y)
+            px, py = x, y
+        else:
+            px = x + float(rng.uniform(-0.12, 0.12))
+            py = y + float(rng.uniform(-0.10, 0.10))
+            if px < -3.45 and py > 1.60:
+                px, py = x, y
+        # Assign every sighting pin the warmth and rain of its containing grid square
+        pins.append((np.array([px, py, 0.0]), sw, sr, r, c))
+
+    full_box = (
+        min(p[1] for p in pins),
+        max(p[1] for p in pins),
+        min(p[2] for p in pins),
+        max(p[2] for p in pins),
+    )
+
+    # Verify every sighting's containing grid square falls inside full_box
+    assert all(in_box(p[1], p[2], full_box) for p in pins), "Sighting square outside full_box"
+
+    # Hold out entire grid squares (no gold pin shares a cell with any teal training pin),
+    # keeping cell (4,1) as the single warmest held-back pin outside train_box and cell (7,1) in training.
+    held_idx = [0, 2, 7, 9, 10, 14, 15, 18, 21, 22]
+    held_cells = {(pins[i][3], pins[i][4]) for i in held_idx}
+    train_pins = [p for p in pins if (p[3], p[4]) not in held_cells]
+    held_pins = [p for p in pins if (p[3], p[4]) in held_cells]
+    train_cells = {(p[3], p[4]) for p in train_pins}
+    assert len(held_pins) == 10, f"Expected 10 held-back pins, got {len(held_pins)}"
+    assert not (held_cells & train_cells), f"Shared cells between train and held: {held_cells & train_cells}"
+    train_box = (
+        min(p[1] for p in train_pins),
+        max(p[1] for p in train_pins),
+        min(p[2] for p in train_pins),
+        max(p[2] for p in train_pins),
+    )
+    assert all(in_box(p[1], p[2], train_box) for p in train_pins), "Training square outside train_box"
+
+    # Verify held-back pins: 9 inside, 1 outside
+    held_in = [in_box(p[1], p[2], train_box) for p in held_pins]
+    assert sum(held_in) == 9, f"Expected 9 held-back inside, got {sum(held_in)}"
+
+    # Choose 10 surveyed-empty spots on the main mountain (none on neighbor peak):
+    # EXACTLY 2 inside train_box and 8 outside (warm valley floor + rocky summit)
+    in_cands, out_cands = [], []
+    for r, c, p, w, rn in squares:
+        x, y = p[0], p[1]
+        if x < -3.4 and y > 1.55:
+            continue
+        rain_step = 1.0 / (1.0 + np.exp(-2.6 * (x + 0.68 * y - 0.18)))
+        if rain_step > 0.20:
+            continue
+        # Stay well clear of pins
+        if any(np.linalg.norm(p[:2] - pin[0][:2]) < 0.42 for pin in pins):
+            continue
+        if in_box(w, rn, train_box):
+            in_cands.append((p, w, rn, r, c))
+        else:
+            e_main = np.exp(-(((x - MAIN_C[0]) / 2.25) ** 2 + ((y - MAIN_C[1]) / 2.05) ** 2))
+            if (e_main > 0.72) or (0.06 < e_main < 0.20 and x < 1.2 and y > -3.1 and y < 2.6):
+                out_cands.append((p, w, rn, r, c))
+
+    # Pick 2 inside (spread apart) and 8 outside (mix of summit and valley floor)
+    empty_in = [in_cands[0], in_cands[len(in_cands) // 2]]
+    out_summit = [q for q in out_cands if np.linalg.norm(q[0][:2] - MAIN_C) < 1.35]
+    out_low = [q for q in out_cands if np.linalg.norm(q[0][:2] - MAIN_C) >= 1.35]
+    sel_s = [out_summit[int(i)] for i in np.linspace(0, len(out_summit) - 1, 3)]
+    sel_l = [out_low[int(i)] for i in np.linspace(0, len(out_low) - 1, 5)]
+    empty_spots = empty_in + sel_s + sel_l
+    empty_in_flags = [in_box(q[1], q[2], train_box) for q in empty_spots]
+    assert sum(empty_in_flags) == 2, f"Expected 2 empty inside, got {sum(empty_in_flags)}"
+
+    # Neighbor peak middle-slope squares (PURPLE dashed) with warmth inside full_box and rain well above
+    nbr_purple = []
+    for r, c, p, w, rn in squares:
+        is_nbr = (p[0] + 0.68 * p[1] > 0.55) and (p[1] > 0.90)
+        if is_nbr and (full_box[0] <= w <= full_box[1]) and (rn > full_box[3] + 15):
+            nbr_purple.append((r, c, p, w, rn))
+
+    # Verify neighbor peak has 0 painted squares in full_box
+    nbr_painted = sum(
+        1 for r, c, p, w, rn in squares
+        if (p[0] + 0.68 * p[1] > 0.55) and (p[1] > 0.90) and in_box(w, rn, full_box)
+    )
+    assert nbr_painted == 0, f"Expected 0 neighbor painted, got {nbr_painted}"
+
+    return squares, pins, full_box, train_pins, held_pins, held_in, train_box, empty_spots, empty_in_flags, nbr_purple
+
+
+(
+    SQUARES,
+    PINS,
+    FULL_BOX,
+    TRAIN_PINS,
+    HELD_PINS,
+    HELD_IN,
+    TRAIN_BOX,
+    EMPTY_SPOTS,
+    EMPTY_IN_FLAGS,
+    NBR_SQUARES,
+) = _build_world_data()
+
+# Chart region in the right slate panel (x = 2.09..7.11; keep top-right corner clear)
+CHART_BOX = (2.82, 6.32, -1.35, 1.85)
+CHART_XR = (6.0, 23.0)
+CHART_YR = (52.0, 152.0)
+
+
+def plate_img(filename, opacity=1.0):
+    img = ImageMobject(str(MEDIA / filename))
+    img.set_height(config.frame_height)
+    img.move_to(ORIGIN)
+    img.set_opacity(opacity)
+    img.set_z_index(-20)
+    return img
+
+
+# ------------------------------------------------------------------ level badge
+def level_badge(level_index):
+    """Mini HopLadder badge fixed in x -6.3..-3.6, y 1.7..3.5 (top-left corner)."""
+    x = -5.88
     y_bot = 1.92
-    sp = 0.42
-    half = 0.16
-    top = y_bot + 3 * sp
+    dy = 0.36
+    half = 0.19
+
+    # Subtle dark slate backing so the badge and Hex read cleanly inside the box
+    bg = RoundedRectangle(
+        corner_radius=0.14, width=2.68, height=1.74,
+        fill_color=SLATE, fill_opacity=0.84,
+        stroke_color=TEXT, stroke_width=1.2, stroke_opacity=0.35,
+    ).move_to([-4.95, 2.62, 0])
+    bg.layout_ok = True
+
     rails = VGroup(*[
-        Line([x + s * half, y_bot - 0.10, 0], [x + s * half, top + 0.16, 0],
+        Line([x + s * half, y_bot - 0.12, 0], [x + s * half, y_bot + 3 * dy + 0.24, 0],
              color=TEXT, stroke_width=2.8)
         for s in (-1, 1)
     ])
     rungs = VGroup(*[
-        Line([x - half, y_bot + i * sp, 0], [x + half, y_bot + i * sp, 0],
-             color=TEXT, stroke_width=4.0)
+        Line([x - half, y_bot + i * dy, 0], [x + half, y_bot + i * dy, 0],
+             color=TEXT, stroke_width=3.2)
         for i in range(4)
     ])
     for m in (*rails, *rungs):
         m.set_cap_style(CapStyleType.ROUND)
-    gold = Line([x - half * 0.85, y_bot + level_index * sp, 0],
-                [x + half * 0.85, y_bot + level_index * sp, 0],
-                color=GOLD, stroke_width=4.5)
-    hexm = hex_mascot(0.38)
-    hexm.move_to([x, y_bot + level_index * sp + hexm.height / 2 + 0.03, 0])
-    hexm.layout_ok = True
+        m.layout_ok = True
+
+    gold = Line(
+        [x - half * 0.9, y_bot + level_index * dy, 0],
+        [x + half * 0.9, y_bot + level_index * dy, 0],
+        color=HELD_GOLD, stroke_width=4.5,
+    )
     gold.layout_ok = True
-    label = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
-    label.move_to([x + half + 0.16, 2.55, 0], aligned_edge=LEFT)
-    g = VGroup(rails, rungs, gold, hexm, label)
-    g.x_lad = x
-    g.y_bot = y_bot
-    g.sp = sp
-    g.half = half
+
+    hx = hex_mascot(0.40)
+    hx.move_to([x, y_bot + level_index * dy + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
+
+    lab = T(LEVEL_NAMES[level_index], size=32, color=HELD_GOLD, weight=BOLD)
+    fit(lab, max_w=1.84)
+    lab.move_to([x + half + 0.14, y_bot + 1.5 * dy, 0], aligned_edge=LEFT)
+    lab.layout_ok = True
+
+    g = VGroup(bg, rails, rungs, gold, hx, lab)
+    g.bg = bg
+    g.rails = rails
+    g.rungs = rungs
     g.gold = gold
-    g.hex = hexm
-    g.label = label
+    g.hex = hx
+    g.label = lab
+    g.x = x
+    g.y_bot = y_bot
+    g.dy = dy
+    g.half = half
     g.level_index = level_index
+    g.set_z_index(40)
     return g
 
 
-def level_badge(level_index):
-    """Consistent corner level badge used by every spoken scene after title/pause."""
-    return _badge_geometry(level_index)
+def hop_badge(scene, badge, new_idx, run_time=0.6):
+    """Hex arcs up one rung, gold moves up, level name swaps, single 1.12x pulse."""
+    target_y = badge.y_bot + new_idx * badge.dy
+    target_hx = np.array([badge.x, target_y + badge.hex.height / 2 + 0.03, 0])
+    new_lab = T(LEVEL_NAMES[new_idx], size=32, color=HELD_GOLD, weight=BOLD)
+    fit(new_lab, max_w=1.84)
+    new_lab.move_to([badge.x + badge.half + 0.14, badge.y_bot + 1.5 * badge.dy, 0], aligned_edge=LEFT)
+    new_lab.layout_ok = True
+    new_lab.set_z_index(41)
 
-
-def hop_badge(scene, badge, new_level, run_time=0.6):
-    """Hex hops up one rung in a short arc, gold moves up, level name swaps, subtle pop once."""
-    old_idx = badge.level_index
-    target_y = badge.y_bot + new_level * badge.sp
-    new_stand = np.array([badge.x_lad, target_y + badge.hex.height / 2 + 0.03, 0])
-    new_label = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
-    new_label.move_to(badge.label.get_left(), aligned_edge=LEFT)
-    badge.level_index = new_level
     scene.play(
-        badge.hex.animate(path_arc=-0.9).move_to(new_stand),
-        badge.gold.animate.move_to([badge.x_lad, target_y, 0]),
-        swap(badge.label, new_label, run_time=run_time),
+        badge.hex.animate(path_arc=-0.95).move_to(target_hx),
+        badge.gold.animate.move_to([badge.x, target_y, 0]),
+        swap(badge.label, new_lab),
         run_time=run_time,
         rate_func=smooth,
     )
-    badge.label = new_label
-    badge.submobjects[4] = new_label
-    scene.play(badge.hex.animate.scale(1.25), rate_func=there_and_back, run_time=0.22)
+    badge.label = new_lab
+    badge.level_index = new_idx
+    badge.submobjects[-1] = new_lab
+    scene.play(badge.animate.scale(1.12), rate_func=there_and_back, run_time=0.22)
 
 
-def slope_profile(u):
-    """Normalized mountain cross-section height h in [0, 1] for u in [0, 1].
-    Rolling foothills on the left rising smoothly into a clear rounded mountain peak.
-    """
-    hill1 = 0.20 * np.exp(-((u - 0.16) / 0.14) ** 2)
-    hill2 = 0.13 * np.exp(-((u - 0.36) / 0.11) ** 2)
-    peak = 0.88 * np.exp(-((u - 0.72) / 0.25) ** 2)
-    shoulder = 0.26 * np.exp(-((u - 0.96) / 0.16) ** 2)
-    return float(np.clip(0.06 + hill1 + hill2 + peak + shoulder, 0.0, 0.96))
+# ------------------------------------------------------------------ map & markers
+def map_pin(pos, color=FLOWER_TEAL, scale=1.0, z=10):
+    """Small crisp teardrop/dot map pin."""
+    head = Circle(radius=0.095 * scale, fill_color=color, fill_opacity=1.0,
+                  stroke_color="#0F141B", stroke_width=1.8 * scale)
+    ring = Dot(radius=0.032 * scale, color="#0F141B")
+    pin = VGroup(head, ring).move_to(pos)
+    pin.set_z_index(z)
+    pin.layout_ok = True
+    return pin
 
 
-def build_mountain(x0=-5.9, x1=5.9, y0=-2.65, height=4.4, n_pts=90, fill_opacity=0.22,
-                   stroke_color=GRAY, stroke_width=3.5):
-    """Build the schematic mountain cross-section polygon and helper mapping."""
-    us = np.linspace(0.0, 1.0, n_pts)
-    top_pts = [[x0 + u * (x1 - x0), y0 + slope_profile(u) * height, 0] for u in us]
-    poly_pts = [[x0, y0, 0]] + top_pts + [[x1, y0, 0]]
-    poly = Polygon(*poly_pts, stroke_color=stroke_color, stroke_width=stroke_width,
-                   fill_color=GRAY, fill_opacity=fill_opacity)
-    base = Line([x0, y0, 0], [x1, y0, 0], color=stroke_color, stroke_width=2.5)
-    g = VGroup(poly, base)
-    g.x0, g.x1, g.y0, g.height = x0, x1, y0, height
-    g.poly = poly
-
-    def surf_y(x):
-        u = np.clip((x - x0) / (x1 - x0), 0.0, 1.0)
-        return y0 + slope_profile(u) * height
-
-    def band_poly(f_lo, f_hi, color=TEAL, opacity=0.42, stroke=TEAL, sw=2.0):
-        """Return a polygon hugging the mountain surface between relative heights f_lo and f_hi."""
-        y_lo = y0 + f_lo * height
-        y_hi = y0 + f_hi * height
-        xs = np.linspace(x0, x1, 140)
-        # Keep segment on the main mountain slope (u >= 0.35) where the elevation band crosses
-        upper, lower = [], []
-        for x in xs:
-            sy = surf_y(x)
-            if y_lo <= sy <= y_hi:
-                upper.append([x, sy, 0])
-                lower.append([x, max(y0, sy - 0.30 * (height / 4.0)), 0])
-        if len(upper) < 2:
-            # fallback horizontal strip inside mountain
-            return VGroup()
-        pts = upper + list(reversed(lower))
-        p = Polygon(*pts, fill_color=color, fill_opacity=opacity, stroke_color=stroke, stroke_width=sw)
-        return p
-
-    def iso_segment(f_h):
-        """Horizontal endpoints across the mountain interior at relative height f_h."""
-        yt = y0 + f_h * height
-        xs = np.linspace(x0, x1, 300)
-        inside = [x for x in xs if surf_y(x) >= yt]
-        if len(inside) < 2:
-            return np.array([x0, yt, 0]), np.array([x1, yt, 0])
-        return np.array([inside[0], yt, 0]), np.array([inside[-1], yt, 0])
-
-    g.surf_y = surf_y
-    g.band_poly = band_poly
-    g.iso_segment = iso_segment
-    return g
+def empty_ring(pos, color=EMPTY_GRAY, scale=1.0, z=10):
+    c = Circle(radius=0.10 * scale, stroke_color=color, stroke_width=3.0 * scale,
+               fill_color="#0F141B", fill_opacity=0.25)
+    c.move_to(pos)
+    c.set_z_index(z)
+    c.layout_ok = True
+    return c
 
 
-def make_pin(pos, color=TEAL, scale=1.0):
-    """Crisp map pin: circle head + tapered tip pointing to `pos`."""
-    tip = np.array(pos, dtype=float)
-    r = 0.13 * scale
-    stem = Polygon(
-        tip,
-        tip + np.array([-r * 0.72, r * 1.45, 0]),
-        tip + np.array([r * 0.72, r * 1.45, 0]),
-        fill_color=color, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.4,
-    )
-    head = Circle(radius=r, fill_color=color, fill_opacity=1.0,
-                  stroke_color=TEXT, stroke_width=1.6).move_to(tip + UP * (r * 1.85))
-    inner = Dot(head.get_center(), radius=r * 0.36, color=BG)
-    g = VGroup(stem, head, inner)
-    g.tip = tip
-    g.head = head
-    return g
+def check_mark(pos, color=TEXT, scale=1.0, z=18):
+    m = VGroup(
+        Line([-0.065, -0.005, 0], [-0.015, -0.06, 0], color=color, stroke_width=3.0 * scale),
+        Line([-0.015, -0.06, 0], [0.075, 0.065, 0], color=color, stroke_width=3.0 * scale),
+    ).move_to(pos + np.array([0.13 * scale, 0.12 * scale, 0]))
+    m.set_z_index(z)
+    m.layout_ok = True
+    return m
 
 
-def smooth_envelope(points, pad=0.22, color=TEAL, fill_opacity=0.18, stroke_width=3.2, dashed=False):
-    """Smooth closed curve around a list of 2D/3D points."""
-    pts = np.array([p[:2] for p in points], dtype=float)
-    c = pts.mean(axis=0)
-    angles = np.linspace(0, TAU, 48, endpoint=False)
-    # Directional max projection + smooth pad
-    radii = []
-    for a in angles:
-        d = np.array([np.cos(a), np.sin(a)])
-        proj = np.max((pts - c) @ d)
-        radii.append(max(proj + pad, pad))
-    # Smooth radii with small circular kernel
-    r_arr = np.array(radii)
-    k = np.array([0.15, 0.2, 0.3, 0.2, 0.15])
-    r_sm = np.convolve(np.concatenate([r_arr[-2:], r_arr, r_arr[:2]]), k, mode="valid")
-    curve_pts = [np.array([c[0] + r * np.cos(a), c[1] + r * np.sin(a), 0]) for r, a in zip(r_sm, angles)]
+def x_mark(pos, color=TEXT, scale=1.0, z=18):
+    m = VGroup(
+        Line([-0.055, -0.055, 0], [0.055, 0.055, 0], color=color, stroke_width=3.0 * scale),
+        Line([-0.055, 0.055, 0], [0.055, -0.055, 0], color=color, stroke_width=3.0 * scale),
+    ).move_to(pos + np.array([0.13 * scale, 0.12 * scale, 0]))
+    m.set_z_index(z)
+    m.layout_ok = True
+    return m
+
+
+def make_grid(stroke_opacity=0.28):
+    lines = VGroup()
+    for r in range(GRID_N + 1):
+        y = GY1 - r * DH
+        lines.add(Line([GX0, y, 0], [GX1, y, 0], color=TEXT, stroke_width=0.9, stroke_opacity=stroke_opacity))
+    for c in range(GRID_N + 1):
+        x = GX0 + c * DW
+        lines.add(Line([x, GY0, 0], [x, GY1, 0], color=TEXT, stroke_width=0.9, stroke_opacity=stroke_opacity))
+    lines.set_z_index(3)
+    for l in lines:
+        l.layout_ok = True
+    return lines
+
+
+def make_square(r, c, fill_color=FLOWER_TEAL, fill_opacity=0.42, stroke_color=FLOWER_TEAL,
+                stroke_width=1.4, dashed=False, z=5):
+    p = sq_center(r, c)
+    rect = Rectangle(
+        width=DW * 0.96, height=DH * 0.96,
+        fill_color=fill_color, fill_opacity=fill_opacity,
+        stroke_color=stroke_color, stroke_width=stroke_width,
+    ).move_to(p)
     if dashed:
-        poly = Polygon(*curve_pts, stroke_color=color, stroke_width=stroke_width, fill_color=color,
-                       fill_opacity=fill_opacity)
-        return DashedVMobject(poly, num_dashes=28, dashed_ratio=0.55)
-    poly = Polygon(*curve_pts, stroke_color=color, stroke_width=stroke_width, fill_color=color,
-                   fill_opacity=fill_opacity)
-    poly.make_smooth()
-    return poly
+        dash = DashedVMobject(
+            Rectangle(width=DW * 0.94, height=DH * 0.94, stroke_color=stroke_color, stroke_width=stroke_width + 0.5),
+            num_dashes=12, dashed_ratio=0.55,
+        ).move_to(p)
+        dash.set_z_index(z + 1)
+        dash.layout_ok = True
+        rect.set_stroke(width=0)
+        rect.set_z_index(z)
+        rect.layout_ok = True
+        return VGroup(rect, dash)
+    rect.set_z_index(z)
+    rect.layout_ok = True
+    return rect
 
 
-def make_grid_cells(mtn, nx=10, ny=7):
-    """Build grid cells clipped inside the mountain silhouette, with computed (T, R) coords."""
-    rng = np.random.default_rng(19)
-    cw = (mtn.x1 - mtn.x0) / nx
-    ch = mtn.height / ny
-    cells = []
-    for ix in range(nx):
-        for iy in range(ny):
-            cx = mtn.x0 + (ix + 0.5) * cw
-            cy = mtn.y0 + (iy + 0.5) * ch
-            if cy <= mtn.surf_y(cx) - 0.05:
-                elev = (cy - mtn.y0) / mtn.height  # 0..1
-                # Temperature falls linearly with elevation (lapse rate); rainfall varies modestly
-                temp = 0.88 - 0.72 * elev + float(rng.uniform(-0.04, 0.04))
-                rain = 0.50 + 0.16 * (elev - 0.45) + float(rng.uniform(-0.11, 0.11))
-                sq = Rectangle(width=cw - 0.03, height=ch - 0.03,
-                               stroke_color=GRAY, stroke_width=1.2,
-                               fill_color=GRAY, fill_opacity=0.14).move_to([cx, cy, 0])
-                cells.append((sq, elev, temp, rain))
-    return cells
-
-
-def in_envelope_fn(t, r):
-    """Analytic schematic envelope matching the mid-slope sighting cluster."""
-    # Center near (T=0.50, R=0.52) corresponding to mid-slope elev ~0.50
-    return ((t - 0.50) / 0.145) ** 2 + ((r - 0.52) / 0.22) ** 2 <= 1.0
-
-
-def build_zoomed_slope(x0=-5.9, x1=-0.25, y0=-2.6, height=4.4, with_scale=True):
-    """Zoomed-in right-facing mountain slope for velocity / predict / reveal / controls scenes."""
-    us = np.linspace(0.0, 1.0, 60)
-    # Smooth rising slope from left-bottom to right-top (clear vertical room for meter scale)
-    ys = y0 + (0.06 + 0.88 * (us ** 0.92)) * height
-    pts = [[x0, y0, 0]] + [[x0 + u * (x1 - x0), y, 0] for u, y in zip(us, ys)] + [[x1, y0, 0]]
-    poly = Polygon(*pts, fill_color=GRAY, fill_opacity=0.20, stroke_color=GRAY, stroke_width=3.5)
-    base = Line([x0, y0, 0], [x1, y0, 0], color=GRAY, stroke_width=2.5)
-    g = VGroup(poly, base)
-    g.x0, g.x1, g.y0, g.height = x0, x1, y0, height
-
-    def surf_y(x):
-        u = float(np.clip((x - x0) / (x1 - x0), 0.0, 1.0))
-        return y0 + (0.06 + 0.88 * (u ** 0.92)) * height
-
-    def x_at_y(y):
-        fy = (y - y0) / height
-        u = float(np.clip((max(fy - 0.06, 0.0) / 0.88) ** (1.0 / 0.92), 0.0, 1.0))
-        return x0 + u * (x1 - x0)
-
-    g.surf_y = surf_y
-    g.x_at_y = x_at_y
-
-    # Meter scale coordinates: 0 m -> y_zero, +60 m -> y_top60
-    g.y_zero = y0 + 0.34 * height
-    g.y_top60 = y0 + 0.88 * height
-
-    def m_to_y(m):
-        return g.y_zero + (m / 60.0) * (g.y_top60 - g.y_zero)
-
-    g.m_to_y = m_to_y
-
-    if with_scale:
-        sx = x1 + 0.16
-        axis = Line([sx, g.y_zero, 0], [sx, g.y_top60, 0], color=TEXT, stroke_width=2.8)
-        ticks = VGroup()
-        labels = VGroup()
-        for m in (0, 10, 20, 30, 40, 50, 60):
-            yy = m_to_y(m)
-            ln = 0.14 if m % 20 == 0 else 0.09
-            ticks.add(Line([sx - ln * 0.4, yy, 0], [sx + ln, yy, 0], color=TEXT, stroke_width=2.2))
-            if m in (0, 20, 40, 60):
-                txt = "0 m" if m == 0 else f"+{m} m"
-                labels.add(M(txt, size=22, color=TEXT).next_to([sx + ln, yy, 0], RIGHT, buff=0.10))
-        scale_grp = VGroup(axis, ticks, labels)
-        g.scale_grp = scale_grp
-        g.scale_x = sx
-        g.add(scale_grp)
+def painted_squares(box, fill_opacity=0.42, dashed=False, color=FLOWER_TEAL):
+    g = VGroup()
+    for r, c, p, w, rn in SQUARES:
+        if in_box(w, rn, box):
+            sq = make_square(r, c, fill_color=color, fill_opacity=fill_opacity,
+                             stroke_color=color, stroke_width=1.2, dashed=dashed)
+            g.add(sq)
     return g
 
 
-def make_species_band(slope, m_lo, m_hi, color=TEAL, opacity=0.45):
-    """Band lying cleanly on the zoomed slope surface from meter height m_lo to m_hi."""
-    y_lo = slope.m_to_y(m_lo)
-    y_hi = slope.m_to_y(m_hi)
-    xs = np.linspace(slope.x_at_y(y_lo), slope.x_at_y(y_hi), 28)
-    upper = [[x, slope.surf_y(x), 0] for x in xs]
-    lower = [[x, max(slope.y0, slope.surf_y(x) - 0.34), 0] for x in reversed(xs)]
-    return Polygon(*(upper + lower), fill_color=color, fill_opacity=opacity,
-                   stroke_color=color, stroke_width=2.2)
+def neighbor_purple_squares(with_q=False, filled_teal=False):
+    g = VGroup()
+    qs = VGroup()
+    for r, c, p, w, rn in NBR_SQUARES:
+        fill_c = FLOWER_TEAL if filled_teal else NBR_PURPLE
+        fill_op = 0.36 if filled_teal else 0.10
+        sq = make_square(r, c, fill_color=fill_c, fill_opacity=fill_op,
+                         stroke_color=NBR_PURPLE, stroke_width=2.0, dashed=True, z=6)
+        g.add(sq)
+        if with_q:
+            q = T("?", size=22, color=NBR_PURPLE, weight=BOLD).move_to(p)
+            q.set_z_index(9)
+            q.layout_ok = True
+            qs.add(q)
+    return (g, qs) if with_q else g
 
 
-# ------------------------------------------------------------------ S00 HOOK
-class S00G7Hook(SpokenScene):
+def make_all_pins(color=FLOWER_TEAL):
+    return VGroup(*[map_pin(p[0], color=color) for p in PINS])
+
+
+def make_chart():
+    """Schematic warmth vs rain chart in the right slate third."""
+    P = Plot(
+        box=CHART_BOX, xr=CHART_XR, yr=CHART_YR,
+        xticks=[], yticks=[],
+        color=TEXT, size=22, label_size=26, stroke=2.8,
+    )
+    # Recolor axes to concept colors
+    P.axes[0].set_color(WARM_CORAL)
+    P.axes[1].set_color(RAIN_BLUE)
+    x_lab = T("warmth", size=28, color=WARM_CORAL, weight=BOLD).move_to(
+        [(CHART_BOX[0] + CHART_BOX[1]) / 2, CHART_BOX[2] - 0.36, 0]
+    )
+    y_lab = T("rain", size=28, color=RAIN_BLUE, weight=BOLD).move_to(
+        [CHART_BOX[0] - 0.05, CHART_BOX[3] + 0.30, 0], aligned_edge=LEFT
+    )
+    stag = T("schematic", size=22, color=TEXT).move_to(
+        [CHART_BOX[1] - 0.02, CHART_BOX[3] + 0.30, 0], aligned_edge=RIGHT
+    )
+    P.add(x_lab, y_lab, stag)
+    P.x_lab = x_lab
+    P.y_lab = y_lab
+    P.stag = stag
+    P.set_z_index(12)
+    return P
+
+
+def chart_dots(P, pins=PINS, color=FLOWER_TEAL, radius=0.068):
+    g = VGroup(*[
+        Dot(P.pt(w, rn), radius=radius, color=color).set_z_index(15)
+        for (_, w, rn, _, _) in pins
+    ])
+    for d in g:
+        d.layout_ok = True
+    return g
+
+
+def chart_box_rect(P, box, fill_opacity=0.18, color=FLOWER_TEAL, stroke_width=3.0):
+    p_bl = P.pt(box[0], box[2])
+    p_tr = P.pt(box[1], box[3])
+    w = p_tr[0] - p_bl[0]
+    h = p_tr[1] - p_bl[1]
+    rect = Rectangle(
+        width=w, height=h,
+        fill_color=color, fill_opacity=fill_opacity,
+        stroke_color=color, stroke_width=stroke_width,
+    ).move_to((p_bl + p_tr) / 2)
+    rect.set_z_index(14)
+    rect.layout_ok = True
+    return rect
+
+
+def make_sliders():
+    """Filter panel with CORAL warmth slider (top) and BLUE rain slider (bottom)."""
+    x0, x1 = 2.85, 6.18
+    yw, yr = 0.65, -0.75
+    panel = RoundedRectangle(
+        corner_radius=0.18, width=3.95, height=2.95,
+        fill_color="#1A222C", fill_opacity=0.88,
+        stroke_color=TEXT, stroke_width=1.6, stroke_opacity=0.35,
+    ).move_to([4.52, -0.05, 0])
+    panel.layout_ok = True
+
+    w_track = Line([x0, yw, 0], [x1, yw, 0], color=WARM_CORAL, stroke_width=5)
+    r_track = Line([x0, yr, 0], [x1, yr, 0], color=RAIN_BLUE, stroke_width=5)
+    w_lab = T("warmth", size=28, color=WARM_CORAL, weight=BOLD).move_to([x0, yw + 0.42, 0], aligned_edge=LEFT)
+    r_lab = T("rain", size=28, color=RAIN_BLUE, weight=BOLD).move_to([x0, yr + 0.42, 0], aligned_edge=LEFT)
+
+    wl_h = Circle(radius=0.13, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=2).move_to([x0, yw, 0])
+    wr_h = Circle(radius=0.13, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=2).move_to([x1, yw, 0])
+    rl_h = Circle(radius=0.13, fill_color=RAIN_BLUE, fill_opacity=1.0, stroke_color=TEXT, stroke_width=2).move_to([x0, yr, 0])
+    rr_h = Circle(radius=0.13, fill_color=RAIN_BLUE, fill_opacity=1.0, stroke_color=TEXT, stroke_width=2).move_to([x1, yr, 0])
+    for m in (wl_h, wr_h, rl_h, rr_h):
+        m.layout_ok = True
+
+    g = VGroup(panel, w_track, r_track, w_lab, r_lab, wl_h, wr_h, rl_h, rr_h)
+    g.panel = panel
+    g.w_track, g.r_track = w_track, r_track
+    g.w_lab, g.r_lab = w_lab, r_lab
+    g.wl_h, g.wr_h = wl_h, wr_h
+    g.rl_h, g.rr_h = rl_h, rr_h
+    g.x0, g.x1, g.yw, g.yr = x0, x1, yw, yr
+    g.set_z_index(12)
+    return g
+
+
+def w_to_slider_x(w, x0=2.85, x1=6.18):
+    return x0 + (w - CHART_XR[0]) / (CHART_XR[1] - CHART_XR[0]) * (x1 - x0)
+
+
+def r_to_slider_x(rn, x0=2.85, x1=6.18):
+    return x0 + (rn - CHART_YR[0]) / (CHART_YR[1] - CHART_YR[0]) * (x1 - x0)
+
+
+def make_valley_arrow():
+    """Dashed TEAL arrow fading out partway across the valley floor with a small PURPLE '?'."""
+    start = np.array([-1.25, 0.70, 0])
+    end = np.array([-0.22, 1.32, 0])
+    dashed = DashedLine(start, end, dash_length=0.14, dashed_ratio=0.55, color=FLOWER_TEAL, stroke_width=4.0)
+    tip = Triangle(fill_color=FLOWER_TEAL, fill_opacity=0.65, stroke_width=0).scale(0.11).rotate(-0.98).move_to(end)
+    q = T("?", size=30, color=NBR_PURPLE, weight=BOLD).move_to(end + np.array([0.24, 0.14, 0]))
+    q.layout_ok = True
+    g = VGroup(dashed, tip, q)
+    g.set_z_index(16)
+    return g
+
+
+# ------------------------------------------------------------------ seed plot helpers (s13, s14)
+LEFT_PLOT_CORNERS = [
+    np.array([-5.25, -0.88, 0]),
+    np.array([-3.02, -1.12, 0]),
+    np.array([-3.65, -2.02, 0]),
+    np.array([-6.28, -1.55, 0]),
+]
+RIGHT_PLOT_CORNERS = [
+    np.array([3.02, -1.12, 0]),
+    np.array([5.25, -0.88, 0]),
+    np.array([6.28, -1.55, 0]),
+    np.array([3.65, -2.02, 0]),
+]
+
+
+def plot_points(corners, n=9, seed=11):
+    """Bilinearly spaced points inside a perspective quad plot."""
+    rng = np.random.default_rng(seed)
+    c0, c1, c2, c3 = corners
+    pts = []
+    for u in [0.22, 0.50, 0.78]:
+        for v in [0.25, 0.52, 0.79]:
+            uu = np.clip(u + rng.uniform(-0.04, 0.04), 0.12, 0.88)
+            vv = np.clip(v + rng.uniform(-0.04, 0.04), 0.12, 0.88)
+            top = (1 - uu) * c0 + uu * c1
+            bot = (1 - uu) * c3 + uu * c2
+            pts.append((1 - vv) * top + vv * bot)
+    return pts[:n]
+
+
+def make_sprout(base, height=0.52, color=FLOWER_TEAL, droop=False):
+    stem = Line(base, base + np.array([0.0, height, 0.0]), color=color, stroke_width=4.0)
+    if droop:
+        tip = base + np.array([0.22, height * 0.42, 0.0])
+        stem = CubicBezier(
+            base,
+            base + np.array([0.02, height * 0.65, 0.0]),
+            base + np.array([0.16, height * 0.72, 0.0]),
+            tip,
+            color=color, stroke_width=4.0,
+        )
+        l1 = Ellipse(width=0.18, height=0.075, fill_color=color, fill_opacity=0.9, stroke_width=0).rotate(-0.8).move_to(tip + np.array([-0.06, -0.05, 0]))
+        l2 = Ellipse(width=0.18, height=0.075, fill_color=color, fill_opacity=0.9, stroke_width=0).rotate(-1.3).move_to(tip + np.array([0.04, -0.08, 0]))
+    else:
+        tip = base + np.array([0.0, height, 0.0])
+        l1 = Ellipse(width=0.22, height=0.09, fill_color=color, fill_opacity=0.95, stroke_width=0).rotate(0.55).move_to(tip + np.array([-0.09, -0.04, 0]))
+        l2 = Ellipse(width=0.22, height=0.09, fill_color=color, fill_opacity=0.95, stroke_width=0).rotate(-0.55).move_to(tip + np.array([0.09, -0.04, 0]))
+    g = VGroup(stem, l1, l2)
+    g.set_z_index(12)
+    g.layout_ok = True
+    return g
+
+
+# ------------------------------------------------------------------ split map helper (s09, s10, s11)
+def build_split_maps():
+    """Two side-by-side copies of plate_map's mountain filling the left two thirds."""
+    # Crop plate_map to just the painted map area (first 64.71% width)
+    from PIL import Image
+    import tempfile
+    src = Image.open(MEDIA / "plate_map.png")
+    crop_w = int(round(src.width * 0.6471))
+    cropped_path = Path(tempfile.gettempdir()) / "sdm_plate_map_crop.png"
+    src.crop((0, 0, crop_w, src.height)).save(cropped_path)
+
+    panel_h = 4.65
+    # Crop aspect is (0.6471 * 1672) / 941 = 1.150
+    panel_w = panel_h * (crop_w / src.height)
+    # Place Map A and Map B side-by-side in x = -6.75..+2.05 (width 8.80)
+    panel_w = 4.15
+    panel_h = panel_w / (crop_w / src.height)
+    cA = np.array([-4.50, -0.25, 0.0])
+    cB = np.array([-0.08, -0.25, 0.0])
+
+    imgA = ImageMobject(str(cropped_path)).set_width(panel_w).move_to(cA).set_z_index(-10)
+    imgB = ImageMobject(str(cropped_path)).set_width(panel_w).move_to(cB).set_z_index(-10)
+
+    def to_panel(pt, center):
+        # map original coords x in [-7.11, 2.09], y in [-4.0, 4.0] into panel
+        fx = (pt[0] - (-7.111)) / 9.203
+        fy = (pt[1] - (-4.0)) / 8.0
+        return np.array([
+            center[0] - panel_w / 2 + fx * panel_w,
+            center[1] - panel_h / 2 + fy * panel_h,
+            0.0,
+        ])
+
+    # Map A thin TEAL ring (from train_box)
+    sqA = VGroup()
+    for r, c, p, w, rn in SQUARES:
+        if in_box(w, rn, TRAIN_BOX):
+            q = Rectangle(
+                width=DW * (panel_w / 9.203) * 0.96,
+                height=DH * (panel_h / 8.0) * 0.96,
+                fill_color=FLOWER_TEAL, fill_opacity=0.48,
+                stroke_color=FLOWER_TEAL, stroke_width=0.9,
+            ).move_to(to_panel(p, cA))
+            q.set_z_index(-5)
+            q.layout_ok = True
+            sqA.add(q)
+
+    # Map B whole mountain & neighbor peak painted TEAL (looser filter)
+    ovB = Rectangle(
+        width=panel_w, height=panel_h,
+        fill_color=FLOWER_TEAL, fill_opacity=0.40,
+        stroke_width=0,
+    ).move_to(cB).set_z_index(-5)
+    ovB.layout_ok = True
+
+    # Identical 10 GOLD pins + 10 GRAY circles on both maps
+    goldA = VGroup(*[map_pin(to_panel(p[0], cA), color=HELD_GOLD, scale=0.78, z=8) for p in HELD_PINS])
+    goldB = VGroup(*[map_pin(to_panel(p[0], cB), color=HELD_GOLD, scale=0.78, z=8) for p in HELD_PINS])
+    grayA = VGroup(*[empty_ring(to_panel(p[0], cA), color=EMPTY_GRAY, scale=0.78, z=8) for p in EMPTY_SPOTS])
+    grayB = VGroup(*[empty_ring(to_panel(p[0], cB), color=EMPTY_GRAY, scale=0.78, z=8) for p in EMPTY_SPOTS])
+
+    # Frames & headers
+    frameA = Rectangle(width=panel_w, height=panel_h, stroke_color=TEXT, stroke_width=2.0, stroke_opacity=0.55).move_to(cA).set_z_index(12)
+    frameB = Rectangle(width=panel_w, height=panel_h, stroke_color=TEXT, stroke_width=2.0, stroke_opacity=0.55).move_to(cB).set_z_index(12)
+    frameA.layout_ok = True
+    frameB.layout_ok = True
+
+    lblA = T("Map A", size=28, color=TEXT, weight=BOLD).move_to([cA[0], cA[1] - panel_h / 2 - 0.34, 0])
+    lblB = T("Map B", size=28, color=TEXT, weight=BOLD).move_to([cB[0], cB[1] - panel_h / 2 - 0.34, 0])
+    subB = T("looser filter", size=24, color=FLOWER_TEAL).move_to([cB[0], cB[1] + panel_h / 2 + 0.28, 0])
+    for m in (lblA, lblB, subB):
+        m.set_z_index(15)
+
+    # Right third tally board + 'schematic' tag
+    stag = T("schematic", size=24, color=TEXT).move_to([4.50, 2.48, 0])
+    title = T("Scorecard", size=30, color=TEXT, weight=BOLD).move_to([4.50, 1.96, 0])
+    subhead = T("label match", size=22, color=TEXT).move_to([4.50, 1.56, 0])
+    rule = Line([2.65, 1.32, 0], [6.35, 1.32, 0], color=TEXT, stroke_width=1.6, stroke_opacity=0.5)
+    for m in (stag, title, subhead, rule):
+        m.set_z_index(15)
+
+    return {
+        "imgA": imgA, "imgB": imgB,
+        "sqA": sqA, "ovB": ovB,
+        "goldA": goldA, "goldB": goldB,
+        "grayA": grayA, "grayB": grayB,
+        "frameA": frameA, "frameB": frameB,
+        "lblA": lblA, "lblB": lblB, "subB": subB,
+        "stag": stag, "title": title, "subhead": subhead, "rule": rule,
+        "cA": cA, "cB": cB, "panel_w": panel_w, "panel_h": panel_h,
+        "to_panel": to_panel,
+    }
+
+
+def make_tally_rows():
+    r1 = T("A: 9 of 10 sightings", size=28, color=HELD_GOLD, weight=BOLD).move_to([2.65, 0.90, 0], aligned_edge=LEFT)
+    r2 = T("A: 2 of 10 empty", size=28, color=EMPTY_GRAY, weight=BOLD).move_to([2.65, 0.26, 0], aligned_edge=LEFT)
+    r3 = T("B: all 20 painted", size=28, color=FLOWER_TEAL, weight=BOLD).move_to([2.65, -0.38, 0], aligned_edge=LEFT)
+    for m in (r1, r2, r3):
+        m.set_z_index(15)
+    return r1, r2, r3
+
+
+# ================================================================== SCENES
+class S00Hook(SpokenScene):
     def construct(self):
-        mtn = build_mountain(x0=-6.1, x1=6.1, y0=-2.65, height=4.55)
-        self.play(FadeIn(mtn), run_time=0.7)
+        bg = plate_img("plate_mountainside.png")
+        self.add(bg)
 
-        # Five TEAL map pins on cool mid-slope (consistent positions used later in S02, S03)
-        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
-        pins = VGroup()
-        for u in pin_us:
-            px = mtn.x0 + u * (mtn.x1 - mtn.x0)
-            py = mtn.surf_y(px)
-            pins.add(make_pin([px, py, 0], color=TEAL, scale=1.05))
+        # ~24 TEAL pins on the main mountain's meadow belt
+        rng = np.random.default_rng(19)
+        pin_pts = []
+        for i in range(24):
+            t = i / 23.0
+            x = -5.45 + t * 5.05 + rng.uniform(-0.14, 0.14)
+            # meadow belt slopes gently down from left (-0.25) to right (-0.95)
+            y = -0.25 - 0.65 * t + rng.uniform(-0.22, 0.22)
+            pin_pts.append(np.array([x, y, 0.0]))
+        pins = VGroup(*[map_pin(p, color=FLOWER_TEAL, scale=0.88) for p in pin_pts])
 
-        plant_lbl = T("wild plant", size=30, color=TEAL, weight=BOLD).move_to([-1.2, 2.55, 0])
-        cool_lbl = T("cool slopes", size=28, color=TEXT).next_to(plant_lbl, DOWN, buff=0.16)
-        cool_line = Line(
-            [mtn.x0 + 0.45 * (mtn.x1 - mtn.x0), mtn.y0 + 0.42 * mtn.height, 0],
-            [mtn.x0 + 0.90 * (mtn.x1 - mtn.x0), mtn.y0 + 0.42 * mtn.height, 0],
-            color=TEAL, stroke_width=2.5,
-        )
-        cool_line.set_opacity(0.6)
-
+        self.at("found a wildflower")
+        tag = T("wildflower sightings", size=28, color=FLOWER_TEAL, weight=BOLD).move_to([-1.05, 2.35, 0])
+        leader = Line(tag.get_bottom() + DOWN * 0.08, np.array([-2.35, -0.15, 0]),
+                      color=FLOWER_TEAL, stroke_width=2.2, stroke_opacity=0.85)
+        leader.layout_ok = True
         self.play(
-            LaggedStart(*[FadeIn(p, shift=DOWN * 0.25) for p in pins], lag_ratio=0.16),
-            FadeIn(plant_lbl),
-            run_time=1.3,
+            LaggedStart(*[FadeIn(p, shift=DOWN * 0.28) for p in pins], lag_ratio=0.07),
+            run_time=2.3,
         )
-        self.at("cool slopes")
-        self.play(FadeIn(cool_lbl), Create(cool_line), run_time=0.8)
+        self.play(FadeIn(tag), Create(leader), run_time=0.7)
 
-        # Wait until "how" -> prepare warming question visual
+        # Three white '?' chips pop in turn over other regions
+        def qchip(pos):
+            circ = Circle(radius=0.30, fill_color=SLATE, fill_opacity=0.88, stroke_color=TEXT, stroke_width=2.6)
+            q = T("?", size=30, color=TEXT, weight=BOLD).move_to(circ)
+            g = VGroup(circ, q).move_to(pos).set_z_index(18)
+            g.layout_ok = True
+            return g
+
+        q_valley = qchip(np.array([0.05, -2.55, 0]))
+        q_summit = qchip(np.array([-3.25, 1.35, 0]))
+        q_nbr = qchip(np.array([5.45, 0.05, 0]))
+
+        self.at("Where else could it grow")
+        self.play(FadeIn(q_valley, scale=0.7), run_time=0.4)
+        self.play(FadeIn(q_summit, scale=0.7), run_time=0.4)
+        self.play(FadeIn(q_nbr, scale=0.7), run_time=0.4)
+
+        # Small CORAL thermometer icon in the empty sky fills upward once
         self.at("as climate warms")
-        # Subtle CORAL heat-shimmer lines rising strictly above the lowland valley terrain
-        warm_t = ValueTracker(0.0)
-        shimmer_us = [0.06, 0.13, 0.20, 0.27, 0.34]
-
-        def make_shimmer():
-            t = warm_t.get_value()
-            grp = VGroup()
-            for i, u in enumerate(shimmer_us):
-                base_x = mtn.x0 + u * (mtn.x1 - mtn.x0)
-                base_y = mtn.surf_y(base_x) + 0.10 + 0.28 * t
-                h = 1.05 + 0.18 * (i % 2)
-                ys = np.linspace(base_y, base_y + h, 18)
-                pts = [
-                    [base_x + 0.085 * np.sin((y - base_y) * 6.5 - t * 8.0 + i * 1.1), y, 0]
-                    for y in ys
-                ]
-                ln = VMobject(stroke_color=CORAL, stroke_width=3.2, stroke_opacity=0.65 - 0.06 * i)
-                ln.set_points_smoothly(pts)
-                ln.set_cap_style(CapStyleType.ROUND)
-                ln.set_z_index(-1)
-                grp.add(ln)
-            return grp
-
-        shimmer = always_redraw(make_shimmer)
-        self.add(shimmer)
-
-        # '?' chip positioned in open air above middle of slope (valley to peak), clear of outlines
-        q_chip = boxed_label("?", color=GOLD, size=46, box=(0.90, 0.90), corner_radius=0.2)
-        q_chip.move_to([-0.55, 0.65, 0])
-        self.play(
-            warm_t.animate.set_value(1.0),
-            FadeIn(q_chip, scale=0.8),
-            run_time=1.4,
-            rate_func=smooth,
-        )
-        self.add(scope_tag("schematic", size=22, color=TEXT))
+        tx, ty = 2.65, 2.05
+        bulb = Circle(radius=0.18, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=2.2).move_to([tx, ty - 0.38, 0])
+        tube = RoundedRectangle(corner_radius=0.08, width=0.16, height=0.82,
+                                fill_color=SLATE, fill_opacity=0.85, stroke_color=TEXT, stroke_width=2.2).move_to([tx, ty + 0.12, 0])
+        fill = Rectangle(width=0.09, height=0.02, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_width=0).move_to([tx, ty - 0.25, 0], aligned_edge=DOWN)
+        thermo = VGroup(tube, fill, bulb).set_z_index(20)
+        for m in thermo:
+            m.layout_ok = True
+        self.play(FadeIn(thermo), run_time=0.25)
+        self.play(fill.animate.stretch_to_fit_height(0.68, about_edge=DOWN), run_time=0.95)
         self.finish()
 
 
-# ------------------------------------------------------------------ S01 TITLE
 class S01Title(TitleCard):
     LESSON = "Methods Library"
-    TITLE = "Species Distribution and Climate Modeling"
+    TITLE = "Species Distribution Modeling, From Climate Filter to Field Test"
 
 
-# ------------------------------------------------------------------ S02 RECIPE
-class S02G7Recipe(SpokenScene):
+
+class S02G7Filter(SpokenScene):
     def construct(self):
+        bg = plate_img("plate_map.png")
         badge = level_badge(0)
-        self.add(badge)
+        pins = make_all_pins(FLOWER_TEAL)
+        self.add(bg, badge)
+        self.play(
+            LaggedStart(*[FadeIn(p, shift=DOWN * 0.2) for p in pins], lag_ratio=0.03),
+            run_time=1.0,
+        )
 
-        # Split layout: mountain map on left, climate recipe card on right
-        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
-        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
-        pins = VGroup(*[
-            make_pin([mtn.x0 + u * (mtn.x1 - mtn.x0), mtn.surf_y(mtn.x0 + u * (mtn.x1 - mtn.x0)), 0],
-                     color=TEAL, scale=0.8)
-            for u in pin_us
-        ])
-        self.add(mtn, pins)
+        self.at("species distribution model")
+        sdm_lab = T("SDM = species\ndistribution model", size=24, color=TEXT, weight=BOLD, line_spacing=0.9).move_to([4.50, 2.25, 0])
+        self.play(FadeIn(sdm_lab), run_time=0.5)
 
-        # Climate recipe card on the right
-        card_box = RoundedRectangle(corner_radius=0.2, width=5.65, height=4.85,
-                                    stroke_color=TEXT, stroke_width=2.5,
-                                    fill_color=BG, fill_opacity=0.92).move_to([3.25, -0.15, 0])
-        card_title = T("climate recipe", size=32, color=TEXT, weight=BOLD).move_to([3.25, 1.85, 0])
-        card_sub = T("30-year average", size=24, color=TEAL).move_to([3.25, 1.32, 0])
-        sdm_lbl = T("SDM = species distribution modeling", size=24, color=TEXT).move_to([2.45, 2.85, 0])
+        self.at("shopping filter")
+        sl = make_sliders()
+        self.play(FadeIn(sl), run_time=0.7)
 
-        self.play(FadeIn(card_box), FadeIn(card_title), run_time=0.7)
-        self.at("sdm")
-        self.play(FadeIn(sdm_lbl), run_time=0.6)
-
-        # 30 seeded yearly ticks for warmth (CORAL) and rain (BLUE)
-        self.at("uses")
-        rng = np.random.default_rng(7)
-        warmth_vals = rng.normal(0.50, 0.08, 30)
-        rain_vals = rng.normal(0.52, 0.09, 30)
-        # Inject one extreme spike on year index 21
-        warmth_vals[21] = 0.94
-        rain_vals[21] = 0.10
-
-        x_left, x_right = 1.65, 5.65
-        w_y, r_y = 0.25, -1.15
-        w_lbl = T("warmth", size=26, color=CORAL, weight=BOLD).move_to([1.05, w_y, 0], aligned_edge=LEFT)
-        w_lbl.shift(LEFT * 0.25)
-        r_lbl = T("rain", size=26, color=BLUE, weight=BOLD).move_to([1.05, r_y, 0], aligned_edge=LEFT)
-        r_lbl.shift(LEFT * 0.25)
-        self.play(FadeIn(w_lbl), FadeIn(r_lbl), FadeIn(card_sub), run_time=0.6)
-
+        self.at("Set it to")
+        # Each pin sends a tiny TEAL tick to both sliders
         w_ticks = VGroup()
         r_ticks = VGroup()
-        for i in range(30):
-            wx = x_left + 0.45 + warmth_vals[i] * (x_right - x_left - 0.55)
-            rx = x_left + 0.45 + rain_vals[i] * (x_right - x_left - 0.55)
-            w_ticks.add(Line([wx, w_y - 0.30, 0], [wx, w_y + 0.30, 0], color=CORAL, stroke_width=2.6))
-            r_ticks.add(Line([rx, r_y - 0.30, 0], [rx, r_y + 0.30, 0], color=BLUE, stroke_width=2.6))
-
-        self.play(
-            LaggedStart(*[FadeIn(t) for t in w_ticks], lag_ratio=0.04),
-            LaggedStart(*[FadeIn(t) for t in r_ticks], lag_ratio=0.04),
-            run_time=1.8,
-        )
-
-        # Highlight one strange year spike
-        self.at("one strange year")
-        spike_lbl = T("one strange year", size=24, color=GOLD).move_to([3.55, -2.02, 0])
-        self.play(
-            w_ticks[21].animate.set_color(GOLD).scale(1.6),
-            r_ticks[21].animate.set_color(GOLD).scale(1.6),
-            FadeIn(spike_lbl),
-            run_time=0.7,
-        )
-        self.wait(0.6)
-
-        # Compress ticks into two clean 30-year range bands
-        w_band = RoundedRectangle(corner_radius=0.10, width=1.15, height=0.52,
-                                  fill_color=CORAL, fill_opacity=0.45,
-                                  stroke_color=CORAL, stroke_width=3).move_to([3.95, w_y, 0])
-        r_band = RoundedRectangle(corner_radius=0.10, width=1.25, height=0.52,
-                                  fill_color=BLUE, fill_opacity=0.45,
-                                  stroke_color=BLUE, stroke_width=3).move_to([4.05, r_y, 0])
-        self.play(
-            FadeOut(spike_lbl),
-            ReplacementTransform(w_ticks, w_band),
-            ReplacementTransform(r_ticks, r_band),
-            run_time=1.1,
-        )
-
-        # Scan sweep across mountain map illuminating matching cool slopes in TEAL
-        self.at("highlights")
-        scan_x = ValueTracker(mtn.x0)
-        scanner = always_redraw(lambda: Line(
-            [scan_x.get_value(), mtn.y0, 0],
-            [scan_x.get_value(), mtn.y0 + mtn.height + 0.15, 0],
-            color=TEAL, stroke_width=4,
-        ))
-        match_band = mtn.band_poly(0.42, 0.72, color=TEAL, opacity=0.45, stroke=TEAL, sw=2.2)
-        self.add(scanner)
-        self.play(
-            scan_x.animate.set_value(mtn.x1),
-            FadeIn(match_band),
-            run_time=1.6,
-            rate_func=linear,
-        )
-        self.remove(scanner)
-        self.add(scope_tag("schematic", size=22, color=TEXT))
-        self.finish()
-
-
-# ------------------------------------------------------------------ S03 ENVELOPE
-class S03HsEnvelope(SpokenScene):
-    def construct(self):
-        badge = level_badge(0)
-        self.add(badge)
-
-        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
-        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
-        pins = VGroup(*[
-            make_pin([mtn.x0 + u * (mtn.x1 - mtn.x0), mtn.surf_y(mtn.x0 + u * (mtn.x1 - mtn.x0)), 0],
-                     color=TEAL, scale=0.8)
-            for u in pin_us
-        ])
-        self.add(mtn, pins)
-
-        # Right plot (no diagonal dryness line)
-        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
-                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
-        xl = T("temperature", size=26, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.22)
-        yl = T("rainfall", size=26, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.16).align_to(P.axes[1], LEFT)
-        stag = scope_tag("schematic", size=22, color=TEXT)
-
-        # Hop badge on first spoken words
-        self.at("to build it")
-        hop_badge(self, badge, 1, run_time=0.6)
-
-        self.play(Create(P.axes), FadeIn(xl), FadeIn(yl), FadeIn(stag), run_time=0.9)
-
-        # 5 computed (temp, rain) pairs from the 5 pins
-        coords = [(0.56, 0.43), (0.50, 0.58), (0.46, 0.49), (0.54, 0.62), (0.42, 0.54)]
-        plot_dots = VGroup()
-        for t_v, r_v in coords:
-            plot_dots.add(Dot(P.pt(t_v, r_v), radius=0.11, color=TEAL, stroke_color=TEXT, stroke_width=1.8))
-
-        self.at("match")
-        # Each pin sends a dot flying to its (temperature, rainfall) coordinate on the plot
-        for p, pd in zip(pins, plot_dots):
-            fly = Dot(p.head.get_center(), radius=0.10, color=TEAL, stroke_color=TEXT, stroke_width=1.5)
-            self.play(fly.animate(path_arc=-0.35).move_to(pd.get_center()), run_time=0.45)
-            self.remove(fly)
-            self.add(pd)
-
-        self.at("climate envelope")
-        env = smooth_envelope([d.get_center() for d in plot_dots], pad=0.38, color=TEAL, fill_opacity=0.20)
-        env_lbl = T("climate envelope", size=26, color=TEAL, weight=BOLD).move_to([3.45, 1.85, 0])
-        self.play(Create(env), FadeIn(env_lbl), run_time=2.0)
-
-        self.at("first guess")
-        sub_lbl = T("estimated niche", size=24, color=TEXT).next_to(env_lbl, DOWN, buff=0.14)
-        self.play(FadeIn(sub_lbl), run_time=1.2)
-
-        # Highlight dots in sequence while narrator explains replacement without newcomers
-        self.at("replaces")
-        self.play(
-            LaggedStart(*[Indicate(d, color=TEAL, scale_factor=1.35) for d in plot_dots], lag_ratio=0.25),
-            run_time=2.2,
-        )
-        self.finish()
-
-
-# ------------------------------------------------------------------ S04 PROJECT
-class S04HsProject(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        self.add(badge)
-
-        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
-        raw_cells = make_grid_cells(mtn, nx=10, ny=7)
-        cw = (mtn.x1 - mtn.x0) / 10
-        ch = mtn.height / 7
-
-        def clip_cell_to_mtn(rect):
-            """Clip a grid cell rectangle strictly below the mountain surface silhouette."""
-            cx, cy = rect.get_center()[:2]
-            x_l = cx - rect.width / 2
-            x_r = cx + rect.width / 2
-            y_b = cy - rect.height / 2
-            y_t = cy + rect.height / 2
-            xs = np.linspace(x_l, x_r, 9)
-            top_pts = [[x, min(y_t, mtn.surf_y(x) - 0.015), 0] for x in xs]
-            if max(p[1] for p in top_pts) <= y_b + 0.02:
-                return rect
-            pts = [[x_l, y_b, 0], [x_r, y_b, 0]] + list(reversed(top_pts))
-            return Polygon(
-                *pts,
-                stroke_color=GRAY,
-                stroke_width=1.2,
-                fill_color=GRAY,
-                fill_opacity=0.14,
+        fly_anims = []
+        for pin, (_, w, rn, _, _) in zip(pins, PINS):
+            wx = w_to_slider_x(w, sl.x0, sl.x1)
+            rx = r_to_slider_x(rn, sl.x0, sl.x1)
+            tw = Line([wx, sl.yw - 0.14, 0], [wx, sl.yw + 0.14, 0], color=FLOWER_TEAL, stroke_width=2.0)
+            tr = Line([rx, sl.yr - 0.14, 0], [rx, sl.yr + 0.14, 0], color=FLOWER_TEAL, stroke_width=2.0)
+            tw.layout_ok = True
+            tr.layout_ok = True
+            w_ticks.add(tw)
+            r_ticks.add(tr)
+            fly_anims.append(
+                AnimationGroup(
+                    TransformFromCopy(pin[0], tw),
+                    TransformFromCopy(pin[0], tr),
+                )
             )
+        self.play(LaggedStart(*fly_anims, lag_ratio=0.04), run_time=1.7)
 
-        cells = []
-        for sq, elev, t0, r0 in raw_cells:
-            clipped = clip_cell_to_mtn(sq)
-            ix = int(round((sq.get_center()[0] - mtn.x0) / cw - 0.5))
-            iy = int(round((sq.get_center()[1] - mtn.y0) / ch - 0.5))
-            cells.append((clipped, elev, t0, r0, ix, iy))
-        cell_group = VGroup(*[c[0] for c in cells])
-
-        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
-                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
-        xl = T("temperature", size=26, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.22)
-        yl = T("rainfall", size=26, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.16).align_to(P.axes[1], LEFT)
-
-        # Schematic envelope on plot (analytic ellipse matching in_envelope_fn)
-        env = Ellipse(width=0.29 * 5.0, height=0.44 * 4.4,
-                      stroke_color=TEAL, stroke_width=3.2,
-                      fill_color=TEAL, fill_opacity=0.16).move_to(P.pt(0.50, 0.52))
-        env_lbl = T("climate envelope", size=24, color=TEAL, weight=BOLD).next_to(env, UP, buff=0.14)
-
-        self.add(mtn, cell_group, P.axes, xl, yl, env, env_lbl)
-
-        # ValueTracker for warming shift dT (0 = present climate, 0.18 = warming scenario)
-        dT = ValueTracker(0.0)
-
-        # Live dots inside plot driven by dT
-        live_dots = VGroup()
-        for sq, elev, t0, r0, ix, iy in cells:
-            def _mk_dot(t0=t0, r0=r0):
-                tt = np.clip(t0 + dT.get_value(), 0.03, 0.97)
-                inside = in_envelope_fn(tt, r0)
-                return Dot(P.pt(tt, r0), radius=0.075,
-                           color=TEAL if inside else GRAY,
-                           fill_opacity=0.95 if inside else 0.55)
-            live_dots.add(always_redraw(_mk_dot))
-
-        self.add(live_dots)
-
-        # Scan sweep lights up grid squares whose climate falls inside envelope
-        self.at("highlights")
-        scan_x = ValueTracker(mtn.x0)
-        scanner = always_redraw(lambda: Line(
-            [scan_x.get_value(), mtn.y0, 0],
-            [scan_x.get_value(), mtn.y0 + mtn.height + 0.15, 0],
-            color=TEAL, stroke_width=3.5,
-        ))
-        self.add(scanner)
-
-        suit_anims = []
-        for sq, elev, t0, r0, ix, iy in cells:
-            if in_envelope_fn(t0, r0):
-                suit_anims.append(sq.animate.set_fill(TEAL, opacity=0.68).set_stroke(TEAL, width=1.6))
+        # Handles slide in to bracket min..max of the TEAL ticks
         self.play(
-            scan_x.animate.set_value(mtn.x1),
-            *suit_anims,
+            sl.wl_h.animate.move_to([w_to_slider_x(FULL_BOX[0], sl.x0, sl.x1), sl.yw, 0]),
+            sl.wr_h.animate.move_to([w_to_slider_x(FULL_BOX[1], sl.x0, sl.x1), sl.yw, 0]),
+            sl.rl_h.animate.move_to([r_to_slider_x(FULL_BOX[2], sl.x0, sl.x1), sl.yr, 0]),
+            sl.rr_h.animate.move_to([r_to_slider_x(FULL_BOX[3], sl.x0, sl.x1), sl.yr, 0]),
+            run_time=1.0,
+        )
+
+        self.at("lights up every match")
+        grid = make_grid(0.28)
+        band = painted_squares(FULL_BOX, fill_opacity=0.45)
+        self.play(FadeIn(grid), run_time=0.45)
+        self.play(LaggedStart(*[FadeIn(sq) for sq in band], lag_ratio=0.03), run_time=1.2)
+        self.finish()
+
+
+class S03HsMatch(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_map.png")
+        badge = level_badge(0)
+        grid = make_grid(0.28)
+        band = painted_squares(FULL_BOX, fill_opacity=0.45)
+        pins = make_all_pins(FLOWER_TEAL)
+        sl = make_sliders()
+        sl.wl_h.move_to([w_to_slider_x(FULL_BOX[0], sl.x0, sl.x1), sl.yw, 0])
+        sl.wr_h.move_to([w_to_slider_x(FULL_BOX[1], sl.x0, sl.x1), sl.yw, 0])
+        sl.rl_h.move_to([r_to_slider_x(FULL_BOX[2], sl.x0, sl.x1), sl.yr, 0])
+        sl.rr_h.move_to([r_to_slider_x(FULL_BOX[3], sl.x0, sl.x1), sl.yr, 0])
+        w_ticks = VGroup(*[
+            Line([w_to_slider_x(w, sl.x0, sl.x1), sl.yw - 0.14, 0],
+                 [w_to_slider_x(w, sl.x0, sl.x1), sl.yw + 0.14, 0],
+                 color=FLOWER_TEAL, stroke_width=2.0)
+            for (_, w, _, _, _) in PINS
+        ])
+        r_ticks = VGroup(*[
+            Line([r_to_slider_x(rn, sl.x0, sl.x1), sl.yr - 0.14, 0],
+                 [r_to_slider_x(rn, sl.x0, sl.x1), sl.yr + 0.14, 0],
+                 color=FLOWER_TEAL, stroke_width=2.0)
+            for (_, _, rn, _, _) in PINS
+        ])
+        for m in (*w_ticks, *r_ticks):
+            m.layout_ok = True
+
+        self.add(bg, grid, band, pins, sl, w_ticks, r_ticks, badge)
+
+        self.at("first give each")
+        hop_badge(self, badge, 1, run_time=0.55)
+
+        self.at("usual warmth")
+        self.play(FadeOut(band), FadeOut(grid), run_time=0.6)
+        # Highlight one pin
+        hi_idx = 5
+        hi_ring = Circle(radius=0.22, stroke_color=TEXT, stroke_width=3.0).move_to(PINS[hi_idx][0]).set_z_index(16)
+        hi_ring.layout_ok = True
+        self.play(FadeIn(hi_ring, scale=1.4), run_time=0.45)
+
+        self.at("one odd year")
+        # Stray TEAL tick flickers far from averaged ticks and fades
+        odd_w = Line([sl.x1 - 0.25, sl.yw - 0.24, 0], [sl.x1 - 0.25, sl.yw + 0.24, 0],
+                     color=FLOWER_TEAL, stroke_width=3.2).set_z_index(18)
+        odd_r = Line([sl.x1 - 0.30, sl.yr - 0.24, 0], [sl.x1 - 0.30, sl.yr + 0.24, 0],
+                     color=FLOWER_TEAL, stroke_width=3.2).set_z_index(18)
+        odd_w.layout_ok = True
+        odd_r.layout_ok = True
+        self.play(FadeIn(odd_w), FadeIn(odd_r), run_time=0.25)
+        self.play(
+            odd_w.animate.set_opacity(0.25),
+            odd_r.animate.set_opacity(0.25),
+            run_time=0.25, rate_func=there_and_back,
+        )
+        self.play(
+            FadeOut(odd_w), FadeOut(odd_r), FadeOut(hi_ring),
+            w_ticks[hi_idx].animate.scale(1.6).set_color(TEXT),
+            r_ticks[hi_idx].animate.scale(1.6).set_color(TEXT),
+            run_time=0.45,
+        )
+        self.play(
+            w_ticks[hi_idx].animate.scale(1 / 1.6).set_color(FLOWER_TEAL),
+            r_ticks[hi_idx].animate.scale(1 / 1.6).set_color(FLOWER_TEAL),
+            run_time=0.35,
+        )
+
+        self.at("becomes a dot")
+        P = make_chart()
+        self.play(
+            FadeOut(sl.panel), FadeOut(w_ticks), FadeOut(r_ticks),
+            FadeOut(sl.wl_h), FadeOut(sl.wr_h), FadeOut(sl.rl_h), FadeOut(sl.rr_h),
+            ReplacementTransform(sl.w_track, P.axes[0]),
+            ReplacementTransform(sl.r_track, P.axes[1]),
+            ReplacementTransform(sl.w_lab, P.x_lab),
+            ReplacementTransform(sl.r_lab, P.y_lab),
+            FadeIn(P.stag),
+            run_time=0.95,
+        )
+        self.add(P)
+
+        # Each pin sends a TEAL dot flying to its (warmth, rain) spot on the chart
+        dots = chart_dots(P, PINS)
+        self.play(
+            LaggedStart(*[TransformFromCopy(pin[0], dot) for pin, dot in zip(pins, dots)], lag_ratio=0.05),
             run_time=1.8,
-            rate_func=linear,
         )
-        self.remove(scanner)
-
-        suit_lbl = T("suitable climate", size=24, color=TEAL, weight=BOLD).move_to([-3.35, -3.05, 0])
-        self.play(FadeIn(suit_lbl), run_time=0.5)
-
-        # Warming scenario: push every dot rightward, update map squares live!
-        self.at("warming scenario")
-        fixed_tag = T("rainfall held fixed (schematic)", size=22, color=TEXT).move_to([4.45, 2.55, 0])
-        w_arrow = Arrow([1.65, -1.15, 0], [3.65, -1.15, 0], color=CORAL, stroke_width=5, buff=0)
-        w_lbl = T("warming scenario", size=22, color=CORAL, weight=BOLD).next_to(w_arrow, DOWN, buff=0.10)
-        self.play(FadeIn(fixed_tag), GrowArrow(w_arrow), FadeIn(w_lbl), run_time=0.8)
-
-        # Switch cell coloring to live updater driven by dT
-        for sq, elev, t0, r0, ix, iy in cells:
-            def _upd_sq(m, t0=t0, r0=r0):
-                inside = in_envelope_fn(t0 + dT.get_value(), r0)
-                if inside:
-                    m.set_fill(TEAL, opacity=0.72)
-                    m.set_stroke(TEAL, width=1.8)
-                else:
-                    m.set_fill(GRAY, opacity=0.14)
-                    m.set_stroke(GRAY, width=1.2)
-            sq.add_updater(_upd_sq)
-
-        proj_lbl = T("projected, if this scenario", size=22, color=TEAL, weight=BOLD).move_to([-3.35, -3.05, 0])
-        dT_target = 0.18
-        self.play(
-            dT.animate.set_value(dT_target),
-            FadeOut(suit_lbl, run_time=0.45),
-            run_time=2.6,
-            rate_func=smooth,
-        )
-        self.play(FadeIn(proj_lbl), run_time=0.45)
-        # Clear updaters and add dashed outline hugging the exact outer edges of active projected cells
-        for sq, *_ in cells:
-            sq.clear_updaters()
-
-        active_set = {
-            (ix, iy)
-            for sq, elev, t0, r0, ix, iy in cells
-            if in_envelope_fn(t0 + dT_target, r0)
-        }
-        pad_x, pad_y = 0.015, 0.015
-        edge_segs = VGroup()
-        for ix, iy in active_set:
-            x_l = mtn.x0 + ix * cw
-            x_r = mtn.x0 + (ix + 1) * cw
-            y_b = mtn.y0 + iy * ch
-            y_t = mtn.y0 + (iy + 1) * ch
-            # Bottom edge
-            if (ix, iy - 1) not in active_set:
-                edge_segs.add(DashedLine([x_l - pad_x, y_b - pad_y, 0], [x_r + pad_x, y_b - pad_y, 0],
-                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
-            # Top edge (clamped smoothly to mountain surface silhouette)
-            if (ix, iy + 1) not in active_set:
-                xs = np.linspace(x_l, x_r, 9)
-                top_pts = [[x, min(y_t + pad_y, mtn.surf_y(x) + 0.015), 0] for x in xs]
-                top_poly = VMobject(stroke_color=TEAL, stroke_width=3.6)
-                top_poly.set_points_as_corners(top_pts)
-                edge_segs.add(DashedVMobject(top_poly, num_dashes=4, dashed_ratio=0.58))
-            # Left edge
-            if (ix - 1, iy) not in active_set:
-                yt_l = min(y_t + pad_y, mtn.surf_y(x_l) + 0.015)
-                edge_segs.add(DashedLine([x_l - pad_x, y_b - pad_y, 0], [x_l - pad_x, yt_l, 0],
-                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
-            # Right edge
-            if (ix + 1, iy) not in active_set:
-                yt_r = min(y_t + pad_y, mtn.surf_y(x_r) + 0.015)
-                edge_segs.add(DashedLine([x_r + pad_x, y_b - pad_y, 0], [x_r + pad_x, yt_r, 0],
-                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
-        self.play(Create(edge_segs), run_time=0.7)
         self.finish()
 
 
-# ------------------------------------------------------------------ S05 USES
-class S05HsUses(SpokenScene):
+class S04HsBox(SpokenScene):
     def construct(self):
+        bg = plate_img("plate_map.png")
         badge = level_badge(1)
-        self.add(badge)
+        pins = make_all_pins(FLOWER_TEAL)
+        P = make_chart()
+        dots = chart_dots(P, PINS)
+        self.add(bg, pins, P, dots, badge)
 
-        # 1. Conservation planner: shaded refuge outline + shield icon
-        refuge = RoundedRectangle(corner_radius=0.35, width=2.2, height=1.85,
-                                  fill_color=TEAL, fill_opacity=0.22,
-                                  stroke_color=TEAL, stroke_width=3.2)
-        shield = Polygon(
-            [0, 0.58, 0], [0.46, 0.36, 0], [0.38, -0.22, 0],
-            [0, -0.58, 0], [-0.38, -0.22, 0], [-0.46, 0.36, 0],
-            fill_color=TEAL, fill_opacity=0.55, stroke_color=TEXT, stroke_width=2.5,
-        ).move_to(refuge)
-        lbl1 = T("conservation planner", size=26, color=TEXT, weight=BOLD).next_to(refuge, DOWN, buff=0.32)
-        g1 = VGroup(refuge, shield, lbl1).move_to([-4.15, -0.35, 0])
+        p_bl = P.pt(FULL_BOX[0], FULL_BOX[2])
+        p_tr = P.pt(FULL_BOX[1], FULL_BOX[3])
+        p_tl = np.array([p_bl[0], p_tr[1], 0])
+        p_br = np.array([p_tr[0], p_bl[1], 0])
 
-        # 2. Crop scientist: gridded field icon + CORAL thermometer
-        field = Rectangle(width=1.85, height=1.55, fill_color=GRAY, fill_opacity=0.18,
-                          stroke_color=TEXT, stroke_width=2.5)
-        grid_lines = VGroup(
-            *[Line(field.get_left() + UP * y, field.get_right() + UP * y, color=GRAY, stroke_width=1.8)
-              for y in (-0.38, 0.0, 0.38)],
-            *[Line(field.get_bottom() + RIGHT * x, field.get_top() + RIGHT * x, color=GRAY, stroke_width=1.8)
-              for x in (-0.46, 0.0, 0.46)],
-        )
-        t_stem = RoundedRectangle(corner_radius=0.11, width=0.22, height=1.25,
-                                  stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.9)
-        t_bulb = Circle(radius=0.22, stroke_color=TEXT, stroke_width=2.5,
-                        fill_color=CORAL, fill_opacity=1.0).move_to(t_stem.get_bottom() + UP * 0.04)
-        t_col = Rectangle(width=0.10, height=0.25, fill_color=CORAL, fill_opacity=1.0, stroke_width=0)
-        t_col.move_to(t_bulb.get_center() + UP * 0.25)
-        thermo = VGroup(t_stem, t_col, t_bulb).move_to(field.get_right() + RIGHT * 0.35)
-        icon2 = VGroup(field, grid_lines, thermo)
-        lbl2 = T("crop scientist", size=26, color=TEXT, weight=BOLD).next_to(icon2, DOWN, buff=0.32)
-        g2 = VGroup(icon2, lbl2).move_to([0.05, -0.35, 0])
+        # Vertical min/max warmth lines + x-axis handles
+        v_left = Line([p_bl[0], CHART_BOX[2], 0], [p_bl[0], CHART_BOX[3], 0], color=FLOWER_TEAL, stroke_width=2.6)
+        v_right = Line([p_tr[0], CHART_BOX[2], 0], [p_tr[0], CHART_BOX[3], 0], color=FLOWER_TEAL, stroke_width=2.6)
+        hx0 = Circle(radius=0.10, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).move_to([p_bl[0], CHART_BOX[2], 0])
+        hx1 = Circle(radius=0.10, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).move_to([p_tr[0], CHART_BOX[2], 0])
+        for m in (v_left, v_right, hx0, hx1):
+            m.set_z_index(16)
+            m.layout_ok = True
 
-        # 3. Epidemiologist: clean shaded circular zone + medical cross badge
-        zone = Circle(radius=0.95, fill_color=CORAL, fill_opacity=0.20, stroke_color=CORAL, stroke_width=3.2)
-        cross_v = Rectangle(width=0.24, height=0.72, fill_color=TEXT, fill_opacity=1.0, stroke_width=0)
-        cross_h = Rectangle(width=0.72, height=0.24, fill_color=TEXT, fill_opacity=1.0, stroke_width=0)
-        cross = VGroup(cross_v, cross_h).move_to(zone)
-        lbl3 = T("epidemiologist", size=26, color=TEXT, weight=BOLD).next_to(zone, DOWN, buff=0.32)
-        g3 = VGroup(zone, cross, lbl3).move_to([4.15, -0.35, 0])
+        self.at("coolest to warmest")
+        self.play(Create(v_left), Create(v_right), FadeIn(hx0), FadeIn(hx1), run_time=1.0)
 
-        self.at("conservation")
-        self.play(FadeIn(g1, scale=0.88), run_time=0.8)
-        self.play(shield.animate.scale(1.16), rate_func=there_and_back, run_time=0.6)
+        # Horizontal min/max rain lines + y-axis handles
+        h_bot = Line([CHART_BOX[0], p_bl[1], 0], [CHART_BOX[1], p_bl[1], 0], color=FLOWER_TEAL, stroke_width=2.6)
+        h_top = Line([CHART_BOX[0], p_tr[1], 0], [CHART_BOX[1], p_tr[1], 0], color=FLOWER_TEAL, stroke_width=2.6)
+        hy0 = Circle(radius=0.10, fill_color=RAIN_BLUE, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).move_to([CHART_BOX[0], p_bl[1], 0])
+        hy1 = Circle(radius=0.10, fill_color=RAIN_BLUE, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).move_to([CHART_BOX[0], p_tr[1], 0])
+        for m in (h_bot, h_top, hy0, hy1):
+            m.set_z_index(16)
+            m.layout_ok = True
 
-        self.at("crop")
-        self.play(FadeIn(g2, scale=0.88), run_time=0.8)
-        # Thermometer column rises as narrator describes warming regions
+        self.at("driest to wettest")
+        self.play(Create(h_bot), Create(h_top), FadeIn(hy0), FadeIn(hy1), run_time=1.0)
+
+        # Join into TEAL rectangle with light TEAL fill
+        box_rect = chart_box_rect(P, FULL_BOX, fill_opacity=0.22, stroke_width=3.2)
         self.play(
-            t_col.animate.stretch_to_fit_height(0.85, about_edge=DOWN),
-            run_time=1.0,
-        )
-
-        self.at("epidemiologists")
-        self.play(FadeIn(g3, scale=0.88), run_time=0.8)
-        # Zone expands cleanly as narrator says disease zones could spread
-        self.play(zone.animate.scale(1.18), run_time=1.0)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S06 VELOCITY
-class S06ColVelocity(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        self.add(badge)
-
-        slope = build_zoomed_slope(x0=-5.9, x1=-0.45, y0=-2.55, height=4.15, with_scale=False)
-        plant_band = make_species_band(slope, 0, 12, color=TEAL, opacity=0.48)
-        self.add(slope, plant_band)
-
-        # Hop badge to College on first spoken words
-        self.at("if temperature sets")
-        hop_badge(self, badge, 2, run_time=0.6)
-
-        # Track an isotherm gliding slowly upward
-        iso_h = ValueTracker(0.0)
-        self.at("track")
-        iso_line = always_redraw(lambda: Line(
-            [slope.x0, slope.m_to_y(iso_h.get_value()), 0],
-            [slope.x1, slope.m_to_y(iso_h.get_value()), 0],
-            color=CORAL, stroke_width=4.5,
-        ))
-        iso_lbl = T("isotherm", size=26, color=CORAL, weight=BOLD)
-        iso_lbl.next_to([slope.x0 + 0.15, slope.m_to_y(0.0), 0], UP, buff=0.22).align_to([slope.x0 + 0.15, 0, 0], LEFT)
-        self.play(Create(iso_line), FadeIn(iso_lbl), run_time=0.8)
-
-        # Stacked fraction formula on right while isotherm glides smoothly uphill
-        eq_l = T("climate velocity  =", size=28, color=TEXT, weight=BOLD).move_to([2.8, 1.45, 0])
-        num_t = T("warming", size=28, color=CORAL, weight=BOLD).move_to([3.35, 0.55, 0])
-        bar = Line([1.35, 0.12, 0], [5.35, 0.12, 0], color=TEXT, stroke_width=3.5)
-        den_t = T("cooling per 100 m", size=28, color=TEXT, weight=BOLD).move_to([3.35, -0.35, 0])
-
-        self.play(
-            iso_h.animate.set_value(14.0),
-            iso_lbl.animate.shift(UP * (slope.m_to_y(14.0) - slope.m_to_y(0.0))),
-            run_time=3.0,
-            rate_func=linear,
-        )
-        self.at("climate velocity")
-        self.play(
-            FadeIn(eq_l),
-            iso_h.animate.set_value(20.0),
-            iso_lbl.animate.shift(UP * (slope.m_to_y(20.0) - slope.m_to_y(14.0))),
-            run_time=1.4,
-            rate_func=linear,
-        )
-        self.at("warming")
-        self.play(
-            FadeIn(num_t), Create(bar),
-            iso_h.animate.set_value(24.0),
-            iso_lbl.animate.shift(UP * (slope.m_to_y(24.0) - slope.m_to_y(20.0))),
-            run_time=0.9,
-            rate_func=linear,
-        )
-        self.at("cooling")
-        self.play(
-            FadeIn(den_t),
-            iso_h.animate.set_value(28.0),
-            iso_lbl.animate.shift(UP * (slope.m_to_y(28.0) - slope.m_to_y(24.0))),
-            run_time=1.5,
-            rate_func=linear,
-        )
-
-        # Steeper cooling vs slower cooling bars
-        self.at("steeper")
-        formula = VGroup(eq_l, num_t, bar, den_t)
-        self.play(FadeOut(formula), run_time=0.45)
-
-        step_tag = T("1 °C steps", size=24, color=CORAL, weight=BOLD).move_to([3.25, 2.35, 0])
-        bar1 = Line([1.65, -1.9, 0], [1.65, 1.5, 0], color=TEXT, stroke_width=3.5)
-        bar2 = Line([4.35, -1.9, 0], [4.35, 1.5, 0], color=TEXT, stroke_width=3.5)
-        t1 = VGroup(*[
-            Line([1.45, -1.8 + i * 0.38, 0], [1.85, -1.8 + i * 0.38, 0], color=CORAL, stroke_width=2.8)
-            for i in range(9)
-        ])
-        t2 = VGroup(*[
-            Line([4.15, -1.8 + i * 0.80, 0], [4.55, -1.8 + i * 0.80, 0], color=CORAL, stroke_width=2.8)
-            for i in range(5)
-        ])
-        l1 = T("steeper cooling", size=24, color=TEXT).move_to([1.65, -2.35, 0])
-        l2 = T("slower cooling", size=24, color=TEXT).move_to([4.35, -2.35, 0])
-
-        self.play(FadeIn(step_tag), Create(bar1), Create(bar2), FadeIn(t1), FadeIn(t2),
-                  FadeIn(l1), FadeIn(l2), run_time=0.8)
-
-        # Climb arrows: steeper bar gets shorter climb arrow than slower bar
-        arr1 = Arrow([2.15, -1.8, 0], [2.15, -1.8 + 0.76, 0], color=CORAL, stroke_width=6, buff=0)
-        arr2 = Arrow([4.85, -1.8, 0], [4.85, -1.8 + 1.60, 0], color=CORAL, stroke_width=6, buff=0)
-        self.play(GrowArrow(arr1), GrowArrow(arr2), run_time=1.0)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S07 PREDICT
-def _build_predict_world():
-    slope = build_zoomed_slope(x0=-6.15, x1=-1.20, y0=-2.05, height=3.85, with_scale=True)
-    # Species band upper edge starts at 0 m, aligned with isotherm
-    plant_band = make_species_band(slope, -18, 0, color=TEAL, opacity=0.48)
-    iso = Line([slope.x0, slope.m_to_y(0), 0], [slope.x1, slope.m_to_y(0), 0],
-               color=CORAL, stroke_width=4.5)
-    iso_lbl = T("isotherm", size=24, color=CORAL, weight=BOLD).next_to(
-        [slope.x0 + 0.06, slope.m_to_y(0), 0], UP, buff=0.22
-    ).align_to([slope.x0 + 0.06, 0, 0], LEFT)
-    bar = Line([1.15, 0.25, 0], [5.75, 0.25, 0], color=TEXT, stroke_width=3.5)
-    eq_title = T("climate velocity =", size=28, color=TEXT, weight=BOLD).move_to([3.45, 1.85, 0])
-    num = M("0.3 °C / decade", size=30, color=CORAL).move_to([3.45, 0.72, 0])
-    den = M("0.6 °C / 100 m", size=30, color=TEXT).move_to([3.45, -0.22, 0])
-    return VGroup(slope, plant_band, iso, iso_lbl), VGroup(eq_title, bar, num, den)
-
-
-class S07ColPredict(SpokenScene):
-    def construct(self):
-        badge = level_badge(2)
-        self.add(badge)
-
-        left_w, right_w = _build_predict_world()
-        eq_title, bar, num, den = right_w
-        self.add(left_w, eq_title, bar)
-        self.add(scope_tag("schematic", size=22, color=TEXT))
-
-        self.at("warms")
-        self.play(FadeIn(num, shift=DOWN * 0.25), run_time=1.4)
-
-        self.at("cools")
-        self.play(FadeIn(den, shift=UP * 0.25), run_time=1.4)
-
-        self.at("how far")
-        q = question_card("How far uphill each decade?", y=-3.05, color=GOLD, size=30, max_w=9.5)
-        self.play(FadeIn(q.question), run_time=1.2)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S08 PAUSE
-class S08Pause(PredictPause):
-    QUESTION = "How far uphill each decade?"
-    SECONDS = 4.5
-    RING_AT = (5.85, -2.05, 0)
-    CARD = {"y": -3.05, "size": 30, "max_w": 9.5}
-
-    def backdrop(self):
-        left_w, right_w = _build_predict_world()
-        return VGroup(left_w, right_w, scope_tag("schematic", size=22, color=TEXT))
-
-
-# ------------------------------------------------------------------ S09 REVEAL
-class S09ColReveal(SpokenScene):
-    def construct(self):
-        badge = level_badge(2)
-        self.add(badge)
-
-        slope = build_zoomed_slope(x0=-6.15, x1=-1.20, y0=-2.05, height=3.85, with_scale=True)
-        self.add(slope)
-        self.add(scope_tag("schematic", size=22, color=TEXT))
-
-        iso_m = ValueTracker(0.0)
-
-        iso_line = always_redraw(lambda: Line(
-            [slope.x0, slope.m_to_y(iso_m.get_value()), 0],
-            [slope.x1, slope.m_to_y(iso_m.get_value()), 0],
-            color=CORAL, stroke_width=4.5,
-        ))
-        iso_num = always_redraw(lambda: M(
-            f"+{iso_m.get_value():.0f} m", size=24, color=CORAL
-        ).move_to([slope.x0 + 0.65, slope.m_to_y(iso_m.get_value()) + 0.24, 0]))
-
-        # Direct polygon transform ensures species band top edge rises smoothly from 0 m to +11 m
-        sp_band = make_species_band(slope, -18, 0.0, color=TEAL, opacity=0.48)
-        sp_band_11 = make_species_band(slope, -18, 11.0, color=TEAL, opacity=0.48)
-
-        self.add(sp_band, iso_line, iso_num)
-
-        # Arithmetic steps on right (well clear of meter scale labels at x ~ -0.35)
-        step1 = M("0.3 ÷ 0.6 = 0.5", size=28, color=TEXT).move_to([3.45, 1.55, 0])
-        step2 = M("0.5 × 100 m = 50 m / dec", size=26, color=CORAL).move_to([3.45, 0.72, 0])
-        self.at("0")
-        self.play(FadeIn(step1), iso_m.animate.set_value(20.0), run_time=1.8, rate_func=linear)
-        self.at("times")
-        self.play(FadeIn(step2), iso_m.animate.set_value(50.0), run_time=2.2, rate_func=smooth)
-
-        # Observed median land species shift: +11 m
-        self.at("yet")
-        med_lbl = T("observed median, land species", size=23, color=TEAL, weight=BOLD).move_to([3.45, -0.25, 0])
-        self.play(FadeIn(med_lbl), Transform(sp_band, sp_band_11), run_time=2.4, rate_func=smooth)
-
-        # GOLD vertical bracket aligned directly to the top edge of the +11 m species band and +50 m isotherm
-        bx = slope.x_at_y(slope.m_to_y(11.0))
-        br_v = Line([bx, slope.m_to_y(11.0), 0], [bx, slope.m_to_y(50.0), 0], color=GOLD, stroke_width=4.5)
-        br_t = Line([bx - 0.14, slope.m_to_y(50.0), 0], [bx + 0.14, slope.m_to_y(50.0), 0], color=GOLD, stroke_width=4.0)
-        br_b = Line([bx - 0.14, slope.m_to_y(11.0), 0], [bx + 0.14, slope.m_to_y(11.0), 0], color=GOLD, stroke_width=4.0)
-        lag_lbl = T("lag", size=28, color=GOLD, weight=BOLD).next_to(br_v, LEFT, buff=0.14)
-        self.play(Create(br_v), Create(br_t), Create(br_b), FadeIn(lag_lbl), run_time=1.2)
-
-        # Share kept up with: 11 / 50 = 22% matched
-        self.at("percent")
-        pct_lbl = M("11 ÷ 50 = 22% matched", size=28, color=TEAL).move_to([3.45, -1.25, 0])
-        self.play(FadeIn(pct_lbl), run_time=1.2)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S10 LIMITS
-class S10GradLimits(SpokenScene):
-    def construct(self):
-        badge = level_badge(2)
-        self.add(badge)
-
-        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
-        occ_band = mtn.band_poly(0.45, 0.72, color=TEAL, opacity=0.48, stroke=TEAL, sw=2.2)
-
-        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
-                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
-        xl = T("temperature", size=24, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.18)
-        yl = T("rainfall", size=24, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.14).align_to(P.axes[1], LEFT)
-        self.add(mtn, occ_band, P.axes, xl, yl, scope_tag("schematic", size=22, color=TEXT))
-
-        # Hop badge to Graduate on first spoken words
-        self.at("what could fool")
-        hop_badge(self, badge, 3, run_time=0.6)
-
-        # Occupied solid TEAL envelope vs dashed full niche
-        occ_env = Ellipse(width=1.88, height=1.62, stroke_color=TEAL, stroke_width=3.5,
-                          fill_color=TEAL, fill_opacity=0.22).move_to(P.pt(0.50, 0.52))
-        occ_lbl = T("occupied", size=22, color=TEAL, weight=BOLD).move_to(occ_env.get_center())
-        self.at("sightings")
-        self.play(Create(occ_env), FadeIn(occ_lbl), run_time=0.8)
-
-        full_env = DashedVMobject(
-            Ellipse(width=2.95, height=2.65, stroke_color=TEXT, stroke_width=3.0).move_to(P.pt(0.50, 0.52)),
-            num_dashes=32, dashed_ratio=0.55,
-        )
-        full_lbl = T("full niche", size=24, color=TEXT, weight=BOLD).next_to(full_env, UP, buff=0.12)
-        self.at("not the full")
-        self.play(Create(full_env), FadeIn(full_lbl), run_time=0.9)
-
-        # Unreached suitable site -> GOLD missed region
-        self.at("unreached")
-        unr_patch = mtn.band_poly(0.73, 0.88, color=GOLD, opacity=0.65, stroke=GOLD, sw=2.5)
-        missed_arc = Arc(radius=1.18, start_angle=PI * 0.68, angle=PI * 0.64,
-                         arc_center=P.pt(0.50, 0.52), stroke_color=GOLD, stroke_width=14,
-                         stroke_opacity=0.55)
-        missed_lbl = T("missed", size=22, color=GOLD, weight=BOLD).move_to([1.68, 1.38, 0])
-        self.play(FadeIn(unr_patch), Create(missed_arc), FadeIn(missed_lbl), run_time=1.0)
-
-        # Sink lower (warmer) on slope + streaming TEAL seed arrows + bulging envelope
-        self.at("a sink")
-        sink_patch = mtn.band_poly(0.24, 0.38, color=GOLD, opacity=0.65, stroke=GOLD, sw=2.5)
-        sink_lbl = T("sink", size=24, color=GOLD, weight=BOLD).move_to([-4.05, -2.02, 0])
-        self.play(FadeIn(sink_patch), FadeIn(sink_lbl), run_time=0.8)
-
-        # Seed arrows streaming downhill from main TEAL band to sink patch
-        self.at("arriving seeds")
-        seeds_lbl = T("seeds", size=22, color=TEAL, weight=BOLD).move_to([-4.65, -0.35, 0])
-        arr_a = CurvedArrow([-3.1, -0.65, 0], [-3.85, -1.42, 0], angle=0.35, color=TEAL, stroke_width=3.2)
-        arr_b = CurvedArrow([-2.7, -0.52, 0], [-3.35, -1.42, 0], angle=0.35, color=TEAL, stroke_width=3.2)
-        self.play(Create(arr_a), Create(arr_b), FadeIn(seeds_lbl), run_time=1.0)
-
-        self.at("stretches")
-        bulged = Ellipse(width=3.05, height=1.62, stroke_color=TEAL, stroke_width=3.5,
-                         fill_color=TEAL, fill_opacity=0.18).move_to(P.pt(0.62, 0.52))
-        self.play(Transform(occ_env, bulged), run_time=1.2)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S11 CONTROLS
-class S11GradControls(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        self.add(badge)
-
-        slope = build_zoomed_slope(x0=-5.9, x1=0.65, y0=-2.55, height=4.4, with_scale=False)
-        band = make_species_band(slope, -18, 8, color=TEAL, opacity=0.45)
-        self.add(slope, band, scope_tag("schematic", size=22, color=TEXT))
-
-        # Two transplant pin pairs: inside control (strictly inside TEAL band -5.16..-3.48) vs beyond edge
-        px_in1, px_in2 = -4.70, -3.95
-        px_out1, px_out2 = -1.95, -1.25
-        in_pins = VGroup(
-            make_pin([px_in1, slope.surf_y(px_in1), 0], color=TEAL, scale=0.95),
-            make_pin([px_in2, slope.surf_y(px_in2), 0], color=TEAL, scale=0.95),
-        )
-        out_pins = VGroup(
-            make_pin([px_out1, slope.surf_y(px_out1), 0], color=TEAL, scale=0.95),
-            make_pin([px_out2, slope.surf_y(px_out2), 0], color=TEAL, scale=0.95),
-        )
-        in_lbl = T("inside control", size=24, color=TEXT).move_to([-4.32, -2.95, 0])
-        out_lbl = T("beyond edge", size=24, color=TEXT).move_to([-1.60, -2.95, 0])
-
-        self.at("inside")
-        self.play(FadeIn(in_pins), FadeIn(in_lbl), run_time=0.7)
-        self.at("beyond")
-        self.play(FadeIn(out_pins), FadeIn(out_lbl), run_time=0.7)
-
-        # State box at right for the single active conclusion tag
-        tag_pos = [3.65, 0.25, 0]
-
-        # State 1: only outside plants fail
-        self.at("if only")
-        t1 = boxed_label("conditions set the edge", color=TEAL, size=26, pad=0.28).move_to(tag_pos)
-        self.play(
-            *[p.head.animate.set_fill(TEAL, opacity=1.0) for p in in_pins],
-            *[p.animate.set_color(GRAY).set_opacity(0.45) for p in out_pins],
-            FadeIn(t1),
-            run_time=1.0,
-        )
-
-        # State 2: clear state 1 first, then beyond-edge thrive
-        self.at("if they thrive")
-        t2 = boxed_label("unreached site", color=TEAL, size=26, pad=0.28).move_to(tag_pos)
-        self.play(
-            FadeOut(t1),
-            *[p.animate.set_color(TEAL).set_opacity(1.0) for p in out_pins],
-            run_time=0.5,
-        )
-        self.play(
-            *[p.animate.scale(1.18) for p in out_pins],
-            FadeIn(t2),
-            rate_func=smooth,
+            FadeOut(v_left), FadeOut(v_right), FadeOut(h_bot), FadeOut(h_top),
+            FadeIn(box_rect),
             run_time=0.8,
         )
 
-        # State 3: clear state 2 first, storm cloud slides in, BOTH dim GOLD
-        self.at("if inside")
-        t3 = boxed_label("inconclusive", color=GOLD, size=26, pad=0.28).move_to(tag_pos)
-        cloud = VGroup(
-            Circle(radius=0.38, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(LEFT * 0.35),
-            Circle(radius=0.46, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(UP * 0.14),
-            Circle(radius=0.36, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(RIGHT * 0.38),
-        ).move_to([-2.2, 2.35, 0])
-        self.play(FadeOut(t2), FadeIn(cloud, shift=DOWN * 0.25), run_time=0.6)
+        self.at("climate envelope")
+        env_lab = T("climate envelope", size=28, color=FLOWER_TEAL, weight=BOLD).move_to(
+            [(p_bl[0] + p_tr[0]) / 2, p_tr[1] + 0.34, 0]
+        ).set_z_index(18)
+        self.play(FadeIn(env_lab, shift=UP * 0.12), run_time=0.55)
+
+        self.at("filter settings")
+        handles = VGroup(hx0, hx1, hy0, hy1)
         self.play(
-            *[p.animate.set_color(GOLD).set_opacity(0.85) for p in (*in_pins, *out_pins)],
-            FadeIn(t3),
-            run_time=0.9,
+            *[h.animate.scale(1.55) for h in handles],
+            rate_func=there_and_back,
+            run_time=0.65,
         )
         self.finish()
 
 
-# ------------------------------------------------------------------ S11B SHADE
-class S11bGradShade(SpokenScene):
+class S05HsPaint(SpokenScene):
     def construct(self):
-        badge = level_badge(3)
-        self.add(badge)
+        bg = plate_img("plate_map.png")
+        badge = level_badge(1)
+        grid = make_grid(0.28)
+        pins = make_all_pins(FLOWER_TEAL)
+        P = make_chart()
+        dots = chart_dots(P, PINS)
+        box_rect = chart_box_rect(P, FULL_BOX, fill_opacity=0.22, stroke_width=3.2)
+        env_lab = T("climate\nenvelope", size=28, color=FLOWER_TEAL, weight=BOLD).move_to(
+            [4.05, 0.22, 0]
+        ).set_z_index(18)
+        env_leader = Line(
+            env_lab.get_bottom() + DOWN * 0.05,
+            np.array([(P.pt(FULL_BOX[0], 0)[0] + P.pt(FULL_BOX[1], 0)[0]) / 2, P.pt(0, FULL_BOX[3])[1] + 0.02, 0]),
+            color=FLOWER_TEAL, stroke_width=2.0, stroke_opacity=0.80,
+        ).set_z_index(17)
+        env_leader.layout_ok = True
+        self.add(bg, pins, P, dots, box_rect, env_lab, env_leader, badge)
 
-        # Two CORAL thermometers side by side (spaced wider so 'peak heat' sits cleanly between)
-        def make_thermo(cx, col_h, label_text):
-            stem = RoundedRectangle(corner_radius=0.22, width=0.52, height=3.45,
-                                    stroke_color=TEXT, stroke_width=3.2,
-                                    fill_color=BG, fill_opacity=0.9).move_to([cx, 0.05, 0])
-            bulb = Circle(radius=0.46, stroke_color=TEXT, stroke_width=3.2,
-                          fill_color=CORAL, fill_opacity=1.0).move_to([cx, -1.72, 0])
-            col = Rectangle(width=0.26, height=0.25, fill_color=CORAL, fill_opacity=1.0, stroke_width=0)
-            col.move_to([cx, -1.52 + 0.125, 0])
-            lbl = T(label_text, size=26, color=TEXT, weight=BOLD).move_to([cx, -2.65, 0])
-            return VGroup(stem, col, bulb, lbl), col, col_h
+        self.at("Then paint")
+        self.play(FadeIn(grid), run_time=0.4)
 
-        g_open, col_open, h_open = make_thermo(-2.35, 2.85, "open station")
-        g_shade, col_shade, h_shade = make_thermo(2.35, 1.75, "forest shade")
+        # White scan line sweeps grid row by row; squares send white dots to chart and fill TEAL if inside
+        scan = Line([GX0, GY1, 0], [GX1, GY1, 0], color=TEXT, stroke_width=3.0).set_z_index(15)
+        scan.layout_ok = True
+        self.add(scan)
 
-        # PURPLE forest shade canopy bar above right thermometer
-        canopy = RoundedRectangle(corner_radius=0.25, width=2.85, height=0.58,
-                                  fill_color=PURPLE, fill_opacity=0.55,
-                                  stroke_color=PURPLE, stroke_width=3.2).move_to([2.35, 2.25, 0])
-        can_lbl = T("forest shade", size=24, color=TEXT, weight=BOLD).move_to(canopy)
+        sq_dots = VGroup()
+        painted = VGroup()
+        row_anims = []
+        for r in range(GRID_N):
+            y_row = GY1 - (r + 0.5) * DH
+            sub = [scan.animate.move_to([(GX0 + GX1) / 2, y_row, 0])]
+            for rr, c, p, w, rn in SQUARES:
+                if rr != r:
+                    continue
+                if (r + c) % 2 == 0 or in_box(w, rn, FULL_BOX):
+                    wd = Dot(P.pt(w, rn), radius=0.042, color=TEXT).set_opacity(0.62).set_z_index(13)
+                    wd.layout_ok = True
+                    sq_dots.add(wd)
+                    sub.append(FadeIn(wd))
+                if in_box(w, rn, FULL_BOX):
+                    sq = make_square(rr, c, fill_opacity=0.44)
+                    painted.add(sq)
+                    sub.append(FadeIn(sq))
+            row_anims.append(AnimationGroup(*sub))
 
-        # Show both thermometer frames immediately (no empty opening frame!)
-        self.add(g_open, g_shade, scope_tag("schematic", size=22, color=TEXT))
-        self.play(col_open.animate.stretch_to_fit_height(h_open, about_edge=DOWN), run_time=1.8)
-        self.at("forest shade")
-        self.play(
-            FadeIn(canopy), FadeIn(can_lbl),
-            col_shade.animate.stretch_to_fit_height(h_shade, about_edge=DOWN),
-            run_time=1.2,
-        )
+        self.play(Succession(*row_anims), run_time=3.1)
+        self.play(FadeOut(scan), run_time=0.25)
 
-        # Bracket between the two column tops labeled 'peak heat'
-        self.at("overstating")
-        top_o = -1.52 + h_open
-        top_s = -1.52 + h_shade
-        bx = -0.35
-        b_v = Line([bx, top_s, 0], [bx, top_o, 0], color=CORAL, stroke_width=4.5)
-        b_t = Line([bx - 0.16, top_o, 0], [bx + 0.16, top_o, 0], color=CORAL, stroke_width=3.8)
-        b_b = Line([bx - 0.16, top_s, 0], [bx + 0.16, top_s, 0], color=CORAL, stroke_width=3.8)
-        pk_lbl = T("peak heat", size=26, color=CORAL, weight=BOLD).next_to(b_v, RIGHT, buff=0.14)
-        self.play(Create(b_v), Create(b_t), Create(b_b), FadeIn(pk_lbl), run_time=0.9)
+        self.at("the painted band")
+        band_lab = T("where the climate fits", size=26, color=FLOWER_TEAL, weight=BOLD).move_to([4.50, -2.35, 0])
+        leader = Line(band_lab.get_left() + LEFT * 0.10, np.array([-1.25, -1.05, 0]),
+                      color=FLOWER_TEAL, stroke_width=2.2, stroke_opacity=0.85)
+        leader.layout_ok = True
+        self.play(FadeIn(band_lab), Create(leader), run_time=0.7)
         self.finish()
 
 
-# ------------------------------------------------------------------ S12 ENABLED
-class S12GradEnabled(SpokenScene):
+class S06HsWarm(SpokenScene):
     def construct(self):
-        badge = level_badge(3)
-        self.add(badge)
+        bg = plate_img("plate_map.png")
+        badge = level_badge(1)
+        grid = make_grid(0.24)
+        pins = make_all_pins(FLOWER_TEAL)
+        P = make_chart()
+        box_rect = chart_box_rect(P, FULL_BOX, fill_opacity=0.20, stroke_width=3.2)
 
-        # 1. Koppen-Geiger maps: fine grid in neutral map hues (no film concept colors!)
-        rng = np.random.default_rng(42)
-        grid = VGroup()
-        for r in range(5):
-            for c in range(5):
-                hue = MAP_NEUTRALS[int(rng.integers(0, len(MAP_NEUTRALS)))]
-                grid.add(Square(side_length=0.34, fill_color=hue, fill_opacity=0.92,
-                                stroke_color=BG, stroke_width=1.4).move_to([c * 0.36, -r * 0.36, 0]))
-        grid.move_to([-4.25, 0.05, 0])
-        km_bar = Line(grid.get_corner(DL) + DOWN * 0.18,
-                      grid.get_corner(DL) + DOWN * 0.18 + RIGHT * 0.72,
-                      color=TEXT, stroke_width=3.5)
-        km_txt = T("1 km", size=22, color=TEXT).next_to(km_bar, RIGHT, buff=0.12)
-        lbl1 = T("Köppen-Geiger maps", size=24, color=TEXT, weight=BOLD).next_to(grid, DOWN, buff=0.62)
-        g1 = VGroup(grid, km_bar, km_txt, lbl1)
+        def _dashed_teal_sq(r, c, fill_opacity=0.36):
+            p = sq_center(r, c)
+            fill_r = Rectangle(
+                width=DW * 0.96, height=DH * 0.96,
+                fill_color=FLOWER_TEAL, fill_opacity=fill_opacity,
+                stroke_width=0,
+            ).move_to(p).set_z_index(5)
+            fill_r.layout_ok = True
+            dash_r = DashedVMobject(
+                Rectangle(
+                    width=DW * 0.92, height=DH * 0.92,
+                    stroke_color=FLOWER_TEAL, stroke_width=3.2,
+                ),
+                num_dashes=16, dashed_ratio=0.50,
+            ).move_to(p).set_z_index(7)
+            dash_r.layout_ok = True
+            return VGroup(fill_r, dash_r)
 
-        # 2. Range-shift tests: miniature mountain & latitude grid + upward/poleward arrows
-        box2 = Rectangle(width=1.95, height=1.75, stroke_color=TEXT, stroke_width=2.5,
-                         fill_color=GRAY, fill_opacity=0.14).move_to([0.0, 0.05, 0])
-        lat_lines = VGroup(*[
-            Line(box2.get_left() + UP * y, box2.get_right() + UP * y, color=GRAY, stroke_width=1.4)
-            for y in (-0.42, 0.0, 0.42)
+        # Build square-dots cloud & present-day squares by category
+        sq_dot_group = VGroup()
+        exit_sqs = VGroup()
+        stay_sqs = VGroup()
+        enter_sqs = VGroup()
+        exit_dots = VGroup()
+        enter_dots = VGroup()
+        orig_outlines = VGroup()
+
+        for r, c, p, w, rn in SQUARES:
+            was_in = in_box(w, rn, FULL_BOX)
+            now_in = in_box(w + WARM_SHIFT, rn, FULL_BOX)
+            d = Dot(P.pt(w, rn), radius=0.044, color=TEXT).set_opacity(0.68).set_z_index(13)
+            d.layout_ok = True
+            if (r + c) % 2 == 0 or was_in or now_in:
+                sq_dot_group.add(d)
+            if was_in and not now_in:
+                exit_sqs.add(make_square(r, c, fill_opacity=0.45))
+                exit_dots.add(d)
+                o = make_square(r, c, fill_opacity=0.0, stroke_color=FLOWER_TEAL, stroke_width=2.0, z=4)
+                o.set_stroke(opacity=0.60)
+                orig_outlines.add(o)
+            elif was_in and now_in:
+                stay_sqs.add(make_square(r, c, fill_opacity=0.45))
+                o = make_square(r, c, fill_opacity=0.0, stroke_color=FLOWER_TEAL, stroke_width=2.0, z=4)
+                o.set_stroke(opacity=0.60)
+                orig_outlines.add(o)
+            elif not was_in and now_in:
+                enter_sqs.add(_dashed_teal_sq(r, c, fill_opacity=0.38))
+                enter_dots.add(d)
+
+        rain_fixed = T("rain held fixed", size=22, color=TEXT).move_to([4.50, 2.52, 0])
+        self.add(bg, grid, exit_sqs, stay_sqs, pins, P, box_rect, sq_dot_group, rain_fixed, badge)
+
+        self.at("warming scenario")
+        arrow = Arrow(
+            [CHART_BOX[0] + 0.65, CHART_BOX[2] - 0.78, 0],
+            [CHART_BOX[1] - 0.65, CHART_BOX[2] - 0.78, 0],
+            color=WARM_CORAL, buff=0, stroke_width=5, max_tip_length_to_length_ratio=0.14,
+        )
+        arrow_lab = T("warming scenario", size=24, color=WARM_CORAL, weight=BOLD).move_to(
+            [(CHART_BOX[0] + CHART_BOX[1]) / 2, CHART_BOX[2] - 1.12, 0]
+        )
+        shift_x = P.pt(CHART_XR[0] + WARM_SHIFT, 0)[0] - P.pt(CHART_XR[0], 0)[0]
+        self.play(GrowArrow(arrow), FadeIn(arrow_lab), run_time=0.65)
+        self.play(sq_dot_group.animate.shift(RIGHT * shift_x), run_time=1.6, rate_func=smooth)
+
+        self.at("Low squares grow too warm")
+        self.play(
+            exit_dots.animate.set_color(WARM_CORAL).set_opacity(1.0),
+            exit_sqs.animate.set_fill(WARM_CORAL, opacity=0.62).set_stroke(WARM_CORAL, width=2.0),
+            run_time=0.55,
+        )
+        self.play(
+            FadeOut(exit_sqs),
+            FadeIn(orig_outlines),
+            run_time=0.70,
+        )
+
+        self.at("cooler ones warm into the box")
+        self.play(
+            enter_dots.animate.set_color(FLOWER_TEAL).set_opacity(1.0).scale(1.65),
+            LaggedStart(*[FadeIn(sq) for sq in enter_sqs], lag_ratio=0.07),
+            run_time=0.95,
+        )
+        self.play(enter_dots.animate.scale(1 / 1.65), run_time=0.30)
+
+        self.at("The band climbs uphill")
+        # Convert staying squares to dashed TEAL so the whole projected ring reads dashed TEAL
+        stay_dashed = VGroup()
+        for r, c, p, w, rn in SQUARES:
+            if in_box(w, rn, FULL_BOX) and in_box(w + WARM_SHIFT, rn, FULL_BOX):
+                stay_dashed.add(_dashed_teal_sq(r, c, fill_opacity=0.34))
+        proj_lab = T("projected, if this scenario", size=24, color=FLOWER_TEAL, weight=BOLD).move_to([4.50, -3.02, 0])
+        fit(proj_lab, max_w=4.1)
+        self.play(
+            ReplacementTransform(stay_sqs, stay_dashed),
+            FadeIn(proj_lab),
+            run_time=0.75,
+        )
+        self.finish()
+
+
+class S07HsUses(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_map.png", opacity=0.36)
+        badge = level_badge(1)
+        band = painted_squares(FULL_BOX, fill_opacity=0.18)
+        pins = make_all_pins(FLOWER_TEAL).set_opacity(0.35)
+        self.add(bg, band, pins, badge)
+
+        def pill_label(txt, size=26, color=TEXT):
+            t = T(txt, size=size, color=color, weight=BOLD)
+            p = RoundedRectangle(corner_radius=0.10, width=t.width + 0.28, height=t.height + 0.16,
+                                 fill_color=SLATE, fill_opacity=0.88, stroke_width=0)
+            p.layout_ok = True
+            return VGroup(p, t.move_to(p))
+
+        # 1. Conservation planner: shaded refuge outline + shield icon (neutral white/gray)
+        refuge_outline = Polygon(
+            [-0.7, 0.25, 0], [0.55, 0.55, 0], [0.85, -0.35, 0], [-0.25, -0.65, 0],
+            fill_color=EMPTY_GRAY, fill_opacity=0.22, stroke_color=TEXT, stroke_width=2.6,
+        )
+        shield = Polygon(
+            [-0.22, 0.28, 0], [0.22, 0.28, 0], [0.22, -0.05, 0], [0.0, -0.28, 0], [-0.22, -0.05, 0],
+            fill_color=SLATE, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2.6,
+        ).move_to(refuge_outline.get_center())
+        l1 = pill_label("conservation planner", size=24).next_to(refuge_outline, DOWN, buff=0.28)
+        v1 = VGroup(refuge_outline, shield, l1).move_to([-3.85, -0.20, 0]).set_z_index(20)
+
+        # 2. Crop scientist: gridded field + CORAL thermometer
+        field = VGroup(
+            Rectangle(width=1.45, height=1.05, fill_color=EMPTY_GRAY, fill_opacity=0.18, stroke_color=TEXT, stroke_width=2.4),
+            *[Line([-0.725, -0.525 + k * 0.2625, 0], [0.725, -0.525 + k * 0.2625, 0], color=TEXT, stroke_width=1.4) for k in range(1, 4)],
+            *[Line([-0.725 + k * 0.3625, -0.525, 0], [-0.725 + k * 0.3625, 0.525, 0], color=TEXT, stroke_width=1.4) for k in range(1, 4)],
+        )
+        t_bulb = Circle(radius=0.13, fill_color=WARM_CORAL, fill_opacity=1.0, stroke_color=TEXT, stroke_width=1.8).move_to([0.96, -0.26, 0])
+        t_stem = RoundedRectangle(corner_radius=0.05, width=0.11, height=0.66, fill_color=WARM_CORAL, fill_opacity=0.85, stroke_color=TEXT, stroke_width=1.8).move_to([0.96, 0.14, 0])
+        l2 = pill_label("crop scientist", size=24).next_to(VGroup(field, t_stem, t_bulb), DOWN, buff=0.28)
+        v2 = VGroup(field, t_stem, t_bulb, l2).move_to([0.15, -0.20, 0]).set_z_index(20)
+
+        # 3. Epidemiologist: shaded circular zone + medical-cross badge (neutral white/gray)
+        zone = Circle(radius=0.62, fill_color=EMPTY_GRAY, fill_opacity=0.22, stroke_color=TEXT, stroke_width=2.6)
+        cross = VGroup(
+            Rectangle(width=0.16, height=0.52, fill_color=TEXT, fill_opacity=1.0, stroke_width=0),
+            Rectangle(width=0.52, height=0.16, fill_color=TEXT, fill_opacity=1.0, stroke_width=0),
+        ).move_to(zone)
+        l3 = pill_label("epidemiologist", size=24).next_to(zone, DOWN, buff=0.28)
+        v3 = VGroup(zone, cross, l3).move_to([4.15, -0.20, 0]).set_z_index(20)
+
+        self.at("Conservation planners")
+        self.play(FadeIn(v1, scale=0.85), run_time=0.5)
+        self.play(v1.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("Crop scientists")
+        self.play(FadeIn(v2, scale=0.85), run_time=0.5)
+        self.play(v2.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("epidemiologists")
+        self.play(FadeIn(v3, scale=0.85), run_time=0.5)
+        self.play(v3.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.wait(0.6)
+        self.play(
+            FadeOut(v1), FadeOut(v2), FadeOut(v3),
+            bg.animate.set_opacity(1.0),
+            band.animate.set_opacity(0.45),
+            pins.animate.set_opacity(1.0),
+            run_time=0.8,
+        )
+        self.finish()
+
+
+class S08ColCheck(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_map.png")
+        badge = level_badge(1)
+        grid = make_grid(0.24)
+        band = painted_squares(FULL_BOX, fill_opacity=0.42)
+        pins = make_all_pins(FLOWER_TEAL)
+        P = make_chart()
+        dots = chart_dots(P, PINS)
+        box_rect = chart_box_rect(P, FULL_BOX, fill_opacity=0.20, stroke_width=3.2)
+        self.add(bg, grid, band, pins, P, dots, box_rect, badge)
+
+        self.at("is the map")
+        hop_badge(self, badge, 2, run_time=0.55)
+
+        self.at("holds its own dots")
+        self.play(*[d.animate.scale(1.5) for d in dots], rate_func=there_and_back, run_time=0.55)
+
+        self.at("hold back sightings")
+        # Identify held-back vs training pin indices
+        held_pos_set = {tuple(np.round(p[0][:2], 3)) for p in HELD_PINS}
+        held_pin_mobs = VGroup()
+        held_dot_mobs = VGroup()
+        for i, p in enumerate(PINS):
+            if tuple(np.round(p[0][:2], 3)) in held_pos_set:
+                held_pin_mobs.add(pins[i])
+                held_dot_mobs.add(dots[i])
+
+        leg1_dot = Dot(radius=0.09, color=HELD_GOLD).move_to([2.95, -2.28, 0])
+        leg1_txt = T("held-back sightings", size=24, color=HELD_GOLD, weight=BOLD).next_to(leg1_dot, RIGHT, buff=0.18)
+        leg1 = VGroup(leg1_dot, leg1_txt).set_z_index(18)
+
+        thin_band = painted_squares(TRAIN_BOX, fill_opacity=0.42)
+        thin_box = chart_box_rect(P, TRAIN_BOX, fill_opacity=0.20, stroke_width=3.2)
+
+        self.play(
+            *[hp[0].animate.set_fill(HELD_GOLD) for hp in held_pin_mobs],
+            FadeOut(held_dot_mobs),
+            FadeIn(leg1),
+            run_time=0.75,
+        )
+        self.play(
+            ReplacementTransform(box_rect, thin_box),
+            ReplacementTransform(band, thin_band),
+            run_time=0.8,
+        )
+
+        self.at("the map should paint them")
+        g_checks = VGroup(*[check_mark(p[0], color=TEXT, scale=0.95) for p, flag in zip(HELD_PINS, HELD_IN) if flag])
+        self.play(LaggedStart(*[Create(ck) for ck in g_checks], lag_ratio=0.08), run_time=1.0)
+
+        self.at("surveyed empty spots")
+        empties = VGroup(*[empty_ring(e[0], color=EMPTY_GRAY, scale=0.98) for e in EMPTY_SPOTS])
+        leg2_ring = Circle(radius=0.085, stroke_color=EMPTY_GRAY, stroke_width=2.6).move_to([2.95, -2.76, 0])
+        leg2_txt = T("surveyed, empty", size=24, color=EMPTY_GRAY, weight=BOLD).next_to(leg2_ring, RIGHT, buff=0.18)
+        leg2 = VGroup(leg2_ring, leg2_txt).set_z_index(18)
+        self.play(
+            LaggedStart(*[FadeIn(em, scale=0.7) for em in empties], lag_ratio=0.06),
+            FadeIn(leg2),
+            run_time=1.1,
+        )
+
+        self.at("climate can match")
+        e_in = VGroup(*[empties[i] for i, flag in enumerate(EMPTY_IN_FLAGS) if flag])
+        self.play(
+            *[ei.animate.scale(1.42) for ei in e_in],
+            rate_func=there_and_back, run_time=0.7,
+        )
+        self.finish()
+
+
+class S09ColPredict(SpokenScene):
+    def construct(self):
+        self.camera.background_color = SLATE
+        badge = level_badge(2)
+        m = build_split_maps()
+        r1, r2, r3 = make_tally_rows()
+
+        self.add(
+            m["imgA"], m["imgB"], m["sqA"], m["ovB"],
+            m["goldA"], m["goldB"], m["grayA"], m["grayB"],
+            m["frameA"], m["frameB"], m["lblA"], m["lblB"], m["subB"],
+            m["stag"], m["title"], m["subhead"], m["rule"], badge,
+        )
+
+        self.at("nine of ten held")
+        caughtA = VGroup(*[m["goldA"][i] for i, flag in enumerate(HELD_IN) if flag])
+        self.play(
+            FadeIn(r1, shift=RIGHT * 0.15),
+            *[gp.animate.scale(1.38) for gp in caughtA],
+            run_time=0.65,
+        )
+        self.play(*[gp.animate.scale(1 / 1.38) for gp in caughtA], run_time=0.45)
+
+        self.at("two of ten empty")
+        badA = VGroup(*[m["grayA"][i] for i, flag in enumerate(EMPTY_IN_FLAGS) if flag])
+        self.play(
+            FadeIn(r2, shift=RIGHT * 0.15),
+            *[eb.animate.scale(1.45).set_stroke(width=4.5) for eb in badA],
+            run_time=0.65,
+        )
+        self.play(*[eb.animate.scale(1 / 1.45).set_stroke(width=2.4) for eb in badA], run_time=0.45)
+
+        self.at("paints all 20")
+        self.play(
+            FadeIn(r3, shift=RIGHT * 0.15),
+            m["ovB"].animate.set_fill(opacity=0.62),
+            run_time=0.45,
+        )
+        self.play(
+            m["ovB"].animate.set_fill(opacity=0.36),
+            run_time=0.40,
+        )
+
+        self.at("Which is better")
+        q = question_card("Which map is better?", color=TEXT, y=-3.22, size=32)
+        self.play(
+            FadeIn(q.question, shift=UP * 0.1),
+            m["frameA"].animate.set_stroke(width=4.0),
+            m["frameB"].animate.set_stroke(width=4.0),
+            run_time=0.55,
+        )
+        self.play(
+            m["frameA"].animate.set_stroke(width=2.0),
+            m["frameB"].animate.set_stroke(width=2.0),
+            run_time=0.45,
+        )
+        self.finish()
+
+
+class S10Pause(PredictPause):
+    QUESTION = "Which map is better?"
+    CARD = {"color": TEXT, "y": -3.22, "size": 32}
+    RING_AT = (5.85, -2.95, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        self.camera.background_color = SLATE
+        m = build_split_maps()
+        r1, r2, r3 = make_tally_rows()
+        badge = level_badge(2)
+        return Group(
+            m["imgA"], m["imgB"], m["sqA"], m["ovB"],
+            m["goldA"], m["goldB"], m["grayA"], m["grayB"],
+            m["frameA"], m["frameB"], m["lblA"], m["lblB"], m["subB"],
+            m["stag"], m["title"], m["subhead"], m["rule"], r1, r2, r3, badge,
+        )
+
+
+class S11ColAnswer(SpokenScene):
+    def construct(self):
+        self.camera.background_color = SLATE
+        badge = level_badge(2)
+        m = build_split_maps()
+        r1, r2, r3 = make_tally_rows()
+        self.add(
+            m["imgA"], m["imgB"], m["sqA"], m["ovB"],
+            m["goldA"], m["goldB"], m["grayA"], m["grayB"],
+            m["frameA"], m["frameB"], m["lblA"], m["lblB"], m["subB"],
+            m["stag"], m["title"], m["subhead"], m["rule"], r1, r2, r3, badge,
+        )
+
+        self.at("Map A")
+        self.play(m["frameA"].animate.set_stroke(FLOWER_TEAL, width=5.5), run_time=0.5)
+
+        self.at("paints everything")
+        self.play(
+            m["ovB"].animate.set_fill(opacity=0.60),
+            rate_func=there_and_back,
+            run_time=0.95,
+        )
+
+        self.at("matches nine sightings")
+        self.play(FadeOut(r1), FadeOut(r2), FadeOut(r3), run_time=0.35)
+        ckA_g = VGroup(*[check_mark(m["to_panel"](p[0], m["cA"]), color=TEXT, scale=0.82)
+                         for p, flag in zip(HELD_PINS, HELD_IN) if flag])
+        tA1 = T("A: 9", size=28, color=HELD_GOLD, weight=BOLD).move_to([2.65, 0.85, 0], aligned_edge=LEFT).set_z_index(15)
+        self.play(LaggedStart(*[Create(c) for c in ckA_g], lag_ratio=0.06), FadeIn(tA1), run_time=0.9)
+
+        self.at("eight empty labels")
+        ckA_e = VGroup(*[check_mark(m["to_panel"](e[0], m["cA"]), color=TEXT, scale=0.82)
+                         for e, flag in zip(EMPTY_SPOTS, EMPTY_IN_FLAGS) if not flag])
+        tA2 = T("A: 9 + 8", size=28, color=TEXT, weight=BOLD).move_to([2.65, 0.85, 0], aligned_edge=LEFT).set_z_index(15)
+        self.play(LaggedStart(*[Create(c) for c in ckA_e], lag_ratio=0.06), swap(tA1, tA2), run_time=0.9)
+
+        self.at("17 of 20")
+        tA3 = T("A: 9 + 8 =\n17 of 20 match", size=28, color=FLOWER_TEAL, weight=BOLD, line_spacing=0.95).move_to([2.65, 0.72, 0], aligned_edge=LEFT).set_z_index(15)
+        self.play(swap(tA2, tA3), run_time=0.55)
+
+        self.at("Map B")
+        ckB_g = VGroup(*[check_mark(m["to_panel"](p[0], m["cB"]), color=TEXT, scale=0.82) for p in HELD_PINS])
+        tB = T("B: 10 + 0 =\n10 of 20 match", size=28, color=EMPTY_GRAY, weight=BOLD, line_spacing=0.95).move_to([2.65, -0.42, 0], aligned_edge=LEFT).set_z_index(15)
+        self.play(LaggedStart(*[Create(c) for c in ckB_g], lag_ratio=0.05), FadeIn(tB), run_time=0.9)
+        self.finish()
+
+
+class S12GradLimit(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_map.png")
+        badge = level_badge(2)
+        grid = make_grid(0.24)
+        band = painted_squares(FULL_BOX, fill_opacity=0.42)
+        pins = make_all_pins(FLOWER_TEAL)
+        P = make_chart()
+        dots = chart_dots(P, PINS)
+        box_rect = chart_box_rect(P, FULL_BOX, fill_opacity=0.20, stroke_width=3.2)
+        self.add(bg, grid, band, pins, P, dots, box_rect, badge)
+
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.55)
+
+        self.at("where the flower got to")
+        self.play(*[p.animate.scale(1.35) for p in pins], rate_func=there_and_back, run_time=0.55)
+
+        self.at("never crossed the valley")
+        v_arrow = make_valley_arrow()
+        self.play(Create(v_arrow[0]), FadeIn(v_arrow[1]), FadeIn(v_arrow[2]), run_time=0.95)
+
+        self.at("wetter slopes")
+        p_sqs, p_qs = neighbor_purple_squares(with_q=True)
+        self.play(LaggedStart(*[FadeIn(sq) for sq in p_sqs], lag_ratio=0.05), run_time=0.8)
+
+        # Their climate dots fly to chart ABOVE the TEAL box
+        nbr_dots = VGroup(*[
+            Dot(P.pt(w, rn), radius=0.055, color=NBR_PURPLE).set_z_index(16)
+            for (_, _, _, w, rn) in NBR_SQUARES
         ])
-        arr_up = Arrow([box2.get_center()[0] - 0.35, -0.55, 0],
-                       [box2.get_center()[0] - 0.35, 0.65, 0], color=TEXT, stroke_width=4.0, buff=0)
-        arr_pol = Arrow([box2.get_center()[0] + 0.25, -0.45, 0],
-                        [box2.get_center()[0] + 0.65, 0.55, 0], color=TEXT, stroke_width=4.0, buff=0)
-        lbl2 = T("range-shift tests", size=24, color=TEXT, weight=BOLD).next_to(box2, DOWN, buff=0.62)
-        g2 = VGroup(box2, lat_lines, arr_up, arr_pol, lbl2)
+        for d in nbr_dots:
+            d.layout_ok = True
+        self.play(
+            LaggedStart(*[TransformFromCopy(sq, nd) for sq, nd in zip(p_sqs, nbr_dots)], lag_ratio=0.06),
+            run_time=1.1,
+        )
+        w_vals = [w for (_, _, _, w, _) in NBR_SQUARES]
+        r_vals = [rn for (_, _, _, _, rn) in NBR_SQUARES]
+        p_bl = P.pt(min(w_vals) - 0.35, min(r_vals) - 3.0)
+        p_tr = P.pt(max(w_vals) + 0.35, max(r_vals) + 3.0)
+        nbr_reg = DashedVMobject(
+            Rectangle(width=p_tr[0] - p_bl[0], height=p_tr[1] - p_bl[1],
+                      stroke_color=NBR_PURPLE, stroke_width=2.6).move_to((p_bl + p_tr) / 2),
+            num_dashes=26, dashed_ratio=0.55,
+        ).set_z_index(15)
+        nbr_reg.layout_ok = True
+        nbr_lab = T("wetter, no sightings", size=24, color=NBR_PURPLE, weight=BOLD).move_to(
+            [(p_bl[0] + p_tr[0]) / 2, p_tr[1] + 0.28, 0]
+        ).set_z_index(18)
+        self.play(Create(nbr_reg), FadeIn(nbr_lab), run_time=0.65)
 
-        # 3. Invasive-species forecasts: schematic coastline outline + warning pin
-        coast_pts = [
-            [-0.95, -0.75, 0], [-0.55, -0.15, 0], [-0.72, 0.45, 0],
-            [-0.15, 0.85, 0], [0.65, 0.65, 0], [0.85, -0.15, 0],
-            [0.35, -0.75, 0],
-        ]
-        coast = Polygon(*coast_pts, stroke_color=TEXT, stroke_width=3.0,
-                        fill_color=GRAY, fill_opacity=0.16).move_to([4.15, 0.05, 0])
-        tri = Triangle(color=TEXT, fill_color=BG, fill_opacity=0.9, stroke_width=2.8).scale(0.56)
-        bang = T("!", size=24, color=TEXT, weight=BOLD).move_to(tri.get_bottom() + UP * 0.30)
-        warn_pin = VGroup(tri, bang).move_to(coast.get_center() + RIGHT * 0.12 + UP * 0.04)
-        lbl3 = T("invasive-species forecasts", size=24, color=TEXT, weight=BOLD).next_to(coast, DOWN, buff=0.62)
-        g3 = VGroup(coast, warn_pin, lbl3)
+        self.at("the box stops short")
+        b_bl = P.pt(FULL_BOX[0], FULL_BOX[2])
+        b_tr = P.pt(FULL_BOX[1], FULL_BOX[3])
+        top_edge = Line([b_bl[0], b_tr[1], 0], [b_tr[0], b_tr[1], 0], color=FLOWER_TEAL, stroke_width=6.0).set_z_index(19)
+        top_edge.layout_ok = True
+        stop_lab = T("box stops short", size=24, color=FLOWER_TEAL, weight=BOLD).move_to(
+            [(b_bl[0] + b_tr[0]) / 2, b_tr[1] + 0.34, 0]
+        ).set_z_index(19)
+        self.play(Create(top_edge), FadeIn(stop_lab), run_time=0.65)
 
-        # Show muted grid outline immediately so the opening 3s are never empty
-        self.play(LaggedStart(*[FadeIn(sq) for sq in grid], lag_ratio=0.05), run_time=2.0)
-        self.at("kilometer")
-        self.play(Create(km_bar), FadeIn(km_txt), FadeIn(lbl1), run_time=0.8)
-        self.at("global")
-        self.play(FadeIn(g2, scale=0.88), run_time=0.6)
-        self.play(GrowArrow(arr_up), GrowArrow(arr_pol), run_time=0.7)
-        self.at("invasive")
-        self.play(FadeIn(g3, scale=0.88), run_time=0.8)
-        self.play(warn_pin.animate.scale(1.18), rate_func=there_and_back, run_time=0.55)
+        self.at("leaving them blank")
+        self.play(LaggedStart(*[FadeIn(q) for q in p_qs], lag_ratio=0.05), run_time=0.75)
         self.finish()
 
 
-# ------------------------------------------------------------------ S13 CLOSE
-class S13Close(SpokenScene):
+class S13GradControl(SpokenScene):
     def construct(self):
-        # Start from the corner badge, grow into full HopLadder at frame left
+        bg = plate_img("plate_seedplots.png")
         badge = level_badge(3)
-        self.add(badge)
+        def sp_pill(txt, size=26, color=TEXT, pos=ORIGIN):
+            t = T(txt, size=size, color=color, weight=BOLD)
+            p = RoundedRectangle(corner_radius=0.10, width=t.width + 0.28, height=t.height + 0.16,
+                                 fill_color=SLATE, fill_opacity=0.86, stroke_width=0)
+            p.layout_ok = True
+            return VGroup(p, t.move_to(p)).move_to(pos).set_z_index(20)
 
+        lbl_l = sp_pill("meadow: control", size=26, color=FLOWER_TEAL, pos=[-4.65, 1.32, 0])
+        lbl_r = sp_pill("wet slope: test", size=26, color=NBR_PURPLE, pos=[4.65, 1.32, 0])
+        self.add(bg, badge, lbl_l, lbl_r)
+
+        l_pts = plot_points(LEFT_PLOT_CORNERS, n=9, seed=11)
+        r_pts = plot_points(RIGHT_PLOT_CORNERS, n=9, seed=23)
+        l_seeds = VGroup(*[Dot(p, radius=0.062, color=TEXT).set_z_index(12) for p in l_pts])
+        r_seeds = VGroup(*[Dot(p, radius=0.062, color=TEXT).set_z_index(12) for p in r_pts])
+        for d in (*l_seeds, *r_seeds):
+            d.layout_ok = True
+
+        self.at("plant seeds on a wet slope")
+        self.play(LaggedStart(*[FadeIn(s, shift=DOWN * 0.4) for s in r_seeds], lag_ratio=0.08), run_time=1.0)
+
+        self.at("the same way in the meadow")
+        self.play(LaggedStart(*[FadeIn(s, shift=DOWN * 0.4) for s in l_seeds], lag_ratio=0.08), run_time=1.0)
+
+        self.at("Meadow seeds should grow")
+        l_sprouts = VGroup(*[make_sprout(p, height=0.52, color=FLOWER_TEAL) for p in l_pts])
+        sg_tag = sp_pill("should grow", size=24, color=FLOWER_TEAL, pos=[-4.65, 0.50, 0])
+        self.play(LaggedStart(*[GrowFromPoint(sp, sp[0].get_start()) for sp in l_sprouts], lag_ratio=0.07),
+                  FadeIn(sg_tag), run_time=1.05)
+
+        self.at("the flower lives there")
+        # Brief TEAL outline around painted wildflowers near left plot
+        fl_hi = VGroup(*[
+            Circle(radius=0.18, stroke_color=FLOWER_TEAL, stroke_width=2.6).move_to(pt).set_z_index(11)
+            for pt in [[-6.3, -2.1, 0], [-5.2, -2.9, 0], [-4.7, -3.1, 0], [-4.2, -3.2, 0]]
+        ])
+        for c in fl_hi:
+            c.layout_ok = True
+        self.play(FadeIn(fl_hi), run_time=0.4)
+        self.play(FadeOut(fl_hi), run_time=0.45)
+
+        self.at("If meadow seeds die")
+        self.play(FadeOut(sg_tag), run_time=0.3)
+        l_wilted = VGroup(*[make_sprout(p, height=0.44, color=WILT_BROWN, droop=True) for p in l_pts])
+        cf_tag = sp_pill("control failed", size=26, color=TEXT, pos=[-4.65, 0.50, 0])
+        tt_tag = sp_pill("test tells nothing", size=26, color=TEXT, pos=[4.65, 0.50, 0])
+        dim_r = Polygon(*RIGHT_PLOT_CORNERS, fill_color="#0F141B", fill_opacity=0.50, stroke_width=0).set_z_index(11)
+        dim_r.layout_ok = True
+        self.play(
+            ReplacementTransform(l_sprouts, l_wilted),
+            FadeIn(cf_tag),
+            FadeIn(dim_r),
+            FadeIn(tt_tag),
+            run_time=1.1,
+        )
+
+        self.at("bad year or handling")
+        self.wait(0.8)
+        self.play(
+            FadeOut(l_wilted), FadeOut(l_seeds), FadeOut(r_seeds),
+            FadeOut(cf_tag), FadeOut(tt_tag), FadeOut(dim_r),
+            run_time=0.7,
+        )
+        self.finish()
+
+
+class S14GradRead(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_seedplots.png")
+        badge = level_badge(3)
+        def sp_pill(txt, size=26, color=TEXT, pos=ORIGIN):
+            t = T(txt, size=size, color=color, weight=BOLD)
+            p = RoundedRectangle(corner_radius=0.10, width=t.width + 0.28, height=t.height + 0.16,
+                                 fill_color=SLATE, fill_opacity=0.86, stroke_width=0)
+            p.layout_ok = True
+            return VGroup(p, t.move_to(p)).move_to(pos).set_z_index(20)
+
+        lbl_l = sp_pill("meadow: control", size=26, color=FLOWER_TEAL, pos=[-4.65, 1.32, 0])
+        lbl_r = sp_pill("wet slope: test", size=26, color=NBR_PURPLE, pos=[4.65, 1.32, 0])
+        l_pts = plot_points(LEFT_PLOT_CORNERS, n=9, seed=11)
+        r_pts = plot_points(RIGHT_PLOT_CORNERS, n=9, seed=23)
+        l_sprouts = VGroup(*[make_sprout(p, height=0.52, color=FLOWER_TEAL) for p in l_pts])
+        r_sprouts = VGroup(*[make_sprout(p, height=0.52, color=FLOWER_TEAL) for p in r_pts])
+        self.add(bg, badge, lbl_l, lbl_r, l_sprouts, r_sprouts)
+
+        # Outcome 1: wet slope dies
+        self.at("If only wet slope seeds die")
+        r_wilted = VGroup(*[make_sprout(p, height=0.44, color=WILT_BROWN, droop=True) for p in r_pts])
+        self.play(ReplacementTransform(r_sprouts, r_wilted), run_time=0.95)
+
+        self.at("keep the flower out")
+        out_tag = sp_pill("likely keeps it out", size=26, color=TEXT, pos=[4.65, 0.50, 0])
+        self.play(FadeIn(out_tag), run_time=0.5)
+
+        # Outcome 2: clear tag, regrow wet slope sprouts
+        self.at("If they thrive")
+        r_regrow = VGroup(*[make_sprout(p, height=0.56, color=FLOWER_TEAL) for p in r_pts])
+        self.play(FadeOut(out_tag), ReplacementTransform(r_wilted, r_regrow), run_time=0.75)
+
+        self.at("for years")
+        y_lab = T("year 1", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.35, 0])
+        y_stag = T("schematic", size=22, color=TEXT).move_to([0.0, 1.92, 0])
+        self.play(FadeIn(y_lab), FadeIn(y_stag), run_time=0.35)
+
+        extra2 = plot_points(RIGHT_PLOT_CORNERS, n=6, seed=41)
+        sp2 = VGroup(*[make_sprout(p + np.array([0.14, 0.04, 0]), height=0.46, color=FLOWER_TEAL) for p in extra2])
+        y2 = T("year 2", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.35, 0])
+        self.play(
+            swap(y_lab, y2),
+            LaggedStart(*[GrowFromPoint(sp, sp[0].get_start()) for sp in sp2], lag_ratio=0.06),
+            run_time=0.75,
+        )
+
+        extra3 = plot_points(RIGHT_PLOT_CORNERS, n=6, seed=67)
+        sp3 = VGroup(*[make_sprout(p + np.array([-0.14, -0.05, 0]), height=0.50, color=FLOWER_TEAL) for p in extra3])
+        y3 = T("year 3", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.35, 0])
+        self.play(
+            swap(y2, y3),
+            LaggedStart(*[GrowFromPoint(sp, sp[0].get_start()) for sp in sp3], lag_ratio=0.06),
+            run_time=0.75,
+        )
+
+        self.at("never reached that slope")
+        nr_tag = T("likely never reached", size=28, color=TEXT, weight=BOLD).move_to([0.0, 1.15, 0])
+        self.play(FadeIn(nr_tag), run_time=0.5)
+
+        self.at("the map missed it")
+        # Slide small map inset into top-right sky, keeping 'wet slope: test' centered above right plot
+        from PIL import Image
+        import tempfile
+        src = Image.open(MEDIA / "plate_map.png")
+        crop_w = int(round(src.width * 0.6471))
+        cropped_path = Path(tempfile.gettempdir()) / "sdm_plate_map_crop.png"
+        src.crop((0, 0, crop_w, src.height)).save(cropped_path)
+
+        iw = 2.38
+        ih = iw / (crop_w / src.height)
+        ic = np.array([4.65, 2.74, 0.0])
+        inset_img = ImageMobject(str(cropped_path)).set_width(iw).move_to(ic).set_z_index(14)
+        inset_border = Rectangle(width=iw, height=ih, stroke_color=TEXT, stroke_width=2.0).move_to(ic).set_z_index(16)
+        inset_border.layout_ok = True
+
+        def to_inset(pt):
+            fx = (pt[0] - (-7.111)) / 9.203
+            fy = (pt[1] - (-4.0)) / 8.0
+            return np.array([ic[0] - iw / 2 + fx * iw, ic[1] - ih / 2 + fy * ih, 0.0])
+
+        in_teal = VGroup()
+        for r, c, p, w, rn in SQUARES:
+            if in_box(w, rn, FULL_BOX):
+                q = Rectangle(width=DW * (iw / 9.203), height=DH * (ih / 8.0),
+                              fill_color=FLOWER_TEAL, fill_opacity=0.52, stroke_width=0).move_to(to_inset(p)).set_z_index(15)
+                q.layout_ok = True
+                in_teal.add(q)
+
+        in_nbr = VGroup()
+        for r, c, p, w, rn in NBR_SQUARES:
+            q = Rectangle(width=DW * (iw / 9.203), height=DH * (ih / 8.0),
+                          fill_color=FLOWER_TEAL, fill_opacity=0.48,
+                          stroke_color=NBR_PURPLE, stroke_width=1.4).move_to(to_inset(p)).set_z_index(16)
+            q.layout_ok = True
+            in_nbr.add(q)
+
+        inset = Group(inset_img, in_teal, in_nbr, inset_border)
+        self.play(
+            FadeOut(y3), FadeOut(y_stag),
+            FadeIn(inset, shift=LEFT * 0.4),
+            run_time=0.85,
+        )
+        self.finish()
+
+
+class S15GradEnabled(SpokenScene):
+    def construct(self):
+        bg = plate_img("plate_map.png", opacity=0.40)
+        badge = level_badge(3)
+        self.add(bg, badge)
+
+        # 1. Köppen-Geiger maps: finely gridded square in muted neutral hues + scale bar
+        neutrals = ["#5A626E", "#737B87", "#8B93A1", "#474E59", "#69707A", "#9DA5B2"]
+        kg_grid = VGroup()
+        for rr in range(4):
+            for cc in range(4):
+                cell = Square(
+                    side_length=0.31,
+                    fill_color=neutrals[(rr * 3 + cc) % len(neutrals)],
+                    fill_opacity=0.92,
+                    stroke_color=SLATE, stroke_width=1.0,
+                ).move_to([-0.465 + cc * 0.31, 0.465 - rr * 0.31, 0])
+                kg_grid.add(cell)
+        sbar = Line([-0.62, -0.82, 0], [0.05, -0.82, 0], color=TEXT, stroke_width=3.2)
+        sbar_l = Line([-0.62, -0.74, 0], [-0.62, -0.90, 0], color=TEXT, stroke_width=2.6)
+        sbar_r = Line([0.05, -0.74, 0], [0.05, -0.90, 0], color=TEXT, stroke_width=2.6)
+        def pill15(txt, size=24, color=TEXT):
+            t = T(txt, size=size, color=color, weight=BOLD)
+            p = RoundedRectangle(corner_radius=0.10, width=t.width + 0.28, height=t.height + 0.16,
+                                 fill_color=SLATE, fill_opacity=0.88, stroke_width=0)
+            p.layout_ok = True
+            return VGroup(p, t.move_to(p))
+
+        l1 = pill15("Köppen-Geiger maps", size=24).next_to(VGroup(kg_grid, sbar), DOWN, buff=0.25)
+        v1 = VGroup(kg_grid, sbar, sbar_l, sbar_r, l1).move_to([-3.95, -0.20, 0]).set_z_index(20)
+
+        # 2. Range-shift tests: tiny mountain + latitude grid + upward & poleward arrows
+        lat_box = Rectangle(width=1.45, height=1.15, stroke_color=TEXT, stroke_width=2.2, fill_color=SLATE, fill_opacity=0.65)
+        lat_lines = VGroup(*[
+            Line([-0.725, -0.28 + k * 0.28, 0], [0.725, -0.28 + k * 0.28, 0], color=EMPTY_GRAY, stroke_width=1.2)
+            for k in range(3)
+        ])
+        mtn = Polygon([-0.55, -0.52, 0], [-0.05, 0.28, 0], [0.45, -0.52, 0],
+                      fill_color=EMPTY_GRAY, fill_opacity=0.35, stroke_color=TEXT, stroke_width=2.0)
+        a_up = Arrow([-0.05, -0.35, 0], [-0.05, 0.38, 0], buff=0, color=TEXT, stroke_width=2.8, max_tip_length_to_length_ratio=0.28)
+        a_pol = Arrow([0.38, -0.35, 0], [0.38, 0.45, 0], buff=0, color=TEXT, stroke_width=2.8, max_tip_length_to_length_ratio=0.28)
+        l2 = pill15("range-shift tests", size=24).next_to(lat_box, DOWN, buff=0.25)
+        v2 = VGroup(lat_box, lat_lines, mtn, a_up, a_pol, l2).move_to([0.15, -0.20, 0]).set_z_index(20)
+
+        # 3. Invasive-species forecasts: coastline outline + plain warning pin
+        coast = Polygon(
+            [-0.68, 0.52, 0], [0.15, 0.48, 0], [0.42, 0.12, 0], [0.22, -0.22, 0],
+            [0.58, -0.48, 0], [-0.15, -0.58, 0], [-0.68, -0.35, 0],
+            fill_color=EMPTY_GRAY, fill_opacity=0.22, stroke_color=TEXT, stroke_width=2.4,
+        )
+        wpin_tri = Triangle(fill_color=TEXT, fill_opacity=0.95, stroke_color=SLATE, stroke_width=1.5).scale(0.24).move_to([0.08, 0.08, 0])
+        wpin_ex = T("!", size=22, color=SLATE, weight=BOLD).move_to([0.08, 0.04, 0])
+        wpin_ex.layout_ok = True
+        l3 = pill15("invasive-species forecasts", size=22).next_to(coast, DOWN, buff=0.25)
+        v3 = VGroup(coast, wpin_tri, wpin_ex, l3).move_to([4.15, -0.20, 0]).set_z_index(20)
+
+        self.at("kilometer")
+        self.play(FadeIn(v1, scale=0.85), run_time=0.5)
+        self.play(v1.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("range shifts")
+        self.play(FadeIn(v2, scale=0.85), run_time=0.5)
+        self.play(v2.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("invasive species forecasts")
+        self.play(FadeIn(v3, scale=0.85), run_time=0.5)
+        self.play(v3.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.wait(0.55)
+        self.play(FadeOut(v1), FadeOut(v2), FadeOut(v3), bg.animate.set_opacity(1.0), run_time=0.7)
+        self.finish()
+
+
+class S16Close(SpokenScene):
+    def construct(self):
+        # Crop plate_map to the painted map area and place it in the right half
+        from PIL import Image
+        import tempfile
+        src = Image.open(MEDIA / "plate_map.png")
+        crop_w = int(round(src.width * 0.6471))
+        cropped_path = Path(tempfile.gettempdir()) / "sdm_plate_map_crop.png"
+        if not cropped_path.exists():
+            src.crop((0, 0, crop_w, src.height)).save(cropped_path)
+
+        panel_w = 5.95
+        panel_h = panel_w / (crop_w / src.height)
+        cR = np.array([3.20, -0.25, 0.0])
+        sx = panel_w / 9.203
+        sy = panel_h / 8.0
+
+        def to_panel(pt):
+            fx = (pt[0] - (-7.111)) / 9.203
+            fy = (pt[1] - (-4.0)) / 8.0
+            return np.array([
+                cR[0] - panel_w / 2 + fx * panel_w,
+                cR[1] - panel_h / 2 + fy * panel_h,
+                0.0,
+            ])
+
+        map_img = ImageMobject(str(cropped_path)).set_width(panel_w).move_to(cR).set_z_index(-10)
+        map_frame = Rectangle(
+            width=panel_w, height=panel_h,
+            stroke_color=TEXT, stroke_width=2.0, stroke_opacity=0.45,
+        ).move_to(cR).set_z_index(12)
+        map_frame.layout_ok = True
+
+        band = VGroup()
+        for r, c, p, w, rn in SQUARES:
+            if in_box(w, rn, FULL_BOX):
+                q = Rectangle(
+                    width=DW * sx * 0.98,
+                    height=DH * sy * 0.98,
+                    fill_color=FLOWER_TEAL, fill_opacity=0.45,
+                    stroke_color=FLOWER_TEAL, stroke_width=1.0,
+                ).move_to(to_panel(p)).set_z_index(4)
+                q.layout_ok = True
+                band.add(q)
+
+        p_sqs = VGroup()
+        p_qs = VGroup()
+        for r, c, p, w, rn in NBR_SQUARES:
+            pt = to_panel(p)
+            sq = DashedVMobject(
+                Rectangle(
+                    width=DW * sx * 0.98,
+                    height=DH * sy * 0.98,
+                    fill_color=NBR_PURPLE, fill_opacity=0.10,
+                    stroke_color=NBR_PURPLE, stroke_width=1.8,
+                ),
+                num_dashes=12, dashed_ratio=0.55,
+            ).move_to(pt).set_z_index(6)
+            sq.layout_ok = True
+            p_sqs.add(sq)
+            q = T("?", size=22, color=NBR_PURPLE, weight=BOLD).move_to(pt).set_z_index(9)
+            q.layout_ok = True
+            p_qs.add(q)
+
+        badge = level_badge(3)
+        self.add(map_img, map_frame, band, p_sqs, badge)
+
+        # Full HopLadder at frame LEFT (house-film placement)
         lad = HopLadder(
             [
                 dict(level="Grade 7"),
@@ -1252,47 +1792,45 @@ class S13Close(SpokenScene):
                 dict(level="Graduate"),
             ],
             here=3,
-            x=-5.65,
-            y_bottom=-2.45,
-            spacing=1.35,
-            text_w=6.7,
-            hex_h=0.82,
-            level_size=22,
-            title_size=24,
+            x=-6.05, y_bottom=-2.45, spacing=1.35, text_w=5.1,
+            hex_h=0.68, level_size=22, title_size=22, note_size=22,
         )
+        self.play(FadeOut(badge), FadeIn(lad), run_time=0.65)
 
-        # Mountain slope held softly on right with dashed projected TEAL band
-        mtn = build_mountain(x0=2.05, x1=6.25, y0=-2.35, height=3.85)
-        proj = DashedVMobject(
-            mtn.band_poly(0.58, 0.90, color=TEAL, opacity=0.0, stroke=TEAL, sw=3.0),
-            num_dashes=26, dashed_ratio=0.55,
-        )
-        mtn_grp = VGroup(mtn, proj)
-        self.add(mtn_grp)
-
-        # Expand badge into full ladder on "distribution"
         self.at("distribution")
-        r0 = lad.fill(0, "Match a 30-year climate recipe")
-        self.play(
-            ReplacementTransform(badge, lad),
-            FadeIn(r0),
-            run_time=0.9,
-        )
+        self.play(FadeIn(lad.fill(0, "Filter the map by climate")), run_time=0.45)
 
         self.at("map")
-        r1 = lad.fill(1, "Project a climate envelope onto maps")
-        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.65)
-
-        self.at("a")
-        r2 = lad.fill(2, "Compare species shifts to isotherm speed")
-        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.65)
+        self.play(FadeIn(lad.fill(1, "Box the sightings,\npaint the squares")), run_time=0.45)
 
         self.at("climate")
-        r3 = lad.fill(3, "Test map limits with field controls")
-        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.65)
+        self.play(FadeIn(lad.fill(2, "Check with held-back sightings")), run_time=0.45)
+
+        self.at("a")
+        self.play(FadeIn(lad.fill(3, "Plant seeds to test the edge")), run_time=0.45)
+
+        self.at("could live")
+        a_start = to_panel(np.array([-1.25, 0.70, 0.0]))
+        a_end = to_panel(np.array([-0.55, 1.12, 0.0]))
+        v_dash = DashedLine(a_start, a_end, dash_length=0.09, dashed_ratio=0.55,
+                            color=FLOWER_TEAL, stroke_width=3.6)
+        v_tip = Triangle(fill_color=FLOWER_TEAL, fill_opacity=0.65, stroke_width=0).scale(0.085).rotate(-0.98).move_to(a_end)
+        v_q = T("?", size=24, color=NBR_PURPLE, weight=BOLD).move_to(a_end + np.array([0.14, 0.08, 0.0]))
+        v_q.layout_ok = True
+        v_arrow = VGroup(v_dash, v_tip, v_q).set_z_index(16)
+        self.play(
+            FadeIn(p_qs),
+            Create(v_arrow[0]), FadeIn(v_arrow[1]), FadeIn(v_arrow[2]),
+            run_time=0.45,
+        )
+        self.play(
+            *[sq.animate.scale(1.12) for sq in p_sqs],
+            *[q.animate.scale(1.25) for q in p_qs],
+            rate_func=there_and_back,
+            run_time=0.50,
+        )
         self.finish()
 
 
-# ------------------------------------------------------------------ S14 END
-class S14End(EndCard):
-    LINE = "Distribution models map where a species' climate goes,\nnot whether the species can follow."
+class S17End(EndCard):
+    LINE = "Distribution models map where climate matches\na species' sightings, not everywhere it could live."

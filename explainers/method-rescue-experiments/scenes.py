@@ -673,6 +673,395 @@ def build_white_bars(sim_intact, sim_copy, sim_nocopy, t_val=1.0, dish_xs=DISH_X
     return VGroup(baseline, bars, tags, axis_lab), bars, tags, baseline, axis_lab
 
 
+# ---------------------------------------------------------------------------
+# New helpers for repaired scenes (s04, s07, s08, s09, s10, s11)
+# ---------------------------------------------------------------------------
+def build_capsule_carrier(center=(0, 0, 0), has_gene=True, scale=1.0):
+    """Simple capsule-shaped delivery carrier, with TEAL gene strip or hollow interior."""
+    c = np.array([center[0], center[1], 0.0], dtype=float)
+    shell = RoundedRectangle(
+        corner_radius=0.22 * scale,
+        width=0.96 * scale,
+        height=0.44 * scale,
+        stroke_color=CARRIER_COL,
+        stroke_width=3.2,
+        fill_color=DISH_FILL if not has_gene else "#1A2B36",
+        fill_opacity=0.92 if has_gene else 0.35,
+    ).move_to(c)
+    shell.layout_ok = True
+    g = VGroup(shell)
+    if has_gene:
+        gene = RoundedRectangle(
+            corner_radius=0.04 * scale,
+            width=0.50 * scale,
+            height=0.18 * scale,
+            stroke_color=TEAL,
+            stroke_width=2.0,
+            fill_color=TEAL,
+            fill_opacity=0.95,
+        ).move_to(c)
+        gene.layout_ok = True
+        g.add(gene)
+        g.gene = gene
+    else:
+        inner = RoundedRectangle(
+            corner_radius=0.16 * scale,
+            width=0.72 * scale,
+            height=0.26 * scale,
+            stroke_color=GRAY_CELL,
+            stroke_width=1.4,
+            stroke_opacity=0.55,
+            fill_opacity=0.0,
+        ).move_to(c)
+        inner.layout_ok = True
+        g.add(inner)
+        g.gene = None
+    g.shell = shell
+    return g
+
+
+def build_mini_genome_strip(center=(0, 0, 0), width=1.95, seg_h=0.22,
+                            gene_present=False, off_target_idx=0, show_rescue=False,
+                            protein_count=0, seed=71):
+    """Compact flat genome strip (no molecular structures)."""
+    c = np.array([center[0], center[1], 0.0], dtype=float)
+    n_segs = 5
+    seg_gap = 0.04
+    seg_w = (width - (n_segs - 1) * seg_gap) / n_segs
+    x_start = c[0] - width / 2
+    backbone = Line([x_start - 0.08, c[1], 0], [x_start + width + 0.08, c[1], 0],
+                    color=GRAY_CELL, stroke_width=3.0)
+    backbone.layout_ok = True
+    segs = VGroup()
+    target_idx = 2
+    for i in range(n_segs):
+        sx = x_start + i * (seg_w + seg_gap) + seg_w / 2
+        if i == target_idx:
+            if gene_present:
+                r = RoundedRectangle(corner_radius=0.04, width=seg_w, height=seg_h,
+                                     stroke_color=TEAL, stroke_width=2.2,
+                                     fill_color=TEAL, fill_opacity=0.88).move_to([sx, c[1], 0])
+            else:
+                r = DashedVMobject(
+                    RoundedRectangle(corner_radius=0.04, width=seg_w, height=seg_h,
+                                     stroke_color=TEAL, stroke_width=2.2, fill_opacity=0).move_to([sx, c[1], 0]),
+                    num_dashes=10,
+                )
+        elif off_target_idx is not None and i == off_target_idx:
+            r = DashedVMobject(
+                RoundedRectangle(corner_radius=0.04, width=seg_w, height=seg_h,
+                                 stroke_color=GRAY_CELL, stroke_width=2.4,
+                                 fill_color=GRAY_CELL, fill_opacity=0.14).move_to([sx, c[1], 0]),
+                num_dashes=10,
+            )
+        else:
+            r = RoundedRectangle(corner_radius=0.04, width=seg_w, height=seg_h,
+                                 stroke_color=GRAY_CELL, stroke_width=1.6,
+                                 fill_color=GRAY_CELL, fill_opacity=0.34).move_to([sx, c[1], 0])
+        r.layout_ok = True
+        segs.add(r)
+    g = VGroup(backbone, segs)
+    g.backbone = backbone
+    g.segs = segs
+    g.target_seg = segs[target_idx]
+    g.off_seg = segs[off_target_idx] if off_target_idx is not None else None
+    g.target_pos = np.array([x_start + target_idx * (seg_w + seg_gap) + seg_w / 2, c[1], 0])
+    g.seg_w = seg_w
+    g.seg_h = seg_h
+    if show_rescue:
+        ry = c[1] - seg_h * 1.95
+        rb = Line([c[0] - seg_w * 0.95, ry, 0], [c[0] + seg_w * 0.95, ry, 0],
+                  color=GRAY_CELL, stroke_width=2.6)
+        rc = RoundedRectangle(corner_radius=0.04, width=seg_w, height=seg_h * 0.92,
+                              stroke_color=TEAL, stroke_width=2.2,
+                              fill_color=TEAL, fill_opacity=0.92).move_to([c[0], ry, 0])
+        rb.layout_ok = True
+        rc.layout_ok = True
+        rgrp = VGroup(rb, rc)
+        g.add(rgrp)
+        g.rescue_strip = rgrp
+    else:
+        g.rescue_strip = None
+    pdots = VGroup()
+    if protein_count > 0:
+        rng = np.random.default_rng(seed)
+        py = c[1] - seg_h * 3.15 if show_rescue else c[1] - seg_h * 2.0
+        for _ in range(protein_count):
+            d = Dot([c[0] + rng.uniform(-width * 0.28, width * 0.28),
+                     py + rng.uniform(-0.10, 0.10), 0],
+                    radius=0.055, color=GOLD)
+            d.layout_ok = True
+            pdots.add(d)
+        g.add(pdots)
+    g.protein_dots = pdots
+    return g
+
+
+# Shared geometry for College % bar chart (s07, s08, s09)
+COL_AXIS_X = -4.25
+COL_Y0 = -2.25
+COL_Y100 = 0.05
+COL_H = COL_Y100 - COL_Y0
+COL_Y50 = COL_Y0 + 0.5 * COL_H
+COL_BAR_XS = [-2.65, -0.55, 1.55]
+COL_BAR_W = 1.12
+COL_DIV_X = 2.95
+COL_EX_X = 4.45
+COL_X_RIGHT = 5.55
+COL_DISH_Y = 1.12
+COL_DISH_R = 0.62
+COL_COL_LABELS = ["Gene intact", "Working copy\nadded", "No copy\nadded"]
+
+
+def build_college_chart(sim_intact, sim_copy, sim_nocopy, t_end_tracker, drift_tracker,
+                        include_example=True, include_question=False):
+    """Build the standardized College 'Net gain (% of normal)' bar chart reused by s07, s08, s09."""
+    sims = [sim_intact, sim_copy, sim_nocopy]
+    net_intact = max(1, sim_intact.count(1.0) - sim_intact.n_start)
+
+    # Axes
+    y_axis = Line([COL_AXIS_X, COL_Y0, 0], [COL_AXIS_X, COL_Y100 + 0.30, 0], color=TEXT, stroke_width=3.6)
+    x_axis = Line([COL_AXIS_X, COL_Y0, 0], [COL_DIV_X - 0.15, COL_Y0, 0], color=TEXT, stroke_width=3.2)
+    y_axis.layout_ok = True
+    x_axis.layout_ok = True
+
+    ticks = VGroup()
+    tick_labels = VGroup()
+    for val, yy in ((0, COL_Y0), (50, COL_Y50), (100, COL_Y100)):
+        tk = Line([COL_AXIS_X - 0.14, yy, 0], [COL_AXIS_X, yy, 0], color=TEXT, stroke_width=3.0)
+        tk.layout_ok = True
+        ticks.add(tk)
+        tl = T(f"{val}%", size=24, color=TEXT, weight=BOLD)
+        tl.next_to(tk, LEFT, buff=0.12)
+        tick_labels.add(tl)
+
+    y_title = T("Net gain (% of normal)", size=23, color=TEXT, weight=BOLD).rotate(PI / 2)
+    y_title.move_to([-5.58, (COL_Y0 + COL_Y100) / 2, 0])
+
+    # Guide lines
+    line_100 = DashedLine([COL_AXIS_X, COL_Y100, 0], [COL_X_RIGHT, COL_Y100, 0],
+                          color=GRAY_CELL, stroke_width=2.8, dash_length=0.14)
+    line_50 = DashedLine([COL_AXIS_X, COL_Y50, 0], [COL_X_RIGHT, COL_Y50, 0],
+                         color=GRAY_CELL, stroke_width=1.8, stroke_opacity=0.50, dash_length=0.12)
+    line_100.layout_ok = True
+    line_50.layout_ok = True
+    lab_100 = T("Normal (100%)", size=22, color=TEXT, weight=BOLD).move_to([COL_EX_X, COL_Y100 + 0.30, 0])
+
+    # Dishes aligned above the three columns
+    dishes = VGroup(*[
+        build_dish_mobject((x, COL_DISH_Y, 0), radius=COL_DISH_R, sim=s,
+                           t_tracker=t_end_tracker, drift_tracker=drift_tracker,
+                           label=None, drift_amp=0.045)
+        for x, s in zip(COL_BAR_XS, sims)
+    ])
+
+    # Experimental WHITE bars (strictly from simulation ratio)
+    bars = VGroup()
+    col_labels = VGroup()
+    for x, s, lab in zip(COL_BAR_XS, sims, COL_COL_LABELS):
+        net = max(1, s.count(1.0) - s.n_start)
+        frac = net / net_intact
+        h = frac * COL_H
+        r = Rectangle(width=COL_BAR_W, height=h, stroke_color=INC_WHITE, stroke_width=2.5,
+                      fill_color=INC_WHITE, fill_opacity=0.92).move_to([x, COL_Y0 + h / 2, 0])
+        r.layout_ok = True
+        bars.add(r)
+        tl = T(lab, size=22, color=TEXT, weight=BOLD, line_spacing=0.84)
+        tl.move_to([x, COL_Y0 - 0.18 - tl.height / 2, 0])
+        col_labels.add(tl)
+
+    # Vertical divider and Example: Partial (50%) column
+    divider = Line([COL_DIV_X, COL_Y0 - 0.12, 0], [COL_DIV_X, COL_Y100 + 0.45, 0],
+                   color=GRAY_CELL, stroke_width=2.0, stroke_opacity=0.65)
+    divider.layout_ok = True
+    ex_x_axis = Line([COL_DIV_X + 0.15, COL_Y0, 0], [COL_X_RIGHT, COL_Y0, 0],
+                     color=GRAY_CELL, stroke_width=2.4, stroke_opacity=0.75)
+    ex_x_axis.layout_ok = True
+    ex_tag = T("Example", size=22, color=GRAY_CELL, weight=BOLD).move_to([COL_EX_X, COL_Y50 + 0.30, 0])
+    ex_bar = DashedVMobject(
+        Rectangle(width=COL_BAR_W, height=0.5 * COL_H,
+                  stroke_color=GRAY_CELL, stroke_width=2.8,
+                  fill_color=GRAY_CELL, fill_opacity=0.06).move_to([COL_EX_X, COL_Y0 + 0.25 * COL_H, 0]),
+        num_dashes=26,
+    )
+    ex_bar.layout_ok = True
+    ex_lab = T("Partial (50%)", size=22, color=TEXT, weight=BOLD)
+    ex_lab.move_to([COL_EX_X, COL_Y0 - 0.18 - ex_lab.height / 2, 0])
+    example_grp = VGroup(divider, ex_x_axis, ex_tag, ex_bar, ex_lab)
+
+    question = T("What likely caused the slow growth?", size=30, color=GOLD, weight=BOLD).move_to([1.0, 2.68, 0])
+
+    chart = VGroup(y_axis, x_axis, ticks, tick_labels, y_title, line_50, line_100, lab_100,
+                   dishes, bars, col_labels)
+    if include_example:
+        chart.add(example_grp)
+    if include_question:
+        chart.add(question)
+
+    chart.y_axis = y_axis
+    chart.x_axis = x_axis
+    chart.ticks = ticks
+    chart.tick_labels = tick_labels
+    chart.y_title = y_title
+    chart.line_50 = line_50
+    chart.line_100 = line_100
+    chart.lab_100 = lab_100
+    chart.dishes = dishes
+    chart.bars = bars
+    chart.col_labels = col_labels
+    chart.example_grp = example_grp
+    chart.divider = divider
+    chart.ex_bar = ex_bar
+    chart.ex_tag = ex_tag
+    chart.ex_lab = ex_lab
+    chart.question = question
+    return chart
+
+
+def _make_blot_image(lane_strengths, width_px=520, height_px=220, band_color=(212, 168, 67),
+                     band_y_frac=0.58, band_sigma_y=0.055, band_height_scale=1.0, seed=7, stack=None):
+    """Generate a realistic textured charcoal/slate western blot strip as uint8 RGBA array."""
+    rng = np.random.default_rng(seed)
+    n_lanes = len(lane_strengths)
+
+    # Slightly noisy textured light-charcoal/slate membrane
+    base = np.zeros((height_px, width_px, 4), dtype=np.float32)
+    base[:, :, 0] = 54.0
+    base[:, :, 1] = 62.0
+    base[:, :, 2] = 72.0
+    base[:, :, 3] = 255.0
+
+    # Fine membrane grain + subtle horizontal/vertical sweep texture
+    grain = rng.normal(0.0, 5.2, (height_px, width_px))
+    low_y = rng.normal(0.0, 2.2, (height_px, 1))
+    low_x = rng.normal(0.0, 1.8, (1, width_px))
+    tex = grain + low_y + low_x
+    for ch in range(3):
+        base[:, :, ch] = np.clip(base[:, :, ch] + tex, 24, 248)
+
+    # Subtle vertical lane dividers
+    lane_w = width_px / n_lanes
+    for i in range(1, n_lanes):
+        dx = int(round(i * lane_w))
+        base[:, max(0, dx - 1):min(width_px, dx + 1), :3] *= 0.80
+
+    # Soft-edged Gaussian-blurred horizontal bands (not flat sharp boxes)
+    yy = np.linspace(0.0, 1.0, height_px)[:, None]
+    xx = np.linspace(0.0, 1.0, width_px)[None, :]
+    sy = band_sigma_y * band_height_scale
+    for i, strength in enumerate(lane_strengths):
+        if strength <= 0.001:
+            continue
+        cx = (i + 0.5) / n_lanes
+        hw = (0.31 / n_lanes)
+        # Smooth super-Gaussian horizontally + Gaussian vertically with tiny organic warp
+        y_warp = band_y_frac + 0.006 * np.sin(xx * TAU * 2.5 + i * 1.4)
+        if stack:
+            # many thin bands of varied thickness, identical in every lane (total protein)
+            vert = np.zeros_like(y_warp * yy)
+            for (yf, sg, amp) in stack:
+                vert = np.maximum(vert, amp * np.exp(-0.5 * ((yy - (yf + (y_warp - band_y_frac))) / sg) ** 2))
+        else:
+            vert = np.exp(-0.5 * ((yy - y_warp) / sy) ** 2)
+        horiz = np.exp(-0.5 * (np.abs((xx - cx) / hw) ** 5.2))
+        band_noise = np.clip(1.0 + rng.normal(0.0, 0.08, (height_px, width_px)), 0.75, 1.25)
+        alpha = np.clip(strength * vert * horiz * band_noise, 0.0, 0.96)
+        for ch in range(3):
+            base[:, :, ch] = base[:, :, ch] * (1.0 - alpha) + band_color[ch] * alpha
+
+    # Crisp subtle dark edge vignette
+    border = 2
+    base[:border, :, :3] *= 0.65
+    base[-border:, :, :3] *= 0.65
+    base[:, :border, :3] *= 0.65
+    base[:, -border:, :3] *= 0.65
+
+    return np.clip(base, 0, 255).astype(np.uint8)
+
+
+def build_realistic_blot(center=(0.0, -0.15, 0.0), width=6.6, target_h=2.55, loading_h=1.05,
+                         lane_labels=("Intact", "Copy:\nnormal", "Copy:\nlow", "No copy"),
+                         target_strengths=(0.95, 0.92, 0.30, 0.0),
+                         loading_strengths=(0.82, 0.82, 0.82, 0.82),
+                         label_size=22, gap=0.22, seed=107, show_side_labels=True,
+                         show_bottom_loading_label=True):
+    """Build a realistic code-drawn western blot with target GOLD strip and GRAY loading-control strip."""
+    c = np.array([center[0], center[1], 0.0], dtype=float)
+    n_lanes = len(lane_labels)
+    total_h = target_h + gap + loading_h
+    target_y = c[1] + total_h / 2 - target_h / 2
+    loading_y = c[1] - total_h / 2 + loading_h / 2
+
+    target_arr = _make_blot_image(
+        target_strengths, width_px=560, height_px=220,
+        band_color=(212, 168, 67), band_y_frac=0.58, band_sigma_y=0.062, seed=seed,
+    )
+    loading_arr = _make_blot_image(
+        loading_strengths, width_px=560, height_px=100,
+        band_color=(165, 174, 184), band_y_frac=0.56, band_sigma_y=0.115, seed=seed + 11,
+        stack=[(0.12,0.018,0.85),(0.27,0.032,1.0),(0.42,0.014,0.8),(0.55,0.026,0.95),(0.71,0.016,0.85),(0.86,0.030,1.0)],
+    )
+
+    target_img = ImageMobject(target_arr)
+    target_img.set(width=width)
+    target_img.stretch_to_fit_height(target_h)
+    target_img.move_to([c[0], target_y, 0])
+
+    loading_img = ImageMobject(loading_arr)
+    loading_img.set(width=width)
+    loading_img.stretch_to_fit_height(loading_h)
+    loading_img.move_to([c[0], loading_y, 0])
+
+    target_border = Rectangle(width=width, height=target_h, stroke_color=GRAY_CELL,
+                              stroke_width=2.6, fill_opacity=0).move_to([c[0], target_y, 0])
+    loading_border = Rectangle(width=width, height=loading_h, stroke_color=GRAY_CELL,
+                               stroke_width=2.2, fill_opacity=0).move_to([c[0], loading_y, 0])
+    target_border.layout_ok = True
+    loading_border.layout_ok = True
+
+    lane_w = width / n_lanes
+    lane_xs = [c[0] - width / 2 + (i + 0.5) * lane_w for i in range(n_lanes)]
+    headers = VGroup()
+    for lx, txt in zip(lane_xs, lane_labels):
+        h = T(txt, size=label_size, color=TEXT, weight=BOLD, line_spacing=0.84)
+        h.move_to([lx, target_y + target_h / 2 + 0.16 + h.height / 2, 0])
+        headers.add(h)
+
+    g = Group(target_img, loading_img, target_border, loading_border, headers)
+    if show_side_labels:
+        t_side = T("Target protein", size=24, color=GOLD, weight=BOLD)
+        t_side.next_to(target_border, RIGHT, buff=0.28)
+        l_side = T("Total protein", size=23, color=GRAY_CELL, weight=BOLD)
+        l_side.next_to(loading_border, RIGHT, buff=0.28)
+        g.add(t_side, l_side)
+        g.target_side = t_side
+        g.loading_side = l_side
+    else:
+        if show_bottom_loading_label:
+            l_side = T("Total protein", size=22, color=GRAY_CELL, weight=BOLD)
+            l_side.next_to(loading_border, DOWN, buff=0.14)
+            g.add(l_side)
+            g.loading_side = l_side
+        else:
+            g.loading_side = None
+        g.target_side = None
+
+    g.target_img = target_img
+    g.loading_img = loading_img
+    g.target_border = target_border
+    g.loading_border = loading_border
+    g.headers = headers
+    g.lane_xs = lane_xs
+    g.lane_w = lane_w
+    g.target_y = target_y
+    g.target_h = target_h
+    g.loading_y = loading_y
+    g.loading_h = loading_h
+    g.center_pt = c
+    g.width = width
+    return g
+
+
 # ===========================================================================
 # SCENES
 # ===========================================================================
@@ -876,18 +1265,34 @@ class S03HsRemove(SpokenScene):
         rem_t = max(0.2, self.t_of("keep a dish") - self.elapsed())
         self.play(cell.off_seg.animate.set_stroke(color=TEXT), rate_func=there_and_back, run_time=rem_t)
 
-        # Slide left and show matched 'Gene intact' dish at right with live dividing cells + GOLD dots
+        # Slide left and show matched 'Gene intact' dish at left and 'Gene removed' at right (matching s04)
         self.at("keep a dish")
         sim_t = ValueTracker(0.0)
         sim_rem = CellSim(n_start=8, birth_times=[1.2, 2.5], seed=41, cell_r=0.115)
         sim_int = CellSim(n_start=8, birth_times=[0.5, 1.0, 1.5, 2.0, 2.5], seed=42, cell_r=0.115)
-        d_rem = build_dish_mobject((-2.75, -0.45, 0), radius=1.90, sim=sim_rem, t_tracker=sim_t,
+        d_int = build_dish_mobject((-2.75, -0.45, 0), radius=1.90, sim=sim_int, t_tracker=sim_t,
+                                   label="Gene intact", label_size=28, show_gold_dots=0)
+        d_rem = build_dish_mobject((2.75, -0.45, 0), radius=1.90, sim=sim_rem, t_tracker=sim_t,
                                    label="Gene removed", label_size=28, show_gold_dots=0)
-        d_int = build_dish_mobject((2.75, -0.45, 0), radius=1.90, sim=sim_int, t_tracker=sim_t,
-                                   label="Gene intact", label_size=28, show_gold_dots=10, seed=43)
+        # Attach GOLD protein dots cleanly inside each intact cell so they move with the cells
+        int_gold = VGroup()
+        for cell_m in d_int.cells:
+            gd = Dot(cell_m.get_center(), radius=0.055, color=GOLD)
+            gd.layout_ok = True
+
+            def _make_gd_upd(cm=cell_m):
+                def _upd(mob):
+                    mob.move_to(cm.get_center())
+                    mob.set_opacity(cm.get_stroke_opacity())
+                return _upd
+
+            gd.add_updater(_make_gd_upd())
+            gd.update(0)
+            int_gold.add(gd)
+        d_int.add(int_gold)
         self.play(FadeOut(cell), FadeOut(gap), FadeOut(off_lab), run_time=0.25)
         self.play(
-            FadeIn(d_rem), FadeIn(d_int),
+            FadeIn(d_int), FadeIn(d_rem),
             sim_t.animate.set_value(2.8),
             run_time=max(0.8, 17.0 - self.elapsed()),
             rate_func=linear,
@@ -896,150 +1301,191 @@ class S03HsRemove(SpokenScene):
 
 
 class S04HsRestore(SpokenScene):
-    """Split altered cells into two matched dishes -> carriers deliver working copy vs empty -> seed 3 dishes."""
+    """Split altered cells into two matched dishes -> capsule carriers (TEAL copy vs hollow Empty carrier) -> seed 3 dishes."""
     def construct(self):
         badge = level_badge(1)
         stag = schematic_tag()
         sim_t = ValueTracker(0.0)
-        sim_src = CellSim(n_start=10, birth_times=[1.0, 2.4, 3.8], seed=50, cell_r=0.12)
-        src = build_dish_mobject((-3.9, -0.25, 0), radius=1.45, sim=sim_src, t_tracker=sim_t,
-                                 label="Gene removed", label_size=26)
-        self.add(badge, stag, src)
 
-        # Split into two matched fresh dishes
-        self.at("split the altered cells")
-        sim_a = CellSim(n_start=8, birth_times=[1.2, 2.8], seed=51, cell_r=0.12)
-        sim_b = CellSim(n_start=8, birth_times=[1.3, 3.0], seed=52, cell_r=0.12)
-        d_a = build_dish_mobject((0.2, 0.72, 0), radius=1.18, sim=sim_a, t_tracker=sim_t,
-                                 label="Working copy", label_pos=UP, label_size=24)
-        d_b = build_dish_mobject((3.65, 0.72, 0), radius=1.18, sim=sim_b, t_tracker=sim_t,
-                                 label="Empty carrier", label_pos=UP, label_size=24)
-        arr_a = Arrow(src.outer.get_right() + RIGHT * 0.1, d_a.outer.get_left() + LEFT * 0.1, color=GRAY_CELL, stroke_width=3.5)
-        arr_b = CurvedArrow(
-            src.outer.get_bottom() + RIGHT * 0.45 + DOWN * 0.05,
-            d_b.outer.get_bottom() + LEFT * 0.45 + DOWN * 0.05,
-            color=GRAY_CELL, stroke_width=3.5, angle=0.18,
-        )
-        arr_a.layout_ok = True
-        arr_b.layout_ok = True
-        self.play(GrowArrow(arr_a), Create(arr_b), FadeIn(d_a), FadeIn(d_b),
-                  sim_t.animate.set_value(1.5), run_time=1.0, rate_func=linear)
+        sim_intact = CellSim(n_start=8, birth_times=[0.8, 1.7, 2.6, 3.5, 4.4], seed=50, cell_r=0.12)
+        sim_rem = CellSim(n_start=8, birth_times=[1.5, 3.2], seed=51, cell_r=0.12)
 
-        # Delivery carriers approach: TEAL gene copy in one, empty in the other
-        self.at("working copy")
-        c_full = VGroup(
-            Circle(radius=0.34, stroke_color=CARRIER_COL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.95),
-            RoundedRectangle(corner_radius=0.04, width=0.38, height=0.16, stroke_color=TEAL, stroke_width=2.0,
-                             fill_color=TEAL, fill_opacity=0.95),
-        ).move_to([0.2, -2.05, 0])
-        c_empty = VGroup(
-            Circle(radius=0.34, stroke_color=CARRIER_COL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.95),
-        ).move_to([3.65, -2.05, 0])
-        for m in (c_full, c_empty):
-            for sub in m:
-                sub.layout_ok = True
-        self.play(FadeIn(c_full), FadeIn(c_empty), run_time=0.45)
+        d_intact = build_dish_mobject((-4.05, -0.35, 0), radius=1.18, sim=sim_intact, t_tracker=sim_t,
+                                      label="Gene intact", label_size=26, show_gold_dots=0)
+        # Match s03: attach GOLD protein dots cleanly inside each intact cell
+        intact_gold = VGroup()
+        for cell_m in d_intact.cells:
+            gd = Dot(cell_m.get_center(), radius=0.044, color=GOLD)
+            gd.layout_ok = True
+
+            def _make_igd_upd(cm=cell_m):
+                def _upd(mob):
+                    mob.move_to(cm.get_center())
+                    mob.set_opacity(cm.get_stroke_opacity())
+                return _upd
+
+            gd.add_updater(_make_igd_upd())
+            gd.update(0)
+            intact_gold.add(gd)
+        d_intact.add(intact_gold)
+        d_rem = build_dish_mobject((1.65, -0.35, 0), radius=1.18, sim=sim_rem, t_tracker=sim_t,
+                                   label="Gene removed", label_size=26)
+
+        self.add(badge, stag, d_intact, d_rem)
+        # Move gene-removed dish toward the centre
         self.play(
-            c_full.animate.move_to([0.2, -0.58, 0]),
-            c_empty.animate.move_to([3.65, -0.58, 0]),
-            sim_t.animate.set_value(2.4),
-            run_time=0.85,
+            d_rem.animate.move_to([0.05, -0.35, 0]),
+            sim_t.animate.set_value(0.8),
+            run_time=max(0.6, self.t_of("split the altered cells") - self.elapsed()),
             rate_func=smooth,
         )
 
-        # Zoom into Working copy cell (shows TEAL rescue strip + original gap + dashed off-target + GOLD dots)
-        cell_copy = build_genome_cell(center=(0.2, -0.55, 0), radius=1.85, gene_present=False,
-                                      off_target_dashed=True, rescue_strip=True, protein_count=7, protein_seed=53,
+        # On 'split the altered cells', pour equal-sized samples into two fresh matched dishes side by side
+        self.at("split the altered cells")
+        sim_copy = CellSim(n_start=8, birth_times=[1.6, 3.4], seed=52, cell_r=0.12)
+        sim_empty = CellSim(n_start=8, birth_times=[1.7, 3.6], seed=53, cell_r=0.12)
+
+        d_copy = build_dish_mobject((0.05, -0.45, 0), radius=1.12, sim=sim_copy, t_tracker=sim_t,
+                                    label="Working copy added", label_size=24)
+        d_empty = build_dish_mobject((3.95, -0.45, 0), radius=1.12, sim=sim_empty, t_tracker=sim_t,
+                                     label="No copy added", label_size=24)
+
+        strip_copy = build_mini_genome_strip((0.05, -2.35, 0), width=1.90, gene_present=False, off_target_idx=0)
+        strip_empty = build_mini_genome_strip((3.95, -2.35, 0), width=1.90, gene_present=False, off_target_idx=0)
+        ot_tag_c = T("maybe changed too", size=22, color=TEXT).move_to([0.05, -2.80, 0])
+        ot_tag_e = T("maybe changed too", size=22, color=TEXT).move_to([3.95, -2.80, 0])
+
+        # Center the source dish symmetrically above BOTH altered dishes
+        rem_top_lab = T("Gene removed", size=24, color=TEXT, weight=BOLD).move_to([2.00, 3.00, 0])
+        self.play(
+            FadeOut(d_rem.label),
+            d_rem.animate.scale(0.58).move_to([2.00, 2.02, 0]),
+            FadeIn(rem_top_lab),
+            sim_t.animate.set_value(1.2),
+            run_time=0.55,
+            rate_func=smooth,
+        )
+        d_rem.remove(d_rem.label)
+        p_arr_l = Arrow([1.42, 1.52, 0], [0.42, 0.72, 0], color=GRAY_CELL, stroke_width=3.5)
+        p_arr_r = Arrow([2.58, 1.52, 0], [3.58, 0.72, 0], color=GRAY_CELL, stroke_width=3.5)
+        p_arr_l.layout_ok = True
+        p_arr_r.layout_ok = True
+        self.play(
+            GrowArrow(p_arr_l),
+            GrowArrow(p_arr_r),
+            FadeIn(d_copy), FadeIn(d_empty),
+            FadeIn(strip_copy), FadeIn(strip_empty),
+            FadeIn(ot_tag_c), FadeIn(ot_tag_e),
+            sim_t.animate.set_value(1.9),
+            run_time=0.95,
+            rate_func=linear,
+        )
+        # Clear tiny pour arrows and source dish cleanly
+        self.play(FadeOut(d_rem), FadeOut(rem_top_lab), FadeOut(p_arr_l), FadeOut(p_arr_r),
+                  sim_t.animate.set_value(2.5),
+                  run_time=max(0.4, self.t_of("carrier with a working copy") - self.elapsed()),
+                  rate_func=linear)
+
+        # On 'carrier with a working copy', capsule carrier holding TEAL strip moves into centre dish
+        self.at("carrier with a working copy")
+        cap_full = build_capsule_carrier((0.05, 2.15, 0), has_gene=True, scale=1.15)
+        self.play(FadeIn(cap_full), run_time=0.25)
+        self.play(cap_full.animate.move_to([0.05, -0.35, 0]).scale(0.85), run_time=0.75, rate_func=smooth)
+
+        # Zoom briefly inside one representative cell (original gap still visible, TEAL lands on separate strip)
+        cell_copy = build_genome_cell(center=(0.05, -0.35, 0), radius=1.80, gene_present=False,
+                                      off_target_dashed=True, rescue_strip=False,
                                       show_off_target_label=True, label="Working copy added")
         self.play(
-            FadeOut(src), FadeOut(arr_a), FadeOut(arr_b), FadeOut(d_a), FadeOut(d_b),
-            FadeOut(c_full), FadeOut(c_empty),
-            run_time=0.25,
+            FadeOut(d_intact), FadeOut(d_copy), FadeOut(d_empty),
+            FadeOut(strip_copy), FadeOut(strip_empty), FadeOut(ot_tag_c), FadeOut(ot_tag_e),
+            FadeOut(cap_full),
+            run_time=0.22,
         )
-        self.play(FadeIn(cell_copy), run_time=0.30)
-        self.wait(max(0.2, self.t_of("same treatment") - self.elapsed()))
+        self.play(FadeIn(cell_copy), run_time=0.25)
 
-        # Zoom into No copy added cell (same gap & dashed off-target, NO rescue strip, NO GOLD dots)
-        self.at("same treatment")
-        cell_none = build_genome_cell(center=(0.2, -0.55, 0), radius=1.85, gene_present=False,
+        ry = cell_copy.cell_bg.get_center()[1] - 1.80 * 0.36
+        cx = cell_copy.cell_bg.get_center()[0]
+        rb = Line([cx - cell_copy.seg_w * 0.95, ry, 0], [cx + cell_copy.seg_w * 0.95, ry, 0],
+                  color=GRAY_CELL, stroke_width=3.5)
+        rc = RoundedRectangle(corner_radius=0.06, width=cell_copy.seg_w, height=cell_copy.seg_h * 0.92,
+                              stroke_color=TEAL, stroke_width=3.0, fill_color=TEAL, fill_opacity=0.92).move_to([cx, ry, 0])
+        rb.layout_ok = True
+        rc.layout_ok = True
+        rescue_grp = VGroup(rb, rc)
+        self.play(FadeIn(rescue_grp, shift=DOWN * 0.35), run_time=0.50)
+
+        # On 'protein returns', GOLD protein dots return inside the zoomed cell
+        self.at("protein returns")
+        rng = np.random.default_rng(57)
+        gdots = VGroup(*[
+            Dot([cx + rng.uniform(-0.75, 0.75), ry - 0.50 + rng.uniform(-0.18, 0.16), 0],
+                radius=0.075, color=GOLD)
+            for _ in range(7)
+        ])
+        for d in gdots:
+            d.layout_ok = True
+        self.play(LaggedStart(*[FadeIn(d, scale=0.6) for d in gdots], lag_ratio=0.08), run_time=0.80)
+        self.wait(max(0.15, self.t_of("empty carrier") - self.elapsed() - 0.25))
+
+        # On 'empty carrier', return to dishes; hollow capsule labeled 'Empty carrier' enters right dish
+        self.at("empty carrier")
+        empty_sub = T("Empty carrier", size=22, color=GOLD, weight=BOLD).next_to(d_empty.label, DOWN, buff=0.10)
+        cap_empty = build_capsule_carrier((3.95, 2.05, 0), has_gene=False, scale=1.15)
+        cap_empty_tag = T("Empty carrier", size=22, color=TEXT, weight=BOLD).next_to(cap_empty, UP, buff=0.12)
+        self.play(FadeOut(cell_copy), FadeOut(rescue_grp), FadeOut(gdots), run_time=0.22)
+        self.play(
+            FadeIn(d_intact), FadeIn(d_copy), FadeIn(d_empty),
+            FadeIn(empty_sub), FadeIn(cap_empty), FadeIn(cap_empty_tag),
+            run_time=0.35,
+        )
+        self.play(
+            cap_empty.animate.move_to([3.95, -0.35, 0]).scale(0.85),
+            FadeOut(cap_empty_tag),
+            sim_t.animate.set_value(3.3),
+            run_time=0.75,
+            rate_func=smooth,
+        )
+
+        # Zoom briefly inside right cell to confirm no TEAL copy & GOLD dots stay absent
+        cell_none = build_genome_cell(center=(3.15, -0.35, 0), radius=1.65, gene_present=False,
                                       off_target_dashed=True, rescue_strip=False, protein_count=0,
                                       show_off_target_label=True, label="No copy added")
-        self.play(FadeOut(cell_copy), run_time=0.22)
-        self.play(FadeIn(cell_none), run_time=0.35)
-        self.wait(max(0.2, self.t_of("delivery alone") - self.elapsed()))
+        none_sub = T("Empty carrier", size=22, color=GOLD, weight=BOLD).next_to(cell_none.label, DOWN, buff=0.10)
+        self.play(
+            FadeOut(d_intact), FadeOut(d_copy), FadeOut(d_empty),
+            FadeOut(empty_sub), FadeOut(cap_empty),
+            run_time=0.22,
+        )
+        self.play(FadeIn(cell_none), FadeIn(none_sub), run_time=0.30)
+        self.wait(max(0.2, self.t_of("delivery alone changes growth") - self.elapsed()))
 
-        # Seed three fresh matched measurement dishes (equal starts, final growth NOT revealed yet)
-        self.at("delivery alone")
+        # On 'delivery alone changes growth', seed three fresh equal-sized measurement dishes (sampling)
+        self.at("delivery alone changes growth")
         s_i, s_c, s_n = make_three_sims()
         t_zero = ValueTracker(0.0)
-        d0 = build_dish_mobject((DISH_XS[0], -0.25, 0), radius=1.22, sim=s_i, t_tracker=t_zero, label=DISH_LABELS[0], label_size=24)
-        d1 = build_dish_mobject((DISH_XS[1], -0.25, 0), radius=1.22, sim=s_c, t_tracker=t_zero, label=DISH_LABELS[1], label_size=24)
-        d2 = build_dish_mobject((DISH_XS[2], -0.25, 0), radius=1.22, sim=s_n, t_tracker=t_zero, label=DISH_LABELS[2], label_size=24)
-        self.play(FadeOut(cell_none), run_time=0.25)
-        self.play(FadeIn(d0), FadeIn(d1), FadeIn(d2), run_time=0.40)
-        self.play(t_zero.animate.set_value(0.05), run_time=max(0.4, 16.9 - self.elapsed()), rate_func=linear)
-        self.finish()
-
-
-class S05HsUses(SpokenScene):
-    """Hold reduced dishes; three small schematic job objects pop in and pulse once each."""
-    def construct(self):
-        badge = level_badge(1)
-        stag = schematic_tag()
-        s_i, s_c, s_n = make_three_sims()
-        t0 = ValueTracker(0.0)
-        dishes = VGroup(
-            build_dish_mobject((DISH_XS[0], 1.15, 0), radius=0.80, sim=s_i, t_tracker=t0, label="Intact", label_size=22),
-            build_dish_mobject((DISH_XS[1], 1.15, 0), radius=0.80, sim=s_c, t_tracker=t0, label="Working copy", label_size=22),
-            build_dish_mobject((DISH_XS[2], 1.15, 0), radius=0.80, sim=s_n, t_tracker=t0, label="No copy", label_size=22),
+        xs = [-4.05, 0.05, 3.95]
+        src_small = VGroup(
+            build_dish_mobject((xs[0], 1.52, 0), radius=0.66, sim=s_i, t_tracker=t_zero, label=None),
+            build_dish_mobject((xs[1], 1.52, 0), radius=0.66, sim=s_c, t_tracker=t_zero, label=None),
+            build_dish_mobject((xs[2], 1.52, 0), radius=0.66, sim=s_n, t_tracker=t_zero, label=None),
         )
-        self.add(badge, stag, dishes)
+        samp_arrows = VGroup(*[
+            Arrow([x, 0.80, 0], [x, 0.32, 0], color=GRAY_CELL, stroke_width=3.2)
+            for x in xs
+        ])
+        for a in samp_arrows:
+            a.layout_ok = True
+        fresh = VGroup(
+            build_dish_mobject((xs[0], -0.78, 0), radius=1.06, sim=s_i, t_tracker=t_zero, label="Gene intact", label_size=24),
+            build_dish_mobject((xs[1], -0.78, 0), radius=1.06, sim=s_c, t_tracker=t_zero, label="Working copy added", label_size=24),
+            build_dish_mobject((xs[2], -0.78, 0), radius=1.06, sim=s_n, t_tracker=t_zero, label="No copy added", label_size=24),
+        )
+        fresh_empty = T("Empty carrier", size=22, color=GOLD, weight=BOLD).next_to(fresh[2].label, DOWN, buff=0.08)
 
-        # 1. Cell biologist: pair of dividing cells
-        c_div = VGroup(
-            Circle(radius=0.38, stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.9),
-            Circle(radius=0.38, stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.9).shift(RIGHT * 0.56),
-        ).move_to([-3.65, -1.35, 0])
-        l1 = T("Cell biologist", size=26, color=TEXT, weight=BOLD).next_to(c_div, DOWN, buff=0.22)
-        g1 = VGroup(c_div, l1)
-
-        # 2. Neuroscientist: cell with signal dot arriving
-        n_cell = Circle(radius=0.45, stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.9).move_to([0.25, -1.35, 0])
-        n_sig = Dot([0.25 - 0.85, -1.35 + 0.32, 0], radius=0.10, color=GOLD)
-        n_arr = Arrow(n_sig.get_center() + RIGHT * 0.08, n_cell.get_left() + UP * 0.14, color=GOLD, stroke_width=3.0, buff=0.05)
-        n_arr.layout_ok = True
-        l2 = T("Neuroscientist", size=26, color=TEXT, weight=BOLD).next_to(n_cell, DOWN, buff=0.22)
-        g2 = VGroup(n_cell, n_sig, n_arr, l2)
-
-        # 3. Plant biologist: plant-cell culture dish (rounded square wall cells)
-        p_rim = Circle(radius=0.58, stroke_color=DISH_RIM, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.9).move_to([3.95, -1.35, 0])
-        p_cells = VGroup(*[
-            RoundedRectangle(corner_radius=0.04, width=0.28, height=0.22,
-                             stroke_color=GRAY_CELL, stroke_width=2.0, fill_color=GRAY_CELL, fill_opacity=0.2)
-            for _ in range(4)
-        ]).arrange_in_grid(rows=2, cols=2, buff=0.07).move_to(p_rim)
-        l3 = T("Plant biologist", size=26, color=TEXT, weight=BOLD).next_to(p_rim, DOWN, buff=0.22)
-        g3 = VGroup(p_rim, p_cells, l3)
-
-        for g in (g1, g2, g3):
-            for m in g.family_members_with_points():
-                if not isinstance(m, Text):
-                    m.layout_ok = True
-
-        self.at("cell biologists")
-        self.play(FadeIn(g1, scale=0.85), t0.animate.set_value(0.2), run_time=0.45)
-        self.play(c_div.animate.scale(1.12), rate_func=there_and_back, run_time=0.30)
-
-        self.at("neuroscientists")
-        self.play(FadeIn(g2, scale=0.85), t0.animate.set_value(0.45), run_time=0.45)
-        self.play(n_sig.animate.shift(RIGHT * 0.30 + DOWN * 0.12), rate_func=there_and_back, run_time=0.35)
-
-        self.at("plant biologists")
-        self.play(FadeIn(g3, scale=0.85), t0.animate.set_value(0.70), run_time=0.45)
-        self.play(p_rim.animate.scale(1.10), rate_func=there_and_back, run_time=0.30)
-
-        self.wait(max(0.2, 7.9 - self.elapsed()))
-        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.45)
+        self.play(FadeOut(cell_none), FadeOut(none_sub), run_time=0.22)
+        self.play(FadeIn(src_small), FadeIn(samp_arrows), FadeIn(fresh), FadeIn(fresh_empty), run_time=0.55)
+        self.play(t_zero.animate.set_value(0.05), run_time=max(0.4, 16.95 - self.elapsed()), rate_func=linear)
         self.finish()
 
 
@@ -1136,450 +1582,449 @@ class S06ColMeasure(SpokenScene):
 
 
 class S07ColPredict(SpokenScene):
-    """Briefly show equal GRAY starts -> restore WHITE net-gain bars -> trace intact/copy match -> ask question."""
+    """Equal GRAY starting counts -> 0/50/100% College net-gain chart -> Partial (50%) example -> question."""
     def construct(self):
         badge = level_badge(2)
         stag = schematic_tag()
         s_i, s_c, s_n = make_three_sims()
-        sims = [s_i, s_c, s_n]
         t_end = ValueTracker(0.0)
         drift_t = ValueTracker(0.0)
 
-        dishes = VGroup(*[
-            build_dish_mobject((x, DISH_Y + 0.35, 0), radius=DISH_R, sim=s, t_tracker=t_end,
-                               drift_tracker=drift_t, label=lab, label_pos=UP, label_size=24, drift_amp=0.04)
-            for x, s, lab in zip(DISH_XS, sims, DISH_LABELS)
-        ])
-
-        baseline = Line([DISH_XS[0] - 1.1, BAR_BASE_Y, 0], [DISH_XS[-1] + 1.1, BAR_BASE_Y, 0],
-                        color=TEXT, stroke_width=3.0)
-        baseline.layout_ok = True
-
-        # Start by briefly showing equal GRAY starting bars (matched to 8 cells in dishes)
+        # Flash equal starting-count GRAY bars briefly on 'All dishes started equal'
         start_h = 8 * BAR_UNIT_H
         gray_starts = VGroup(*[
-            Rectangle(width=BAR_W, height=start_h, stroke_color=TEXT, stroke_width=2.6,
-                      fill_color=BAR_GRAY, fill_opacity=0.88).move_to([x, BAR_BASE_Y + start_h / 2, 0])
-            for x in DISH_XS
+            Rectangle(width=COL_BAR_W, height=start_h, stroke_color=TEXT, stroke_width=2.6,
+                      fill_color=BAR_GRAY, fill_opacity=0.88).move_to([x, COL_Y0 + start_h / 2, 0])
+            for x in COL_BAR_XS
         ])
         for g in gray_starts:
             g.layout_ok = True
-        eq_lab = T("Equal starting counts", size=24, color=TEXT, weight=BOLD).move_to([DISH_XS[1], BAR_BASE_Y - 0.55, 0])
+        g_base = Line([COL_BAR_XS[0] - 0.9, COL_Y0, 0], [COL_BAR_XS[-1] + 0.9, COL_Y0, 0],
+                      color=TEXT, stroke_width=3.0)
+        g_base.layout_ok = True
+        eq_lab = T("Equal starting counts", size=24, color=TEXT, weight=BOLD).move_to([COL_BAR_XS[1], COL_Y0 - 0.55, 0])
 
-        self.add(badge, stag, dishes, baseline, gray_starts, eq_lab)
-        self.play(drift_t.animate.set_value(2.2), run_time=max(0.8, self.t_of("of the altered groups") - self.elapsed()),
+        init_dishes = VGroup(*[
+            build_dish_mobject((x, COL_DISH_Y, 0), radius=COL_DISH_R, sim=s,
+                               t_tracker=t_end, drift_tracker=drift_t, label=None, drift_amp=0.045)
+            for x, s in zip(COL_BAR_XS, (s_i, s_c, s_n))
+        ])
+        self.add(badge, stag, init_dishes, g_base, gray_starts, eq_lab)
+        self.play(drift_t.animate.set_value(2.0),
+                  run_time=max(0.8, self.t_of("call the intact") - self.elapsed()),
                   rate_func=linear)
 
-        # Restore WHITE net-increase bars and advance dishes to final counts
-        self.at("of the altered groups")
-        wb_grp, white_bars, tags, _, axis_lab = build_white_bars(s_i, s_c, s_n, t_val=1.0, base_y=BAR_BASE_Y + 0.15)
-        self.play(FadeOut(gray_starts), FadeOut(eq_lab), FadeOut(baseline), run_time=0.25)
+        # Build full College chart
+        self.at("call the intact")
+        chart = build_college_chart(s_i, s_c, s_n, t_end, drift_t,
+                                    include_example=False, include_question=False)
+        self.play(FadeOut(gray_starts), FadeOut(g_base), FadeOut(eq_lab), FadeOut(init_dishes), run_time=0.22)
+        t_end.set_value(1.0)
+        self.play(FadeIn(chart), drift_t.animate.set_value(3.0), run_time=0.55, rate_func=linear)
+
+        # Highlight vertical axis and sweep along 100% dashed line
+        sweep_100 = Line([COL_AXIS_X, COL_Y100, 0], [COL_X_RIGHT, COL_Y100, 0],
+                         color=GOLD, stroke_width=5.0)
+        sweep_100.layout_ok = True
         self.play(
-            FadeIn(wb_grp),
-            t_end.animate.set_value(1.0),
+            chart.y_axis.animate.set_stroke(color=GOLD, width=5.5),
+            Create(sweep_100),
             drift_t.animate.set_value(4.5),
-            run_time=0.85,
+            run_time=1.05,
+            rate_func=smooth,
+        )
+        self.play(
+            chart.y_axis.animate.set_stroke(color=TEXT, width=3.6),
+            FadeOut(sweep_100),
+            drift_t.animate.set_value(6.0),
+            run_time=max(0.4, self.t_of("working copy reaches") - self.elapsed()),
             rate_func=linear,
         )
 
-        # Trace across matching heights for intact and working-copy
-        top_y = white_bars[0].get_top()[1]
-        trace = DashedLine([DISH_XS[0] - 0.75, top_y, 0], [DISH_XS[1] + 0.75, top_y, 0],
-                           color=GOLD, stroke_width=3.5, dash_length=0.14)
-        trace.layout_ok = True
-        self.play(Create(trace), drift_t.animate.set_value(6.5), run_time=max(0.6, self.t_of("what does that suggest") - self.elapsed()),
+        # On 'working copy reaches', trace across matching tops of 'Gene intact' and 'Working copy added'
+        self.at("working copy reaches")
+        match_trace = Line([COL_BAR_XS[0] - COL_BAR_W / 2 - 0.12, COL_Y100, 0],
+                           [COL_BAR_XS[1] + COL_BAR_W / 2 + 0.12, COL_Y100, 0],
+                           color=GOLD, stroke_width=5.5)
+        match_trace.layout_ok = True
+        self.play(Create(match_trace), drift_t.animate.set_value(7.8), run_time=0.95, rate_func=smooth)
+        self.play(FadeOut(match_trace), drift_t.animate.set_value(8.5),
+                  run_time=max(0.3, self.t_of("empty carrier dish stays low") - self.elapsed()),
                   rate_func=linear)
 
-        # Show question in bottom band (use swap so no crossfade overlap)
-        self.at("what does that suggest")
-        q = T("What likely caused slow growth?", size=30, color=GOLD, weight=BOLD).move_to([-0.6, -3.22, 0])
-        self.play(swap(axis_lab, q, run_time=0.55), drift_t.animate.set_value(8.5),
-                  run_time=max(0.6, 13.1 - self.elapsed()), rate_func=linear)
+        # On 'empty carrier dish stays low', pulse the short 'No copy added' bar
+        self.at("empty carrier dish stays low")
+        self.play(
+            chart.bars[2].animate.set_stroke(color=GOLD, width=4.5).scale(1.08),
+            rate_func=there_and_back,
+            run_time=0.85,
+        )
+        chart.bars[2].set_stroke(color=INC_WHITE, width=2.5)
+        self.play(drift_t.animate.set_value(10.5),
+                  run_time=max(0.3, self.t_of("partial rescue") - self.elapsed()),
+                  rate_func=linear)
+
+        # On 'partial rescue', fade in fourth distinct reference column 'Example: Partial (50%)'
+        self.at("partial rescue")
+        self.play(FadeIn(chart.example_grp), drift_t.animate.set_value(12.2), run_time=0.75, rate_func=smooth)
+        self.play(
+            chart.ex_bar.animate.set_stroke(color=TEXT),
+            rate_func=there_and_back,
+            run_time=0.65,
+        )
+        self.play(drift_t.animate.set_value(14.0),
+                  run_time=max(0.3, self.t_of("what likely caused") - self.elapsed()),
+                  rate_func=linear)
+
+        # On 'what likely caused', display question across top above the dishes
+        self.at("what likely caused")
+        self.play(FadeIn(chart.question, shift=DOWN * 0.1), drift_t.animate.set_value(15.5),
+                  run_time=max(0.6, 21.15 - self.elapsed()), rate_func=linear)
         self.finish()
 
 
 class S08Pause(PredictPause):
-    QUESTION = "What likely caused slow growth?"
+    QUESTION = "What likely caused the slow growth?"
     SECONDS = 4.5
-    RING_AT = (5.82, -1.52, 0)
+    RING_AT = (5.84, -1.65, 0)
 
     def construct(self):
         badge = level_badge(2)
-        s_i, s_c, s_n = make_three_sims()
-        sims = [s_i, s_c, s_n]
-        t_end = ValueTracker(1.0)
-        drift_t = ValueTracker(8.5)
-        dishes = VGroup(*[
-            build_dish_mobject((x, DISH_Y + 0.35, 0), radius=DISH_R, sim=s, t_tracker=t_end,
-                               drift_tracker=drift_t, label=lab, label_pos=UP, label_size=24, drift_amp=0.055)
-            for x, s, lab in zip(DISH_XS, sims, DISH_LABELS)
-        ])
-        wb_grp, white_bars, tags, baseline, axis_lab = build_white_bars(s_i, s_c, s_n, t_val=1.0, base_y=BAR_BASE_Y + 0.15)
-        top_y = white_bars[0].get_top()[1]
-        trace = DashedLine([DISH_XS[0] - 0.75, top_y, 0], [DISH_XS[1] + 0.75, top_y, 0],
-                           color=GOLD, stroke_width=3.5, dash_length=0.14)
-        trace.layout_ok = True
         stag = schematic_tag()
-        q = T(self.QUESTION, size=30, color=GOLD, weight=BOLD).move_to([-0.6, -3.22, 0])
-        ring, run = countdown(self.SECONDS, center=self.RING_AT, radius=0.38)
-        self.add(badge, t_end, drift_t, dishes, baseline, white_bars, tags, trace, stag, q, ring)
+        s_i, s_c, s_n = make_three_sims()
+        t_end = ValueTracker(1.0)
+        drift_t = ValueTracker(15.5)
+        chart = build_college_chart(s_i, s_c, s_n, t_end, drift_t,
+                                    include_example=True, include_question=True)
+        ring, run = countdown(self.SECONDS, center=self.RING_AT, radius=0.36)
+        self.add(badge, stag, t_end, drift_t, chart, ring)
         self.play(
             run,
-            drift_t.animate(run_time=self.SECONDS, rate_func=linear).set_value(8.5 + self.SECONDS * 1.35),
+            drift_t.animate(run_time=self.SECONDS, rate_func=linear).set_value(15.5 + self.SECONDS * 1.15),
         )
         self.finish()
 
 
 class S09ColAnswer(SpokenScene):
-    """Highlight shared gap & off-target in both altered groups; show rescue copy GOLD dots; trace matching recovery."""
+    """Carry College 0/50/100% chart from s07/s08; fade Example & question; call out strips in right third; highlight match."""
     def construct(self):
         badge = level_badge(2)
         stag = schematic_tag()
         s_i, s_c, s_n = make_three_sims()
-        sims = [s_i, s_c, s_n]
         t_end = ValueTracker(1.0)
-        drift_t = ValueTracker(0.0)
+        drift_t = ValueTracker(20.6)
 
-        dishes = VGroup(*[
-            build_dish_mobject((x, DISH_Y + 0.35, 0), radius=DISH_R, sim=s, t_tracker=t_end,
-                               drift_tracker=drift_t, label=lab, label_pos=UP, label_size=24, drift_amp=0.04)
-            for x, s, lab in zip(DISH_XS, sims, DISH_LABELS)
-        ])
-        wb_grp, white_bars, tags, baseline, axis_lab = build_white_bars(s_i, s_c, s_n, t_val=1.0, base_y=BAR_BASE_Y + 0.15)
-        self.add(badge, stag, dishes, wb_grp)
+        chart = build_college_chart(s_i, s_c, s_n, t_end, drift_t,
+                                    include_example=True, include_question=True)
+        self.add(badge, stag, chart)
 
-        self.play(drift_t.animate.set_value(2.2), run_time=max(0.6, self.t_of("anything else") - self.elapsed()), rate_func=linear)
-
-        # Highlight identical missing TEAL gap & dashed off-target in BOTH altered groups
-        self.at("anything else")
-        mini_cells = VGroup()
-        for idx, rescue in ((1, False), (2, False)):
-            mc = build_genome_cell(center=(DISH_XS[idx], -1.52, 0), radius=0.72,
-                                   gene_present=False, off_target_dashed=True, rescue_strip=rescue)
-            mini_cells.add(mc)
-        same_note = T("Same gap & off-target", size=24, color=TEXT, weight=BOLD).move_to([2.45, -2.56, 0])
-        self.play(FadeOut(wb_grp), run_time=0.22)
-        self.play(FadeIn(mini_cells), FadeIn(same_note), drift_t.animate.set_value(4.5), run_time=0.60)
-
-        # On 'only the working copy differs', show TEAL rescue strip + GOLD dots only in working copy
-        self.at("only the working copy differs")
-        mc_rescued = build_genome_cell(center=(DISH_XS[1], -1.52, 0), radius=0.72,
-                                       gene_present=False, off_target_dashed=True, rescue_strip=True,
-                                       protein_count=5, protein_seed=91)
-        self.play(Transform(mini_cells[0], mc_rescued), drift_t.animate.set_value(6.5), run_time=0.75)
-
-        # On 'only that group recovered', bring back WHITE bars & trace matching increase
-        self.at("only that group recovered")
-        wb_grp2, white_bars2, _, _, _ = build_white_bars(s_i, s_c, s_n, t_val=1.0, base_y=BAR_BASE_Y + 0.15)
-        top_y = white_bars2[0].get_top()[1]
-        trace = DashedLine([DISH_XS[0] - 0.75, top_y, 0], [DISH_XS[1] + 0.75, top_y, 0],
-                           color=GOLD, stroke_width=3.5, dash_length=0.14)
-        trace.layout_ok = True
-        self.play(FadeOut(mini_cells), FadeOut(same_note), run_time=0.22)
+        # Softly fade out the right-third Example bar and clear the question text
         self.play(
-            FadeIn(wb_grp2), Create(trace),
-            drift_t.animate.set_value(8.5),
-            run_time=max(0.7, 13.3 - self.elapsed()),
+            FadeOut(chart.example_grp),
+            FadeOut(chart.question),
+            drift_t.animate.set_value(22.4),
+            run_time=max(0.7, self.t_of("anything else") - self.elapsed()),
             rate_func=linear,
         )
+
+        # On 'anything else', call out the genome strips in both altered dishes in the right third
+        self.at("anything else")
+        panel_bg = RoundedRectangle(corner_radius=0.14, width=3.14, height=3.02,
+                                    stroke_color=GRAY_CELL, stroke_width=2.2,
+                                    fill_color="#121A24", fill_opacity=0.95).move_to([4.60, -1.40, 0])
+        panel_bg.layout_ok = True
+        divider_p = Line([4.60 - 1.44, -1.46, 0], [4.60 + 1.44, -1.46, 0],
+                         color=GRAY_CELL, stroke_width=2.0, stroke_opacity=0.75)
+        divider_p.layout_ok = True
+        p_head_c = T("Working copy", size=22, color=TEXT, weight=BOLD).move_to([4.60, -0.15, 0])
+        strip_c = build_mini_genome_strip((4.60, -0.50, 0), width=2.15, seg_h=0.18,
+                                          gene_present=False, off_target_idx=0, show_rescue=False)
+        p_head_n = T("No copy", size=22, color=TEXT, weight=BOLD).move_to([4.60, -1.72, 0])
+        strip_n = build_mini_genome_strip((4.60, -2.10, 0), width=2.15, seg_h=0.18,
+                                          gene_present=False, off_target_idx=0, show_rescue=False)
+        same_tag = T("maybe changed too", size=22, color=TEXT).move_to([4.60, -2.55, 0])
+
+        self.play(
+            FadeIn(panel_bg), FadeIn(divider_p), FadeIn(p_head_c), FadeIn(strip_c),
+            FadeIn(p_head_n), FadeIn(strip_n), FadeIn(same_tag),
+            drift_t.animate.set_value(24.0),
+            run_time=0.65,
+        )
+        # Pulse identical dashed gray off-target segments together
+        self.play(
+            strip_c.off_seg.animate.set_stroke(color=TEXT),
+            strip_n.off_seg.animate.set_stroke(color=TEXT),
+            rate_func=there_and_back,
+            run_time=0.75,
+        )
+        self.play(drift_t.animate.set_value(25.2),
+                  run_time=max(0.3, self.t_of("only the working copy differs") - self.elapsed()),
+                  rate_func=linear)
+
+        # On 'only the working copy differs', show TEAL rescue copy + GOLD dots clearly INSIDE Working copy compartment
+        self.at("only the working copy differs")
+        strip_c_rescued = build_mini_genome_strip((4.60, -0.50, 0), width=2.15, seg_h=0.18,
+                                                  gene_present=False, off_target_idx=0,
+                                                  show_rescue=False)
+        ry_c = -0.84
+        rb_c = Line([4.60 - 0.38, ry_c, 0], [4.60 + 0.38, ry_c, 0], color=GRAY_CELL, stroke_width=2.6)
+        rc_c = RoundedRectangle(corner_radius=0.04, width=0.40, height=0.165,
+                                stroke_color=TEAL, stroke_width=2.2,
+                                fill_color=TEAL, fill_opacity=0.92).move_to([4.60, ry_c, 0])
+        rb_c.layout_ok = True
+        rc_c.layout_ok = True
+        gd_xs = [4.16, 4.38, 4.60, 4.82, 5.04]
+        gd_ys = [-1.14, -1.21, -1.12, -1.21, -1.14]
+        gdots_c = VGroup(*[Dot([gx, gy, 0], radius=0.056, color=GOLD) for gx, gy in zip(gd_xs, gd_ys)])
+        for gd in gdots_c:
+            gd.layout_ok = True
+        strip_c_rescued.add(rb_c, rc_c, gdots_c)
+        self.play(FadeOut(strip_c), FadeIn(strip_c_rescued), drift_t.animate.set_value(26.5), run_time=0.70)
+        self.play(drift_t.animate.set_value(27.2),
+                  run_time=max(0.25, self.t_of("only that group recovered") - self.elapsed()),
+                  rate_func=linear)
+
+        # On 'only that group recovered', trace bright highlight across WHITE bar tops at Normal (100%)
+        self.at("only that group recovered")
+        match_hi = Line([COL_BAR_XS[0] - COL_BAR_W / 2 - 0.14, COL_Y100, 0],
+                        [COL_BAR_XS[1] + COL_BAR_W / 2 + 0.14, COL_Y100, 0],
+                        color=GOLD, stroke_width=6.0)
+        match_hi.layout_ok = True
+        self.play(Create(match_hi), drift_t.animate.set_value(28.5),
+                  run_time=max(0.65, 13.35 - self.elapsed()),
+                  rate_func=linear)
         self.finish()
 
 
 class S10GradCheckProtein(SpokenScene):
-    """Hex hops to Graduate. 'If growth stays slow' -> blot bands -> 'Too little' -> 'Misfolded' -> 'Misplaced'."""
+    """Hex hops to Graduate. Compact conditional header -> realistic 4-lane antibody blot + Total protein -> Amount only / Not function."""
     def construct(self):
-        badge = level_badge(2)  # start College
+        badge = level_badge(2)  # start College so hop is visible
         stag = schematic_tag()
-        case_tag = chip("If growth stays slow", color=GOLD, size=26, fill_opacity=0.16).move_to([0.9, 2.75, 0])
 
-        # Left side: small comparison bars showing working copy STILL short
-        base_y = -2.15
-        xs = [-4.65, -3.15, -1.65]
-        hs = [1.45, 0.48, 0.48]
-        blabs = ["Intact", "Copy", "No copy"]
-        bars = VGroup()
-        for x, h, lb in zip(xs, hs, blabs):
-            r = Rectangle(width=0.95, height=h, stroke_color=INC_WHITE, stroke_width=2.2,
-                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([x, base_y + h / 2, 0])
-            r.layout_ok = True
-            t = T(lb, size=22, color=TEXT).move_to([x, base_y - 0.30, 0])
-            bars.add(VGroup(r, t))
-        bline = Line([xs[0] - 0.7, base_y, 0], [xs[-1] + 0.7, base_y, 0], color=TEXT, stroke_width=2.8)
-        bline.layout_ok = True
-        left_panel = VGroup(bline, bars)
+        # Compact conditional header + tiny mini-bar cue showing working-copy bar staying low
+        cond_box = RoundedRectangle(corner_radius=0.10, width=4.85, height=0.80,
+                                    stroke_color=GOLD, stroke_width=2.4,
+                                    fill_color="#1B222C", fill_opacity=0.95).move_to([0.25, 2.86, 0])
+        cond_box.layout_ok = True
+        cond_text = T("If growth stays slow", size=24, color=GOLD, weight=BOLD).move_to([-0.22, 2.86, 0])
+        # Tiny mini-bar cue (Intact tall, Working copy low) + TEAL dot
+        mb_base = Line([1.65, 2.59, 0], [2.42, 2.59, 0], color=TEXT, stroke_width=2.0)
+        mb_int = Rectangle(width=0.22, height=0.46, stroke_width=0, fill_color=INC_WHITE, fill_opacity=0.90).move_to([1.84, 2.82, 0])
+        mb_cop = Rectangle(width=0.22, height=0.18, stroke_width=0, fill_color=INC_WHITE, fill_opacity=0.90).move_to([2.20, 2.68, 0])
+        mb_teal = Dot([2.20, 2.97, 0], radius=0.06, color=TEAL)
+        for m in (mb_base, mb_int, mb_cop, mb_teal):
+            m.layout_ok = True
+        cond_hdr = VGroup(cond_box, cond_text, mb_base, mb_int, mb_cop, mb_teal)
 
-        self.add(badge, stag, case_tag, left_panel)
+        self.add(badge, stag, cond_hdr)
 
         # Hop to Graduate on "if growth stays"
         self.at("if growth stays")
         hop_badge(self, badge, 3, run_time=0.6)
 
-        # Antibody blot with equal total protein wells
-        self.at("antibody")
-        blot = build_antibody_blot(center=(2.45, -0.35, 0), left_label="Gene intact", right_label="Working copy",
-                                   left_alpha=0.90, right_alpha=0.90)
-        self.play(FadeIn(blot.frame), FadeIn(blot[1]), FadeIn(blot.well_l), FadeIn(blot.well_r),
-                  FadeIn(blot.left_lab), FadeIn(blot.right_lab), run_time=0.65)
-
-        # Brighter band means more -> show matched bands, then dim right band ('Too little')
-        self.at("brighter band means more")
-        self.play(FadeIn(blot.band_l), FadeIn(blot.band_r), run_time=0.55)
-        self.wait(0.35)
-        too_little = T("Too little", size=26, color=GOLD, weight=BOLD).next_to(blot.band_r, UP, buff=0.18)
-        self.play(blot.band_r.animate.set_fill(opacity=0.22), FadeIn(too_little), run_time=0.70)
-        self.wait(max(0.2, self.t_of("even then") - self.elapsed()))
-
-        # Clear blot cleanly before introducing shape and location failures
-        self.at("even then")
-        self.play(FadeOut(blot), FadeOut(too_little), run_time=0.35)
-
-        # Show Misfolded protein symbol vs normal shape (top row, clear of bottom row)
-        self.at("misfolded")
-        good_shape = RoundedRectangle(corner_radius=0.20, width=0.95, height=0.95,
-                                      stroke_color=GOLD, stroke_width=3.8, fill_color=GOLD, fill_opacity=0.35).move_to([1.15, 1.15, 0])
-        bad_shape = Polygon(
-            [3.45, 1.58, 0], [4.10, 1.42, 0], [4.45, 0.85, 0], [3.75, 1.10, 0],
-            [3.25, 0.72, 0], [3.58, 1.25, 0],
-            stroke_color=GOLD, stroke_width=3.8, fill_color=GOLD, fill_opacity=0.35,
+        # On 'check the restored protein', fade in realistic 4-lane western blot spanning left and centre thirds
+        self.at("check the restored protein")
+        blot = build_realistic_blot(
+            center=(-1.25, -0.62, 0),
+            width=7.10,
+            target_h=2.55,
+            loading_h=1.05,
+            lane_labels=("Intact", "Copy:\nnormal", "Copy:\nlow", "No copy"),
+            target_strengths=(0.95, 0.92, 0.30, 0.0),
+            loading_strengths=(0.82, 0.82, 0.82, 0.82),
+            label_size=22,
+            gap=0.24,
+            seed=107,
+            show_side_labels=False,
+            show_bottom_loading_label=False,
         )
-        good_shape.layout_ok = True
-        bad_shape.layout_ok = True
-        g_lab = T("Normal shape", size=23, color=TEXT, weight=BOLD).next_to(good_shape, DOWN, buff=0.16)
-        b_lab = T("Misfolded", size=23, color=GOLD, weight=BOLD).next_to(bad_shape, DOWN, buff=0.16)
-        misf_grp = VGroup(good_shape, bad_shape, g_lab, b_lab)
-        self.play(FadeIn(misf_grp), run_time=0.38)
-        self.wait(max(0.1, self.t_of("misplaced") - self.elapsed()))
+        # Clean uncrowded right-third labels
+        t_side = T("Target protein", size=26, color=GOLD, weight=BOLD).move_to([4.15, blot.target_y, 0])
+        l_side = T("Total protein", size=24, color=GRAY_CELL, weight=BOLD).move_to([4.15, blot.loading_y, 0])
+        blot.add(t_side, l_side)
 
-        # Show Misplaced GOLD dots outside normal region (bottom row, zero overlap with Misfolded)
-        self.at("misplaced")
-        c_norm = Circle(radius=0.92, stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.95).move_to([1.15, -1.35, 0])
-        c_misp = Circle(radius=0.92, stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=DISH_FILL, fill_opacity=0.95).move_to([3.85, -1.35, 0])
-        reg_norm = Circle(radius=0.38, stroke_color=TEXT, stroke_width=2.0, stroke_opacity=0.65, fill_opacity=0).move_to([1.15, -1.35, 0])
-        reg_misp = Circle(radius=0.38, stroke_color=TEXT, stroke_width=2.0, stroke_opacity=0.65, fill_opacity=0).move_to([3.85, -1.35, 0])
-        for m in (c_norm, c_misp, reg_norm, reg_misp):
-            m.layout_ok = True
-        rng = np.random.default_rng(104)
-        dots_norm = VGroup(*[
-            Dot([1.15 + rng.uniform(-0.20, 0.20), -1.35 + rng.uniform(-0.20, 0.20), 0], radius=0.068, color=GOLD)
-            for _ in range(5)
-        ])
-        dots_misp = VGroup(*[
-            Dot([3.85 + 0.64 * np.cos(a), -1.35 + 0.64 * np.sin(a), 0], radius=0.068, color=GOLD)
-            for a in np.linspace(0.3, TAU - 0.3, 5)
-        ])
-        for d in (*dots_norm, *dots_misp):
-            d.layout_ok = True
-        ln = T("Normal spot", size=23, color=TEXT, weight=BOLD).next_to(c_norm, DOWN, buff=0.16)
-        lm = T("Misplaced", size=23, color=GOLD, weight=BOLD).next_to(c_misp, DOWN, buff=0.16)
-        misp_grp = VGroup(c_norm, c_misp, reg_norm, reg_misp, dots_norm, dots_misp, ln, lm)
-        self.play(FadeIn(misp_grp), run_time=0.45)
-        self.wait(max(0.2, 20.1 - self.elapsed()))
+        self.play(FadeIn(blot), run_time=0.75)
+
+        # Helper for lane highlight rectangles
+        def lane_hi(i_start, i_end=None, color=GOLD, target=True):
+            if i_end is None:
+                i_end = i_start
+            x0 = blot.lane_xs[i_start] - blot.lane_w / 2 + 0.05
+            x1 = blot.lane_xs[i_end] + blot.lane_w / 2 - 0.05
+            cy = blot.target_y if target else blot.loading_y
+            hh = blot.target_h if target else blot.loading_h
+            r = Rectangle(width=x1 - x0, height=hh + 0.08, stroke_color=color,
+                          stroke_width=4.5, fill_opacity=0).move_to([(x0 + x1) / 2, cy, 0])
+            r.layout_ok = True
+            return r
+
+        # On 'equal total protein', highlight the four matched GRAY bands across the bottom strip
+        self.at("equal total protein")
+        hi_load = lane_hi(0, 3, color=TEXT, target=False)
+        self.play(Create(hi_load), run_time=0.60)
+        self.wait(max(0.2, self.t_of("band that matches") - self.elapsed()))
+
+        # On 'band that matches', highlight lanes 1 ('Intact') and 2 ('Copy: normal') together
+        self.at("band that matches")
+        hi_norm = lane_hi(0, 1, color=GOLD, target=True)
+        self.play(FadeOut(hi_load), FadeIn(hi_norm), run_time=0.45)
+        self.wait(max(0.2, self.t_of("faint band") - self.elapsed()))
+
+        # On 'faint band', highlight lane 3 ('Copy: low')
+        self.at("faint band")
+        hi_low = lane_hi(2, 2, color=GOLD, target=True)
+        self.play(FadeOut(hi_norm), FadeIn(hi_low), run_time=0.40)
+        self.wait(max(0.2, self.t_of("without the copy") - self.elapsed()))
+
+        # On 'without the copy', highlight lane 4 ('No copy')
+        self.at("without the copy")
+        hi_none = lane_hi(3, 3, color=GOLD, target=True)
+        self.play(FadeOut(hi_low), FadeIn(hi_none), run_time=0.40)
+        self.wait(max(0.2, self.t_of("only amount") - self.elapsed()))
+
+        # On 'only amount', display one crisp two-line summary note 'Amount only / Not function'
+        self.at("only amount")
+        note_box = RoundedRectangle(corner_radius=0.12, width=3.15, height=1.35,
+                                    stroke_color=TEXT, stroke_width=2.6,
+                                    fill_color="#17202A", fill_opacity=0.95).move_to([4.15, 1.35, 0])
+        note_box.layout_ok = True
+        note_txt = T("Amount only\nNot function", size=28, color=TEXT, weight=BOLD, line_spacing=0.90).move_to([4.15, 1.35, 0])
+        self.play(FadeOut(hi_none), FadeIn(note_box), FadeIn(note_txt), run_time=0.50)
+
+        # Hold the full blot steady for ~4 seconds
+        self.wait(max(0.4, 20.3 - self.elapsed()))
         self.finish()
 
 
 class S11GradLimits(SpokenScene):
-    """'If growth recovers' -> excess protein compensation -> second removal method -> confirm protein gone -> expected vs normal."""
+    """Two stacked genome strips ('First way', 'Second way') -> 2-lane blot left & dual outcome bars right."""
     def construct(self):
         badge = level_badge(3)
         stag = schematic_tag()
-        case_tag = chip("If growth recovers", color=GOLD, size=26, fill_opacity=0.16).move_to([0.9, 2.75, 0])
-        self.add(badge, stag, case_tag)
+        self.add(badge, stag)
 
-        # Part 1: Another defect (separate strip with notched cutout, offset from TEAL gap) + excess protein compensation
-        cell = build_genome_cell(center=(-3.85, -0.35, 0), radius=1.62, gene_present=False,
-                                 rescue_strip=True, notch_defect=False, protein_count=16, protein_seed=111)
-        # Draw a separate second strip in the upper-right of the cell with a clear V-notch cut into the strip
-        nx, ny = cell.cell_bg.get_center()[0] + 0.42, cell.cell_bg.get_center()[1] + 0.90
-        notch_strip = Polygon(
-            [nx - 0.72, ny + 0.11, 0],
-            [nx - 0.16, ny + 0.11, 0],
-            [nx, ny - 0.03, 0],
-            [nx + 0.16, ny + 0.11, 0],
-            [nx + 0.72, ny + 0.11, 0],
-            [nx + 0.72, ny - 0.11, 0],
-            [nx - 0.72, ny - 0.11, 0],
-            stroke_color=GRAY_CELL, stroke_width=2.6, fill_color=GRAY_CELL, fill_opacity=0.26,
-        )
-        notch_strip.layout_ok = True
-        notch_lab = T("Another defect", size=22, color=TEXT, weight=BOLD).move_to([nx + 0.18, cell.cell_bg.get_top()[1] + 0.30, 0])
-        notch_ptr = Line([nx + 0.10, cell.cell_bg.get_top()[1] + 0.12, 0], [nx, ny + 0.14, 0],
-                         color=GRAY_CELL, stroke_width=2.0)
-        notch_ptr.layout_ok = True
-        notch_grp = VGroup(notch_strip, notch_ptr, notch_lab)
-        self.play(FadeIn(cell), FadeIn(notch_grp), run_time=0.55)
+        # Phase 1: Two stacked flat gray genome strips labeled 'First way' and 'Second way'
+        l1 = T("First way", size=30, color=TEXT, weight=BOLD).move_to([-3.65, 0.72, 0])
+        s1 = build_mini_genome_strip((0.85, 0.72, 0), width=6.20, seg_h=0.54,
+                                     gene_present=False, off_target_idx=0)
+        l2 = T("Second way", size=30, color=TEXT, weight=BOLD).move_to([-3.65, -1.18, 0])
+        s2 = build_mini_genome_strip((0.85, -1.18, 0), width=6.20, seg_h=0.54,
+                                     gene_present=True, off_target_idx=4)
 
-        self.at("excess protein")
-        # WHITE net-increase bar between cell and blot (shows recovered growth)
-        wb_base_y = -1.78
-        wb_x = 0.42
-        wb_line = Line([wb_x - 0.72, wb_base_y, 0], [wb_x + 0.72, wb_base_y, 0], color=TEXT, stroke_width=2.8)
-        wb_bar = Rectangle(width=0.92, height=1.22, stroke_color=INC_WHITE, stroke_width=2.2,
-                           fill_color=INC_WHITE, fill_opacity=0.92).move_to([wb_x, wb_base_y + 0.61, 0])
-        wb_lab = T("Growth", size=22, color=TEXT, weight=BOLD).move_to([wb_x, wb_base_y - 0.34, 0])
-        wb_line.layout_ok = True
-        wb_bar.layout_ok = True
-        wb_grp = VGroup(wb_line, wb_bar, wb_lab)
+        self.play(FadeIn(l1), FadeIn(s1), FadeIn(l2), FadeIn(s2), run_time=0.65)
 
-        blot = build_antibody_blot(center=(4.15, -0.15, 0), left_label="Intact", right_label="Copy",
-                                   left_alpha=0.50, right_alpha=1.0, width=3.45, height=2.45)
-        too_much = T("Too much", size=22, color=GOLD, weight=BOLD).next_to(blot.band_r, UP, buff=0.14).shift(LEFT * 0.08)
-
-        # Dashed GOLD arrow routing from excess GOLD dots AROUND the notch straight to the WHITE net-increase bar
-        comp_curve = ArcBetweenPoints(
-            start=np.array([-2.85, -1.35, 0.0]),
-            end=np.array([wb_x - 0.50, wb_base_y + 0.65, 0.0]),
-            angle=0.52,
-            color=GOLD, stroke_width=3.5,
-        )
-        comp_dashed = DashedVMobject(comp_curve, num_dashes=14)
-        comp_tip = ArrowTriangleFilledTip(color=GOLD, length=0.18, width=0.15).move_to(
-            np.array([wb_x - 0.50, wb_base_y + 0.65, 0.0])
-        )
-        comp_tip.rotate(0.25)
-        comp_dashed.layout_ok = True
-        comp_tip.layout_ok = True
-        comp_arrow = VGroup(comp_dashed, comp_tip)
-        comp_lab = T("Possible\ncompensation", size=22, color=GOLD, weight=BOLD, line_spacing=0.85).move_to([-1.52, -2.16, 0])
-        self.play(FadeIn(wb_grp), FadeIn(blot), FadeIn(too_much), Create(comp_dashed), FadeIn(comp_tip), FadeIn(comp_lab), run_time=0.85)
-        self.wait(max(0.2, self.t_of("remove the gene another way") - self.elapsed()))
-
-        # Clear part 1 completely
-        self.at("remove the gene another way")
-        cell2 = build_genome_cell(center=(-2.55, -0.35, 0), radius=1.85, gene_present=True,
-                                  off_target_dashed=False, rescue_strip=False, protein_count=0)
-        # Distinct removal icon (X-scissors diamond marker) targeting the TEAL segment
-        method2 = T("Method 2", size=24, color=TEAL, weight=BOLD).move_to([-2.55, 1.85, 0])
-        icon = VGroup(
-            RegularPolygon(n=4, radius=0.28, stroke_color=TEAL, stroke_width=3.0, fill_color=BG, fill_opacity=1.0),
-            Line([-0.14, -0.14, 0], [0.14, 0.14, 0], color=TEAL, stroke_width=3.0),
-            Line([-0.14, 0.14, 0], [0.14, -0.14, 0], color=TEAL, stroke_width=3.0),
-        ).move_to(cell2.target_pos + UP * 0.72)
-        for m in icon:
-            m.layout_ok = True
-        # Different gray segment (rightmost) gets dashed outline
-        diff_seg = cell2.segs[4]
-        diff_dashed = DashedVMobject(
-            RoundedRectangle(corner_radius=0.06, width=cell2.seg_w, height=cell2.seg_h,
-                             stroke_color=GRAY_CELL, stroke_width=2.8, fill_opacity=0).move_to(diff_seg.get_center()),
-            num_dashes=14,
-        )
-        diff_dashed.layout_ok = True
+        # On 'second way', remove TEAL gene from Second way strip
+        self.at("second way")
         gap2 = DashedVMobject(
-            RoundedRectangle(corner_radius=0.06, width=cell2.seg_w, height=cell2.seg_h,
-                             stroke_color=TEAL, stroke_width=2.6, fill_opacity=0).move_to(cell2.target_pos),
-            num_dashes=14,
+            RoundedRectangle(corner_radius=0.04, width=s2.seg_w, height=s2.seg_h,
+                             stroke_color=TEAL, stroke_width=2.6, fill_opacity=0).move_to(s2.target_pos),
+            num_dashes=12,
         )
         gap2.layout_ok = True
-
         self.play(
-            FadeOut(cell), FadeOut(notch_grp), FadeOut(wb_grp), FadeOut(blot), FadeOut(too_much),
-            FadeOut(comp_arrow), FadeOut(comp_lab), FadeOut(case_tag),
-            FadeIn(cell2), FadeIn(method2), FadeIn(icon),
-            run_time=0.65,
-        )
-        self.play(
-            cell2.target_seg.animate.shift(UP * 0.5).set_opacity(0),
+            s2.target_seg.animate.shift(UP * 0.65).set_opacity(0),
             FadeIn(gap2),
-            Transform(diff_seg, diff_dashed),
             run_time=0.75,
         )
 
-        # Confirm protein is gone (empty GOLD band lane)
-        self.at("confirm the protein is gone")
-        blot2 = build_antibody_blot(center=(2.45, 1.15, 0), left_label="Intact", right_label="Method 2",
-                                    left_alpha=0.88, right_alpha=0.0, width=3.6, height=1.85)
-        self.play(FadeIn(blot2), run_time=0.55)
-
-        # Slow growth should recur (Expected) — bar labels cleanly BELOW baseline
-        self.at("slow growth should recur")
-        base_y = -2.25
-        bline = Line([0.65, base_y, 0], [4.35, base_y, 0], color=TEXT, stroke_width=2.8)
-        bline.layout_ok = True
-        b_int = Rectangle(width=0.95, height=1.18, stroke_color=INC_WHITE, stroke_width=2.2,
-                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([1.45, base_y + 0.59, 0])
-        b_exp = Rectangle(width=0.95, height=0.40, stroke_color=INC_WHITE, stroke_width=2.2,
-                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([3.45, base_y + 0.20, 0])
-        b_int.layout_ok = True
-        b_exp.layout_ok = True
-        tag_int = T("Intact", size=22, color=TEXT).move_to([1.45, base_y - 0.34, 0])
-        tag_exp = T("Expected", size=22, color=TEXT, weight=BOLD).move_to([3.45, base_y - 0.34, 0])
-        self.play(FadeIn(bline), FadeIn(b_int), FadeIn(b_exp), FadeIn(tag_int), FadeIn(tag_exp), run_time=0.55)
-
-        # If it does not -> briefly swap tall bar 'If growth is normal', then return to 'Expected'
-        self.at("if it does not")
-        b_tall = Rectangle(width=0.95, height=1.18, stroke_color=GOLD, stroke_width=2.5,
-                           fill_color=INC_WHITE, fill_opacity=0.92).move_to([3.45, base_y + 0.59, 0])
-        b_tall.layout_ok = True
-        tag_norm = T("If growth\nis normal", size=22, color=GOLD, weight=BOLD, line_spacing=0.82).move_to([3.45, base_y - 0.46, 0])
-        self.play(Transform(b_exp, b_tall), swap(tag_exp, tag_norm, run_time=0.35), run_time=0.45)
-        self.wait(0.45)
-        b_back = Rectangle(width=0.95, height=0.40, stroke_color=INC_WHITE, stroke_width=2.2,
-                           fill_color=INC_WHITE, fill_opacity=0.92).move_to([3.45, base_y + 0.20, 0])
-        b_back.layout_ok = True
-        tag_exp2 = T("Expected", size=22, color=TEXT, weight=BOLD).move_to([3.45, base_y - 0.34, 0])
-        self.play(Transform(b_exp, b_back), swap(tag_norm, tag_exp2, run_time=0.35), run_time=0.45)
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    """Two small schematic objects: Human->Yeast shared gene functions (gray strips, NOT teal), and developmental signals."""
-    def construct(self):
-        badge = level_badge(3)
-        stag = schematic_tag()
-        t0 = ValueTracker(0.0)
-        sim_small = CellSim(n_start=7, birth_times=[0.8, 1.8], seed=120, cell_r=0.12)
-        dish_small = build_dish_mobject((-4.25, -0.55, 0), radius=1.05, sim=sim_small, t_tracker=t0,
-                                        label="Cell dish", label_size=22)
-        self.add(badge, stag, dish_small)
-
-        # 1. Human cells -> Yeast (neutral GRAY gene strips, NOT TEAL)
-        self.at("shared functions")
-        d_hum = Circle(radius=0.80, stroke_color=DISH_RIM, stroke_width=2.8, fill_color=DISH_FILL, fill_opacity=0.95).move_to([-0.85, 0.72, 0])
-        d_yst = Circle(radius=0.80, stroke_color=DISH_RIM, stroke_width=2.8, fill_color=DISH_FILL, fill_opacity=0.95).move_to([2.45, 0.72, 0])
-        d_hum.layout_ok = True
-        d_yst.layout_ok = True
-        s_hum = RoundedRectangle(corner_radius=0.04, width=0.62, height=0.22,
-                                 stroke_color=TEXT, stroke_width=2.2, fill_color=GRAY_CELL, fill_opacity=0.85).move_to(d_hum)
-        s_yst = DashedVMobject(
-            RoundedRectangle(corner_radius=0.04, width=0.62, height=0.22,
-                             stroke_color=GRAY_CELL, stroke_width=2.2, fill_opacity=0).move_to(d_yst),
-            num_dashes=10,
-        )
-        s_hum.layout_ok = True
-        s_yst.layout_ok = True
-        lh = T("Human cells", size=22, color=TEXT).next_to(d_hum, UP, buff=0.16)
-        ly = T("Yeast", size=22, color=TEXT).next_to(d_yst, UP, buff=0.16)
-        l_shared = T("Shared gene functions", size=24, color=TEXT, weight=BOLD).move_to([0.80, -0.42, 0])
-        s_copy = s_hum.copy()
-        self.play(FadeIn(d_hum), FadeIn(d_yst), FadeIn(s_hum), FadeIn(s_yst), FadeIn(lh), FadeIn(ly), FadeIn(l_shared),
-                  t0.animate.set_value(1.2), run_time=0.55)
-        self.play(s_copy.animate.move_to(d_yst), run_time=0.75, rate_func=smooth)
-
-        # 2. Developmental signals: flat field of cells missing a pattern stripe, delivery dot restores locally
-        self.at("signals")
-        grid = VGroup()
-        for r in range(3):
-            for c_i in range(6):
-                sq = Square(side_length=0.34, stroke_color=GRAY_CELL, stroke_width=1.6,
-                            fill_color=GRAY_CELL, fill_opacity=(0.75 if r == 1 and c_i in (0, 5) else 0.14))
-                sq.move_to([-0.25 + c_i * 0.40, -1.75 + (1 - r) * 0.40, 0])
-                sq.layout_ok = True
-                grid.add(sq)
-        sig_dot = Dot([0.75, -1.75, 0], radius=0.11, color=GOLD)
-        sig_dot.layout_ok = True
-        l_dev = T("Developmental signals", size=24, color=TEXT, weight=BOLD).move_to([0.80, -2.65, 0])
-        self.play(FadeIn(grid), FadeIn(sig_dot), FadeIn(l_dev), t0.animate.set_value(2.2), run_time=0.45)
-        # Restore local stripe cells around the delivery dot
+        # On 'rarely hit', pulse the two dashed gray segments in DIFFERENT spots
+        self.at("rarely hit")
         self.play(
-            grid[7].animate.set_fill(color=GOLD, opacity=0.75),
-            grid[8].animate.set_fill(color=GOLD, opacity=0.75),
-            grid[9].animate.set_fill(color=GOLD, opacity=0.75),
-            run_time=0.65,
+            s1.off_seg.animate.set_stroke(color=GOLD, width=4.0),
+            s2.off_seg.animate.set_stroke(color=GOLD, width=4.0),
+            rate_func=there_and_back,
+            run_time=1.05,
         )
-        self.wait(0.25)
-        self.play(FadeOut(d_hum), FadeOut(d_yst), FadeOut(s_hum), FadeOut(s_yst), FadeOut(s_copy),
-                  FadeOut(lh), FadeOut(ly), FadeOut(l_shared),
-                  FadeOut(grid), FadeOut(sig_dot), FadeOut(l_dev), run_time=0.45)
+        self.wait(max(0.2, self.t_of("confirm on the blot") - self.elapsed()))
+
+        # Phase 2: Clear strips, show 2-lane blot LEFT (no Ladder) and outcome mini bar-chart RIGHT
+        self.at("confirm on the blot")
+        self.play(FadeOut(l1), FadeOut(s1), FadeOut(l2), FadeOut(s2), FadeOut(gap2), run_time=0.30)
+
+        blot = build_realistic_blot(
+            center=(-3.25, -0.62, 0),
+            width=4.00,
+            target_h=2.25,
+            loading_h=0.90,
+            lane_labels=("Intact", "Second way"),
+            target_strengths=(0.95, 0.0),
+            loading_strengths=(0.82, 0.82),
+            label_size=22,
+            gap=0.20,
+            seed=117,
+            show_side_labels=False,
+        )
+        # Keep blot_t_lab clear of level badge ('Graduate') AND above single-line lane headers
+        blot_t_lab = T("Target protein", size=24, color=GOLD, weight=BOLD).move_to([-3.25, 1.92, 0])
+        self.play(FadeIn(blot), FadeIn(blot_t_lab), run_time=0.60)
+
+        # Mini outcome bar chart on the RIGHT using the exact same 'Net gain (% of normal)' scale
+        ax_x = 1.05
+        by0 = -1.60
+        by100 = 0.85
+        bh = by100 - by0
+        by50 = by0 + 0.5 * bh
+        bx_exp = 2.60
+        bx_nor = 4.75
+        bw = 1.24
+
+        y_ax = Line([ax_x, by0, 0], [ax_x, by100 + 0.25, 0], color=TEXT, stroke_width=3.2)
+        x_ax = Line([ax_x, by0, 0], [5.85, by0, 0], color=TEXT, stroke_width=3.0)
+        y_ax.layout_ok = True
+        x_ax.layout_ok = True
+        ticks = VGroup()
+        t_labs = VGroup()
+        for val, yy in ((0, by0), (50, by50), (100, by100)):
+            tk = Line([ax_x - 0.12, yy, 0], [ax_x, yy, 0], color=TEXT, stroke_width=2.8)
+            tk.layout_ok = True
+            ticks.add(tk)
+            tl = T(f"{val}%", size=22, color=TEXT, weight=BOLD).next_to(tk, LEFT, buff=0.10)
+            t_labs.add(tl)
+        y_ttl = T("Net gain (% of normal)", size=22, color=TEXT, weight=BOLD).rotate(PI / 2)
+        y_ttl.move_to([-0.42, (by0 + by100) / 2, 0])
+
+        l100 = DashedLine([ax_x, by100, 0], [5.85, by100, 0], color=GRAY_CELL, stroke_width=2.6, dash_length=0.14)
+        l50 = DashedLine([ax_x, by50, 0], [5.85, by50, 0], color=GRAY_CELL, stroke_width=1.6, stroke_opacity=0.45, dash_length=0.12)
+        l100.layout_ok = True
+        l50.layout_ok = True
+        l100_tag = T("Normal (100%)", size=22, color=TEXT, weight=BOLD).move_to([3.55, by100 + 0.28, 0])
+        axes_grp = VGroup(y_ax, x_ax, ticks, t_labs, y_ttl, l100, l50, l100_tag)
+
+        # Left outcome bar: Expected (low WHITE bar well below 50%, ratio 4/12)
+        h_exp = (4.0 / 12.0) * bh
+        b_exp = Rectangle(width=bw, height=h_exp, stroke_color=INC_WHITE, stroke_width=2.4,
+                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([bx_exp, by0 + h_exp / 2, 0])
+        b_exp.layout_ok = True
+        lbl_exp = T("Expected", size=22, color=TEXT, weight=BOLD).move_to([bx_exp, by0 - 0.30, 0])
+        sub_exp = T("Slow growth\nreturns", size=22, color=GRAY_CELL, line_spacing=0.82).move_to([bx_exp, by0 - 0.92, 0])
+        exp_grp = VGroup(b_exp, lbl_exp, sub_exp)
+
+        # Right outcome bar: Normal growth (tall WHITE bar reaching 100%, pale gray dashed alert border)
+        b_nor = Rectangle(width=bw, height=bh, stroke_width=0,
+                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([bx_nor, by0 + bh / 2, 0])
+        b_nor_border = DashedVMobject(
+            Rectangle(width=bw + 0.14, height=bh + 0.12, stroke_color=GRAY_CELL,
+                      stroke_width=3.2, fill_opacity=0).move_to([bx_nor, by0 + bh / 2, 0]),
+            num_dashes=28,
+        )
+        b_nor.layout_ok = True
+        b_nor_border.layout_ok = True
+        lbl_nor = T("Normal growth", size=22, color=TEXT, weight=BOLD).move_to([bx_nor, by0 - 0.30, 0])
+        sub_nor = T("Doubt this\ngene", size=22, color=GRAY_CELL, line_spacing=0.82).move_to([bx_nor, by0 - 0.92, 0])
+        nor_grp = VGroup(b_nor, b_nor_border, lbl_nor, sub_nor)
+
+        # On 'slow growth should return', show axes and Expected bar
+        self.at("slow growth should return")
+        self.play(FadeIn(axes_grp), FadeIn(exp_grp), run_time=0.60)
+        self.wait(max(0.2, self.t_of("if growth stays normal") - self.elapsed()))
+
+        # On 'if growth stays normal', bring in Normal growth bar side by side simultaneously
+        self.at("if growth stays normal")
+        self.play(FadeIn(nor_grp), run_time=0.60)
+
+        # Hold both outcome bars and the blank blot steady together through end
+        self.wait(max(0.4, 17.2 - self.elapsed()))
         self.finish()
 
 
@@ -1591,26 +2036,96 @@ class S13Close(SpokenScene):
         lad = make_full_ladder(here=3)
         self.add(badge, stag)
 
-        # Build compact three-dish comparison panel at right (clear of expanded ladder text_w=5.35)
-        s_i, s_c, s_n = make_three_sims()
+        # Deterministic, clearly non-overlapping cell positions so counts match the bar chart by eye
+        def make_clear_sim(n_base, extra_births, seed, cell_r=0.092):
+            rng = np.random.default_rng(seed)
+            n_total = n_base + len(extra_births)
+            golden = np.pi * (3.0 - np.sqrt(5.0))
+            pts = []
+            for k in range(n_total):
+                rad = 0.78 * np.sqrt((k + 0.55) / n_total)
+                ang = k * golden + 0.25
+                pts.append(np.array([rad * np.cos(ang), rad * np.sin(ang)]))
+            rng.shuffle(pts)
+            sim = CellSim(n_start=0, birth_times=(), seed=seed, cell_r=cell_r, max_r=0.82)
+            sim.cells = []
+            for k in range(n_total):
+                bt = -1.0 if k < n_base else extra_births[k - n_base]
+                sim.cells.append({
+                    "birth": bt,
+                    "death": 999.0,
+                    "parent": max(0, k - 1),
+                    "p0": pts[k],
+                    "v": np.array([0.0, 0.0]),
+                    "phase": float(rng.uniform(0, TAU)),
+                    "r": cell_r,
+                })
+            sim.n_start = n_base
+            return sim
+
+        # Intact: 20 cells (tall bar); Working copy: 12 -> 20 cells (short -> tall); No copy: 12 cells (short bar)
+        s_i = make_clear_sim(20, (), seed=401)
+        s_c = make_clear_sim(12, list(np.linspace(0.08, 0.92, 8)), seed=402)
+        s_n = make_clear_sim(12, (), seed=403)
         sims = [s_i, s_c, s_n]
         sim_t = ValueTracker(0.0)
+        drift_t = ValueTracker(0.0)
+
         pxs = [1.85, 3.60, 5.35]
+        dish_y = 1.15
+        dish_r = 0.72
         dishes = VGroup(*[
-            build_dish_mobject((x, 0.95, 0), radius=0.70, sim=s, t_tracker=sim_t,
-                               label=lab, label_pos=UP, label_size=22, drift_amp=0.04)
+            build_dish_mobject((x, dish_y, 0), radius=dish_r, sim=s, t_tracker=sim_t,
+                               drift_tracker=drift_t, label=lab, label_pos=UP,
+                               label_size=22, drift_amp=0.025)
             for x, s, lab in zip(pxs, sims, ["Intact", "Working copy", "No copy"])
         ])
-        base_y = -2.05
+
+        # Gold dots inside Intact cells so protein presence matches earlier scenes
+        int_gold = VGroup()
+        for cell_m in dishes[0].cells:
+            gd = Dot(cell_m.get_center(), radius=0.030, color=GOLD)
+            gd.layout_ok = True
+
+            def _make_ig(cm=cell_m):
+                def _upd(mob):
+                    mob.move_to(cm.get_center())
+                    mob.set_opacity(cm.get_stroke_opacity())
+                return _upd
+
+            gd.add_updater(_make_ig())
+            gd.update(0)
+            int_gold.add(gd)
+        dishes[0].add(int_gold)
+
+        # Gold dots inside Working copy cells (appear on rescue replay)
+        cop_gold = VGroup()
+        for cell_m in dishes[1].cells:
+            gd = Dot(cell_m.get_center(), radius=0.030, color=GOLD)
+            gd.layout_ok = True
+
+            def _make_cg(cm=cell_m):
+                def _upd(mob):
+                    mob.move_to(cm.get_center())
+                    mob.set_opacity(cm.get_stroke_opacity())
+                return _upd
+
+            gd.add_updater(_make_cg())
+            gd.update(0)
+            cop_gold.add(gd)
+
+        base_y = -1.25
+        bar_tall = 1.25
+        bar_short = 0.42
         bline = Line([pxs[0] - 0.65, base_y, 0], [pxs[-1] + 0.65, base_y, 0], color=TEXT, stroke_width=2.8)
         bline.layout_ok = True
-        b_int = Rectangle(width=0.84, height=1.35, stroke_color=INC_WHITE, stroke_width=2.2,
-                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([pxs[0], base_y + 0.675, 0])
-        b_noc = Rectangle(width=0.84, height=0.45, stroke_color=INC_WHITE, stroke_width=2.2,
-                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([pxs[2], base_y + 0.225, 0])
+        b_int = Rectangle(width=0.84, height=bar_tall, stroke_color=INC_WHITE, stroke_width=2.2,
+                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([pxs[0], base_y + bar_tall / 2, 0])
+        b_noc = Rectangle(width=0.84, height=bar_short, stroke_color=INC_WHITE, stroke_width=2.2,
+                          fill_color=INC_WHITE, fill_opacity=0.92).move_to([pxs[2], base_y + bar_short / 2, 0])
         b_int.layout_ok = True
         b_noc.layout_ok = True
-        copy_h = ValueTracker(0.45)
+        copy_h = ValueTracker(bar_short)
 
         def mk_copy_bar():
             h = copy_h.get_value()
@@ -1620,28 +2135,78 @@ class S13Close(SpokenScene):
             return r
         b_cop = always_redraw(mk_copy_bar)
 
-        panel = VGroup(dishes, bline, b_int, b_noc, b_cop)
+        # Mini genome strips under baseline showing intact gene vs original gaps + off-target dashes
+        strip_y = -1.78
+        st_int = build_mini_genome_strip((pxs[0], strip_y, 0), width=1.42, seg_h=0.16,
+                                         gene_present=True, off_target_idx=None, show_rescue=False)
+        st_cop = build_mini_genome_strip((pxs[1], strip_y, 0), width=1.42, seg_h=0.16,
+                                         gene_present=False, off_target_idx=0, show_rescue=False)
+        st_noc = build_mini_genome_strip((pxs[2], strip_y, 0), width=1.42, seg_h=0.16,
+                                         gene_present=False, off_target_idx=0, show_rescue=False)
+
+        # Separate TEAL rescue copy strip + returning GOLD protein dots for Working copy replay
+        ry = strip_y - 0.34
+        rb = Line([pxs[1] - 0.28, ry, 0], [pxs[1] + 0.28, ry, 0], color=GRAY_CELL, stroke_width=2.4)
+        rc = RoundedRectangle(corner_radius=0.04, width=0.28, height=0.145,
+                              stroke_color=TEAL, stroke_width=2.2,
+                              fill_color=TEAL, fill_opacity=0.92).move_to([pxs[1], ry, 0])
+        rb.layout_ok = True
+        rc.layout_ok = True
+        replay_teal = VGroup(rb, rc)
+        replay_gold = VGroup(*[
+            Dot([pxs[1] + dx, ry - 0.28 + dy, 0], radius=0.048, color=GOLD)
+            for dx, dy in [(-0.28, 0.0), (-0.09, -0.05), (0.10, 0.02), (0.28, -0.04)]
+        ])
+        for d in replay_gold:
+            d.layout_ok = True
+
+        # Matching gold dots under Intact strip
+        int_strip_gold = VGroup(*[
+            Dot([pxs[0] + dx, ry - 0.14 + dy, 0], radius=0.048, color=GOLD)
+            for dx, dy in [(-0.28, 0.0), (-0.09, -0.05), (0.10, 0.02), (0.28, -0.04)]
+        ])
+        for d in int_strip_gold:
+            d.layout_ok = True
+
+        panel = VGroup(dishes, bline, b_int, b_noc, b_cop, st_int, st_cop, st_noc, int_strip_gold)
         self.add(panel)
 
         # Rung 0: "rescue"
         self.at("rescue")
         r0 = lad.fill(0, RUNG_TITLES[0])
-        self.play(ReplacementTransform(badge, lad), FadeIn(r0), sim_t.animate.set_value(0.35), run_time=0.65)
+        self.play(
+            ReplacementTransform(badge, lad), FadeIn(r0),
+            drift_t.animate.set_value(0.9),
+            run_time=0.65,
+        )
 
         # Rung 1: "test"
         self.at("test")
         r1 = lad.fill(1, RUNG_TITLES[1])
-        self.play(FadeIn(r1), sim_t.animate.set_value(0.55), run_time=0.40)
+        self.play(FadeIn(r1), drift_t.animate.set_value(1.5), run_time=0.40)
 
         # Rung 2: "caused"
         self.at("caused")
         r2 = lad.fill(2, RUNG_TITLES[2])
-        self.play(FadeIn(r2), sim_t.animate.set_value(0.75), run_time=0.40)
+        self.play(FadeIn(r2), drift_t.animate.set_value(2.1), run_time=0.40)
 
-        # Rung 3: "change" — and replay rescue bar rising to match Intact
+        # Rung 3: "change" — replay rescue: separate TEAL copy + returning GOLD dots + bar & cells rise to match Intact
         self.at("change")
         r3 = lad.fill(3, RUNG_TITLES[3])
-        self.play(FadeIn(r3), copy_h.animate.set_value(1.35), sim_t.animate.set_value(1.0), run_time=0.85, rate_func=smooth)
+        self.play(
+            FadeIn(r3),
+            FadeIn(replay_teal, shift=UP * 0.16),
+            FadeIn(replay_gold, scale=0.7),
+            FadeIn(cop_gold),
+            copy_h.animate.set_value(bar_tall),
+            sim_t.animate.set_value(1.0),
+            drift_t.animate.set_value(3.6),
+            run_time=1.15,
+            rate_func=smooth,
+        )
+        # Keep cells gently moving through the end of the scene
+        rem_t = max(0.3, 4.95 - self.elapsed())
+        self.play(drift_t.animate.set_value(3.6 + rem_t * 1.1), run_time=rem_t, rate_func=linear)
         self.finish()
 
 
