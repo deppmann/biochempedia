@@ -1,0 +1,4193 @@
+// ===== DelayRuler.tsx =====
+import React from "react";
+import { clamp } from "../../engine/src";
+import { MAX_TAU_US, PALETTE } from "./woodworth";
+
+export const DELAY_BAR_PX = 240;
+export const DELAY_BAR_SMALL_PX = 80;
+
+/** Exact 1-cycle ruler pixel length for a given frequency and fixed bar length. */
+export function cycleRulerPx(freqHz: number, barPx = DELAY_BAR_PX): number {
+  const periodUs = 1e6 / freqHz;
+  return barPx * (periodUs / MAX_TAU_US);
+}
+
+export interface DelayRulerProps {
+  /** Horizontal center (align="center") or left edge (align="left") */
+  x: number;
+  /** Baseline Y of the fixed solid ear-delay bar */
+  barY: number;
+  align?: "center" | "left";
+  /** Solid fixed-length bar width in px (240 on model_head_top, 80 on head_side_by_side) */
+  barPx?: number;
+  /** Current 1-cycle ruler width in px (omit to show only the fixed bar) */
+  cyclePx?: number;
+  /** Overall opacity */
+  opacity?: number;
+  /** Opacity of the 1-cycle ruler above the bar (0..1) */
+  cycleOpacity?: number;
+  /** Label shown on the fixed bar (must match script.json labels!) */
+  barLabel?: string;
+  /** Show the '1 cycle' text tag above the ruler */
+  showCycleLabel?: boolean;
+  /** Show subtle 1/2 cycle midpoint tick on the ruler */
+  showHalfTick?: boolean;
+  /** Place bar label above bar instead of beside/below */
+  barLabelPosition?: "below" | "above" | "right";
+  /** Draw a soft cream backing pill under the ruler+bar block */
+  backing?: boolean;
+  labelFontSize?: number;
+  /** Optional max width for bar label wrapping (keeps compact cards tidy) */
+  barLabelMaxWidth?: number;
+  /** Optional explicit backing card bounds in screen px */
+  boxBounds?: { left: number; top: number; right: number; bottom: number };
+  /** Optional explicit bar height in px */
+  barHeight?: number;
+  /** Optional explicit gap between ruler line and bar top */
+  rulerGap?: number;
+  /** Optional explicit cycle label top Y (screen px) */
+  cycleLabelTop?: number;
+  /** Optional z-index override */
+  zIndex?: number;
+  /** Optional bar draw-in progress (0..1) */
+  barReveal?: number;
+  /** Optional ruler draw-in progress (0..1) */
+  rulerReveal?: number;
+}
+
+/**
+ * Shared fixed-length 'Max ear delay (~656 μs)' bar directly beneath a
+ * proportional crest-to-crest '1 cycle' ruler (s02, s03, s04, s08, s09).
+ */
+export const DelayRuler: React.FC<DelayRulerProps> = ({
+  x,
+  barY,
+  align = "center",
+  barPx = DELAY_BAR_PX,
+  cyclePx,
+  opacity = 1,
+  cycleOpacity = 1,
+  barLabel = "Max ear delay (~656 μs)",
+  showCycleLabel = true,
+  showHalfTick = true,
+  barLabelPosition = "below",
+  backing = true,
+  labelFontSize = 38,
+  barLabelMaxWidth,
+  boxBounds,
+  barHeight,
+  rulerGap,
+  cycleLabelTop,
+  zIndex = 15,
+  barReveal = 1,
+  rulerReveal = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const barH = barHeight ?? (barPx >= 160 ? 22 : 16);
+  const rulerY = barY - (rulerGap ?? (barPx >= 160 ? 44 : 34));
+  const effectiveCyclePx = cyclePx ?? 0;
+
+  // Position of the fixed bar and ruler
+  const barLeft = align === "center" ? x - barPx / 2 : x;
+  const rulerLeft = align === "center" ? x - effectiveCyclePx / 2 : x;
+  // Visible clamped ends for the ruler when it exceeds frame width (e.g., 1,464 px at 250 Hz!)
+  const rulerDrawLeft = Math.max(24, rulerLeft);
+  const rulerDrawRight = Math.min(1896, rulerLeft + effectiveCyclePx);
+  const leftClipped = rulerLeft < 24;
+  const rightClipped = rulerLeft + effectiveCyclePx > 1896;
+
+  // Revealed width
+  const shownBarW = barPx * clamp(barReveal);
+  const shownCycleMid = (rulerLeft + effectiveCyclePx / 2);
+  const revHalf = (effectiveCyclePx / 2) * clamp(rulerReveal);
+  const revLeft = align === "center" ? Math.max(24, shownCycleMid - revHalf) : rulerDrawLeft;
+  const revRight = align === "center" ? Math.min(1896, shownCycleMid + revHalf) : Math.min(1896, rulerDrawLeft + effectiveCyclePx * clamp(rulerReveal));
+
+  const showRuler = effectiveCyclePx > 10 && cycleOpacity > 0.01;
+  const halfTickX = rulerLeft + effectiveCyclePx * 0.5;
+
+  // Backing strip bounds (keeps high contrast on painted head or paper grain)
+  const padX = 28;
+  const estBarLabelW = barLabel ? barLabel.length * labelFontSize * 0.56 : 0;
+  const estCycleLabelW = showRuler && showCycleLabel ? 7 * labelFontSize * 0.58 : 0;
+  const backTop = boxBounds
+    ? boxBounds.top
+    : showRuler
+      ? rulerY - (showCycleLabel ? 62 : 24)
+      : barY - 22;
+  const backBottom = boxBounds
+    ? boxBounds.bottom
+    : barLabelPosition === "below" && barLabel
+      ? barY + barH + labelFontSize + 24
+      : barY + barH + 20;
+  const backLeft = boxBounds
+    ? boxBounds.left
+    : align === "center"
+      ? Math.max(76, Math.min(barLeft - padX - 180, barLeft + barPx / 2 - estBarLabelW / 2 - padX, showRuler ? Math.max(76, rulerDrawLeft - 12) : 960))
+      : Math.max(76, x - padX);
+  const backRight = boxBounds
+    ? boxBounds.right
+    : align === "center"
+      ? Math.min(1844, Math.max(barLeft + barPx + padX + 180, barLeft + barPx / 2 + estBarLabelW / 2 + padX, showRuler ? Math.min(1844, rulerDrawRight + 12) : 960))
+      : Math.min(
+          1844,
+          Math.max(
+            barLeft + barPx + padX,
+            barLabelPosition === "below" ? barLeft + estBarLabelW + padX : barLeft + barPx + 40,
+            showRuler ? rulerDrawRight + padX : barLeft + barPx + 40,
+            showRuler && showCycleLabel ? barLeft + estCycleLabelW + padX : 0
+          )
+        );
+
+  // Label anchors
+  const barLabelTop = barLabelPosition === "below" ? barY + barH + 10 : barLabelPosition === "above" ? barY - labelFontSize - 58 : barY - labelFontSize / 2 + barH / 2 - 4;
+  const barLabelLeft = barLabelPosition === "right" ? barLeft + barPx + 20 : align === "center" ? x : barLeft;
+  const barLabelAlign = barLabelPosition === "right" ? "left" : align;
+
+  const cycleLabelX =
+    align === "center"
+      ? x
+      : Math.max(x + estCycleLabelW / 2, Math.min(rulerDrawRight - estCycleLabelW / 2, rulerLeft + effectiveCyclePx / 2));
+  const cycleLabelY = cycleLabelTop ?? rulerY - labelFontSize - 18;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex }}>
+      {backing ? (
+        <div
+          style={{
+            position: "absolute",
+            left: backLeft,
+            top: backTop,
+            width: Math.max(120, backRight - backLeft),
+            height: Math.max(60, backBottom - backTop),
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: "1.5px solid rgba(42, 35, 29, 0.18)",
+            borderRadius: 16,
+            boxShadow: "0 3px 14px rgba(42, 35, 29, 0.1)",
+          }}
+        />
+      ) : null}
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* Proportional 1-cycle crest-to-crest ruler */}
+        {showRuler ? (
+          <g opacity={cycleOpacity}>
+            {/* Subtle shaded span showing exact bar proportion inside 1 cycle */}
+            <rect
+              x={revLeft}
+              y={rulerY - 10}
+              width={Math.max(0, revRight - revLeft)}
+              height={20}
+              rx={5}
+              fill="rgba(42, 35, 29, 0.08)"
+            />
+            {/* Main ruler bar */}
+            <line
+              x1={revLeft}
+              y1={rulerY}
+              x2={revRight}
+              y2={rulerY}
+              stroke={PALETTE.inkMuted}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {/* Left end cap or overflow chevron */}
+            {!leftClipped && rulerReveal > 0.85 ? (
+              <line x1={rulerLeft} y1={rulerY - 16} x2={rulerLeft} y2={rulerY + 16} stroke={PALETTE.inkMuted} strokeWidth={4.5} strokeLinecap="round" />
+            ) : leftClipped && rulerReveal > 0.5 ? (
+              <polyline points={`${rulerDrawLeft + 18},${rulerY - 12} ${rulerDrawLeft + 2},${rulerY} ${rulerDrawLeft + 18},${rulerY + 12}`} fill="none" stroke={PALETTE.inkMuted} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+            ) : null}
+            {/* Right end cap or overflow chevron */}
+            {!rightClipped && rulerReveal > 0.85 ? (
+              <line x1={rulerLeft + effectiveCyclePx} y1={rulerY - 16} x2={rulerLeft + effectiveCyclePx} y2={rulerY + 16} stroke={PALETTE.inkMuted} strokeWidth={4.5} strokeLinecap="round" />
+            ) : rightClipped && rulerReveal > 0.5 ? (
+              <polyline points={`${rulerDrawRight - 18},${rulerY - 12} ${rulerDrawRight - 2},${rulerY} ${rulerDrawRight - 18},${rulerY + 12}`} fill="none" stroke={PALETTE.inkMuted} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+            ) : null}
+            {/* Exact 1/2 cycle midpoint tick */}
+            {showHalfTick && halfTickX > 60 && halfTickX < 1860 && rulerReveal > 0.4 ? (
+              <line
+                x1={halfTickX}
+                y1={rulerY - 18}
+                x2={halfTickX}
+                y2={barY + barH + 4}
+                stroke={PALETTE.inkMuted}
+                strokeWidth={2.5}
+                strokeDasharray="5 5"
+                opacity={0.55}
+              />
+            ) : null}
+            {/* Subtle dashed alignment guides projecting bar ends up to the 1-cycle ruler */}
+            {barReveal > 0.8 ? (
+              <>
+                <line x1={barLeft} y1={rulerY + 6} x2={barLeft} y2={barY - 2} stroke={PALETTE.amber} strokeWidth={2.5} strokeDasharray="4 4" opacity={0.65} />
+                <line x1={barLeft + barPx} y1={rulerY + 6} x2={barLeft + barPx} y2={barY - 2} stroke={PALETTE.amber} strokeWidth={2.5} strokeDasharray="4 4" opacity={0.65} />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Fixed solid amber ear-delay bar (ALWAYS exact same length!) */}
+        {shownBarW > 1 ? (
+          <g>
+            <rect
+              x={barLeft}
+              y={barY}
+              width={shownBarW}
+              height={barH}
+              rx={barH / 2}
+              fill={PALETTE.amber}
+              stroke={PALETTE.ink}
+              strokeWidth={1.8}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* '1 cycle' text tag above ruler */}
+      {showRuler && showCycleLabel && rulerReveal > 0.35 ? (
+        <div
+          data-fixed-number="model cycle length label"
+          style={{
+            position: "absolute",
+            left: cycleLabelX,
+            top: cycleLabelY,
+            transform: "translateX(-50%)",
+            fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+            fontSize: labelFontSize,
+            fontWeight: 700,
+            lineHeight: 1.0,
+            color: PALETTE.ink,
+            whiteSpace: "nowrap",
+            opacity: cycleOpacity,
+          }}
+        >
+          1 cycle
+        </div>
+      ) : null}
+
+      {/* Fixed bar label */}
+      {barLabel && barReveal > 0.35 ? (
+        <div
+          data-fixed-number="Woodworth maximum interaural time difference in microseconds"
+          style={{
+            position: "absolute",
+            left: barLabelLeft,
+            top: barLabelTop,
+            transform: barLabelAlign === "center" ? "translateX(-50%)" : "none",
+            maxWidth: barLabelMaxWidth,
+            textAlign: barLabelAlign === "center" ? "center" : "left",
+            fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+            fontSize: labelFontSize,
+            fontWeight: 600,
+            lineHeight: 1.14,
+            color: PALETTE.ink,
+            whiteSpace: barLabelMaxWidth ? "normal" : "nowrap",
+          }}
+        >
+          {barLabel}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== EarDotTracks.tsx =====
+import React from "react";
+import { clamp, easeOutCubic } from "../../engine/src";
+import { PALETTE } from "./woodworth";
+
+export interface EarTickEvent {
+  /** Which ear flashed */
+  ear: "left" | "right";
+  /** Time (in shared timeline seconds) when the tick arrives at the anchor */
+  tSec: number;
+  /** Amber upper sub-lane tick */
+  amber?: boolean;
+  /** Teal lower sub-lane tick */
+  teal?: boolean;
+  /** Subtle glow ring emphasizing a key beat */
+  highlight?: boolean;
+}
+
+export interface BracketPair {
+  /** Start tick event time (sec) */
+  fromTSec: number;
+  /** Next tick event time (sec) */
+  toTSec: number;
+  /** Highlight intensity 0..1 */
+  opacity: number;
+  /** Which ear rows the bracket links: L->next R (default) or R->next L */
+  direction?: "LtoR" | "RtoL";
+  /** Optional stroke color override (defaults to amber for LtoR, muted ink for RtoL) */
+  color?: string;
+  /** Disable soft amber glow (used for even-emphasis '?' brackets in s05_hold) */
+  noGlow?: boolean;
+  /** Optional text tag positioned safely above the strip */
+  showLabel?: boolean;
+  /** Label text (must be from script.json labels) */
+  label?: string;
+}
+
+export interface SwingBracketSpec {
+  /** Pinned L-row tick timestamp (sec) */
+  pivotTSec: number;
+  /** Initial R-row tick timestamp (before swing, e.g. R0) */
+  startTSec: number;
+  /** Target R-row tick timestamp (after swing, e.g. R1) */
+  endTSec: number;
+  /** Swing progress 0..1 */
+  progress: number;
+  /** Overall opacity 0..1 */
+  opacity: number;
+  /** Stroke color at start (default inkMuted) */
+  fromColor?: string;
+  /** Stroke color at end (default amber) */
+  toColor?: string;
+}
+
+/** Shared horizontal coordinate helper so pills & bars align to the exact pixel of strip ticks. */
+export function earStripTrackGeometry(stripLeft = 180, stripRight = 1740) {
+  const trackLeft = stripLeft + 108;
+  const trackRight = stripRight - 40;
+  const anchorX = trackRight - 36;
+  return { trackLeft, trackRight, anchorX };
+}
+
+export function earStripXAt(
+  nowSec: number,
+  tSec: number,
+  opts?: {
+    stripLeft?: number;
+    stripRight?: number;
+    scrollPxPerSec?: number;
+    scrollOffsetPx?: (nowSec: number, eventSec: number) => number;
+  }
+): number {
+  const { anchorX } = earStripTrackGeometry(opts?.stripLeft ?? 180, opts?.stripRight ?? 1740);
+  const dt = nowSec - tSec;
+  const offset = opts?.scrollOffsetPx
+    ? opts.scrollOffsetPx(nowSec, tSec)
+    : Math.max(0, dt) * (opts?.scrollPxPerSec ?? 100);
+  return anchorX - offset;
+}
+
+export interface EarDotTracksProps {
+  /** Overall fade opacity (0..1) */
+  opacity: number;
+  /** Current shared timeline seconds driving tick arrival & leftward scroll */
+  nowSec: number;
+  /** Arrival events (always separate non-overlapping amber upper / teal lower sub-lanes) */
+  events: EarTickEvent[];
+  /** Horizontal pixel speed as ticks scroll leftward off the right anchor */
+  scrollPxPerSec?: number;
+  /** Optional custom scroll distance helper (nowSec, eventSec) => px left of anchor */
+  scrollOffsetPx?: (nowSec: number, eventSec: number) => number;
+  /** Optional L->next-R pairing brackets (used in s06) */
+  brackets?: BracketPair[];
+  /** Optional single hinged bracket that swings from an earlier R tick to the next R tick around a pinned L tick */
+  swingBracket?: SwingBracketSpec;
+  /** Optional exact vertical tick-span overlay along the top edge of the strip (e.g. s03 '1 cycle' span) */
+  topSpan?: { fromTSec: number; toTSec: number; opacity: number; color?: string };
+  /** Strip bounds (default x=180..1740, y=865..1055, 190 px tall) */
+  stripLeft?: number;
+  stripRight?: number;
+  stripTop?: number;
+  stripHeight?: number;
+  /** Highlight right-ear awaited outline (hollow dashed ticks, no fill) */
+  showRightPreview?: boolean;
+  rightPreviewOpacity?: number;
+  /** Optional custom clip ID if mounted twice */
+  clipId?: string;
+  /** Show running counter of matched L/R arrival ticks (amber + teal together) */
+  showCounter?: boolean;
+}
+
+/**
+ * Enlarged cream-backed lower L/R arrival strip (s06, s07_move, s09).
+ * Strictly follows STAGING.md + Look Review #1 & #3:
+ * - Bold 'L' and 'R' row labels only (NO mini head icons, NO running counters, NO numerals).
+ * - Separate amber (upper) and teal (lower) sub-lanes inside each row (4 px clear gap).
+ * - Large crisp vertical ticks (10 x 32 px) scrolling steadily leftward.
+ */
+export const EarDotTracks: React.FC<EarDotTracksProps> = ({
+  opacity,
+  nowSec,
+  events,
+  scrollPxPerSec = 100,
+  scrollOffsetPx,
+  brackets = [],
+  swingBracket,
+  topSpan,
+  stripLeft = 180,
+  stripRight = 1740,
+  stripTop = 865,
+  stripHeight = 190,
+  showRightPreview = false,
+  rightPreviewOpacity = 0,
+  clipId = "ear-arrival-strip-clip",
+  showCounter = false,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const trackLeft = stripLeft + 108; // clear space for bold 'L' / 'R' row labels at x=225
+  const trackRight = stripRight - 40; // 1700
+  const anchorX = trackRight - 36; // exact live cursor at x=1664
+  // Exact separated sub-lanes for 190 px tall strip (y=865..1055):
+  // L amber: y=882..914 (c=898), L teal: y=918..950 (c=934) -> 4 px gap
+  // R amber: y=972..1004 (c=988), R teal: y=1008..1040 (c=1024) -> 4 px gap
+  const leftAmberY = stripTop + 33; // 898
+  const leftTealY = stripTop + 69; // 934
+  const rightAmberY = stripTop + 123; // 988
+  const rightTealY = stripTop + 159; // 1024
+  const leftRowY = (leftAmberY + leftTealY) / 2; // 916
+  const rightRowY = (rightAmberY + rightTealY) / 2; // 1006
+  const laneOffset = 18; // center-to-center 36 px = 32 px tick + 4 px clear gap
+  const tickW = 10;
+  const tickH = 32;
+
+  const xAt = (tSec: number) => {
+    const dt = nowSec - tSec;
+    const offset = scrollOffsetPx
+      ? scrollOffsetPx(nowSec, tSec)
+      : Math.max(0, dt) * scrollPxPerSec;
+    return anchorX - offset;
+  };
+
+  const renderedEvents = events
+    .map((ev, i) => {
+      const dt = nowSec - ev.tSec;
+      if (dt < -0.05) return null;
+      const x = xAt(ev.tSec);
+      if (x < trackLeft - 30) return null;
+      const alpha = clamp((dt + 0.02) / 0.1) * clamp((x - trackLeft) / 48);
+      return { ev, i, dt, x, alpha };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  // Compute running matched-beat count strictly from drawn objects (amber+teal visible together).
+  const isCountedBeat = (item: (typeof renderedEvents)[number]) =>
+    Boolean(showCounter && item.ev.amber && item.ev.teal && opacity * item.alpha >= 0.5);
+  const shownBeatCount = showCounter ? renderedEvents.filter(isCountedBeat).length : 0;
+  let emittedCounted = 0;
+  const tickNodes = renderedEvents.map((item) => {
+    const counted = isCountedBeat(item);
+    if (counted) emittedCounted += 1;
+    return { ...item, counted };
+  });
+  if (showCounter && emittedCounted !== shownBeatCount) {
+    throw new Error(`EarDotTracks counter mismatch: shown=${shownBeatCount}, drawn=${emittedCounted}`);
+  }
+  const counterCenterY = stripTop + Math.round(stripHeight / 2);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex: 18 }}>
+      {/* Clean cream paper backing strip */}
+      <div
+        style={{
+          position: "absolute",
+          left: stripLeft,
+          top: stripTop,
+          width: stripRight - stripLeft,
+          height: stripHeight,
+          backgroundColor: "rgba(253, 246, 232, 0.96)",
+          border: "1.5px solid rgba(42, 35, 29, 0.2)",
+          borderRadius: 16,
+          boxShadow: "0 4px 16px rgba(42, 35, 29, 0.12)",
+        }}
+      />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <clipPath id={clipId}>
+            <rect
+              x={trackLeft}
+              y={stripTop + 6}
+              width={trackRight - trackLeft + 24}
+              height={stripHeight - 12}
+            />
+          </clipPath>
+        </defs>
+
+        {/* Subtle divider between L and R rows */}
+        <line
+          x1={stripLeft + 22}
+          y1={(leftRowY + rightRowY) / 2}
+          x2={stripRight - 22}
+          y2={(leftRowY + rightRowY) / 2}
+          stroke={PALETTE.inkMuted}
+          strokeWidth={1.5}
+          opacity={0.14}
+        />
+
+        {/* Row guide rails (separate sub-lanes: amber upper, teal lower) */}
+        {[leftRowY, rightRowY].map((ry, idx) => (
+          <g key={idx}>
+            <line
+              x1={trackLeft}
+              y1={ry - laneOffset}
+              x2={trackRight}
+              y2={ry - laneOffset}
+              stroke={PALETTE.amber}
+              strokeWidth={2.5}
+              opacity={0.28}
+            />
+            <line
+              x1={trackLeft}
+              y1={ry + laneOffset}
+              x2={trackRight}
+              y2={ry + laneOffset}
+              stroke={PALETTE.teal}
+              strokeWidth={2.5}
+              opacity={0.28}
+            />
+            {/* Current-beat arrival anchor line */}
+            <line
+              x1={anchorX}
+              y1={ry - 32}
+              x2={anchorX}
+              y2={ry + 32}
+              stroke={PALETTE.inkMuted}
+              strokeWidth={2.5}
+              strokeDasharray="4 4"
+              opacity={0.42}
+            />
+          </g>
+        ))}
+
+        {/* Hollow dashed outline awaiting next right-ear beat */}
+        {showRightPreview && rightPreviewOpacity > 0.01 ? (
+          <g opacity={rightPreviewOpacity}>
+            <rect
+              x={anchorX - tickW / 2}
+              y={rightRowY - laneOffset - tickH / 2}
+              width={tickW}
+              height={tickH}
+              rx={3}
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={3}
+              strokeDasharray="5 4"
+            />
+            <rect
+              x={anchorX - tickW / 2}
+              y={rightRowY + laneOffset - tickH / 2}
+              width={tickW}
+              height={tickH}
+              rx={3}
+              fill="none"
+              stroke={PALETTE.teal}
+              strokeWidth={3}
+              strokeDasharray="5 4"
+            />
+          </g>
+        ) : null}
+
+        {/* Scrolling ticks + optional pairing brackets */}
+        <g clipPath={`url(#${clipId})`}>
+          {brackets.map((br, idx) => {
+            if (br.opacity <= 0.01) return null;
+            const x1 = xAt(br.fromTSec);
+            const x2 = xAt(br.toTSec);
+            const yMid = (leftRowY + rightRowY) / 2;
+            const isRtoL = br.direction === "RtoL";
+            const yStart = isRtoL ? rightRowY - 34 : leftRowY + 34;
+            const yEnd = isRtoL ? leftRowY + 34 : rightRowY - 34;
+            const yBar = isRtoL ? yMid + 3 : yMid - 3;
+            const strokeColor = br.color ?? (isRtoL ? PALETTE.inkMuted : PALETTE.amber);
+            const d = `M ${x1.toFixed(1)} ${yStart.toFixed(1)} L ${x1.toFixed(1)} ${yBar.toFixed(1)} L ${x2.toFixed(1)} ${yBar.toFixed(1)} L ${x2.toFixed(1)} ${yEnd.toFixed(1)}`;
+            return (
+              <g key={`br-${idx}`} opacity={br.opacity}>
+                {!br.noGlow ? (
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={isRtoL ? "rgba(253, 246, 232, 0.9)" : PALETTE.amberGlow}
+                    strokeWidth={isRtoL ? 7 : 9}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={isRtoL ? 0.85 : 0.45}
+                  />
+                ) : null}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={isRtoL ? 3.5 : 3.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            );
+          })}
+
+          {swingBracket && swingBracket.opacity > 0.01 ? (() => {
+            const p = clamp(swingBracket.progress);
+            const xL = xAt(swingBracket.pivotTSec);
+            const xStart = xAt(swingBracket.startTSec);
+            const xEnd = xAt(swingBracket.endTSec);
+            const xFree = xStart + (xEnd - xStart) * p;
+            const yMid = (leftRowY + rightRowY) / 2;
+            const lift = Math.sin(p * Math.PI) * 9;
+            const yBar = yMid - lift;
+            const yL = leftRowY + 34;
+            const yR = rightRowY - 34;
+            const fromCol = swingBracket.fromColor ?? PALETTE.inkMuted;
+            const toCol = swingBracket.toColor ?? PALETTE.amber;
+            const strokeColor = p < 0.5 ? fromCol : toCol;
+            const d = `M ${xL.toFixed(1)} ${yL.toFixed(1)} L ${xL.toFixed(1)} ${yBar.toFixed(1)} L ${xFree.toFixed(1)} ${yBar.toFixed(1)} L ${xFree.toFixed(1)} ${yR.toFixed(1)}`;
+            return (
+              <g opacity={swingBracket.opacity}>
+                {p > 0.35 ? (
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={PALETTE.amberGlow}
+                    strokeWidth={10}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={clamp((p - 0.35) / 0.35) * 0.5}
+                  />
+                ) : null}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Small pivot dot at the pinned L tick so the swing reads clearly */}
+                <circle cx={xL} cy={yBar} r={5} fill={strokeColor} />
+                <circle cx={xFree} cy={yR} r={4.5} fill={strokeColor} />
+              </g>
+            );
+          })() : null}
+
+          {topSpan && topSpan.opacity > 0.01 ? (() => {
+            const sx1 = xAt(topSpan.fromTSec);
+            const sx2 = xAt(topSpan.toTSec);
+            const sy = stripTop + 13;
+            const col = topSpan.color ?? PALETTE.inkMuted;
+            return (
+              <g opacity={topSpan.opacity}>
+                <line x1={sx1} y1={sy} x2={sx2} y2={sy} stroke={col} strokeWidth={3} strokeLinecap="round" />
+                <line x1={sx1} y1={sy - 6} x2={sx1} y2={sy + 6} stroke={col} strokeWidth={3} strokeLinecap="round" />
+                <line x1={sx2} y1={sy - 6} x2={sx2} y2={sy + 6} stroke={col} strokeWidth={3} strokeLinecap="round" />
+              </g>
+            );
+          })() : null}
+
+          {tickNodes.map(({ ev, i, dt, x, alpha, counted }) => {
+            const ry = ev.ear === "left" ? leftRowY : rightRowY;
+            const pop = easeOutCubic(clamp((dt + 0.02) / 0.2));
+            const sY = 1 + (1 - pop) * 0.35;
+            const both = ev.amber && ev.teal;
+            return (
+              <g key={i} opacity={alpha} data-counted={counted ? "beats" : undefined}>
+                {both ? (
+                  <line
+                    x1={x}
+                    y1={ry - laneOffset - tickH / 2}
+                    x2={x}
+                    y2={ry + laneOffset + tickH / 2}
+                    stroke={PALETTE.inkMuted}
+                    strokeWidth={ev.highlight ? 3.2 : 2.2}
+                    opacity={ev.highlight ? 0.58 : 0.36}
+                  />
+                ) : null}
+                {ev.amber ? (
+                  <g transform={`translate(${x.toFixed(1)} ${(ry - laneOffset).toFixed(1)}) scale(1 ${sY.toFixed(3)})`}>
+                    {ev.highlight ? (
+                      <rect
+                        x={-tickW / 2 - 5}
+                        y={-tickH / 2 - 5}
+                        width={tickW + 10}
+                        height={tickH + 10}
+                        rx={6}
+                        fill="none"
+                        stroke={PALETTE.amberGlow}
+                        strokeWidth={4}
+                        opacity={0.72 * (1 - pop * 0.55)}
+                      />
+                    ) : null}
+                    <rect
+                      x={-tickW / 2}
+                      y={-tickH / 2}
+                      width={tickW}
+                      height={tickH}
+                      rx={3}
+                      fill={PALETTE.amber}
+                      stroke="#FFFFFF"
+                      strokeWidth={1.8}
+                    />
+                  </g>
+                ) : null}
+                {ev.teal ? (
+                  <g transform={`translate(${x.toFixed(1)} ${(ry + laneOffset).toFixed(1)}) scale(1 ${sY.toFixed(3)})`}>
+                    {ev.highlight ? (
+                      <rect
+                        x={-tickW / 2 - 5}
+                        y={-tickH / 2 - 5}
+                        width={tickW + 10}
+                        height={tickH + 10}
+                        rx={6}
+                        fill="none"
+                        stroke={PALETTE.tealGlow}
+                        strokeWidth={4}
+                        opacity={0.72 * (1 - pop * 0.55)}
+                      />
+                    ) : null}
+                    <rect
+                      x={-tickW / 2}
+                      y={-tickH / 2}
+                      width={tickW}
+                      height={tickH}
+                      rx={3}
+                      fill={PALETTE.teal}
+                      stroke="#FFFFFF"
+                      strokeWidth={1.8}
+                    />
+                  </g>
+                ) : null}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Optional bracket labels positioned cleanly above the strip only when caller explicitly requests inline labels */}
+      {brackets.map((br, idx) => {
+        if (!br.showLabel || br.opacity <= 0.01) return null;
+        const x1 = xAt(br.fromTSec);
+        const x2 = xAt(br.toTSec);
+        const midX = (x1 + x2) / 2;
+        if (midX < trackLeft + 88 || midX > trackRight - 10) return null;
+        const edgeFade = clamp((midX - trackLeft - 72) / 60);
+        const text = br.label ?? "~1/3 cycle";
+        return (
+          <div
+            key={`br-lbl-${idx}`}
+            style={{
+              position: "absolute",
+              left: midX,
+              top: stripTop - 58,
+              transform: "translateX(-50%)",
+              opacity: br.opacity * edgeFade,
+              padding: "4px 12px",
+              backgroundColor: "rgba(253, 246, 232, 0.96)",
+              border: `2px solid ${PALETTE.amber}`,
+              borderRadius: 10,
+              boxShadow: "0 2px 8px rgba(42, 35, 29, 0.12)",
+              pointerEvents: "none",
+            }}
+          >
+            <div
+              data-fixed-number="model wrapped phase fraction from Woodworth formula"
+              style={{
+                fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+                fontSize: 36,
+                fontWeight: 700,
+                lineHeight: 1.05,
+                color: PALETTE.ink,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {text}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Bold 'L' and 'R' row labels on clean quiet cream strip (38 px, inside y=54..1026 safe margin) */}
+      <div
+        style={{
+          position: "absolute",
+          left: stripLeft + 45,
+          top: leftRowY - 19,
+          fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+          fontSize: 38,
+          fontWeight: 800,
+          lineHeight: 1,
+          color: PALETTE.ink,
+        }}
+      >
+        L
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: stripLeft + 45,
+          top: rightRowY - 21,
+          fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+          fontSize: 38,
+          fontWeight: 800,
+          lineHeight: 1,
+          color: PALETTE.ink,
+        }}
+      >
+        R
+      </div>
+
+      {/* Running matched-beat counter on quiet cream paint to the right of the strip */}
+      {showCounter ? (
+        <>
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <path
+              d={`M ${stripRight + 6} ${leftRowY - 18} L ${stripRight + 16} ${leftRowY - 18} L ${stripRight + 16} ${rightRowY + 18} L ${stripRight + 6} ${rightRowY + 18}`}
+              fill="none"
+              stroke={PALETTE.inkMuted}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.55}
+            />
+            <line
+              x1={stripRight + 16}
+              y1={counterCenterY}
+              x2={stripRight + 28}
+              y2={counterCenterY}
+              stroke={PALETTE.inkMuted}
+              strokeWidth={2.5}
+              opacity={0.55}
+            />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: stripRight + 28,
+              top: counterCenterY - 38,
+              minWidth: 74,
+              height: 76,
+              padding: "0 18px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "rgba(253, 246, 232, 0.98)",
+              border: "1.5px solid rgba(42, 35, 29, 0.22)",
+              borderRadius: 12,
+              boxShadow: "0 3px 12px rgba(42, 35, 29, 0.12)",
+            }}
+          >
+            <span
+              data-counter="beats"
+              style={{
+                fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+                fontSize: 46,
+                fontWeight: 700,
+                lineHeight: 1,
+                color: PALETTE.ink,
+              }}
+            >
+              {shownBeatCount}
+            </span>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== ModelHeadScenes.tsx =====
+import React from "react";
+import {
+  CountdownRing,
+  Img,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeWindow,
+  lerp,
+  useScene,
+} from "../../engine/src";
+import { DELAY_BAR_PX, DelayRuler, cycleRulerPx } from "./DelayRuler";
+import { EarDotTracks, earStripXAt, type BracketPair, type EarTickEvent } from "./EarDotTracks";
+import { PaperLabel } from "./PaperLabel";
+import {
+  HAND_NATIVE,
+  IPD_1000,
+  IPD_250,
+  MAX_PATH_OVER_R,
+  MODEL_HEAD_NATIVE,
+  PALETTE,
+  THETA_MATCH_DEG,
+  WRAP_1000,
+  earArrivalOffsets,
+  lambdaOverR,
+  mapPt,
+  plateImgStyle,
+  plateViewFromOffset,
+  sphereArcPath,
+  woodworthContinuousWavefrontPath,
+  woodworthWavefrontPath,
+  type PlateView,
+} from "./woodworth";
+
+/** Full-bleed model_head_top.jpg backdrop with optional seamless bottom blend for lifted views. */
+const ModelHeadBackdrop: React.FC<{ view: PlateView; warmGlow?: number; blendBottom?: boolean }> = ({
+  view,
+  warmGlow = 0,
+  blendBottom = false,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("model_head_top.jpg");
+  const imgStyle = plateImgStyle(view);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#FBDFAD" }}>
+      {src ? (
+        <Img
+          src={src}
+          style={
+            blendBottom
+              ? {
+                  ...imgStyle,
+                  maskImage: "linear-gradient(to bottom, black 82%, transparent 98%)",
+                  WebkitMaskImage: "linear-gradient(to bottom, black 82%, transparent 98%)",
+                }
+              : imgStyle
+          }
+        />
+      ) : null}
+      {warmGlow > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "radial-gradient(circle at 47% 47%, rgba(255,244,214,0) 32%, rgba(255,246,220,0.58) 100%)",
+            opacity: warmGlow,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// Standard view for s02..s05_hold, s10 (scale=1.06, zero plate edges):
+const MODEL_VIEW_UP: PlateView = plateViewFromOffset(1.06, -100, -62);
+
+// Lifted view for s06, s07_move, s09 (head center (943, 470), nose tip y=42, bottom edge y=825 < 845):
+const MODEL_VIEW_STRIP: PlateView = { scale: 1.0, srcX: 0, srcY: 0, ax: 0, ay: -71 };
+
+function earScreenPts(view: PlateView) {
+  return {
+    head: mapPt(view, MODEL_HEAD_NATIVE.cx, MODEL_HEAD_NATIVE.cy),
+    R: MODEL_HEAD_NATIVE.r * view.scale,
+    leftEar: mapPt(view, MODEL_HEAD_NATIVE.leftEar.x, MODEL_HEAD_NATIVE.leftEar.y),
+    rightEar: mapPt(view, MODEL_HEAD_NATIVE.rightEar.x, MODEL_HEAD_NATIVE.rightEar.y),
+    nose: mapPt(view, MODEL_HEAD_NATIVE.nose.x, MODEL_HEAD_NATIVE.nose.y),
+  };
+}
+
+/**
+ * Unmistakable concentric ear flash: filled core (r=18 px) + bold expanding ring (r=28->64 px, 6 px stroke).
+ * Pass `weak` for dim far-ear head-shadow pulses (r=16->28 px, 2 px stroke, 30% alpha).
+ */
+const EarFlash: React.FC<{
+  x: number;
+  y: number;
+  color: string;
+  glow: string;
+  strength: number;
+  offsetY?: number;
+  scale?: number;
+  weak?: boolean;
+}> = ({ x, y, color, glow, strength, offsetY = 0, scale = 1, weak = false }) => {
+  if (strength <= 0.02) return null;
+  if (weak) {
+    const rWeak = lerp(16, 28, 1 - strength) * scale;
+    return (
+      <g opacity={strength * 0.3}>
+        <circle cx={x} cy={y + offsetY} r={rWeak} fill="none" stroke={color} strokeWidth={2} />
+      </g>
+    );
+  }
+  const p = 1 - strength;
+  const rRing = lerp(28, 64, p) * scale;
+  const rCore = 18 * scale;
+  const coreAlpha = clamp(strength * 1.15);
+  return (
+    <g>
+      <circle
+        cx={x}
+        cy={y + offsetY}
+        r={rRing}
+        fill="none"
+        stroke={glow}
+        strokeWidth={12}
+        opacity={strength * 0.48}
+      />
+      <circle
+        cx={x}
+        cy={y + offsetY}
+        r={rRing}
+        fill="none"
+        stroke={color}
+        strokeWidth={6}
+        opacity={strength}
+      />
+      <circle
+        cx={x}
+        cy={y + offsetY}
+        r={rCore}
+        fill={glow}
+        stroke={color}
+        strokeWidth={3}
+        opacity={coreAlpha}
+      />
+    </g>
+  );
+};
+
+// ========================================================================= s02
+export interface S02Cues {
+  frontArc: number;
+  straightAhead: number;
+  bothEars: number;
+  directlyRight: number;
+  rightEar: number;
+  lessThanMs: number;
+  itd: number;
+  localization: number;
+  workingOut: number;
+}
+
+export const ModelIntroScene: React.FC<{ cues: S02Cues }> = ({ cues }) => {
+  const { frame, fps } = useScene();
+  const sec = frame / fps;
+
+  // Subtle calm settle inside valid edge-safe offsets right after title card (first second moves!)
+  const settleT = easeOutCubic(clamp(frame / 42));
+  const view = plateViewFromOffset(1.06, lerp(-60, -100, settleT), lerp(-38, -62, settleT));
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const frontArcR = R + 54;
+  // 0.0..2.7 s: crisp amber contour trace around the round model head ("round model head from above")
+  const rimTraceStart = 0.05;
+  const rimTraceEnd = 2.65;
+  const rimTraceP = easeInOutCubic(clamp((sec - rimTraceStart) / (rimTraceEnd - rimTraceStart)));
+  const rimTraceAlpha =
+    fadeWindow(frame, 1, Math.round(3.15 * fps), 6, 16) * 0.78;
+  const rimTraceD = sphereArcPath(head.x, head.y, R + 16, -90, -90 + rimTraceP * 360, 64);
+
+  // 2.0..5.2 s: progressive dashed front arc sweep + direction comparison wedge ("Compare directions along the front arc")
+  const frontArcStartSec = 1.95;
+  const frontArcEndSec = Math.max(frontArcStartSec + 2.4, (cues.frontArc + 12) / fps);
+  const frontArcP = easeInOutCubic(clamp((sec - frontArcStartSec) / (frontArcEndSec - frontArcStartSec)));
+  const frontArcEndDeg = lerp(-180, 0, frontArcP);
+  const frontArcD = sphereArcPath(head.x, head.y, frontArcR, -180, frontArcEndDeg, 56);
+  const frontArcFullD = sphereArcPath(head.x, head.y, frontArcR, -180, 0, 56);
+  const sweepAlpha = fadeWindow(frame, Math.round(frontArcStartSec * fps), Math.round((frontArcEndSec + 0.55) * fps), 8, 16);
+  const sweepRad = (frontArcEndDeg * Math.PI) / 180;
+  const sweepTip = { x: head.x + frontArcR * Math.cos(sweepRad), y: head.y + frontArcR * Math.sin(sweepRad) };
+  const sweepInner = { x: head.x + (R + 14) * Math.cos(sweepRad), y: head.y + (R + 14) * Math.sin(sweepRad) };
+  const wedgeOuterR = R + 76;
+  const wedgeHalfDeg = 13;
+  const wA1 = ((Math.max(-180, frontArcEndDeg - wedgeHalfDeg)) * Math.PI) / 180;
+  const wA2 = ((Math.min(0, frontArcEndDeg + wedgeHalfDeg)) * Math.PI) / 180;
+  const wR1 = R + 12;
+  const wedgeD = `M ${(head.x + wR1 * Math.cos(wA1)).toFixed(1)} ${(head.y + wR1 * Math.sin(wA1)).toFixed(1)} L ${(head.x + wedgeOuterR * Math.cos(wA1)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(wA1)).toFixed(1)} A ${wedgeOuterR} ${wedgeOuterR} 0 0 1 ${(head.x + wedgeOuterR * Math.cos(wA2)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(wA2)).toFixed(1)} L ${(head.x + wR1 * Math.cos(wA2)).toFixed(1)} ${(head.y + wR1 * Math.sin(wA2)).toFixed(1)} A ${wR1} ${wR1} 0 0 0 ${(head.x + wR1 * Math.cos(wA1)).toFixed(1)} ${(head.y + wR1 * Math.sin(wA1)).toFixed(1)} Z`;
+
+  // Wave 1: straight ahead (0°), horizontal amber arc moving down to hit BOTH ears together!
+  const straightStart = Math.max(frontArcEndSec - 0.15, (cues.straightAhead - 24) / fps);
+  const bothEarsSec = Math.max(straightStart + 0.85, cues.bothEars / fps);
+  const speed1 = (R + 140) / (bothEarsSec - straightStart);
+  const s1 = -R - 140 + Math.max(0, sec - straightStart) * speed1;
+  const showWave1 = sec >= straightStart && s1 < R + 210;
+  const wave1Alpha = showWave1
+    ? easeOutCubic(clamp((sec - straightStart) / 0.14)) * (1 - clamp((s1 - (R + 40)) / 170))
+    : 0;
+  const flashBoth =
+    sec >= bothEarsSec - 0.04 && sec <= bothEarsSec + 0.9
+      ? 1 - easeOutCubic(clamp((sec - bothEarsSec) / 0.9))
+      : 0;
+
+  // Wave 2: Directly right (90°), flashes right ear first, curves smoothly to left ear!
+  const rightStart = cues.directlyRight / fps;
+  const rightEarHitSec = Math.max(rightStart + 0.7, cues.rightEar / fps);
+  const speed2 = (820 - R) / (rightEarHitSec - rightStart);
+  const s2 = -820 + Math.max(0, sec - rightStart) * speed2;
+  const sR2 = -R;
+  const sL2 = (Math.PI / 2) * R;
+  const leftEarHitSec = rightEarHitSec + (sL2 - sR2) / speed2;
+  const wave2Alpha =
+    sec >= rightStart && s2 < sL2 + 300
+      ? easeOutCubic(clamp((sec - rightStart) / 0.14)) * (1 - clamp((s2 - (sL2 + 80)) / 220))
+      : 0;
+
+  const flashR2 =
+    sec >= rightEarHitSec - 0.04 && sec <= rightEarHitSec + 1.0
+      ? 1 - easeOutCubic(clamp((sec - rightEarHitSec) / 1.0))
+      : 0;
+  const flashL2 =
+    sec >= leftEarHitSec - 0.04 && sec <= leftEarHitSec + 1.0
+      ? 1 - easeOutCubic(clamp((sec - leftEarHitSec) / 1.0))
+      : 0;
+
+  // Fixed-length solid bar ('Max ear delay (~656 μs)') on "less than a millisecond"
+  const barAlpha = fadeIn(frame, Math.max(0, cues.lessThanMs - 4), 12);
+  const barReveal = easeOutCubic(clamp((frame - Math.max(0, cues.lessThanMs - 4)) / 22));
+
+  // Highlight curved Woodworth arrival path + label on "interaural time difference"
+  const itdArcP = easeInOutCubic(clamp((frame - (cues.itd - 6)) / 18));
+  const itdPathD = sphereArcPath(head.x, head.y, R + 16, 0, -180, 36);
+  const labelITD = fadeIn(frame, Math.max(0, cues.itd - 6), 12);
+
+  // Beat C ("a main clue in sound localization: working out where a sound comes from"):
+  // Wave 3 enters from directly right (90°), wraps around the head to flash R then L,
+  // while the direction-finder wedge sweeps across the front arc and locks onto the source at 0°.
+  const locWaveStart = Math.max((cues.itd + 18) / fps, (cues.localization - 58) / fps);
+  const locRightHitSec = locWaveStart + 1.05;
+  const speed3 = (820 - R) / (locRightHitSec - locWaveStart);
+  const s3 = -820 + Math.max(0, sec - locWaveStart) * speed3;
+  const locLeftHitSec = locRightHitSec + (sL2 - sR2) / speed3;
+  const wave3Alpha =
+    sec >= locWaveStart && s3 < sL2 + 280
+      ? easeOutCubic(clamp((sec - locWaveStart) / 0.14)) * (1 - clamp((s3 - (sL2 + 80)) / 200))
+      : 0;
+  const flashR3 =
+    sec >= locRightHitSec - 0.04 && sec <= locRightHitSec + 0.9
+      ? 1 - easeOutCubic(clamp((sec - locRightHitSec) / 0.9))
+      : 0;
+  const flashL3 =
+    sec >= locLeftHitSec - 0.04 && sec <= locLeftHitSec + 0.9
+      ? 1 - easeOutCubic(clamp((sec - locLeftHitSec) / 0.9))
+      : 0;
+
+  // Direction-finder wedge sweeps from straight ahead (-90°) to directly right (0°) on "working out..."
+  const lockStartSec = Math.max(locWaveStart + 1.35, (cues.localization + 10) / fps);
+  const lockEndSec = Math.max(lockStartSec + 1.75, (cues.workingOut + 36) / fps);
+  const lockSweepP = easeInOutCubic(clamp((sec - lockStartSec) / (lockEndSec - lockStartSec)));
+  const lockAngleDeg = lerp(-90, 0, lockSweepP);
+  const lockAlpha = fadeIn(frame, Math.round(lockStartSec * fps), 10);
+  const lockDoneP = easeOutCubic(clamp((sec - lockEndSec + 0.15) / 0.55));
+  const lockRad = (lockAngleDeg * Math.PI) / 180;
+  const lockInner = { x: head.x + wR1 * Math.cos(lockRad), y: head.y + wR1 * Math.sin(lockRad) };
+  const lockTip = { x: head.x + frontArcR * Math.cos(lockRad), y: head.y + frontArcR * Math.sin(lockRad) };
+  const lA1 = ((Math.max(-180, lockAngleDeg - wedgeHalfDeg)) * Math.PI) / 180;
+  const lA2 = ((Math.min(0, lockAngleDeg + wedgeHalfDeg)) * Math.PI) / 180;
+  const lockWedgeD = `M ${(head.x + wR1 * Math.cos(lA1)).toFixed(1)} ${(head.y + wR1 * Math.sin(lA1)).toFixed(1)} L ${(head.x + wedgeOuterR * Math.cos(lA1)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(lA1)).toFixed(1)} A ${wedgeOuterR} ${wedgeOuterR} 0 0 1 ${(head.x + wedgeOuterR * Math.cos(lA2)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(lA2)).toFixed(1)} L ${(head.x + wR1 * Math.cos(lA2)).toFixed(1)} ${(head.y + wR1 * Math.sin(lA2)).toFixed(1)} A ${wR1} ${wR1} 0 0 0 ${(head.x + wR1 * Math.cos(lA1)).toFixed(1)} ${(head.y + wR1 * Math.sin(lA1)).toFixed(1)} Z`;
+  // Outward pointer arrow to the sound source on directly right (0°) once locked
+  const sourceArrowStartX = head.x + frontArcR + 24;
+  const sourceArrowEndX = head.x + frontArcR + lerp(28, 128, lockDoneP);
+  const sourceRingR = lerp(12, 34, lockDoneP);
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* Opening circular head contour trace ("Picture a round model head from above") */}
+        {rimTraceAlpha > 0.01 && rimTraceP > 0.01 ? (
+          <g opacity={rimTraceAlpha}>
+            <path d={rimTraceD} fill="none" stroke={PALETTE.amberGlow} strokeWidth={18} strokeLinecap="round" opacity={0.42} />
+            <path d={rimTraceD} fill="none" stroke={PALETTE.amber} strokeWidth={7} strokeLinecap="round" />
+            <circle
+              cx={head.x + (R + 16) * Math.cos((-90 + rimTraceP * 360) * Math.PI / 180)}
+              cy={head.y + (R + 16) * Math.sin((-90 + rimTraceP * 360) * Math.PI / 180)}
+              r={11}
+              fill={PALETTE.amber}
+              stroke="#FFFFFF"
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+
+        {/* Progressive front semicircle arc ("Compare directions along the front arc") */}
+        {frontArcP > 0.01 ? (
+          <g>
+            {/* Subtle lingering full dashed guide after sweep completes */}
+            {frontArcP >= 0.99 ? (
+              <path
+                d={frontArcFullD}
+                fill="none"
+                stroke={PALETTE.inkMuted}
+                strokeWidth={4}
+                strokeDasharray="12 10"
+                opacity={0.48}
+              />
+            ) : (
+              <>
+                <path
+                  d={frontArcD}
+                  fill="none"
+                  stroke={PALETTE.amberGlow}
+                  strokeWidth={24}
+                  strokeLinecap="round"
+                  opacity={0.34}
+                />
+                <path
+                  d={frontArcD}
+                  fill="none"
+                  stroke={PALETTE.inkMuted}
+                  strokeWidth={5.5}
+                  strokeDasharray="14 10"
+                  opacity={0.76}
+                />
+              </>
+            )}
+            {/* Sweeping direction comparison sector + marker bead */}
+            {sweepAlpha > 0.01 ? (
+              <g opacity={sweepAlpha}>
+                <path d={wedgeD} fill={PALETTE.amber} opacity={0.28} />
+                <line
+                  x1={sweepInner.x}
+                  y1={sweepInner.y}
+                  x2={sweepTip.x}
+                  y2={sweepTip.y}
+                  stroke={PALETTE.amber}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <circle cx={sweepTip.x} cy={sweepTip.y} r={18} fill={PALETTE.amberGlow} opacity={0.55} />
+                <circle cx={sweepTip.x} cy={sweepTip.y} r={11} fill={PALETTE.amber} stroke="#FFFFFF" strokeWidth={3} />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Subtle ear marker rings during opening settle */}
+        {frame < cues.frontArc + 24 ? (
+          <g opacity={fadeWindow(frame, 4, cues.frontArc + 18, 12, 16) * 0.72}>
+            <circle cx={leftEar.x} cy={leftEar.y} r={lerp(12, 28, settleT)} fill="none" stroke={PALETTE.amber} strokeWidth={4} />
+            <circle cx={rightEar.x} cy={rightEar.y} r={lerp(12, 28, settleT)} fill="none" stroke={PALETTE.amber} strokeWidth={4} />
+          </g>
+        ) : null}
+
+        {/* Wave 1: straight ahead (hits both ears together) */}
+        {wave1Alpha > 0.01 ? (
+          <g opacity={wave1Alpha}>
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 0, s1, 490).d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" opacity={0.38} />
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 0, s1, 490).d} fill="none" stroke={PALETTE.amber} strokeWidth={6.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Wave 2: directly right (90°) curving smoothly around skull */}
+        {wave2Alpha > 0.01 ? (
+          <g opacity={wave2Alpha}>
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 90, s2, 500).d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" opacity={0.38} />
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 90, s2, 500).d} fill="none" stroke={PALETTE.amber} strokeWidth={6.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Wave 3: repeat right-side wave illustrating sound localization */}
+        {wave3Alpha > 0.01 ? (
+          <g opacity={wave3Alpha}>
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 90, s3, 500).d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" opacity={0.38} />
+            <path d={woodworthWavefrontPath(head.x, head.y, R, 90, s3, 500).d} fill="none" stroke={PALETTE.amber} strokeWidth={6.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Curved Woodworth arc highlight */}
+        {itdArcP > 0.01 ? (
+          <path
+            d={itdPathD}
+            fill="none"
+            stroke={PALETTE.amber}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={`${Math.round(itdArcP * Math.PI * (R + 16))} 1400`}
+            opacity={0.78}
+          />
+        ) : null}
+
+        {/* Direction-finder wedge sweeping along front arc to lock onto directly right (0°) */}
+        {lockAlpha > 0.01 ? (
+          <g opacity={lockAlpha}>
+            <path d={lockWedgeD} fill={PALETTE.amber} opacity={0.32} />
+            <line
+              x1={lockInner.x}
+              y1={lockInner.y}
+              x2={lockTip.x}
+              y2={lockTip.y}
+              stroke={PALETTE.amber}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <circle cx={lockTip.x} cy={lockTip.y} r={18 + lockDoneP * 10} fill={PALETTE.amberGlow} opacity={0.55} />
+            <circle cx={lockTip.x} cy={lockTip.y} r={11} fill={PALETTE.amber} stroke="#FFFFFF" strokeWidth={3} />
+            {lockDoneP > 0.02 ? (
+              <g opacity={lockDoneP}>
+                <line
+                  x1={sourceArrowStartX}
+                  y1={head.y}
+                  x2={sourceArrowEndX}
+                  y2={head.y}
+                  stroke={PALETTE.amber}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={sourceArrowEndX + 20}
+                  cy={head.y}
+                  r={sourceRingR}
+                  fill="none"
+                  stroke={PALETTE.amberGlow}
+                  strokeWidth={8}
+                  opacity={0.52 * (1 - lockDoneP * 0.35)}
+                />
+                <circle
+                  cx={sourceArrowEndX + 20}
+                  cy={head.y}
+                  r={12}
+                  fill={PALETTE.amber}
+                  stroke="#FFFFFF"
+                  strokeWidth={3}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={Math.max(flashBoth, flashL2, flashL3)} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={Math.max(flashBoth, flashR2, flashR3)} />
+      </svg>
+
+      {/* Fixed-length solid bar ('Max ear delay (~656 μs)') */}
+      <DelayRuler
+        x={900}
+        barY={940}
+        align="center"
+        barPx={DELAY_BAR_PX}
+        opacity={barAlpha}
+        barReveal={barReveal}
+        barLabel="Max ear delay (~656 μs)"
+        labelFontSize={40}
+        backing
+      />
+
+      <PaperLabel
+        text="Interaural time difference"
+        x={112}
+        y={68}
+        opacity={labelITD}
+        fontSize={46}
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s03
+export interface S03Cues {
+  waveCrest: number;
+  oneCycle: number;
+  freq250: number;
+  aboutSixth: number;
+  underHalf: number;
+  pairStart: number;
+  nextRight: number;
+  twoThirdsMs: number;
+  onlyOneDir: number;
+}
+
+/**
+ * s03 (27.325 s): Enlarged L/R arrival strip visible from the first crest.
+ * Amber crests sweep right-to-left at 250 Hz spacing; each drops R, then L (~1/6 cycle later), then next R.
+ * On 'Could we pair that left crest with the next right crest', a bracket spans L -> next R (~5/6 cycle)
+ * directly beneath the fixed max-delay bar (~1/6 cycle width), proving the gap is far longer than the bar.
+ */
+export const Model250HzScene: React.FC<{ cues: S03Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames } = useScene();
+  const sec = frame / fps;
+  const durSec = durationInFrames / fps;
+
+  // Ease smoothly from s02's MODEL_VIEW_UP into the shared MODEL_VIEW_STRIP framing
+  const liftT = easeInOutCubic(clamp(frame / 20));
+  const view: PlateView = {
+    scale: lerp(MODEL_VIEW_UP.scale, MODEL_VIEW_STRIP.scale, liftT),
+    srcX: 0,
+    srcY: 0,
+    ax: lerp(MODEL_VIEW_UP.ax, MODEL_VIEW_STRIP.ax, liftT),
+    ay: lerp(MODEL_VIEW_UP.ay, MODEL_VIEW_STRIP.ay, liftT),
+  };
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam250 = lambdaOverR(250) * R;
+  const sR = -R;
+  const sL = (Math.PI / 2) * R;
+
+  // Phase clock (cycles relative to crest 0 hitting R ear at tR0 = 1.20 s):
+  // Steady period 4.60 s through R4 (t = 19.60 s), then gentle forward glide (4.0 -> 4.10)
+  // so R3, L3, and R4 ALL remain crisply visible while comparing the ~5/6 gap vs the ~1/6 max-delay bar.
+  const tR0 = 1.2;
+  const periodSec = 4.6;
+  const tR4 = tR0 + 4 * periodSec; // 19.60 s
+  const phase250At = (t: number): number => {
+    if (t <= tR4) return (t - tR0) / periodSec;
+    return 4 + 0.1 * easeOutCubic(clamp((t - tR4) / Math.max(1, durSec - tR4)));
+  };
+  const phaseNow = phase250At(sec);
+
+  // Crests sweeping right-to-left (phase=k means crest k is at right ear s=-R)
+  const kCenter = Math.round(phaseNow);
+  const crests: { s: number; k: number }[] = [];
+  const troughs: number[] = [];
+  for (let k = kCenter - 2; k <= kCenter + 2; k++) {
+    const s = sR + (phaseNow - k) * lam250;
+    if (s >= -1140 && s <= 1140) crests.push({ s, k });
+    const st = s + 0.5 * lam250;
+    if (st >= -1140 && st <= 1140) troughs.push(st);
+  }
+
+  // Exact arrival times of each crest at R and L ears
+  const tRightHit = (k: number) => tR0 + k * periodSec;
+  const tLeftHit = (k: number) => tR0 + (k + IPD_250) * periodSec;
+
+  const events: EarTickEvent[] = [];
+  for (let k = 0; k <= 4; k++) {
+    events.push({
+      ear: "right",
+      tSec: tRightHit(k),
+      amber: true,
+      highlight: k === 3 || k === 4,
+    });
+    if (k <= 3) {
+      events.push({
+        ear: "left",
+        tSec: tLeftHit(k),
+        amber: true,
+        highlight: k === 3,
+      });
+    }
+  }
+
+  const earFlashFromTime = (ear: "left" | "right") => {
+    let best = 0;
+    for (const ev of events) {
+      if (ev.ear !== ear) continue;
+      const dt = sec - ev.tSec;
+      if (dt >= -0.04 && dt <= 0.78) {
+        best = Math.max(best, 1 - easeOutCubic(clamp(dt / 0.78)));
+      }
+    }
+    return best;
+  };
+  const flashR = earFlashFromTime("right");
+  const flashL = earFlashFromTime("left");
+
+  // Track visible crest closest to right ear for 'Wave crest'; fades out once '1 cycle' appears
+  const visibleCrestS =
+    crests.length > 0
+      ? crests.reduce((best, c) => (Math.abs(c.s - sR) < Math.abs(best.s - sR) ? c : best), crests[0]).s
+      : sR;
+  const waveCrestAlpha = fadeWindow(frame, Math.max(0, cues.waveCrest - 8), cues.oneCycle + 6, 8, 12);
+  const waveCrestX = clamp(head.x - visibleCrestS, 420, 1620);
+
+  // Strip scale: 900 px/cycle -> R->L = 148 px (~1/6), L->R = 752 px (~5/6)
+  // Full R3, L3, R4 triple fits comfortably inside the 1,376 px strip with generous breathing room!
+  const PX_PER_CYCLE_250 = 900;
+  const maxDelayBarPx = IPD_250 * PX_PER_CYCLE_250; // ~147.6 px
+  const scrollOffsetPx = (nowSec: number, evSec: number) =>
+    Math.max(0, phase250At(nowSec) - phase250At(evSec)) * PX_PER_CYCLE_250;
+
+  const stripOpacity = fadeIn(frame, 0, 10);
+
+  // '1 cycle' span along top edge of strip between R(k-1) and R(k) once 'one cycle' is spoken
+  const oneCycleAlpha = fadeIn(frame, Math.max(0, cues.oneCycle - 6), 12);
+  const spanFrom = sec < tRightHit(2) ? tRightHit(0) : sec < tRightHit(3) ? tRightHit(1) : tRightHit(3);
+  const spanTo = sec < tRightHit(2) ? tRightHit(1) : sec < tRightHit(3) ? tRightHit(2) : tRightHit(4);
+  const xSpan1 = earStripXAt(sec, spanFrom, { scrollOffsetPx });
+  const xSpan2 = earStripXAt(sec, spanTo, { scrollOffsetPx });
+  const showOneCycleSpan = oneCycleAlpha > 0.01 && sec >= spanTo - 0.1;
+  const oneCyclePillX = clamp((xSpan1 + xSpan2) / 2, 1180, 1520);
+
+  // Label '250 Hz: right leads by ~1/6 cycle' on 'about a sixth of a cycle'
+  const label250Alpha = fadeIn(frame, Math.max(0, cues.aboutSixth - 4), 12);
+
+  // Beat B ("Could we pair that left crest with the next right crest? ... too long for this head"):
+  // Highlight L3 -> R4 long bracket (~5/6 cycle, 752 px) directly beneath the fixed 148 px max-delay bar!
+  const tL3 = tLeftHit(3); // 15.754 s
+  const tR4Ev = tRightHit(4); // 19.60 s
+  const pairStartFrame = Math.max(0, cues.pairStart - 4);
+  const pairBracketAlpha = fadeIn(frame, pairStartFrame, 14);
+  const barCompareAlpha = fadeIn(frame, Math.max(pairStartFrame, cues.nextRight - 10), 14);
+  const barPulseEnv = fadeWindow(frame, Math.max(0, cues.twoThirdsMs - 4), cues.onlyOneDir + 24, 10, 18);
+
+  const xL3 = earStripXAt(sec, tL3, { scrollOffsetPx });
+  const xR4 = earStripXAt(sec, tR4Ev, { scrollOffsetPx });
+
+  const brackets: BracketPair[] = [
+    {
+      fromTSec: tL3,
+      toTSec: tR4Ev,
+      opacity: pairBracketAlpha * clamp((sec - tR4Ev + 1.8) / 1.8),
+      direction: "LtoR",
+      color: PALETTE.inkMuted,
+      noGlow: true,
+    },
+  ];
+
+  // Subtle R->L short-gap bracket highlighting the true ~1/6 cycle delay on the active crest pair
+  const shortPairFade = fadeWindow(frame, Math.max(0, cues.aboutSixth - 6), Math.round(tL3 * fps) + 20, 12, 16);
+  if (shortPairFade > 0.01 && sec >= tLeftHit(2)) {
+    brackets.push({
+      fromTSec: tRightHit(2),
+      toTSec: tLeftHit(2),
+      opacity: shortPairFade,
+      direction: "RtoL",
+      color: PALETTE.amber,
+      noGlow: true,
+    });
+  }
+
+  // Beat C ("Only one direction fits the front arc"): front-arc sweep locking onto directly right (90°)
+  const dirSweepStartSec = Math.max(22.5, (cues.onlyOneDir - 8) / fps);
+  const dirSweepEndSec = Math.max(dirSweepStartSec + 1.9, (cues.onlyOneDir + 64) / fps);
+  const dirSweepP = easeInOutCubic(clamp((sec - dirSweepStartSec) / (dirSweepEndSec - dirSweepStartSec)));
+  const dirAngleDeg = lerp(-180, 0, dirSweepP);
+  const dirAlpha = fadeIn(frame, Math.round(dirSweepStartSec * fps), 12);
+  const lockAlpha = fadeIn(frame, Math.max(0, cues.onlyOneDir + 44), 14);
+  const frontArcR = R + 54;
+  const frontArcD = sphereArcPath(head.x, head.y, frontArcR, -180, dirAngleDeg, 48);
+  const frontArcFullD = sphereArcPath(head.x, head.y, frontArcR, -180, 0, 48);
+  const wedgeInnerR = R + 10;
+  const wedgeOuterR = R + 82;
+  const wHalf = 15;
+  const wA1 = (Math.max(-180, dirAngleDeg - wHalf) * Math.PI) / 180;
+  const wA2 = (Math.min(0, dirAngleDeg + wHalf) * Math.PI) / 180;
+  const dirWedgeD = `M ${(head.x + wedgeInnerR * Math.cos(wA1)).toFixed(1)} ${(head.y + wedgeInnerR * Math.sin(wA1)).toFixed(1)} L ${(head.x + wedgeOuterR * Math.cos(wA1)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(wA1)).toFixed(1)} A ${wedgeOuterR} ${wedgeOuterR} 0 0 1 ${(head.x + wedgeOuterR * Math.cos(wA2)).toFixed(1)} ${(head.y + wedgeOuterR * Math.sin(wA2)).toFixed(1)} L ${(head.x + wedgeInnerR * Math.cos(wA2)).toFixed(1)} ${(head.y + wedgeInnerR * Math.sin(wA2)).toFixed(1)} A ${wedgeInnerR} ${wedgeInnerR} 0 0 0 ${(head.x + wedgeInnerR * Math.cos(wA1)).toFixed(1)} ${(head.y + wedgeInnerR * Math.sin(wA1)).toFixed(1)} Z`;
+  const dirRad = (dirAngleDeg * Math.PI) / 180;
+  const dirInnerPt = { x: head.x + wedgeInnerR * Math.cos(dirRad), y: head.y + wedgeInnerR * Math.sin(dirRad) };
+  const dirTipPt = { x: head.x + frontArcR * Math.cos(dirRad), y: head.y + frontArcR * Math.sin(dirRad) };
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s03-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s03-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s03-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s03-wave-mask)">
+          {/* Dashed soft amber troughs */}
+          {troughs.map((s, i) => (
+            <path
+              key={`t-${i}`}
+              d={woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680)}
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={3.5}
+              strokeDasharray="14 14"
+              opacity={0.4}
+            />
+          ))}
+          {/* Bold smooth amber crests */}
+          {crests.map(({ s, k }) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            return (
+              <g key={`c-${k}`}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" opacity={0.36} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Beat C: Sweeping front-arc direction-test wedge locking onto directly right (90°) */}
+        {dirAlpha > 0.01 ? (
+          <g opacity={dirAlpha}>
+            <path d={frontArcFullD} fill="none" stroke={PALETTE.inkMuted} strokeWidth={3} strokeDasharray="12 10" opacity={0.32} />
+            <path d={frontArcD} fill="none" stroke={PALETTE.inkMuted} strokeWidth={5} strokeDasharray="12 10" opacity={0.78} />
+            <path d={dirWedgeD} fill={PALETTE.amber} opacity={0.34} />
+            <line
+              x1={dirInnerPt.x}
+              y1={dirInnerPt.y}
+              x2={dirTipPt.x}
+              y2={dirTipPt.y}
+              stroke={PALETTE.amber}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <circle cx={dirTipPt.x} cy={dirTipPt.y} r={22 + lockAlpha * 10} fill={PALETTE.amberGlow} opacity={0.55} />
+            <circle cx={dirTipPt.x} cy={dirTipPt.y} r={12} fill={PALETTE.amber} stroke="#FFFFFF" strokeWidth={3} />
+          </g>
+        ) : null}
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL} offsetY={-14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR} offsetY={-14} />
+      </svg>
+
+      {/* Enlarged L/R arrival strip visible from the very first crest */}
+      <EarDotTracks
+        opacity={stripOpacity}
+        nowSec={sec}
+        events={events}
+        brackets={brackets}
+        topSpan={showOneCycleSpan ? { fromTSec: spanFrom, toTSec: spanTo, opacity: oneCycleAlpha, color: PALETTE.inkMuted } : undefined}
+        scrollOffsetPx={scrollOffsetPx}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s03"
+      />
+
+      {/* Fixed max-delay bar (~1/6 cycle = 148 px) aligned right at L3 above the long L3->R4 bracket (752 px) */}
+      {barCompareAlpha > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 22 }}
+        >
+          <g opacity={barCompareAlpha}>
+            {/* Subtle dashed comparison guides from bar ends down into the strip */}
+            <line x1={xL3} y1={852} x2={xL3} y2={956} stroke={PALETTE.amber} strokeWidth={2.5} strokeDasharray="5 5" opacity={0.78} />
+            <line x1={xL3 + maxDelayBarPx} y1={852} x2={xL3 + maxDelayBarPx} y2={956} stroke={PALETTE.amber} strokeWidth={2.5} strokeDasharray="5 5" opacity={0.78} />
+            {/* Fixed solid amber max-delay bar */}
+            {barPulseEnv > 0.01 ? (
+              <rect
+                x={xL3 - 5}
+                y={831}
+                width={maxDelayBarPx + 10}
+                height={26}
+                rx={13}
+                fill="none"
+                stroke={PALETTE.amberGlow}
+                strokeWidth={6}
+                opacity={barPulseEnv * 0.75}
+              />
+            ) : null}
+            <rect
+              x={xL3}
+              y={836}
+              width={maxDelayBarPx}
+              height={16}
+              rx={8}
+              fill={PALETTE.amber}
+              stroke={PALETTE.ink}
+              strokeWidth={1.8}
+            />
+            {/* Unfilled gap marker showing L3->R4 continues far past the max-delay bar */}
+            {xR4 > xL3 + maxDelayBarPx + 16 ? (
+              <line
+                x1={xL3 + maxDelayBarPx + 6}
+                y1={844}
+                x2={xR4}
+                y2={844}
+                stroke={PALETTE.inkMuted}
+                strokeWidth={3}
+                strokeDasharray="8 7"
+                opacity={0.7}
+              />
+            ) : null}
+            <circle cx={xR4} cy={844} r={5} fill={PALETTE.inkMuted} opacity={0.8} />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* '1 cycle' pill clear of head above the strip */}
+      {oneCycleAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: oneCyclePillX,
+            top: 774,
+            transform: "translateX(-50%)",
+            opacity: oneCycleAlpha,
+            padding: "4px 16px",
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: `1.5px solid rgba(42, 35, 29, 0.22)`,
+            borderRadius: 12,
+            boxShadow: "0 2px 10px rgba(42, 35, 29, 0.1)",
+            pointerEvents: "none",
+            zIndex: 26,
+          }}
+        >
+          <div
+            data-fixed-number="model cycle length label"
+            style={{
+              fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+              fontSize: 36,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            1 cycle
+          </div>
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="Wave crest"
+        x={waveCrestX}
+        y={180}
+        align="center"
+        opacity={waveCrestAlpha}
+        fontSize={40}
+      />
+
+      <PaperLabel
+        text="250 Hz: right leads by ~1/6 cycle"
+        x={108}
+        y={62}
+        maxWidth={520}
+        opacity={label250Alpha}
+        fontSize={42}
+        fixedNumberReason="model frequency and Woodworth phase fraction"
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s04
+export interface S04Cues {
+  fourTimes: number;
+  twoThirds: number;
+  couldEars: number;
+  straightAhead: number;
+  fromLeft: number;
+}
+
+/**
+ * s04 (15.25 s): Switch to 1,000 Hz, crests come 4x as often.
+ * Same MODEL_VIEW_STRIP + enlarged L/R arrival strip (360 px/cycle: R->L = 236 px, L->R = 124 px).
+ * Fixed max-delay bar (~2/3 of 1 cycle) aligns over R->L span on the strip.
+ * Decelerates cleanly so crest lands on left ear at end of s04 (seamless into s05_hold).
+ */
+export const Model1000HzScene: React.FC<{ cues: S04Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames } = useScene();
+  const sec = frame / fps;
+  const durSec = durationInFrames / fps;
+  const view = MODEL_VIEW_STRIP;
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam250 = lambdaOverR(250) * R;
+  const lam1000 = lambdaOverR(1000) * R;
+  const compressT = easeInOutCubic(clamp(frame / Math.max(45, cues.fourTimes + 20)));
+  const lam = lerp(lam250, lam1000, compressT);
+
+  const sL = (Math.PI / 2) * R;
+  const sR = -R;
+
+  // Monotonic phase clock (phase=k means crest k touches LEFT ear s=sL; R hit is k - IPD_1000).
+  // Reaches EXACT integer kTarget = 5 at end of s04 so crest 5 rests on the left ear entering s05_hold!
+  const freezeStart = cues.couldEars / fps; // ~10.22 s
+  const freezeEnd = durSec - 0.5; // ~14.75 s
+  const speedCycPerSec = 0.42; // brisk, clear 1,000 Hz cadence
+  const rawAtFreeze = freezeStart * speedCycPerSec; // ~4.29
+  const kTarget = Math.ceil(rawAtFreeze + 0.65); // 5
+
+  const phaseAt = (t: number): number => {
+    if (t <= freezeStart) return t * speedCycPerSec;
+    const tDecel = easeOutCubic(clamp((t - freezeStart) / Math.max(0.4, freezeEnd - freezeStart)));
+    return lerp(rawAtFreeze, kTarget, tDecel);
+  };
+  const phaseNow = phaseAt(sec);
+
+  // Invert phaseAt(t) numerically to find exact arrival timestamp for each ear tick
+  const solveTimeForPhase = (pTarget: number): number => {
+    if (pTarget <= rawAtFreeze) return Math.max(0, pTarget / speedCycPerSec);
+    let lo = freezeStart;
+    let hi = freezeEnd;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (phaseAt(mid) < pTarget) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+
+  const kCenter = Math.round(phaseNow);
+  const crests: { s: number; k: number }[] = [];
+  for (let k = kCenter - 3; k <= kCenter + 3; k++) {
+    const s = sL + (phaseNow - k) * lam;
+    if (s >= -1080 && s <= 1080) crests.push({ s, k });
+  }
+
+  const events: EarTickEvent[] = [];
+  for (let k = 1; k <= kTarget; k++) {
+    const pR = k - IPD_1000;
+    const pL = k;
+    events.push({ ear: "right", tSec: solveTimeForPhase(pR), amber: true, highlight: k === kTarget || k === kTarget - 1 });
+    if (k < kTarget) {
+      events.push({ ear: "left", tSec: solveTimeForPhase(pL), amber: true, highlight: k === kTarget - 1 });
+    }
+  }
+
+  const earFlashFromTime = (ear: "left" | "right") => {
+    let best = 0;
+    for (const ev of events) {
+      if (ev.ear !== ear) continue;
+      const dt = sec - ev.tSec;
+      if (dt >= -0.04 && dt <= 0.65) {
+        best = Math.max(best, 1 - easeOutCubic(clamp(dt / 0.65)));
+      }
+    }
+    return best;
+  };
+  const flashR = earFlashFromTime("right");
+  const flashL = earFlashFromTime("left");
+
+  // Shared 1,000 Hz strip scale (360 px/cycle -> R->L = 236 px, L->R = 124 px)
+  const PX_PER_CYCLE_1000 = 360;
+  const maxDelayBarPx = IPD_1000 * PX_PER_CYCLE_1000; // ~236 px
+  const scrollOffsetPx = (nowSec: number, evSec: number) =>
+    Math.max(0, phaseAt(nowSec) - phaseAt(evSec)) * PX_PER_CYCLE_1000;
+
+  // Show '1 cycle' span over latest completed R -> next R pair + fixed amber max-delay bar over R -> L
+  const latestRFrom = solveTimeForPhase(kTarget - 1 - IPD_1000);
+  const latestL = solveTimeForPhase(kTarget - 1);
+  const latestRTo = solveTimeForPhase(kTarget - IPD_1000);
+  const xRFrom = earStripXAt(sec, latestRFrom, { scrollOffsetPx });
+  const xRTo = earStripXAt(sec, latestRTo, { scrollOffsetPx });
+  const cycleSpanAlpha = fadeIn(frame, Math.round(latestRTo * fps), 12);
+  const labelTwoThirdsAlpha = fadeIn(frame, Math.max(0, cues.twoThirds - 4), 12);
+
+  // Neutral hollow dashed candidate markers (ZERO hint at answer!)
+  const qAhead = fadeIn(frame, Math.max(0, cues.straightAhead - 5), 10);
+  const qLeft = fadeIn(frame, Math.max(0, cues.fromLeft - 5), 10);
+  const frontArcR = R + 54;
+  const aheadPt = { x: head.x, y: head.y - frontArcR };
+  const leftPt = { x: head.x - frontArcR, y: head.y };
+  const frontArcD = sphereArcPath(head.x, head.y, frontArcR, -180, 0, 40);
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s04-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s04-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s04-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s04-wave-mask)">
+          {crests.map(({ s, k }) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            return (
+              <g key={k}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" opacity={0.36} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+        </g>
+
+        {qAhead > 0.01 ? (
+          <g opacity={qAhead}>
+            <path d={frontArcD} fill="none" stroke={PALETTE.inkMuted} strokeWidth={2.5} strokeDasharray="10 10" opacity={0.38} />
+            <circle cx={aheadPt.x} cy={aheadPt.y} r={16} fill="none" stroke={PALETTE.inkMuted} strokeWidth={3.5} strokeDasharray="6 5" opacity={0.85} />
+          </g>
+        ) : null}
+        {qLeft > 0.01 ? (
+          <circle cx={leftPt.x} cy={leftPt.y} r={19} fill="none" stroke={PALETTE.inkMuted} strokeWidth={4} strokeDasharray="6 5" opacity={qLeft * 0.92} />
+        ) : null}
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL} offsetY={-14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR} offsetY={-14} />
+      </svg>
+
+      {/* Enlarged L/R arrival strip carried straight through from s03 */}
+      <EarDotTracks
+        opacity={1}
+        nowSec={sec}
+        events={events}
+        topSpan={cycleSpanAlpha > 0.01 ? { fromTSec: latestRFrom, toTSec: latestRTo, opacity: cycleSpanAlpha, color: PALETTE.inkMuted } : undefined}
+        brackets={
+          labelTwoThirdsAlpha > 0.01
+            ? [
+                {
+                  fromTSec: latestRFrom,
+                  toTSec: latestL,
+                  opacity: labelTwoThirdsAlpha,
+                  direction: "RtoL",
+                  color: PALETTE.amber,
+                  noGlow: true,
+                },
+              ]
+            : []
+        }
+        scrollOffsetPx={scrollOffsetPx}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s04"
+      />
+
+      {/* Fixed solid amber max-delay bar (~2/3 of 1 cycle = 236 px) aligned to latest R->L */}
+      {labelTwoThirdsAlpha > 0.01 && cycleSpanAlpha > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 22 }}
+        >
+          <g opacity={labelTwoThirdsAlpha * cycleSpanAlpha}>
+            <rect
+              x={xRFrom}
+              y={836}
+              width={maxDelayBarPx}
+              height={16}
+              rx={8}
+              fill={PALETTE.amber}
+              stroke={PALETTE.ink}
+              strokeWidth={1.8}
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* '1 cycle' pill above the 360 px R->R span */}
+      {cycleSpanAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: clamp((xRFrom + xRTo) / 2, 1180, 1520),
+            top: 774,
+            transform: "translateX(-50%)",
+            opacity: cycleSpanAlpha,
+            padding: "4px 16px",
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: "1.5px solid rgba(42, 35, 29, 0.22)",
+            borderRadius: 12,
+            boxShadow: "0 2px 10px rgba(42, 35, 29, 0.1)",
+            pointerEvents: "none",
+            zIndex: 26,
+          }}
+        >
+          <div
+            data-fixed-number="model cycle length label"
+            style={{
+              fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+              fontSize: 36,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            1 cycle
+          </div>
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="Same crest: right leads ~2/3 cycle"
+        x={108}
+        y={62}
+        maxWidth={540}
+        opacity={labelTwoThirdsAlpha}
+        fontSize={42}
+        fixedNumberReason="model phase fraction from Woodworth formula"
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s05_hold
+/**
+ * Silent 5 s hold: frozen 1,000 Hz amber wave over MODEL_VIEW_STRIP, crest 1 on left ear,
+ * crest 2 hovering ~0.344 cycle outside right ear. NO teal!
+ * Strip shows standing R, L, R ticks at true scale (236 px and 124 px) with even-emphasis '?' brackets.
+ */
+export const ModelHoldScene: React.FC = () => {
+  const { frame, fps } = useScene();
+  const sec = frame / fps;
+  const view = MODEL_VIEW_STRIP;
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam = lambdaOverR(1000) * R;
+  const sLeftEar = (Math.PI / 2) * R;
+  const sCrest1 = sLeftEar;
+  const sCrest2 = sLeftEar - lam; // crest 2 hovering ~0.344 cycle outside right ear
+
+  const pulse = 0.55 + 0.45 * Math.sin(sec * Math.PI * 1.4);
+  const qAlpha = fadeIn(frame, 4, 10);
+
+  // Standing R, L, R triple at exact true 1,000 Hz scale (360 px/cycle):
+  //   R1 = 1068, L1 = 1304 (+236 px = 0.656 cycle), R2 = 1428 (+124 px = 0.344 cycle)
+  const PX_PER_CYCLE_1000 = 360;
+  const tR1 = 0.0;
+  const tL1 = IPD_1000; // 0.655815
+  const tR2 = 1.0;
+  const nowHoldSec = 1 + IPD_1000; // puts R1 at 1068, L1 at 1304, R2 at 1428
+  const scrollOffsetPx = (n: number, e: number) => (n - e) * PX_PER_CYCLE_1000;
+
+  const events: EarTickEvent[] = [
+    { ear: "right", tSec: tR1, amber: true },
+    { ear: "left", tSec: tL1, amber: true },
+    { ear: "right", tSec: tR2, amber: true },
+  ];
+
+  // Even emphasis: identical neutral charcoal stroke, NO amber glow, NO half-cycle line
+  const brackets: BracketPair[] = [
+    { fromTSec: tR1, toTSec: tL1, opacity: qAlpha, direction: "RtoL", color: PALETTE.inkMuted, noGlow: true },
+    { fromTSec: tL1, toTSec: tR2, opacity: qAlpha, direction: "LtoR", color: PALETTE.inkMuted, noGlow: true },
+  ];
+
+  const xR1 = earStripXAt(nowHoldSec, tR1, { scrollOffsetPx });
+  const xL1 = earStripXAt(nowHoldSec, tL1, { scrollOffsetPx });
+  const xR2 = earStripXAt(nowHoldSec, tR2, { scrollOffsetPx });
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s05-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s05-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s05-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s05-wave-mask)">
+          {[sCrest1, sCrest2].map((s, idx) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            return (
+              <g key={idx}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" opacity={0.36} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Gentle pulsing ring at left ear */}
+        <circle cx={leftEar.x} cy={leftEar.y} r={lerp(22, 38, pulse)} fill="none" stroke={PALETTE.amberGlow} strokeWidth={7} opacity={0.44 * (1 - pulse * 0.4)} />
+        <circle cx={leftEar.x} cy={leftEar.y} r={17} fill="none" stroke={PALETTE.amber} strokeWidth={4.5} opacity={0.92} />
+        <circle cx={rightEar.x} cy={rightEar.y} r={7} fill={PALETTE.amber} opacity={0.78} />
+      </svg>
+
+      {/* Enlarged L/R arrival strip standing at R, L, R with uneven gaps & even-emphasis '?' brackets */}
+      <EarDotTracks
+        opacity={1}
+        nowSec={nowHoldSec}
+        events={events}
+        brackets={brackets}
+        scrollOffsetPx={scrollOffsetPx}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s05"
+      />
+
+      {/* Identical '?' pills above the two uneven gaps (even emphasis, no bias) */}
+      {[
+        { cx: (xR1 + xL1) / 2, key: "q-rl" },
+        { cx: (xL1 + xR2) / 2, key: "q-lr" },
+      ].map(({ cx, key }) => (
+        <div
+          key={key}
+          style={{
+            position: "absolute",
+            left: cx,
+            top: 794,
+            transform: "translateX(-50%)",
+            opacity: qAlpha,
+            padding: "4px 16px",
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: `2px solid ${PALETTE.inkMuted}`,
+            borderRadius: 12,
+            boxShadow: "0 2px 10px rgba(42, 35, 29, 0.12)",
+            pointerEvents: "none",
+            zIndex: 26,
+          }}
+        >
+          <div
+            style={{
+              fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+              fontSize: 40,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ))}
+
+      <PaperLabel
+        text="?"
+        x={1560}
+        y={250}
+        align="center"
+        opacity={qAlpha}
+        fontSize={120}
+        paddingX={36}
+        paddingY={10}
+      />
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        size={48}
+        x={1700}
+        y={740}
+        color={PALETTE.ink}
+        trackColor="rgba(42, 35, 29, 0.2)"
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s06
+export interface S06Cues {
+  leftEar: number;
+  nextCrest: number;
+  thirdCycle: number;
+  pairCrests: number;
+  seemsToLead: number;
+  frontLeftStart: number;
+  samePattern: number;
+  phaseWrapping: number;
+}
+
+/**
+ * s06 (21.675 s): Sequential reveal with enlarged L/R arrival strip.
+ * Amber wave alone first. R and L ticks drop with bracket '~2/3 cycle'.
+ * On 'The next crest reaches the right ear about a third of a cycle later',
+ * the bracket lets go of the first R tick and visibly SWINGS around L0 to the next R tick ('~1/3 cycle', amber).
+ * On 'A tone from about forty degrees left', the teal wave 'From front-left' gives the same aligned L-then-R gap.
+ * 'Phase wrapping' on the last words. Nothing points to directly left.
+ */
+export const ModelRevealScene: React.FC<{ cues: S06Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames } = useScene();
+  const sec = frame / fps;
+  const durSec = durationInFrames / fps;
+  const view = MODEL_VIEW_STRIP;
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam = lambdaOverR(1000) * R;
+  const amberOffsets = earArrivalOffsets(R, 90);
+  const tealOffsets = earArrivalOffsets(R, -THETA_MATCH_DEG);
+
+  // Cue-driven phase-locked milestones (phase=0 matches s05_hold!):
+  const tFreezeEnd = 2.44;
+  const tHitR0 = 3.2;
+  const tHitL0 = Math.max(tHitR0 + 1.2, cues.leftEar / fps); // ~5.0 s ("just reached the left ear")
+  const tHitR1 = Math.max(tHitL0 + 2.4, (cues.nextCrest + 42) / fps); // ~8.46 s ("The next crest reaches the right ear")
+  const tealStartSec = Math.max(tHitR1 + 2.0, (cues.frontLeftStart - 16) / fps); // ~15.25 s ("A tone from about 40 degrees")
+  const tPairL1 = Math.max(tealStartSec + 1.6, 17.5);
+  const tPairR1 = Math.max(tPairL1 + 1.3, (cues.samePattern + 18) / fps); // ~19.12 s ("same pattern")
+  const tPairL2 = durSec; // 21.675 s -> seamless handoff into s07_move!
+
+  const amberPhaseAt = (t: number): number => {
+    if (t <= tFreezeEnd) return 0;
+    if (t < tHitR0) return lerp(0, WRAP_1000, easeInOutCubic((t - tFreezeEnd) / (tHitR0 - tFreezeEnd)));
+    if (t < tHitL0) return lerp(WRAP_1000, 1, easeInOutCubic((t - tHitR0) / (tHitL0 - tHitR0)));
+    if (t < tHitR1) return lerp(1, 1 + WRAP_1000, easeInOutCubic((t - tHitL0) / (tHitR1 - tHitL0)));
+    if (t < tPairL1) return lerp(1 + WRAP_1000, 2, easeInOutCubic((t - tHitR1) / (tPairL1 - tHitR1)));
+    if (t < tPairR1) return lerp(2, 2 + WRAP_1000, easeInOutCubic((t - tPairL1) / (tPairR1 - tPairL1)));
+    return lerp(2 + WRAP_1000, 3, easeInOutCubic(clamp((t - tPairR1) / Math.max(0.5, tPairL2 - tPairR1))));
+  };
+
+  const amberPhase = amberPhaseAt(sec);
+  const PX_PER_CYCLE = 360; // exact R->L = 236 px, L->R = 124 px
+  const scrollOffsetPx = (nowSec: number, evSec: number) =>
+    (amberPhaseAt(nowSec) - amberPhaseAt(evSec)) * PX_PER_CYCLE;
+
+  // Amber wave list
+  const kMinA = Math.floor(amberPhase) - 2;
+  const kMaxA = Math.ceil(amberPhase) + 2;
+  const amberWaves: { s: number; k: number }[] = [];
+  for (let k = kMinA; k <= kMaxA; k++) {
+    const s = amberOffsets.sL + (amberPhase - k) * lam;
+    if (s >= -1080 && s <= 1080) amberWaves.push({ s, k });
+  }
+
+  // Teal wave (40.27° front-left) fades in on "about 40 degrees" and locks to amberPhase - 2.0 from tPairL1 onward
+  const tealFade = fadeIn(frame, Math.round(tealStartSec * fps), 20);
+  const tealPhase =
+    sec < tPairL1
+      ? lerp(-0.22, 0, easeOutCubic(clamp((sec - tealStartSec) / Math.max(0.4, tPairL1 - tealStartSec))))
+      : amberPhase - 2;
+
+  const tealWaves: { s: number; k: number }[] = [];
+  for (let k = -2; k <= 3; k++) {
+    const s = tealOffsets.sL + (tealPhase - k) * lam;
+    if (s >= -1080 && s <= 1080) tealWaves.push({ s, k });
+  }
+
+  // Arrival tick events locked to exact wave-to-ear contact phases
+  const pairPulseEnv = fadeWindow(frame, Math.max(0, cues.pairCrests - 4), Math.round(tealStartSec * fps), 10, 14);
+  const events: EarTickEvent[] = [
+    { ear: "right", tSec: tHitR0, amber: true, highlight: true },
+    { ear: "left", tSec: tHitL0, amber: true, highlight: true || pairPulseEnv > 0.3 },
+    { ear: "right", tSec: tHitR1, amber: true, highlight: true || pairPulseEnv > 0.3 },
+    { ear: "left", tSec: tPairL1, amber: true, teal: true, highlight: true },
+    { ear: "right", tSec: tPairR1, amber: true, teal: true, highlight: true },
+    { ear: "left", tSec: tPairL2, amber: true, teal: true },
+  ];
+
+  // Single hinged bracket anchored at L0:
+  // - At tHitL0: appears connecting R0 -> L0 ('~2/3 cycle', inkMuted)
+  // - At tSwingStart..tSwingEnd (right on "about a third of a cycle later"):
+  //   lets go of R0 and visibly SWINGS across L0 to R1 ('~1/3 cycle', amber)!
+  const tSwingStart = tHitR1 + 0.14;
+  const tSwingEnd = Math.max(tSwingStart + 1.0, (cues.thirdCycle + 16) / fps);
+  const swingP = easeInOutCubic(clamp((sec - tSwingStart) / (tSwingEnd - tSwingStart)));
+  const swingAlpha = fadeIn(frame, Math.round((tHitL0 + 0.04) * fps), 12);
+
+  // Second matching '~1/3 cycle' bracket on the aligned amber+teal L1 -> R1 pair
+  const bracket2Alpha = fadeIn(frame, Math.round((tPairR1 - 0.06) * fps), 14);
+  const brackets: BracketPair[] = [
+    { fromTSec: tPairL1, toTSec: tPairR1, opacity: bracket2Alpha, direction: "LtoR", color: PALETTE.amber },
+  ];
+
+  // Exact midpoint of swinging bracket for pill placement
+  const xL0 = earStripXAt(sec, tHitL0, { scrollOffsetPx });
+  const xR0 = earStripXAt(sec, tHitR0, { scrollOffsetPx });
+  const xR1 = earStripXAt(sec, tHitR1, { scrollOffsetPx });
+  const xFree = lerp(xR0, xR1, swingP);
+  const swingMidX = clamp((xL0 + xFree) / 2, 340, 1620);
+
+  const twoThirdsPillOp = swingAlpha * clamp(1 - (swingP - 0.25) / 0.25);
+  const oneThirdPillOp = swingAlpha * clamp((swingP - 0.5) / 0.25);
+
+  const earFlashFromTime = (tHit: number, dur = 0.9) => {
+    const dt = sec - tHit;
+    return dt >= -0.04 && dt <= dur ? 1 - easeOutCubic(clamp(dt / dur)) : 0;
+  };
+  const flashR = Math.max(earFlashFromTime(tHitR0), earFlashFromTime(tHitR1), earFlashFromTime(tPairR1));
+  const flashL = Math.max(earFlashFromTime(tHitL0), earFlashFromTime(tPairL1), earFlashFromTime(tPairL2));
+  const flashLTeal = Math.max(earFlashFromTime(tPairL1), earFlashFromTime(tPairL2)) * tealFade;
+  const flashRTeal = earFlashFromTime(tPairR1) * tealFade;
+
+  // Front-left marker dot on front arc (~40° front-left — NOTHING points to directly left!)
+  const frontArcR = R + 50;
+  const rad40 = (-THETA_MATCH_DEG * Math.PI) / 180;
+  const p40 = { x: head.x + frontArcR * Math.sin(rad40), y: head.y - frontArcR * Math.cos(rad40) };
+
+  const labelFromFL = fadeIn(frame, Math.round(tealStartSec * fps), 12);
+  const labelWrap = fadeIn(frame, Math.max(0, cues.phaseWrapping - 4), 12);
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s06-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s06-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s06-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s06-wave-mask)">
+          {/* Amber wave (90° right) */}
+          {amberWaves.map(({ s, k }) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            return (
+              <g key={`a-${k}`}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={15.5} strokeLinecap="round" strokeLinejoin="round" opacity={0.36} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={6.5} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+
+          {/* Continuous solid teal wave (40.27° front-left) */}
+          {tealFade > 0.01 ? (
+            <g opacity={tealFade}>
+              {tealWaves.map(({ s, k }) => {
+                const d = woodworthContinuousWavefrontPath(head.x, head.y, R, -THETA_MATCH_DEG, s, 760);
+                return (
+                  <g key={`t-${k}`}>
+                    <path d={d} fill="none" stroke={PALETTE.tealGlow} strokeWidth={15} strokeLinecap="round" strokeLinejoin="round" opacity={0.38} />
+                    <path d={d} fill="none" stroke={PALETTE.teal} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+        </g>
+
+        {/* Subtle 40° front-left marker dot on front arc */}
+        {tealFade > 0.01 ? (
+          <g opacity={tealFade}>
+            <path d={sphereArcPath(head.x, head.y, frontArcR, -180, -90, 28)} fill="none" stroke={PALETTE.inkMuted} strokeWidth={2.5} strokeDasharray="8 8" opacity={0.42} />
+            <circle cx={p40.x} cy={p40.y} r={11} fill={PALETTE.teal} stroke="#FFFFFF" strokeWidth={2.5} />
+          </g>
+        ) : null}
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL} offsetY={-14} />
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashLTeal} offsetY={14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR} offsetY={-14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashRTeal} offsetY={14} />
+      </svg>
+
+      {/* Enlarged L/R arrival strip carried straight through from s05_hold */}
+      <EarDotTracks
+        opacity={1}
+        nowSec={sec}
+        events={events}
+        brackets={brackets}
+        swingBracket={{
+          pivotTSec: tHitL0,
+          startTSec: tHitR0,
+          endTSec: tHitR1,
+          progress: swingP,
+          opacity: swingAlpha,
+          fromColor: PALETTE.inkMuted,
+          toColor: PALETTE.amber,
+        }}
+        scrollOffsetPx={scrollOffsetPx}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s06"
+      />
+
+      {/* '~2/3 cycle' pill tracking the bracket before it swings */}
+      {twoThirdsPillOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: swingMidX,
+            top: 794,
+            transform: "translateX(-50%)",
+            opacity: twoThirdsPillOp,
+            padding: "4px 16px",
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: `2px solid ${PALETTE.inkMuted}`,
+            borderRadius: 12,
+            boxShadow: "0 2px 10px rgba(42, 35, 29, 0.12)",
+            pointerEvents: "none",
+            zIndex: 26,
+          }}
+        >
+          <div
+            data-fixed-number="model wrapped phase fraction from Woodworth formula"
+            style={{
+              fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+              fontSize: 36,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ~2/3 cycle
+          </div>
+        </div>
+      ) : null}
+
+      {/* '~1/3 cycle' pill in matching amber after the bracket swings to the next R tick */}
+      {oneThirdPillOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: swingMidX,
+            top: 794,
+            transform: "translateX(-50%)",
+            opacity: oneThirdPillOp,
+            padding: "4px 16px",
+            backgroundColor: "rgba(253, 246, 232, 0.98)",
+            border: `2px solid ${PALETTE.amber}`,
+            borderRadius: 12,
+            boxShadow: "0 2px 10px rgba(42, 35, 29, 0.12)",
+            pointerEvents: "none",
+            zIndex: 26,
+          }}
+        >
+          <div
+            data-fixed-number="model wrapped phase fraction from Woodworth formula"
+            style={{
+              fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+              fontSize: 36,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              color: PALETTE.amber,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ~1/3 cycle
+          </div>
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="From front-left"
+        x={120}
+        y={236}
+        opacity={labelFromFL}
+        fontSize={42}
+        leaderFrom={{ x: 422, y: 268 }}
+        leaderTo={{ x: p40.x - 16, y: p40.y - 10 }}
+        leaderColor={PALETTE.teal}
+        zIndex={30}
+      />
+      <PaperLabel
+        text="Phase wrapping"
+        x={1770}
+        y={60}
+        align="right"
+        opacity={labelWrap}
+        fontSize={44}
+        zIndex={30}
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s07_move
+/**
+ * THE ONE BIG SHOT (5.0 s silent):
+ * Amber (90° right) and teal (40.27° front-left) Woodworth waves move at the EXACT same speed.
+ * Alternating beats: L ear (amber k + teal k), then R ear (amber k+1 + teal k), repeating cleanly!
+ * Exact same enlarged L/R arrival strip as s06; ZERO text labels outside L/R row tags!
+ */
+export const ModelMoveScene: React.FC = () => {
+  const { frame, fps } = useScene();
+  const sec = frame / fps;
+  const view = MODEL_VIEW_STRIP;
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam = lambdaOverR(1000) * R;
+  const amberOffsets = earArrivalOffsets(R, 90);
+  const tealOffsets = earArrivalOffsets(R, -THETA_MATCH_DEG);
+
+  // Constant steady cadence matching s06's final frame (1 cycle = 360 px: L->R = 124 px, R->L = 236 px, 180 px/s!)
+  const T = 2.0; // seconds per cycle
+  const PX_PER_CYCLE = 360;
+  const phase = sec / T; // starts at EXACT 0.0 -> seamless handoff from s06!
+
+  const kMin = Math.floor(phase) - 2;
+  const kMax = Math.ceil(phase) + 2;
+  const amberWaves: { s: number; k: number }[] = [];
+  const tealWaves: { s: number; k: number }[] = [];
+  for (let k = kMin; k <= kMax; k++) {
+    const sA = amberOffsets.sL + (phase - k) * lam;
+    if (sA >= -1080 && sA <= 1080) amberWaves.push({ s: sA, k });
+    const sT = tealOffsets.sL + (phase - k) * lam;
+    if (sT >= -1080 && sT <= 1080) tealWaves.push({ s: sT, k });
+  }
+
+  // Pre-populate prior ticks & drive future ticks directly from exact wave-to-ear contact times!
+  const events: EarTickEvent[] = [];
+  for (let k = -4; k <= 3; k++) {
+    events.push({ ear: "left", tSec: k * T, amber: true, teal: true, highlight: k === 0 });
+    events.push({ ear: "right", tSec: (k + WRAP_1000) * T, amber: true, teal: true, highlight: k === 0 });
+  }
+
+  const earFlashFromEvents = (ear: "left" | "right") => {
+    let best = 0;
+    for (const ev of events) {
+      if (ev.ear !== ear) continue;
+      const dt = sec - ev.tSec;
+      if (dt >= -0.04 && dt <= 0.72) {
+        best = Math.max(best, 1 - easeOutCubic(clamp(dt / 0.72)));
+      }
+    }
+    return best;
+  };
+  const flashL = earFlashFromEvents("left");
+  const flashR = earFlashFromEvents("right");
+
+  const firstRightT = WRAP_1000 * T;
+  const keyBeatRing =
+    sec >= firstRightT - 0.06 && sec <= firstRightT + 0.85
+      ? 1 - easeOutCubic(clamp((sec - firstRightT) / 0.85))
+      : 0;
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s07-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s07-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s07-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s07-wave-mask)">
+          {amberWaves.map(({ s, k }) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            const isTracked = k === 0 || k === 1;
+            return (
+              <g key={`a-${k}`}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={isTracked ? 18 : 14} strokeLinecap="round" strokeLinejoin="round" opacity={isTracked ? 0.44 : 0.3} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={isTracked ? 7.5 : 6} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+          {tealWaves.map(({ s, k }) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, -THETA_MATCH_DEG, s, 760);
+            const isTracked = k === 0;
+            return (
+              <g key={`t-${k}`}>
+                <path d={d} fill="none" stroke={PALETTE.tealGlow} strokeWidth={isTracked ? 17 : 14} strokeLinecap="round" strokeLinejoin="round" opacity={isTracked ? 0.44 : 0.34} />
+                <path d={d} fill="none" stroke={PALETTE.teal} strokeWidth={isTracked ? 7 : 6} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+        </g>
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL} offsetY={-14} />
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashL} offsetY={14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR} offsetY={-14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashR} offsetY={14} />
+
+        {keyBeatRing > 0.02 ? (
+          <circle
+            cx={rightEar.x}
+            cy={rightEar.y}
+            r={lerp(28, 78, 1 - keyBeatRing)}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={3.5}
+            opacity={keyBeatRing * 0.55}
+          />
+        ) : null}
+      </svg>
+
+      <EarDotTracks
+        opacity={1}
+        nowSec={sec}
+        events={events}
+        scrollOffsetPx={(nowSec, evSec) => ((nowSec - evSec) / T) * PX_PER_CYCLE}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s07"
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s09
+export interface S09Cues {
+  hz760: number;
+  halfCycle: number;
+  alternateEvenly: number;
+  directlyLeft: number;
+  howPlace: number;
+}
+
+/**
+ * s09 (16.675 s): Half-cycle limit (~760 Hz).
+ * Amber crests from 90° right widen smoothly to lamHalf; matching teal wave sweeps from -90° left;
+ * unchanged 240 px bar fills exactly 1/2 of the 480 px '1 cycle' ruler;
+ * enlarged L/R arrival strip shows evenly spaced alternating L-R-L-R paired ticks!
+ */
+export const ModelHalfCycleScene: React.FC<{ cues: S09Cues }> = ({ cues }) => {
+  const { frame, fps } = useScene();
+  const sec = frame / fps;
+  const view = MODEL_VIEW_STRIP;
+  const { head, R, leftEar, rightEar } = earScreenPts(view);
+
+  const lam1000 = lambdaOverR(1000) * R;
+  const lamHalf = 2 * MAX_PATH_OVER_R * R; // exact ~762.4 Hz
+  const widenT = easeInOutCubic(clamp(frame / Math.max(30, cues.halfCycle)));
+  const lam = lerp(lam1000, lamHalf, widenT);
+
+  const sL = (Math.PI / 2) * R;
+  const T = 2.4; // steady alternating L-R-L-R beat period (every 1.2 s -> >= 5 paired beats during 131..137 s!)
+  const phase = sec / T;
+
+  const kMin = Math.floor(phase) - 2;
+  const kMax = Math.ceil(phase) + 2;
+  const amberCrests: number[] = [];
+  const tealCrests: number[] = [];
+  for (let k = kMin; k <= kMax; k++) {
+    const sA = sL + (phase - k) * lam;
+    if (sA >= -1120 && sA <= 1120) amberCrests.push(sA);
+    // Symmetric mirror from directly left (-90°): exact same alternating rhythm!
+    const sT = sL + (phase - k - 0.5) * lam;
+    if (sT >= -1120 && sT <= 1120) tealCrests.push(sT);
+  }
+
+  // Fade teal wave in starting at "Crests alternate evenly" (local ~6.44 s / 129.44 s global) -> full by 131.0 s!
+  const tealStartFrame = Math.max(0, cues.alternateEvenly);
+  const tealStartSec = tealStartFrame / fps;
+  const tealFade = fadeIn(frame, tealStartFrame, Math.round(1.5 * fps));
+  const label760 = fadeIn(frame, Math.max(0, cues.hz760 - 4), 12);
+  const warmGlow = fadeIn(frame, Math.max(0, cues.howPlace - 14), 22);
+
+  // Evenly spaced alternating L-R-L-R beat events for the enlarged arrival strip
+  const events: EarTickEvent[] = [];
+  const totalHalfBeats = Math.floor(sec / (T / 2)) + 1;
+  for (let b = 0; b <= totalHalfBeats; b++) {
+    const tEv = b * (T / 2);
+    const ear = b % 2 === 0 ? "left" : "right";
+    events.push({ ear, tSec: tEv, amber: true, teal: tEv >= tealStartSec - 0.1 });
+  }
+
+  const earFlash = (ear: "left" | "right") => {
+    let best = 0;
+    for (const ev of events) {
+      if (ev.ear !== ear) continue;
+      const dt = sec - ev.tSec;
+      if (dt >= -0.04 && dt <= 0.65) {
+        best = Math.max(best, 1 - easeOutCubic(clamp(dt / 0.65)));
+      }
+    }
+    return best;
+  };
+  const flashL = earFlash("left");
+  const flashR = earFlash("right");
+
+  // Compact upper-right ruler card (barPx = 160 px, 1 cycle = 320 px at half-cycle limit)
+  // Fades gently out after local 9.5 s (132.5 s global) so neither wave appears broken behind it.
+  const rulerCardAlpha = 1 - easeInOutCubic(clamp((sec - 9.5) / 1.0));
+  const cyclePx = lerp(cycleRulerPx(1000, 160), cycleRulerPx(762.41, 160), widenT);
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <ModelHeadBackdrop view={view} warmGlow={warmGlow} blendBottom />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <linearGradient id="s09-wave-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="white" stopOpacity={1} />
+            <stop offset="76.5%" stopColor="white" stopOpacity={1} />
+            <stop offset="79.5%" stopColor="white" stopOpacity={0} />
+            <stop offset="100%" stopColor="white" stopOpacity={0} />
+          </linearGradient>
+          <mask id="s09-wave-mask">
+            <rect x={0} y={0} width={1920} height={1080} fill="url(#s09-wave-fade)" />
+          </mask>
+        </defs>
+
+        <g mask="url(#s09-wave-mask)">
+          {amberCrests.map((s, i) => {
+            const d = woodworthContinuousWavefrontPath(head.x, head.y, R, 90, s, 680);
+            return (
+              <g key={`a-${i}`}>
+                <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={15} strokeLinecap="round" strokeLinejoin="round" opacity={0.36} />
+                <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+          {tealFade > 0.01 ? (
+            <g opacity={tealFade}>
+              {tealCrests.map((s, i) => {
+                const d = woodworthContinuousWavefrontPath(head.x, head.y, R, -90, s, 680);
+                return (
+                  <g key={`t-${i}`}>
+                    <path d={d} fill="none" stroke={PALETTE.tealGlow} strokeWidth={15} strokeLinecap="round" strokeLinejoin="round" opacity={0.38} />
+                    <path d={d} fill="none" stroke={PALETTE.teal} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+        </g>
+
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL} offsetY={-14} />
+        <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashL * tealFade} offsetY={14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR} offsetY={-14} />
+        <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.teal} glow={PALETTE.tealGlow} strength={flashR * tealFade} offsetY={14} />
+      </svg>
+
+      {/* Compact upper-right ruler card clear of the Hex mark (x=1320..1790, y=54..266), fades gently after 132.5 s */}
+      <DelayRuler
+        x={1555}
+        barY={142}
+        align="center"
+        barPx={160}
+        barHeight={16}
+        rulerGap={32}
+        cycleLabelTop={62}
+        cyclePx={cyclePx}
+        opacity={rulerCardAlpha}
+        showCycleLabel
+        showHalfTick
+        barLabel="Max ear delay (~656 μs) = 1/2 cycle"
+        barLabelMaxWidth={470}
+        boxBounds={{ left: 1300, top: 54, right: 1800, bottom: 266 }}
+        labelFontSize={36}
+        zIndex={26}
+        backing
+      />
+
+      {/* Enlarged L/R arrival strip showing evenly spaced alternating L-R-L-R rhythm */}
+      <EarDotTracks
+        opacity={1}
+        nowSec={sec}
+        events={events}
+        scrollPxPerSec={118}
+        stripLeft={180}
+        stripRight={1740}
+        stripTop={865}
+        stripHeight={190}
+        clipId="ear-strip-s09"
+      />
+
+      <PaperLabel
+        text="At ~760 Hz, opposite sides match crest timing"
+        x={108}
+        y={62}
+        maxWidth={510}
+        opacity={label760}
+        fontSize={40}
+        fixedNumberReason="model half-cycle frequency limit from Woodworth formula"
+        zIndex={28}
+      />
+    </div>
+  );
+};
+
+// ========================================================================= s10
+export interface S10Cues {
+  reachesRight: number;
+  highPitches: number;
+  farEar: number;
+  steadyTone: number;
+}
+
+/**
+ * s10 (12.95 s): Sharp snap start (snap_hand_detail.jpg -> model_head_top.jpg single thick front),
+ * then dissolve into tight high-pitch amber crests dimmed by cool slate acoustic head shadow!
+ */
+export const SnapAndShadowScene: React.FC<{ cues: S10Cues }> = ({ cues }) => {
+  const { frame, fps, mediaSrc } = useScene();
+  const sec = frame / fps;
+  const handSrc = mediaSrc("snap_hand_detail.jpg");
+
+  // 0.00..0.725 s: show snap_hand_detail with thick 12 px amber arc bursting leftward
+  const cutSec = 0.725;
+  const showHead = sec >= cutSec;
+  const shadowStartSec = Math.max(2.75, (cues.highPitches - 6) / fps); // right on "At high pitches,"
+  const shadowBlend = easeInOutCubic(clamp((sec - shadowStartSec) / 0.42));
+
+  const handView = plateViewFromOffset(1.07, -40, -25);
+  const pinch = mapPt(handView, HAND_NATIVE.pinch.x, HAND_NATIVE.pinch.y);
+  const handRingP = clamp(sec / cutSec);
+  const handRingR = lerp(110, 980, easeOutCubic(handRingP));
+
+  const view = MODEL_VIEW_UP;
+  const { head, R, leftEar, rightEar, nose } = earScreenPts(view);
+
+  // Single thick leading snap wavefront entering right edge (x=1850) at cutSec (140.05 s),
+  // striking right ear during 1.15 s (140.48 s, "your right ear first"),
+  // wrapping to left ear at 1.82 s (141.15 s), and exiting completely off left edge by 2.55 s (141.88 s)!
+  const sEnter = -(1850 - head.x);
+  const sR = -R;
+  const sL = (Math.PI / 2) * R;
+  const tRightHit = 1.15;
+  const tLeftHit = 1.82;
+  const tClearLeft = 2.55;
+
+  let sSingle: number;
+  if (sec < tRightHit) {
+    sSingle = lerp(sEnter, sR, clamp((sec - cutSec) / Math.max(0.15, tRightHit - cutSec)));
+  } else if (sec < tLeftHit) {
+    sSingle = lerp(sR, sL, clamp((sec - tRightHit) / Math.max(0.15, tLeftHit - tRightHit)));
+  } else {
+    sSingle = lerp(sL, sL + 840, clamp((sec - tLeftHit) / Math.max(0.2, tClearLeft - tLeftHit)));
+  }
+  const singleWaveAlpha = showHead && sec < tClearLeft + 0.08 ? 1 - clamp((sec - (tClearLeft - 0.12)) / 0.16) : 0;
+
+  const flashR = sec >= tRightHit - 0.06 && sec <= tRightHit + 0.72 ? 1 - easeOutCubic(clamp((sec - tRightHit) / 0.72)) : 0;
+  const flashL = sec >= tLeftHit - 0.06 && sec <= tLeftHit + 0.65 ? 1 - easeOutCubic(clamp((sec - tLeftHit) / 0.65)) : 0;
+
+  // High-frequency steady tight crests (~102 px spacing) continuing smoothly through end of s10 (152.275 s)
+  const lamHigh = 102;
+  const highSpeed = 240;
+  const sHighBase = -R + Math.max(0, sec - shadowStartSec) * highSpeed;
+  const kCenterHigh = Math.floor(sHighBase / lamHigh);
+  const highCrests: { s: number; k: number }[] = [];
+  for (let k = kCenterHigh - 14; k <= kCenterHigh + 14; k++) {
+    const s = sHighBase - k * lamHigh;
+    if (s >= -1080 && s <= 1080) highCrests.push({ s, k });
+  }
+  const highEarFlash = (sTarget: number) => {
+    let best = 0;
+    for (const c of highCrests) {
+      const d = Math.abs(c.s - sTarget);
+      if (d < 46) best = Math.max(best, 1 - d / 46);
+    }
+    return best;
+  };
+  const hFlashR = highEarFlash(sR);
+  const hFlashL = highEarFlash(sL);
+
+  // Steady tone emphasis pulse (louder right ear vs quiet far left ear) on "steady tone"
+  const steadyPulseEnv = fadeWindow(frame, Math.max(0, cues.steadyTone - 4), Math.max(cues.steadyTone + 60, Math.round(12.2 * fps)), 12, 16);
+
+  // 'Sharp start': open blurred backdrop left of hand on snap_hand_detail,
+  // clean upper-right margin on model_head_top, fading out cleanly before shadowStartSec
+  const labelSharp = fadeWindow(frame, 0, Math.round((shadowStartSec - 0.3) * fps), 4, 8);
+  const labelShadow = fadeIn(frame, Math.round((shadowStartSec + 0.08) * fps), 12);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {!showHead ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          {handSrc ? <Img src={handSrc} style={plateImgStyle(handView)} /> : null}
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <circle cx={pinch.x} cy={pinch.y} r={handRingR} fill="none" stroke={PALETTE.amberGlow} strokeWidth={24} opacity={0.38} />
+            <circle cx={pinch.x} cy={pinch.y} r={handRingR} fill="none" stroke={PALETTE.amber} strokeWidth={12} />
+            <circle cx={pinch.x} cy={pinch.y} r={handRingR} fill="none" stroke="#FFF4DC" strokeWidth={3} opacity={0.85} />
+          </svg>
+        </div>
+      ) : null}
+
+      {showHead ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          <ModelHeadBackdrop view={view} />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <defs>
+              <linearGradient id="s10-shadow-wedge" x1="1" y1="0.5" x2="0" y2="0.5">
+                <stop offset="0%" stopColor={PALETTE.slateShadow} stopOpacity={0.4} />
+                <stop offset="65%" stopColor={PALETTE.slateShadow} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={PALETTE.slateShadow} stopOpacity={0.14} />
+              </linearGradient>
+              <mask id="s10-head-shadow-mask">
+                <rect x={0} y={0} width={1920} height={1080} fill="white" />
+                <circle cx={head.x} cy={head.y} r={R - 4} fill="black" />
+              </mask>
+              <mask id="s10-head-nose-mask">
+                <rect x={0} y={0} width={1920} height={1080} fill="white" />
+                <circle cx={head.x} cy={head.y} r={R + 2} fill="black" />
+                <ellipse cx={nose.x} cy={nose.y + 42} rx={52} ry={66} fill="black" />
+              </mask>
+            </defs>
+
+            {/* Single thick, bold leading amber wavefront (completely gone before shadow dissolve!) */}
+            {singleWaveAlpha > 0.01 ? (
+              <g opacity={singleWaveAlpha} mask="url(#s10-head-nose-mask)">
+                <path d={woodworthWavefrontPath(head.x, head.y, R, 90, sSingle, 490).d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={24} strokeLinecap="round" opacity={0.38} />
+                <path d={woodworthWavefrontPath(head.x, head.y, R, 90, sSingle, 490).d} fill="none" stroke={PALETTE.amber} strokeWidth={11} strokeLinecap="round" />
+                <path d={woodworthWavefrontPath(head.x, head.y, R, 90, sSingle, 490).d} fill="none" stroke="#FFF4DC" strokeWidth={3} strokeLinecap="round" opacity={0.85} />
+              </g>
+            ) : null}
+
+            {/* High-pitch tight crests + distinct cool slate #4B5B6B acoustic head-shadow wedge (35% alpha over x=140..720, y=190..890) */}
+            {shadowBlend > 0.01 ? (
+              <g opacity={shadowBlend}>
+                <polygon
+                  points={`${(head.x - 40).toFixed(1)},${(head.y - R + 6).toFixed(1)} 140,190 140,890 ${(head.x - 40).toFixed(1)},${(head.y + R - 6).toFixed(1)}`}
+                  fill="url(#s10-shadow-wedge)"
+                  mask="url(#s10-head-shadow-mask)"
+                />
+                <g mask="url(#s10-head-nose-mask)">
+                  {highCrests.map(({ s, k }) => {
+                    const behindHead = clamp((s - (-R + 20)) / (R * 1.65));
+                    const op = lerp(0.98, 0.25, behindHead);
+                    const sw = lerp(5, 2, behindHead);
+                    return (
+                      <path
+                        key={k}
+                        d={woodworthWavefrontPath(head.x, head.y, R, 90, s, 480).d}
+                        fill="none"
+                        stroke={PALETTE.amber}
+                        strokeWidth={sw}
+                        strokeLinecap="round"
+                        opacity={op}
+                      />
+                    );
+                  })}
+                </g>
+                {/* Bold bright flash at near right ear vs small dim pulse at far left ear */}
+                <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={Math.max(hFlashR, steadyPulseEnv * 0.72)} scale={1.06 + steadyPulseEnv * 0.14} />
+                <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={hFlashL} weak />
+              </g>
+            ) : null}
+
+            <EarFlash x={rightEar.x} y={rightEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashR * (1 - shadowBlend)} scale={1.18} />
+            <EarFlash x={leftEar.x} y={leftEar.y} color={PALETTE.amber} glow={PALETTE.amberGlow} strength={flashL * (1 - shadowBlend)} />
+          </svg>
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="Sharp start"
+        x={showHead ? 1790 : 760}
+        y={showHead ? 120 : 130}
+        align={showHead ? "right" : "left"}
+        opacity={labelSharp}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Head shadow weakens sound at far ear"
+        x={108}
+        y={64}
+        maxWidth={510}
+        opacity={labelShadow}
+        fontSize={42}
+      />
+    </div>
+  );
+};
+
+// ===== PaperLabel.tsx =====
+import React from "react";
+import { PALETTE } from "./woodworth";
+
+export interface PaperLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  /** Anchor alignment: left (default), center, or right */
+  align?: "left" | "center" | "right";
+  /** Optional max width for clean line wrap */
+  maxWidth?: number;
+  /** Declare fixed (non-counted) numbers for counts.mjs */
+  fixedNumberReason?: string;
+  /** Optional leader line target point */
+  leaderTo?: { x: number; y: number };
+  /** Optional leader origin override */
+  leaderFrom?: { x: number; y: number };
+  leaderColor?: string;
+  /** Optional accent left stripe / subtle tint (unused by default) */
+  paddingX?: number;
+  paddingY?: number;
+  bare?: boolean;
+  /** Optional z-index override (default 28 so opaque cream tags always sit above wave layers) */
+  zIndex?: number;
+}
+
+/**
+ * Clean watercolor-friendly paper tag label (dark ink on warm cream slip).
+ * Honors Director's Corrections: soft rounded corners, subtle shadow, >= 46 px,
+ * no heavy black boxes, exact single text element for counts.mjs matching.
+ */
+export const PaperLabel: React.FC<PaperLabelProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  align = "left",
+  maxWidth,
+  fixedNumberReason,
+  leaderTo,
+  leaderFrom,
+  leaderColor = PALETTE.inkMuted,
+  paddingX = 24,
+  paddingY = 12,
+  bare = false,
+  zIndex = 28,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const transform =
+    align === "center"
+      ? "translateX(-50%)"
+      : align === "right"
+        ? "translateX(-100%)"
+        : "none";
+
+  const hasLeader = Boolean(leaderTo && leaderFrom);
+
+  return (
+    <>
+      {hasLeader && leaderTo && leaderFrom ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity,
+          }}
+        >
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={leaderColor}
+            strokeWidth={3}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={6} fill={leaderColor} />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform,
+          opacity,
+          maxWidth: maxWidth ?? 1600,
+          padding: bare ? "0px" : `${paddingY}px ${paddingX}px`,
+          backgroundColor: bare ? "transparent" : "rgba(253, 246, 232, 0.98)",
+          border: bare ? "none" : "1.5px solid rgba(42, 35, 29, 0.22)",
+          borderRadius: 12,
+          boxShadow: bare ? "none" : "0 3px 12px rgba(42, 35, 29, 0.12)",
+          pointerEvents: "none",
+          zIndex,
+        }}
+      >
+        <div
+          data-fixed-number={fixedNumberReason}
+          style={{
+            fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+            fontSize,
+            fontWeight: 600,
+            lineHeight: 1.18,
+            color: PALETTE.ink,
+            whiteSpace: maxWidth ? "normal" : "nowrap",
+            letterSpacing: "-0.01em",
+          }}
+        >
+          {text}
+        </div>
+      </div>
+    </>
+  );
+};
+
+// ===== RoomScenes.tsx =====
+import React from "react";
+import { Img, clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeWindow, lerp, useScene } from "../../engine/src";
+import { PALETTE, ROOM_NATIVE, mapPt, plateImgStyle, type PlateView } from "./woodworth";
+
+export interface S01Cues {
+  snaps: number;
+  right: number;
+  snapEcho: number;
+  steadyTone: number;
+}
+
+/** s01: Warm sunlit room hook (room_ready.jpg). No labels. */
+export const RoomHookScene: React.FC<{ cues: S01Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames, mediaSrc } = useScene();
+  const src = mediaSrc("room_ready.jpg");
+  const sec = frame / fps;
+  const durSec = durationInFrames / fps;
+
+  // Calm eased push-in (scale >= 1.07 so rough paper edges never show)
+  const camT = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const view: PlateView = {
+    scale: lerp(1.07, 1.12, camT),
+    srcX: 930,
+    srcY: 340,
+    ax: 960,
+    ay: 360,
+  };
+
+  const hand = mapPt(view, ROOM_NATIVE.friendPinchReady.x, ROOM_NATIVE.friendPinchReady.y);
+  const rightEar = mapPt(view, ROOM_NATIVE.listenerRightEarReady.x, ROOM_NATIVE.listenerRightEarReady.y);
+  const distHandToEar = Math.hypot(hand.x - rightEar.x, hand.y - rightEar.y);
+
+  // Expanding amber pulse from friend's hand on "snaps" -> touches right ear on "right"
+  const snapStartSec = cues.snaps / fps;
+  const earHitSec = Math.max(snapStartSec + 0.6, cues.right / fps);
+  const ring1P = (sec - snapStartSec) / (earHitSec - snapStartSec);
+  const ring1R = Math.max(0, ring1P) * distHandToEar;
+  const ring1Alpha =
+    ring1P >= 0 && ring1P <= 1.45
+      ? easeOutCubic(clamp(ring1P / 0.12)) * (1 - clamp((ring1P - 0.85) / 0.6))
+      : 0;
+
+  // Soft ear arrival ring on "right"
+  const earFlashP = (sec - earHitSec) / 1.1;
+  const earFlashAlpha = earFlashP >= 0 && earFlashP <= 1 ? (1 - easeOutCubic(earFlashP)) * 0.88 : 0;
+
+  // Second crisp echo ring on "snap" (keeps room alive mid-scene)
+  const echoStartSec = cues.snapEcho / fps;
+  const echoP = (sec - echoStartSec) / 1.65;
+  const echoR = Math.max(0, echoP) * distHandToEar * 1.12;
+  const echoAlpha =
+    echoP >= 0 && echoP <= 1
+      ? easeOutCubic(clamp(echoP / 0.12)) * (1 - clamp((echoP - 0.55) / 0.45))
+      : 0;
+
+  // Subtle repeating faint amber arcs on "steady tones" (poses the hook question)
+  const steadyStartSec = Math.max(0, (cues.steadyTone - 6) / fps);
+  const steadyFade =
+    fadeIn(frame, Math.max(0, cues.steadyTone - 6), 12) *
+    (1 - clamp((sec - (durSec - 0.4)) / 0.4) * 0.25);
+
+  const steadyArcs = [0, 1, 2, 3, 4].map((k) => {
+    const prog = ((sec - steadyStartSec) * 0.65 - k * 0.24) % 1.25;
+    if (sec < steadyStartSec || prog < 0 || prog > 1.15) return null;
+    const x = lerp(hand.x, rightEar.x - 160, prog / 1.15);
+    const a = easeOutCubic(clamp(prog / 0.15)) * (1 - clamp((prog - 0.72) / 0.43)) * 0.72;
+    return { x, a, k };
+  });
+
+  // Gentle room darkening (never a color wash over faces)
+  const dimWarm =
+    fadeWindow(frame, Math.round(0.35 * fps), cues.snaps + 10, 18, 22) * 0.08 +
+    fadeIn(frame, cues.steadyTone, 24) * 0.06;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#E5C392" }}>
+      {src ? <Img src={src} style={plateImgStyle(view)} /> : null}
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "#2A1F14",
+          opacity: dimWarm,
+          pointerEvents: "none",
+        }}
+      />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <radialGradient id="s01-snap-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.amberGlow} stopOpacity={0.75} />
+            <stop offset="55%" stopColor={PALETTE.amber} stopOpacity={0.28} />
+            <stop offset="100%" stopColor={PALETTE.amber} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {ring1Alpha > 0.01 ? (
+          <g opacity={ring1Alpha}>
+            <circle cx={hand.x} cy={hand.y} r={ring1R} fill="none" stroke={PALETTE.amberGlow} strokeWidth={13} opacity={0.34} />
+            <circle cx={hand.x} cy={hand.y} r={ring1R} fill="none" stroke={PALETTE.amber} strokeWidth={4.5} />
+            {ring1P < 0.25 ? (
+              <circle cx={hand.x} cy={hand.y} r={lerp(22, 62, clamp(ring1P / 0.25))} fill="url(#s01-snap-glow)" opacity={1 - ring1P / 0.25} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {earFlashAlpha > 0.01 ? (
+          <g opacity={earFlashAlpha}>
+            <circle cx={rightEar.x} cy={rightEar.y} r={lerp(18, 72, clamp(earFlashP))} fill="none" stroke={PALETTE.amberGlow} strokeWidth={9} opacity={0.55} />
+            <circle cx={rightEar.x} cy={rightEar.y} r={lerp(14, 52, clamp(earFlashP))} fill="none" stroke={PALETTE.amber} strokeWidth={3.5} />
+          </g>
+        ) : null}
+
+        {echoAlpha > 0.01 ? (
+          <g opacity={echoAlpha}>
+            <circle cx={hand.x} cy={hand.y} r={echoR} fill="none" stroke={PALETTE.amberGlow} strokeWidth={10} opacity={0.28} />
+            <circle cx={hand.x} cy={hand.y} r={echoR} fill="none" stroke={PALETTE.amber} strokeWidth={3.5} strokeDasharray="16 12" />
+          </g>
+        ) : null}
+
+        {steadyFade > 0.01 ? (
+          <g opacity={steadyFade}>
+            {steadyArcs.map((arc) =>
+              arc ? (
+                <path
+                  key={arc.k}
+                  d={`M ${arc.x.toFixed(1)} ${(rightEar.y - 110).toFixed(1)} Q ${(arc.x - 42).toFixed(1)} ${rightEar.y.toFixed(1)} ${arc.x.toFixed(1)} ${(rightEar.y + 110).toFixed(1)}`}
+                  fill="none"
+                  stroke={PALETTE.amber}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={arc.a}
+                />
+              ) : null
+            )}
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+export interface S11Cues {
+  snaps: number;
+  sharpStart: number;
+  reachesRightFirst: number;
+  clueSide: number;
+}
+
+/**
+ * s11 (7.55 s): Back in the room (room_ready.jpg -> smooth 0.6 s cross-dissolve to room_turn.jpg).
+ * Faint amber + teal recall glows fade out COMPLETELY before "snaps" fires (~1.44 s).
+ * ONE single thick leading snap wavefront expands leftward from the friend's hand
+ * starting on "snaps" (1.44 s), flashing the right ear brightly on arrival (155.9 s / local 3.625 s),
+ * then flashing the far left ear visibly dimmer (156.3 s / local 4.025 s), before smoothly
+ * cross-dissolving to room_turn.jpg over 156.5–157.1 s (local 4.225–4.825 s).
+ */
+export const RoomReturnScene: React.FC<{ cues: S11Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames, mediaSrc } = useScene();
+  const readySrc = mediaSrc("room_ready.jpg");
+  const turnSrc = mediaSrc("room_turn.jpg");
+  const sec = frame / fps;
+
+  const snapSec = cues.snaps / fps; // ~1.44 s (153.72 s global)
+  const rightHitSec = 3.625; // 155.90 s global (on "reaches your right ear")
+  const leftHitSec = 4.025; // 156.30 s global
+  const dissolveStartSec = 4.225; // 156.50 s global
+  const dissolveDurSec = 0.6; // 156.50..157.10 s global
+  const turnBlend = easeInOutCubic(clamp((sec - dissolveStartSec) / dissolveDurSec));
+
+  // Calm eased framing move (scale >= 1.07 so paper edges never show)
+  const camT = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const view: PlateView = {
+    scale: lerp(1.07, 1.11, camT),
+    srcX: 930,
+    srcY: 340,
+    ax: 960,
+    ay: 360,
+  };
+
+  const handReady = mapPt(view, ROOM_NATIVE.friendPinchReady.x, ROOM_NATIVE.friendPinchReady.y);
+  const rightEarReady = mapPt(view, ROOM_NATIVE.listenerRightEarReady.x, ROOM_NATIVE.listenerRightEarReady.y);
+  const leftEarReady = mapPt(view, ROOM_NATIVE.listenerLeftEarReady.x, ROOM_NATIVE.listenerLeftEarReady.y);
+
+  const distToRight = Math.hypot(handReady.x - rightEarReady.x, handReady.y - rightEarReady.y);
+  const distToLeft = Math.hypot(handReady.x - leftEarReady.x, handReady.y - leftEarReady.y);
+
+  // Faint amber + teal recall glows fade out completely well before snap!
+  const glowEndFrame = Math.max(8, cues.snaps - 12);
+  const glowFade = fadeWindow(frame, 0, glowEndFrame, 4, Math.round(0.28 * fps));
+  const rightMatchPt = mapPt(view, 775, 340);
+  const leftMatchPt = mapPt(view, 275, 275);
+
+  // ONE single thick leading amber wavefront starting on "snaps", hitting right ear at 3.625 s
+  const speedToRight = distToRight / Math.max(0.5, rightHitSec - snapSec);
+  const speedAfterRight = (distToLeft - distToRight) / Math.max(0.2, leftHitSec - rightHitSec);
+  const waveR =
+    sec < snapSec
+      ? 0
+      : sec <= rightHitSec
+        ? (sec - snapSec) * speedToRight
+        : distToRight + (sec - rightHitSec) * speedAfterRight;
+  const waveAlpha =
+    sec >= snapSec && sec <= leftHitSec + 0.55
+      ? easeOutCubic(clamp((sec - snapSec) / 0.1)) * (1 - clamp((sec - (leftHitSec + 0.08)) / 0.45)) * (1 - turnBlend * 0.6)
+      : 0;
+
+  const flashStrength = (tNow: number, tHit: number, dur: number, peak = 1) => {
+    const p = (tNow - tHit) / dur;
+    return p >= 0 && p <= 1 ? (1 - easeOutCubic(p)) * peak : 0;
+  };
+
+  // Bright amber flash at right ear (r=22->56 px, 5 px stroke, filled core)
+  const rFlash = flashStrength(sec, rightHitSec, 0.72, 1);
+  const rFlashP = clamp((sec - rightHitSec) / 0.72);
+  // Smaller dimmer flash at far left ear (r=14->30 px, 2 px stroke, 35% alpha)
+  const lFlash = flashStrength(sec, leftHitSec, 0.65, 0.35);
+  const lFlashP = clamp((sec - leftHitSec) / 0.65);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#E5C392" }}>
+      {readySrc && turnBlend < 0.999 ? (
+        <Img src={readySrc} style={{ ...plateImgStyle(view), opacity: 1 - turnBlend }} />
+      ) : null}
+      {turnSrc && turnBlend > 0.001 ? (
+        <Img src={turnSrc} style={{ ...plateImgStyle(view), opacity: turnBlend }} />
+      ) : null}
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <radialGradient id="s11-amb-match" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.amberGlow} stopOpacity={0.62} />
+            <stop offset="65%" stopColor={PALETTE.amber} stopOpacity={0.2} />
+            <stop offset="100%" stopColor={PALETTE.amber} stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="s11-teal-match" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.tealGlow} stopOpacity={0.6} />
+            <stop offset="65%" stopColor={PALETTE.teal} stopOpacity={0.2} />
+            <stop offset="100%" stopColor={PALETTE.teal} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {/* Faint amber + teal recall glows (completely gone before snap!) */}
+        {glowFade > 0.01 ? (
+          <g opacity={glowFade}>
+            <circle cx={rightMatchPt.x} cy={rightMatchPt.y} r={96} fill="url(#s11-amb-match)" />
+            <circle cx={rightMatchPt.x} cy={rightMatchPt.y} r={42} fill="none" stroke={PALETTE.amber} strokeWidth={3.5} strokeDasharray="10 8" opacity={0.78} />
+            <circle cx={leftMatchPt.x} cy={leftMatchPt.y} r={88} fill="url(#s11-teal-match)" />
+            <circle cx={leftMatchPt.x} cy={leftMatchPt.y} r={40} fill="none" stroke={PALETTE.teal} strokeWidth={3.5} strokeDasharray="10 8" opacity={0.78} />
+          </g>
+        ) : null}
+
+        {/* ONE single thick leading amber snap wavefront expanding leftward from friend's hand */}
+        {waveAlpha > 0.01 ? (
+          <g opacity={waveAlpha}>
+            <circle cx={handReady.x} cy={handReady.y} r={waveR} fill="none" stroke={PALETTE.amberGlow} strokeWidth={24} opacity={0.36} />
+            <circle cx={handReady.x} cy={handReady.y} r={waveR} fill="none" stroke={PALETTE.amber} strokeWidth={10.5} />
+            <circle cx={handReady.x} cy={handReady.y} r={waveR} fill="none" stroke="#FFF4DC" strokeWidth={2.8} opacity={0.85} />
+          </g>
+        ) : null}
+
+        {/* Right ear hit first (bright amber flash: r=22->56 px, 5 px stroke + core) */}
+        {rFlash > 0.01 ? (
+          <g opacity={rFlash}>
+            <circle cx={rightEarReady.x} cy={rightEarReady.y} r={lerp(24, 62, rFlashP)} fill="none" stroke={PALETTE.amberGlow} strokeWidth={11} opacity={0.55} />
+            <circle cx={rightEarReady.x} cy={rightEarReady.y} r={lerp(22, 56, rFlashP)} fill="none" stroke={PALETTE.amber} strokeWidth={5} />
+            <circle cx={rightEarReady.x} cy={rightEarReady.y} r={14} fill={PALETTE.amberGlow} stroke={PALETTE.amber} strokeWidth={2.5} opacity={clamp(rFlash * 1.15)} />
+          </g>
+        ) : null}
+
+        {/* Far left ear hit later (smaller, dimmer: r=14->30 px, 2 px stroke, 35% alpha) */}
+        {lFlash > 0.01 ? (
+          <g opacity={lFlash}>
+            <circle cx={leftEarReady.x} cy={leftEarReady.y} r={lerp(14, 30, lFlashP)} fill="none" stroke={PALETTE.amber} strokeWidth={2} />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+// ===== SideBySideScene.tsx =====
+import React from "react";
+import { Img, clamp, fadeIn, lerp, useScene } from "../../engine/src";
+import { DelayRuler, cycleRulerPx } from "./DelayRuler";
+import { PaperLabel } from "./PaperLabel";
+import {
+  PALETTE,
+  SIDE_BY_SIDE_NATIVE,
+  lambdaOverR,
+  mapPt,
+  plateImgStyle,
+  plateViewFromOffset,
+  woodworthWavefrontPath,
+} from "./woodworth";
+
+export interface S08Cues {
+  sameSpeed: number;
+  fitsMore: number;
+  delay: number;
+}
+
+/**
+ * s08: head_side_by_side.jpg — upper head carries 250 Hz wide amber wave,
+ * lower head carries 1,000 Hz tight amber wave (exact 4:1 wavelength ratio).
+ * Identical fixed 80 px 'Max ear delay (~656 μs)' bar under proportional '1 cycle' rulers
+ * (488 px at 250 Hz ~1/6 filled; 122 px at 1,000 Hz ~2/3 filled) aligned on the left margin.
+ * One crisp vertical charcoal marker sweeps leftward at identical speed across both heads.
+ */
+export const SideBySideScene: React.FC<{ cues: S08Cues }> = ({ cues }) => {
+  const { frame, fps, durationInFrames, mediaSrc } = useScene();
+  const src = mediaSrc("head_side_by_side.jpg");
+  const durSec = durationInFrames / fps;
+  const sec = frame / fps;
+
+  // Full-bleed >= 1.06 with zero paper edge showing
+  const view = plateViewFromOffset(1.06, -58, -10);
+
+  const uHead = mapPt(view, SIDE_BY_SIDE_NATIVE.upper.cx, SIDE_BY_SIDE_NATIVE.upper.cy);
+  const lHead = mapPt(view, SIDE_BY_SIDE_NATIVE.lower.cx, SIDE_BY_SIDE_NATIVE.lower.cy);
+  const R = SIDE_BY_SIDE_NATIVE.upper.r * view.scale;
+
+  // Exact 4:1 wavelengths from Woodworth physics
+  const lam1000 = lambdaOverR(1000) * R;
+  const lam250 = 4 * lam1000;
+
+  // Marker sweeps leftward at IDENTICAL horizontal speed across BOTH heads together
+  const sweepT = clamp(sec / durSec);
+  const markerX = lerp(1760, 180, sweepT);
+  const sAnchor = uHead.x - markerX;
+
+  const crestsUpper: number[] = [];
+  for (let k = -2; k <= 2; k++) {
+    const s = sAnchor - k * lam250;
+    if (s >= -960 && s <= 980) crestsUpper.push(s);
+  }
+  const crestsLower: number[] = [];
+  for (let k = -4; k <= 4; k++) {
+    const s = sAnchor - k * lam1000;
+    if (s >= -960 && s <= 980) crestsLower.push(s);
+  }
+
+  const sTroughUpper = sAnchor - 0.5 * lam250;
+
+  const upperNoseY = mapPt(view, SIDE_BY_SIDE_NATIVE.upper.cx, SIDE_BY_SIDE_NATIVE.upper.noseY).y;
+  const lowerNoseY = mapPt(view, SIDE_BY_SIDE_NATIVE.lower.cx, SIDE_BY_SIDE_NATIVE.lower.noseY).y;
+
+  const earFlash = (crests: number[], sTarget: number) => {
+    let best = 0;
+    for (const s of crests) {
+      const d = Math.abs(s - sTarget);
+      if (d < 42) best = Math.max(best, 1 - d / 42);
+    }
+    return best;
+  };
+  const sR = -R;
+  const sL = (Math.PI / 2) * R;
+  const uRF = earFlash(crestsUpper, sR);
+  const uLF = earFlash(crestsUpper, sL);
+  const lRF = earFlash(crestsLower, sR);
+  const lLF = earFlash(crestsLower, sL);
+
+  const labelSameSpeed = fadeIn(frame, Math.max(0, cues.sameSpeed - 6), 12);
+  const labelTighter = fadeIn(frame, Math.max(0, cues.fitsMore - 4), 12);
+  const rulerAlpha = fadeIn(frame, 4, 14);
+  const midY = (uHead.y + lHead.y) / 2;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: PALETTE.paperBg }}>
+      {src ? <Img src={src} style={plateImgStyle(view)} /> : null}
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <clipPath id="s08-upper-clip">
+            <rect x={0} y={0} width={1920} height={Math.round(midY - 22)} />
+          </clipPath>
+          <clipPath id="s08-lower-clip">
+            <rect x={0} y={Math.round(midY + 18)} width={1920} height={1080 - Math.round(midY + 18)} />
+          </clipPath>
+          <mask id="s08-upper-head-mask">
+            <rect x={0} y={0} width={1920} height={Math.round(midY)} fill="white" />
+            <circle cx={uHead.x} cy={uHead.y} r={R + 6} fill="black" />
+            <ellipse cx={uHead.x} cy={upperNoseY + 28} rx={36} ry={46} fill="black" />
+          </mask>
+          <mask id="s08-lower-head-mask">
+            <rect x={0} y={Math.round(midY)} width={1920} height={1080 - Math.round(midY)} fill="white" />
+            <circle cx={lHead.x} cy={lHead.y} r={R + 6} fill="black" />
+            <ellipse cx={lHead.x} cy={lowerNoseY + 28} rx={36} ry={46} fill="black" />
+          </mask>
+        </defs>
+
+        {/* Subtle divider between upper 250 Hz and lower 1,000 Hz bands */}
+        <line x1={160} y1={midY} x2={1760} y2={midY} stroke={PALETTE.inkMuted} strokeWidth={1.5} strokeDasharray="8 10" opacity={0.18} />
+
+        {/* Upper head: 250 Hz wide amber wave */}
+        <g clipPath="url(#s08-upper-clip)">
+          <g mask="url(#s08-upper-head-mask)">
+            {sTroughUpper >= -960 && sTroughUpper <= 980 ? (
+              <path
+                d={woodworthWavefrontPath(uHead.x, uHead.y, R, 90, sTroughUpper, 290).d}
+                fill="none"
+                stroke={PALETTE.amber}
+                strokeWidth={3}
+                strokeDasharray="10 12"
+                opacity={0.45}
+              />
+            ) : null}
+            {crestsUpper.map((s, i) => {
+              const { d } = woodworthWavefrontPath(uHead.x, uHead.y, R, 90, s, 290);
+              return (
+                <g key={`u-${i}`}>
+                  <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={13} strokeLinecap="round" opacity={0.32} />
+                  <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={5.5} strokeLinecap="round" />
+                </g>
+              );
+            })}
+          </g>
+          {uRF > 0.02 ? <circle cx={uHead.x + R + 18} cy={uHead.y} r={lerp(12, 34, 1 - uRF)} fill="none" stroke={PALETTE.amber} strokeWidth={4} opacity={uRF} /> : null}
+          {uLF > 0.02 ? <circle cx={uHead.x - R - 18} cy={uHead.y} r={lerp(12, 34, 1 - uLF)} fill="none" stroke={PALETTE.amber} strokeWidth={4} opacity={uLF} /> : null}
+        </g>
+
+        {/* Lower head: 1,000 Hz tight amber wave (exact 1/4 spacing) */}
+        <g clipPath="url(#s08-lower-clip)">
+          <g mask="url(#s08-lower-head-mask)">
+            {crestsLower.map((s, i) => {
+              const { d } = woodworthWavefrontPath(lHead.x, lHead.y, R, 90, s, 290);
+              return (
+                <g key={`l-${i}`}>
+                  <path d={d} fill="none" stroke={PALETTE.amberGlow} strokeWidth={12} strokeLinecap="round" opacity={0.32} />
+                  <path d={d} fill="none" stroke={PALETTE.amber} strokeWidth={5} strokeLinecap="round" />
+                </g>
+              );
+            })}
+          </g>
+          {lRF > 0.02 ? <circle cx={lHead.x + R + 18} cy={lHead.y} r={lerp(12, 34, 1 - lRF)} fill="none" stroke={PALETTE.amber} strokeWidth={4} opacity={lRF} /> : null}
+          {lLF > 0.02 ? <circle cx={lHead.x - R - 18} cy={lHead.y} r={lerp(12, 34, 1 - lLF)} fill="none" stroke={PALETTE.amber} strokeWidth={4} opacity={lLF} /> : null}
+        </g>
+
+        {/* Vertical equal-speed marker line sweeping leftward across BOTH heads together */}
+        <g>
+          <line x1={markerX} y1={56} x2={markerX} y2={1024} stroke={PALETTE.inkMuted} strokeWidth={3} opacity={0.78} />
+          <circle cx={markerX} cy={midY} r={8} fill={PALETTE.ink} />
+        </g>
+      </svg>
+
+      {/* Widened left-side cards (x=60..680) with exact 4:1 proportional rulers (525 px vs 131 px, fixed 86x18 bar) */}
+      <DelayRuler
+        x={102}
+        barY={264}
+        align="left"
+        barPx={86}
+        barHeight={18}
+        rulerGap={36}
+        cycleLabelTop={168}
+        cyclePx={cycleRulerPx(250, 86)}
+        boxBounds={{ left: 60, top: 155, right: 680, bottom: 345 }}
+        opacity={rulerAlpha}
+        showCycleLabel
+        showHalfTick
+        barLabel="Max ear delay (~656 μs)"
+        labelFontSize={38}
+        backing
+      />
+      <DelayRuler
+        x={102}
+        barY={846}
+        align="left"
+        barPx={86}
+        barHeight={18}
+        rulerGap={36}
+        cycleLabelTop={750}
+        cyclePx={cycleRulerPx(1000, 86)}
+        boxBounds={{ left: 60, top: 735, right: 680, bottom: 925 }}
+        opacity={rulerAlpha}
+        showCycleLabel
+        showHalfTick
+        barLabel="Max ear delay (~656 μs)"
+        labelFontSize={38}
+        backing
+      />
+
+      <PaperLabel
+        text="Same speed"
+        x={1790}
+        y={150}
+        align="right"
+        opacity={labelSameSpeed}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Tighter spacing"
+        x={1790}
+        y={800}
+        align="right"
+        opacity={labelTighter}
+        fontSize={46}
+      />
+    </div>
+  );
+};
+
+// ===== woodworth.ts =====
+// Exact Woodworth (1938) rigid-sphere geometry, wavefront involutes,
+// and coordinate-locked plate transform helpers for pf-central-auditory-pathways-3.
+import type React from "react";
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+
+// House palette (from STAGING.md)
+export const PALETTE = {
+  amber: "#D9822B",
+  amberGlow: "#F5B762",
+  teal: "#2A8C92",
+  tealGlow: "#6EC3C7",
+  slateShadow: "#4B5B6B",
+  ink: "#2A231D",
+  inkMuted: "#3A322A",
+  paper: "#FDF6E8",
+  paperBg: "#FBE0A8",
+} as const;
+
+// Physical constants (Woodworth 1938)
+export const R_PHYS = 0.0875; // meters (average adult head radius)
+export const C_SOUND = 343; // m/s
+export const MAX_PATH_OVER_R = Math.PI / 2 + 1; // 2.5707963...
+export const MAX_TAU_US = ((R_PHYS * MAX_PATH_OVER_R) / C_SOUND) * 1e6; // 655.815 us
+export const F_HALF_HZ = C_SOUND / (2 * R_PHYS * MAX_PATH_OVER_R); // 762.41 Hz
+
+/** Wavelength / head radius ratio for frequency f (Hz). */
+export function lambdaOverR(freqHz: number): number {
+  return C_SOUND / (freqHz * R_PHYS);
+}
+
+/** Max ITD expressed in cycles at frequency f (Hz). */
+export function maxCycles(freqHz: number): number {
+  return MAX_PATH_OVER_R / lambdaOverR(freqHz);
+}
+
+/** Solve θ + sin(θ) = target for θ ∈ [0, π/2] via Newton's method. */
+export function solveWoodworthTheta(target: number): number {
+  let th = Math.max(0, Math.min(Math.PI / 2, target * 0.52));
+  for (let i = 0; i < 12; i++) {
+    const f = th + Math.sin(th) - target;
+    const df = 1 + Math.cos(th);
+    th -= f / df;
+  }
+  return Math.max(0, Math.min(Math.PI / 2, th));
+}
+
+// At 1,000 Hz, max IPD = 0.655815 cycle; wrapped opposite-side lag = 0.344185 cycle
+export const IPD_250 = maxCycles(250); // 0.163954
+export const IPD_1000 = maxCycles(1000); // 0.655815
+export const WRAP_1000 = 1 - IPD_1000; // 0.344185
+export const THETA_MATCH_RAD = solveWoodworthTheta(WRAP_1000 * lambdaOverR(1000)); // ~0.7028 rad
+export const THETA_MATCH_DEG = (THETA_MATCH_RAD * 180) / Math.PI; // ~40.27 deg
+
+// Exact measured pixel landmarks in native 1920x1080 plates
+export const MODEL_HEAD_NATIVE = {
+  cx: 943,
+  cy: 541,
+  r: 355,
+  leftEar: { x: 546, y: 545 },
+  rightEar: { x: 1340, y: 545 },
+  nose: { x: 955, y: 113 },
+} as const;
+
+export const SIDE_BY_SIDE_NATIVE = {
+  upper: { cx: 954, cy: 265, r: 182, leftEarX: 750, rightEarX: 1160, earY: 255, noseY: 44 },
+  lower: { cx: 954, cy: 808, r: 182, leftEarX: 750, rightEarX: 1160, earY: 800, noseY: 588 },
+} as const;
+
+export const ROOM_NATIVE = {
+  friendPinchReady: { x: 1395, y: 165 },
+  friendPinchTurn: { x: 1380, y: 160 },
+  listenerHeadCenter: { x: 470, y: 330 },
+  listenerRightEarReady: { x: 555, y: 340 },
+  listenerLeftEarReady: { x: 370, y: 345 },
+  listenerRightEarTurn: { x: 455, y: 355 },
+} as const;
+
+export const HAND_NATIVE = {
+  pinch: { x: 1405, y: 225 },
+  indexTip: { x: 1375, y: 65 },
+} as const;
+
+export interface PlateView {
+  scale: number;
+  /** Native pixel coordinate mapped to screen anchor (ax, ay). */
+  srcX: number;
+  srcY: number;
+  ax: number;
+  ay: number;
+}
+
+/** Build a PlateView guaranteed to have zero visible plate edges at scale >= 1.06. */
+export function plateViewFromOffset(scale: number, left: number, top: number): PlateView {
+  const safeScale = Math.max(1.06, scale);
+  const minLeft = FRAME_W - FRAME_W * safeScale;
+  const minTop = FRAME_H - FRAME_H * safeScale;
+  const clampedLeft = Math.max(minLeft, Math.min(0, left));
+  const clampedTop = Math.max(minTop, Math.min(0, top));
+  return {
+    scale: safeScale,
+    srcX: 0,
+    srcY: 0,
+    ax: clampedLeft,
+    ay: clampedTop,
+  };
+}
+
+/** Map a native plate pixel (px, py) to screen coordinates under PlateView. */
+export function mapPt(view: PlateView, px: number, py: number): { x: number; y: number } {
+  return {
+    x: view.ax + (px - view.srcX) * view.scale,
+    y: view.ay + (py - view.srcY) * view.scale,
+  };
+}
+
+/** CSS style to position a full 1920x1080 plate Img matching PlateView exactly. */
+export function plateImgStyle(view: PlateView): React.CSSProperties {
+  const left = view.ax - view.srcX * view.scale;
+  const top = view.ay - view.srcY * view.scale;
+  return {
+    position: "absolute",
+    left,
+    top,
+    width: FRAME_W * view.scale,
+    height: FRAME_H * view.scale,
+    maxWidth: "none",
+    maxHeight: "none",
+    pointerEvents: "none",
+    userSelect: "none",
+  };
+}
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+function ptsToPath(pts: Point2D[]): string {
+  if (pts.length === 0) return "";
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    d += ` L ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/**
+ * Generates an exact Woodworth rigid-sphere diffraction wavefront SVG path
+ * for a plane wave arriving from azimuth `azDeg` (0 = nose/top, +90 = straight right,
+ * -40.27 = front-left) at travel coordinate `s` past the head center (hx, hy).
+ */
+export function woodworthWavefrontPath(
+  hx: number,
+  hy: number,
+  R: number,
+  azDeg: number,
+  s: number,
+  halfSpan = 620
+): { d: string; segments: Point2D[][] } {
+  const rad = (azDeg * Math.PI) / 180;
+  const ux = Math.sin(rad);
+  const uy = -Math.cos(rad);
+  const px = -uy;
+  const py = ux;
+
+  const toScreen = (lu: number, lp: number): Point2D => ({
+    x: hx + lu * ux + lp * px,
+    y: hy + lu * uy + lp * py,
+  });
+
+  const segments: Point2D[][] = [];
+  const luFlat = -s;
+
+  if (luFlat >= R) {
+    const seg: Point2D[] = [];
+    const steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      const lp = -halfSpan + (2 * halfSpan * i) / steps;
+      seg.push(toScreen(luFlat, lp));
+    }
+    segments.push(seg);
+  } else if (luFlat > 0) {
+    const pHit = Math.sqrt(Math.max(0, R * R - luFlat * luFlat));
+    segments.push([toScreen(luFlat, -halfSpan), toScreen(luFlat, -pHit)]);
+    segments.push([toScreen(luFlat, pHit), toScreen(luFlat, halfSpan)]);
+  } else {
+    const alphaMax = Math.min(s / R, Math.PI / 2);
+    const wrapSteps = 32;
+
+    const invNeg = (a: number): { wu: number; wp: number } => {
+      const cu = -R * Math.sin(a);
+      const cp = -R * Math.cos(a);
+      const lRay = Math.max(0, s - R * a);
+      return { wu: cu - lRay * Math.cos(a), wp: cp + lRay * Math.sin(a) };
+    };
+
+    const segNeg: Point2D[] = [];
+    segNeg.push(toScreen(luFlat, -halfSpan));
+    segNeg.push(toScreen(luFlat, -R));
+    let prevNeg = invNeg(0);
+    for (let i = 1; i <= wrapSteps; i++) {
+      const a = (alphaMax * i) / wrapSteps;
+      const cur = invNeg(a);
+      if (cur.wp >= 0 && prevNeg.wp < 0) {
+        const frac = -prevNeg.wp / (cur.wp - prevNeg.wp);
+        segNeg.push(toScreen(prevNeg.wu + (cur.wu - prevNeg.wu) * frac, 0));
+        break;
+      }
+      if (cur.wp <= 0) segNeg.push(toScreen(cur.wu, cur.wp));
+      prevNeg = cur;
+    }
+    segments.push(segNeg);
+
+    const segPos: Point2D[] = [];
+    segPos.push(toScreen(luFlat, halfSpan));
+    segPos.push(toScreen(luFlat, R));
+    let prevPos = invNeg(0);
+    for (let i = 1; i <= wrapSteps; i++) {
+      const a = (alphaMax * i) / wrapSteps;
+      const cur = invNeg(a);
+      if (cur.wp >= 0 && prevPos.wp < 0) {
+        const frac = -prevPos.wp / (cur.wp - prevPos.wp);
+        segPos.push(toScreen(prevPos.wu + (cur.wu - prevPos.wu) * frac, 0));
+        break;
+      }
+      if (cur.wp <= 0) segPos.push(toScreen(cur.wu, -cur.wp));
+      prevPos = cur;
+    }
+    segments.push(segPos);
+  }
+
+  const d = segments.map(ptsToPath).join(" ");
+  return { d, segments };
+}
+
+/**
+ * Generates ONE continuous Woodworth wavefront SVG path (no gaps, no detached stubs)
+ * for a plane wave arriving from azimuth `azDeg` at travel coordinate `s` past (hx, hy).
+ * Spans `2 * halfSpan` cleanly across its wave normal and wraps smoothly along the
+ * Woodworth involutes on both sides of the sphere.
+ */
+export function woodworthContinuousWavefrontPath(
+  hx: number,
+  hy: number,
+  R: number,
+  azDeg: number,
+  s: number,
+  halfSpan = 680
+): string {
+  const rad = (azDeg * Math.PI) / 180;
+  const ux = Math.sin(rad);
+  const uy = -Math.cos(rad);
+  const px = -uy;
+  const py = ux;
+
+  const toScreen = (lu: number, lp: number): Point2D => ({
+    x: hx + lu * ux + lp * px,
+    y: hy + lu * uy + lp * py,
+  });
+
+  const luFlat = -s;
+  const pts: Point2D[] = [];
+
+  if (luFlat >= R) {
+    const steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      const lp = -halfSpan + (2 * halfSpan * i) / steps;
+      pts.push(toScreen(luFlat, lp));
+    }
+    return ptsToPath(pts);
+  }
+
+  if (luFlat > 0) {
+    // Wavefront is touching the front hemisphere: connect wings seamlessly across the chord
+    const pHit = Math.sqrt(Math.max(0, R * R - luFlat * luFlat));
+    pts.push(toScreen(luFlat, -halfSpan));
+    pts.push(toScreen(luFlat, -pHit));
+    const midSteps = 10;
+    for (let i = 1; i < midSteps; i++) {
+      const lp = -pHit + (2 * pHit * i) / midSteps;
+      pts.push(toScreen(luFlat, lp));
+    }
+    pts.push(toScreen(luFlat, pHit));
+    pts.push(toScreen(luFlat, halfSpan));
+    return ptsToPath(pts);
+  }
+
+  // Wavefront has passed center (s >= 0): join outer wings and both Woodworth involutes continuously
+  const alphaMax = Math.min(s / R, Math.PI / 2);
+  const wrapSteps = 32;
+  const invNeg = (a: number): { wu: number; wp: number } => {
+    const cu = -R * Math.sin(a);
+    const cp = -R * Math.cos(a);
+    const lRay = Math.max(0, s - R * a);
+    return { wu: cu - lRay * Math.cos(a), wp: cp + lRay * Math.sin(a) };
+  };
+
+  pts.push(toScreen(luFlat, -halfSpan));
+  pts.push(toScreen(luFlat, -R));
+
+  const negPts: { wu: number; wp: number }[] = [];
+  let prev = invNeg(0);
+  for (let i = 1; i <= wrapSteps; i++) {
+    const a = (alphaMax * i) / wrapSteps;
+    const cur = invNeg(a);
+    if (cur.wp >= 0 && prev.wp < 0) {
+      const frac = -prev.wp / (cur.wp - prev.wp);
+      negPts.push({ wu: prev.wu + (cur.wu - prev.wu) * frac, wp: 0 });
+      break;
+    }
+    if (cur.wp <= 0) negPts.push(cur);
+    prev = cur;
+  }
+
+  for (const pt of negPts) pts.push(toScreen(pt.wu, pt.wp));
+  // Smoothly bridge the shadow tips (same wu, opposite ±wp) if they haven't met at wp=0 yet
+  for (let i = negPts.length - 1; i >= 0; i--) {
+    const pt = negPts[i];
+    if (pt.wp < -0.5) pts.push(toScreen(pt.wu, -pt.wp));
+  }
+  pts.push(toScreen(luFlat, R));
+  pts.push(toScreen(luFlat, halfSpan));
+  return ptsToPath(pts);
+}
+
+/** Smooth circular arc path around (hx, hy). */
+export function sphereArcPath(
+  hx: number,
+  hy: number,
+  r: number,
+  startDegFromRight: number,
+  endDegFromRight: number,
+  steps = 28
+): string {
+  const pts: Point2D[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = ((startDegFromRight + (endDegFromRight - startDegFromRight) * (i / steps)) * Math.PI) / 180;
+    pts.push({ x: hx + r * Math.cos(a), y: hy + r * Math.sin(a) });
+  }
+  return ptsToPath(pts);
+}
+
+/**
+ * Exact geometry of the two equal ~0.344-cycle brackets at 1,000 Hz on model_head_top:
+ * - Amber straight bracket: right sphere edge -> amber crest 2 (length = WRAP_1000 * lambda)
+ * - Teal Woodworth bracket: front-right point on teal crest 1 -> tangent T -> curved arc to right ear
+ */
+export function equalBrackets1000(hx: number, hy: number, R: number, arcOffset = 14) {
+  const lam = lambdaOverR(1000) * R;
+  const gapLen = WRAP_1000 * lam;
+
+  const amberStart = { x: hx + R, y: hy + 58 };
+  const amberEnd = { x: hx + R + gapLen, y: hy + 58 };
+
+  const th = THETA_MATCH_RAD;
+  const sinT = Math.sin(th);
+  const cosT = Math.cos(th);
+  const dx = sinT;
+  const dy = cosT;
+
+  const rArc = R + arcOffset;
+  const tanPt = { x: hx + R * cosT, y: hy - R * sinT };
+  const tanPtArc = { x: hx + rArc * cosT, y: hy - rArc * sinT };
+  const straightLen = R * sinT;
+  const frontPtArc = {
+    x: tanPtArc.x - straightLen * dx,
+    y: tanPtArc.y - straightLen * dy,
+  };
+  const rightEarPtArc = { x: hx + rArc, y: hy };
+
+  const tealArcDegStart = -((th * 180) / Math.PI);
+  const tealStraightD = `M ${frontPtArc.x.toFixed(1)} ${frontPtArc.y.toFixed(1)} L ${tanPtArc.x.toFixed(1)} ${tanPtArc.y.toFixed(1)}`;
+  const tealArcD = sphereArcPath(hx, hy, rArc, tealArcDegStart, 0, 24);
+  const tealFullD = `${tealStraightD} ${tealArcD.replace(/^M/, "L")}`;
+  const tealPathLen = straightLen + rArc * th;
+
+  return {
+    lam,
+    gapLen,
+    amberStart,
+    amberEnd,
+    amberD: `M ${amberStart.x.toFixed(1)} ${amberStart.y.toFixed(1)} L ${amberEnd.x.toFixed(1)} ${amberEnd.y.toFixed(1)}`,
+    tanPt,
+    tanPtArc,
+    frontPtArc,
+    rightEarPtArc,
+    tealFullD,
+    tealStraightD,
+    tealArcD,
+    tealPathLen,
+    straightLen,
+    arcLen: rArc * th,
+  };
+}
+
+/**
+ * Signed path distance s_L and s_R (relative to head center) at which
+ * a plane wave from azimuth `azDeg` hits the left and right ears on sphere R.
+ */
+export function earArrivalOffsets(R: number, azDeg: number): { sL: number; sR: number } {
+  const thAbs = (Math.abs(azDeg) * Math.PI) / 180;
+  if (azDeg >= 0) {
+    return { sR: -R * Math.sin(thAbs), sL: R * thAbs };
+  }
+  return { sL: -R * Math.sin(thAbs), sR: R * thAbs };
+}
+
+// ===== scenes.tsx =====
+// Scene registry for pf-central-auditory-pathways-3 ("When One Sound Points Both Ways").
+// Every spoken scene calls at() directly here so check.mjs validates 100% of narration cues.
+
+import React from "react";
+import { BrandEnd, BrandTitle, SceneFrame, useScene, type SceneMap } from "../../engine/src";
+import {
+  Model1000HzScene,
+  Model250HzScene,
+  ModelHalfCycleScene,
+  ModelHoldScene,
+  ModelIntroScene,
+  ModelMoveScene,
+  ModelRevealScene,
+  SnapAndShadowScene,
+} from "./ModelHeadScenes";
+import { RoomHookScene, RoomReturnScene } from "./RoomScenes";
+import { SideBySideScene } from "./SideBySideScene";
+
+const s01: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#E5C392">
+      <RoomHookScene
+        cues={{
+          snaps: at("snaps"),
+          right: at("right"),
+          snapEcho: at("snap"),
+          steadyTone: at("steady tone"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <ModelIntroScene
+        cues={{
+          frontArc: at("front arc"),
+          straightAhead: at("straight ahead"),
+          bothEars: at("both ears"),
+          directlyRight: at("Directly right"),
+          rightEar: at("right ear"),
+          lessThanMs: at("less than a millisecond"),
+          itd: at("interaural time difference"),
+          localization: at("sound localization"),
+          workingOut: at("working out"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s03: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <Model250HzScene
+        cues={{
+          waveCrest: at("crest"),
+          oneCycle: at("one cycle"),
+          freq250: at("repeats"),
+          aboutSixth: at("about a sixth of a cycle"),
+          underHalf: at("under half"),
+          pairStart: at("Could we pair"),
+          nextRight: at("next right crest"),
+          twoThirdsMs: at("too long"),
+          onlyOneDir: at("Only one direction"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s04: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <Model1000HzScene
+        cues={{
+          fourTimes: at("four times"),
+          twoThirds: at("two-thirds"),
+          couldEars: at("What else"),
+          straightAhead: at("straight ahead"),
+          fromLeft: at("to the left"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s05_hold: React.FC = () => (
+  <SceneFrame background="#FBE0A8">
+    <ModelHoldScene />
+  </SceneFrame>
+);
+
+const s06: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <ModelRevealScene
+        cues={{
+          leftEar: at("just reached the left ear"),
+          nextCrest: at("The next crest"),
+          thirdCycle: at("about a third"),
+          pairCrests: at("Pair those two crests"),
+          seemsToLead: at("left ear seems to lead"),
+          frontLeftStart: at("about 40 degrees"),
+          samePattern: at("same pattern"),
+          phaseWrapping: at("phase wrapping"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s07_move: React.FC = () => (
+  <SceneFrame background="#FBE0A8">
+    <ModelMoveScene />
+  </SceneFrame>
+);
+
+const s08: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <SideBySideScene
+        cues={{
+          sameSpeed: at("same speed"),
+          fitsMore: at("shorter cycle"),
+          delay: at("same delay"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s09: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <ModelHalfCycleScene
+        cues={{
+          hz760: at("760"),
+          halfCycle: at("half a cycle"),
+          alternateEvenly: at("alternate evenly"),
+          directlyLeft: at("directly left"),
+          howPlace: at("still place"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s10: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#FBE0A8">
+      <SnapAndShadowScene
+        cues={{
+          reachesRight: at("start"),
+          highPitches: at("high pitches"),
+          farEar: at("far ear"),
+          steadyTone: at("steady tone"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s11: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#E5C392">
+      <RoomReturnScene
+        cues={{
+          snaps: at("snaps"),
+          sharpStart: at("starts once"),
+          reachesRightFirst: at("right ear"),
+          clueSide: at("first"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07_move,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
