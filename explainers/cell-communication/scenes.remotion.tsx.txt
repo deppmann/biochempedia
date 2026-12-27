@@ -1,0 +1,4413 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const FONT_SANS =
+  "'Avenir Next', 'Helvetica Neue', Arial, system-ui, sans-serif";
+
+// Binding one-color-one-meaning palette from STAGING.md §5
+export const PALETTE = {
+  teal: "#1F6F78",
+  tealBright: "#2D98A4",
+  tealHaze: "#9FBEC0",
+  amber: "#E59A1C",
+  amberBright: "#F5B841",
+  amberHaze: "#F3B34C",
+  lps: "#3E5659",
+  blocker: "#7E6674",
+  blockerMuted: "#8F828A",
+  cellBody: "#EBCBD4",
+  nucleus: "#6D2A66",
+  ink: "#1F2428",
+  cream: "#FAF3E6",
+  creamBorder: "rgba(31, 36, 40, 0.24)",
+  dishBg: "#C9C0B0",
+  cellBg: "#F7EDE0",
+  tissueCorridor: "#FBE4C5",
+  tissueNeutral: "#E8CCB5",
+} as const;
+
+// Measured landmarks in native 1920x1080 plate coordinates
+export const DISH = {
+  cx: 942,
+  cy: 522,
+  leftWell: { x: 677, y: 521 },
+  midWell: { x: 939, y: 521 },
+  rightWell: { x: 1202, y: 522 },
+  wellR: 54,
+} as const;
+
+// Shared open-cytoplasm intracellular node positions measured from cell-left.jpg & cell-right.jpg
+// Kept strictly in pale lilac cytoplasm — never overlapping dark purple nucleus lobes!
+export const CELL_NODES_LEFT = {
+  p38: { x: 560, y: 500 },
+  pi3k: { x: 970, y: 555 },
+  akt: { x: 1150, y: 525 },
+} as const;
+
+export const CELL_NODES_RIGHT = {
+  p38: { x: 830, y: 555 },
+  pi3k: { x: 1160, y: 505 },
+  akt: { x: 1355, y: 510 },
+} as const;
+
+// Default alias pointing to left-polarity open-cytoplasm nodes
+export const NODES = CELL_NODES_LEFT;
+
+export const CELL_LEFT = {
+  cx: 860,
+  cy: 520,
+  ...NODES,
+  leadLeft: { x: 265, y: 505 },
+  // Exact measured teal receptor centers on left rim of cell-left.jpg (1920x1080)
+  leftReceptors: [
+    { x: 338, y: 279 },
+    { x: 262, y: 452 },
+    { x: 276, y: 584 },
+    { x: 375, y: 764 },
+  ],
+  // Exact measured amber receptor centers on right rim of cell-left.jpg (1920x1080)
+  rightReceptors: [
+    { x: 1417, y: 164 },
+    { x: 1561, y: 359 },
+    { x: 1567, y: 596 },
+    { x: 1452, y: 791 },
+  ],
+} as const;
+
+export const CELL_RIGHT = {
+  cx: 952,
+  cy: 520,
+  ...NODES,
+  leadRight: { x: 1565, y: 515 },
+  rightReceptors: [
+    { x: 1417, y: 166 },
+    { x: 1542, y: 365 },
+    { x: 1558, y: 575 },
+    { x: 1450, y: 792 },
+  ],
+} as const;
+
+export const TISSUE = {
+  bacteria: { x: 160, y: 498 },
+  amberTarget: { x: 320, y: 500 },
+  amberCore: { x: 1461, y: 541 },
+} as const;
+
+// Deterministic hash for subtle organic variation (no Math.random)
+export function hash01(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// Convert plate coordinate (px, py) inside a transformed plate around (originX, originY)
+export function plateToScreen(
+  px: number,
+  py: number,
+  scale: number,
+  tx = 0,
+  ty = 0,
+  originX = 960,
+  originY = 540
+): [number, number] {
+  return [
+    originX + (px - originX) * scale + tx,
+    originY + (py - originY) * scale + ty,
+  ];
+}
+
+// Full-bleed painted plate scaled >= 1.06 so rough paper edges never show
+export const PaintedPlate: React.FC<{
+  src: string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  opacity?: number;
+  originX?: number;
+  originY?: number;
+}> = ({
+  src,
+  scale = 1.07,
+  tx = 0,
+  ty = 0,
+  opacity = 1,
+  originX = 960,
+  originY = 540,
+}) => {
+  if (opacity <= 0.004) return null;
+  const safeScale = Math.max(1.06, scale);
+  return (
+    <Img
+      src={staticFile(src)}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        objectFit: "cover",
+        transformOrigin: `${originX}px ${originY}px`,
+        transform: `translate(${tx}px, ${ty}px) scale(${safeScale})`,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Camera layer wrapper: wraps world artwork ONLY (labels stay outside so font sizes never shrink)
+export const CameraLayer: React.FC<{
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  originX?: number;
+  originY?: number;
+  children: React.ReactNode;
+}> = ({ scale = 1, tx = 0, ty = 0, originX = 960, originY = 540, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      transformOrigin: `${originX}px ${originY}px`,
+      transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+      pointerEvents: "none",
+    }}
+  >
+    {children}
+  </div>
+);
+
+// Split-lane horizontal dish helper (clips agarose-dish.jpg cleanly into top 0..540 and bottom 540..1080 lanes)
+// Inside each lane, children are drawn in native agarose-dish plate coords (wells at y=521, x=677/939/1202)!
+export const SplitDishLane: React.FC<{
+  lane: "top" | "bottom";
+  dishScale?: number;
+  dishTx?: number;
+  wellScreenY?: number;
+  opacity?: number;
+  children?: React.ReactNode;
+}> = ({
+  lane,
+  dishScale = 1.07,
+  dishTx = 0,
+  wellScreenY,
+  opacity = 1,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  const top = lane === "top" ? 0 : 540;
+  const height = 540;
+  const targetY = wellScreenY ?? (lane === "top" ? 315 : 790);
+  // Plate y=521 maps inside lane relative to top=0/540
+  const localWellY = targetY - top;
+  const ty = localWellY - 540 + (540 - 521) * dishScale;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top,
+        width: 1920,
+        height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "960px 540px",
+          transform: `translate(${dishTx}px, ${ty}px) scale(${Math.max(1.06, dishScale)})`,
+        }}
+      >
+        <Img
+          src={staticFile("agarose-dish.jpg")}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            pointerEvents: "none",
+          }}
+        />
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// Convert plate coordinate (px, py) inside a SplitDishLane to screen coordinates
+export function splitDishPlateToScreen(
+  px: number,
+  py: number,
+  lane: "top" | "bottom",
+  dishScale = 1.07,
+  dishTx = 0,
+  wellScreenY?: number
+): [number, number] {
+  const top = lane === "top" ? 0 : 540;
+  const targetY = wellScreenY ?? (lane === "top" ? 315 : 790);
+  const localWellY = targetY - top;
+  const ty = localWellY - 540 + (540 - 521) * dishScale;
+  const sx = 960 + (px - 960) * dishScale + dishTx;
+  const sy = top + 540 + (py - 540) * dishScale + ty;
+  return [sx, sy];
+}
+
+// Thin cream lane divider at y = 540
+export const LaneDivider: React.FC<{
+  opacity?: number;
+  y?: number;
+  width?: number;
+}> = ({ opacity = 1, y = 540, width = 1920 }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: y - 4,
+        width,
+        height: 8,
+        backgroundColor: PALETTE.cream,
+        boxShadow: "0 1px 6px rgba(31,36,40,0.22)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Masked neutrophil cutout (keys out opaque cream corner of neutrophil.png cleanly into a round disc)
+// Measured disc bbox in 1920x1080 source: (475,49)-(1430,1003), center (952,526), diameter ~955 px
+export const NeutrophilDisc: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  opacity?: number;
+  rotation?: number;
+  highlightColor?: string | null;
+  highlightOpacity?: number;
+}> = ({
+  x,
+  y,
+  size,
+  opacity = 1,
+  rotation = 0,
+  highlightColor = null,
+  highlightOpacity = 0,
+}) => {
+  if (opacity <= 0.004) return null;
+  const zoom = 1.06;
+  const imgW = size * (1920 / 955) * zoom;
+  const imgH = size * (1080 / 955) * zoom;
+  const imgLeft = size / 2 - imgW * (952 / 1920);
+  const imgTop = size / 2 - imgH * (526 / 1080);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        transform: `rotate(${rotation}deg)`,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: size * 0.04,
+          top: size * 0.08,
+          width: size * 0.92,
+          height: size * 0.92,
+          borderRadius: "50%",
+          background: "rgba(58, 34, 62, 0.16)",
+          filter: `blur(${Math.max(2, size * 0.06)}px)`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: "50%",
+          overflow: "hidden",
+          WebkitMaskImage:
+            "radial-gradient(circle at 50% 50%, black 85%, transparent 99%)",
+          maskImage:
+            "radial-gradient(circle at 50% 50%, black 85%, transparent 99%)",
+          boxShadow: "inset 0 0 0 1px rgba(109, 42, 102, 0.18)",
+        }}
+      >
+        <Img
+          src={staticFile("neutrophil.png")}
+          style={{
+            position: "absolute",
+            left: imgLeft,
+            top: imgTop,
+            width: imgW,
+            height: imgH,
+            maxWidth: "none",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+      {highlightColor && highlightOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: -4,
+            borderRadius: "50%",
+            border: `3px solid ${highlightColor}`,
+            opacity: highlightOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// Transparent painted cue / blocker token
+export const CueToken: React.FC<{
+  src: "cue-fmlp.png" | "cue-il8.png" | "cue-lps.png" | "cue-blocker.png";
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+  rotation?: number;
+  scale?: number;
+}> = ({ src, x, y, width, opacity = 1, rotation = 0, scale = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const aspect: Record<string, number> = {
+    "cue-fmlp.png": 382 / 444,
+    "cue-il8.png": 390 / 508,
+    "cue-lps.png": 366 / 390,
+    "cue-blocker.png": 348 / 459,
+  };
+  const h = width * (aspect[src] ?? 1);
+  return (
+    <Img
+      src={staticFile(src)}
+      style={{
+        position: "absolute",
+        left: x - width / 2,
+        top: y - h / 2,
+        width,
+        height: h,
+        opacity,
+        transform: `rotate(${rotation}deg) scale(${scale})`,
+        transformOrigin: "50% 50%",
+        filter: "drop-shadow(0 3px 6px rgba(31, 36, 40, 0.18))",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Soft cream paper tag label (guarantees legibility on phone and passes labels.py edge check)
+export const PaperLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  accentColor?: string;
+  fixedNumber?: string;
+  centerX?: boolean;
+  centerY?: boolean;
+  maxWidth?: number;
+  width?: number;
+  textAlign?: "left" | "center" | "right";
+  whiteSpace?: "nowrap" | "normal";
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 42,
+  accentColor,
+  fixedNumber,
+  centerX = false,
+  centerY = false,
+  maxWidth,
+  width,
+  textAlign,
+  whiteSpace = "nowrap",
+}) => {
+  if (opacity <= 0.004) return null;
+  const tx = centerX ? "-50%" : "0";
+  const ty = centerY ? "-50%" : "0";
+  const transform =
+    centerX || centerY ? `translate(${tx}, ${ty})` : undefined;
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        width,
+        maxWidth,
+        textAlign,
+        padding: "8px 18px",
+        borderRadius: 14,
+        backgroundColor: "rgba(250, 243, 230, 0.96)",
+        border: accentColor
+          ? `3px solid ${accentColor}`
+          : `2.5px solid ${PALETTE.creamBorder}`,
+        boxShadow: "0 4px 14px rgba(31, 36, 40, 0.14)",
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.15,
+        color: PALETTE.ink,
+        whiteSpace,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Thin SVG leader line with anchor dot
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  draw?: number;
+  strokeWidth?: number;
+  dotR?: number;
+  dashed?: boolean;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color = PALETTE.ink,
+  opacity = 1,
+  draw = 1,
+  strokeWidth = 3.5,
+  dotR = 7,
+  dashed = false,
+}) => {
+  if (opacity <= 0.004) return null;
+  const d = easeInOutCubic(clamp(draw));
+  const ex = lerp(x1, x2, d);
+  const ey = lerp(y1, y2, d);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dashed ? "10 8" : undefined}
+        strokeLinecap="round"
+      />
+      {d > 0.85 ? (
+        <circle
+          cx={x2}
+          cy={y2}
+          r={dotR}
+          fill={color}
+          opacity={clamp((d - 0.85) / 0.15)}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+// Soft radial watercolor haze for cues diffusing across the agarose dish or tissue
+export const HazeField: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color: string;
+  opacity: number;
+}> = ({ cx, cy, rx, ry, color, opacity }) => {
+  if (opacity <= 0.004 || rx <= 2 || ry <= 2) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - rx,
+        top: cy - ry,
+        width: rx * 2,
+        height: ry * 2,
+        borderRadius: "50%",
+        background: `radial-gradient(ellipse at 50% 50%, ${color} 0%, ${color} 32%, transparent 74%)`,
+        opacity,
+        filter: "blur(6px)",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Signaling node (p38 teal, PI3K small amber, Akt larger amber) inside cell cytoplasm
+export const SignalNode: React.FC<{
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  glowColor?: string;
+  opacity?: number;
+  intensity?: number; // 0..1 brightness/activity
+  ring?: number; // 0..1 crisp outer ring
+  dashedRing?: boolean;
+  muted?: boolean; // when blocked by drug, turns muted gray
+}> = ({
+  x,
+  y,
+  r,
+  color,
+  glowColor,
+  opacity = 1,
+  intensity = 1,
+  ring = 0,
+  dashedRing = false,
+  muted = false,
+}) => {
+  if (opacity <= 0.004) return null;
+  const baseColor = muted ? PALETTE.blockerMuted : color;
+  const g = muted ? PALETTE.blockerMuted : glowColor ?? color;
+  const act = clamp(intensity);
+  const haloR = r * (1.55 + 1.05 * act);
+  return (
+    <g opacity={opacity}>
+      {act > 0.05 && !muted ? (
+        <circle
+          cx={x}
+          cy={y}
+          r={haloR}
+          fill={g}
+          opacity={0.14 + 0.34 * act}
+        />
+      ) : null}
+      {act > 0.35 && !muted ? (
+        <circle
+          cx={x}
+          cy={y}
+          r={r * (1.18 + 0.45 * act)}
+          fill={g}
+          opacity={0.28 * act}
+        />
+      ) : null}
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        fill={baseColor}
+        opacity={muted ? 0.85 : 0.38 + 0.62 * act}
+        stroke={PALETTE.cream}
+        strokeWidth={4}
+      />
+      <circle
+        cx={x - r * 0.24}
+        cy={y - r * 0.24}
+        r={r * 0.26}
+        fill="#FFFFFF"
+        opacity={muted ? 0.16 : 0.25 + 0.35 * act}
+      />
+      {ring > 0.01 ? (
+        <circle
+          cx={x}
+          cy={y}
+          r={r + 12}
+          fill="none"
+          stroke={baseColor}
+          strokeWidth={4}
+          strokeDasharray={dashedRing ? "10 8" : undefined}
+          opacity={ring}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Dashed teal brake arm (4 px dashed line per STAGING.md + subtle cream backing for legibility across painted lines)
+export const BrakeArm: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  progress: number;
+  opacity?: number;
+  strokeWidth?: number;
+  barHalfMax?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  progress: prog,
+  opacity = 1,
+  strokeWidth = 4.5,
+  barHalfMax = 30,
+}) => {
+  const p = clamp(prog);
+  if (p <= 0.01 || opacity <= 0.004) return null;
+  const ex = lerp(x1, x2, easeOutCubic(p));
+  const ey = lerp(y1, y2, easeOutCubic(p));
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const barHalf = barHalfMax * clamp((p - 0.6) / 0.4);
+  return (
+    <g opacity={opacity}>
+      {/* Soft cream halo backing so the 4 px dashed line stays crisp across cytoplasm and lobe edges */}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={PALETTE.cream}
+        strokeOpacity={0.78}
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray="14 10"
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={PALETTE.teal}
+        strokeWidth={strokeWidth}
+        strokeDasharray="14 10"
+        strokeLinecap="round"
+      />
+      {barHalf > 1 ? (
+        <>
+          <line
+            x1={ex - nx * barHalf}
+            y1={ey - ny * barHalf}
+            x2={ex + nx * barHalf}
+            y2={ey + ny * barHalf}
+            stroke={PALETTE.cream}
+            strokeOpacity={0.8}
+            strokeWidth={strokeWidth + 5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={ex - nx * barHalf}
+            y1={ey - ny * barHalf}
+            x2={ex + nx * barHalf}
+            y2={ey + ny * barHalf}
+            stroke={PALETTE.teal}
+            strokeWidth={Math.max(4.5, strokeWidth + 0.5)}
+            strokeLinecap="round"
+          />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// Traveling signaling pulse dot along a straight segment
+export const PulseDot: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  p: number; // 0..1
+  color: string;
+  r?: number;
+  opacity?: number;
+}> = ({ x1, y1, x2, y2, p, color, r = 13, opacity = 1 }) => {
+  if (p <= 0.005 || p >= 0.995 || opacity <= 0.004) return null;
+  const cx = lerp(x1, x2, clamp(p));
+  const cy = lerp(y1, y2, clamp(p));
+  const edgeFade = Math.min(clamp(p / 0.12), clamp((1 - p) / 0.12));
+  return (
+    <g opacity={opacity * edgeFade}>
+      <circle cx={cx} cy={cy} r={r * 2.1} fill={color} opacity={0.28} />
+      <circle cx={cx} cy={cy} r={r} fill={color} stroke={PALETTE.cream} strokeWidth={3} />
+    </g>
+  );
+};
+
+// Leading-edge gentle ruffle wave (shown on active attraction pole, never on LPS-only!)
+export const LeadingEdgeWaves: React.FC<{
+  x: number;
+  y: number;
+  side: "left" | "right";
+  color: string;
+  phase: number; // advances continuously
+  opacity: number;
+  scale?: number;
+}> = ({ x, y, side, color, phase, opacity, scale = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const dir = side === "left" ? -1 : 1;
+  return (
+    <g opacity={opacity}>
+      {[0, 0.34, 0.68].map((off, idx) => {
+        const w = (phase + off) % 1;
+        const r = (42 + w * 96) * scale;
+        const cx = x + dir * w * 26 * scale;
+        const sweep = side === "left" ? 0 : 1;
+        const op = Math.sin(w * Math.PI) * 0.72;
+        return (
+          <path
+            key={idx}
+            d={`M ${cx} ${y - r} A ${r * 0.55} ${r} 0 0 ${sweep} ${cx} ${y + r}`}
+            fill="none"
+            stroke={color}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={op}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// Circular painted inset showing the capped p38 state
+export const CappedP38Inset: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  blockerProgress?: number;
+  p38Lit?: number;
+  p38Muted?: boolean;
+  aktLit?: number;
+  aktRadiusOverride?: number;
+  brakeProgress?: number;
+  lpsRing?: number;
+  lpsAngles?: number[];
+  lpsWidth?: number;
+  offTargetRings?: number;
+  largeLayout?: boolean;
+  p38RadiusOverride?: number;
+  brakeBarHalf?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  size,
+  blockerProgress = 1,
+  p38Lit = 0.55,
+  p38Muted = false,
+  aktLit = 0,
+  aktRadiusOverride,
+  brakeProgress = 0,
+  lpsRing = 0,
+  lpsAngles,
+  lpsWidth,
+  offTargetRings = 0,
+  largeLayout = false,
+  p38RadiusOverride,
+  brakeBarHalf,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const r = size / 2;
+  const clipId = `inset-cell-${Math.round(x)}-${Math.round(y)}`;
+  const showAkt = aktLit > 0.01 || brakeProgress > 0.01 || largeLayout;
+  const p38X = largeLayout ? x - r * 0.44 : showAkt ? x - r * 0.36 : x;
+  const p38Y = largeLayout ? y + r * 0.04 : y + r * 0.06;
+  const aktX = largeLayout ? x + r * 0.44 : x + r * 0.38;
+  const aktY = largeLayout ? y + r * 0.04 : y + r * 0.08;
+  const p38R = p38RadiusOverride ?? (largeLayout ? 36 : showAkt ? 24 : 32);
+  const aktR = aktRadiusOverride ?? (largeLayout ? 40 : 26);
+  const capOffset = largeLayout
+    ? lerp(-r * 0.72, -p38R * 0.48, easeOutCubic(clamp(blockerProgress)))
+    : lerp(-r * 0.55, -r * 0.16, easeOutCubic(clamp(blockerProgress)));
+  const capOp = clamp(blockerProgress * 1.6);
+  const capW = largeLayout ? p38R * 2.4 : showAkt ? 78 : 100;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080">
+        <defs>
+          <clipPath id={clipId}>
+            <circle cx={x} cy={y} r={r - 4} />
+          </clipPath>
+        </defs>
+        <circle cx={x} cy={y + 6} r={r} fill="rgba(31,36,40,0.18)" />
+        <g clipPath={`url(#${clipId})`}>
+          {/* Crop strictly to open pale lilac cytoplasm pocket around (730, 540) of cell-left.jpg */}
+          <SvgImg
+            href={staticFile("cell-left.jpg")}
+            x={x - r * 4.03}
+            y={y - r * 2.98}
+            width={r * 10.6}
+            height={r * 5.9625}
+            preserveAspectRatio="xMidYMid slice"
+          />
+          <BrakeArm
+            x1={p38X + p38R + 8}
+            y1={p38Y}
+            x2={aktX - aktR - 10}
+            y2={aktY}
+            progress={brakeProgress}
+            strokeWidth={4.5}
+            barHalfMax={brakeBarHalf ?? (largeLayout ? 24 : 20)}
+          />
+          <SignalNode
+            x={p38X}
+            y={p38Y}
+            r={p38R}
+            color={PALETTE.teal}
+            glowColor={PALETTE.tealBright}
+            intensity={p38Lit}
+            muted={p38Muted}
+          />
+          {showAkt ? (
+            <SignalNode
+              x={aktX}
+              y={aktY}
+              r={aktR}
+              color={PALETTE.amber}
+              glowColor={PALETTE.amberBright}
+              intensity={aktLit}
+            />
+          ) : null}
+          {offTargetRings > 0.02 ? (
+            <g opacity={offTargetRings}>
+              {largeLayout ? (
+                <>
+                  <circle
+                    cx={x - r * 0.12}
+                    cy={y - r * 0.56}
+                    r={15}
+                    fill="#8C7D87"
+                    fillOpacity={0.34}
+                    stroke={PALETTE.blocker}
+                    strokeWidth={3.5}
+                    strokeDasharray="7 6"
+                  />
+                  <circle
+                    cx={x - r * 0.12}
+                    cy={y + r * 0.58}
+                    r={14}
+                    fill="#8C7D87"
+                    fillOpacity={0.34}
+                    stroke={PALETTE.blocker}
+                    strokeWidth={3.5}
+                    strokeDasharray="7 6"
+                  />
+                </>
+              ) : (
+                <>
+                  <circle
+                    cx={p38X + 38}
+                    cy={p38Y - 120}
+                    r={26}
+                    fill="#8C7D87"
+                    fillOpacity={0.34}
+                    stroke={PALETTE.blocker}
+                    strokeWidth={4}
+                    strokeDasharray="9 7"
+                  />
+                  <circle
+                    cx={p38X + 38}
+                    cy={p38Y + 120}
+                    r={24}
+                    fill="#8C7D87"
+                    fillOpacity={0.34}
+                    stroke={PALETTE.blocker}
+                    strokeWidth={4}
+                    strokeDasharray="9 7"
+                  />
+                </>
+              )}
+            </g>
+          ) : null}
+        </g>
+        <circle
+          cx={x}
+          cy={y}
+          r={r - 2}
+          fill="none"
+          stroke={PALETTE.cream}
+          strokeWidth={8}
+        />
+        <circle
+          cx={x}
+          cy={y}
+          r={r}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeOpacity={0.35}
+          strokeWidth={3}
+        />
+      </svg>
+
+      {capOp > 0.01 ? (
+        <CueToken
+          src="cue-blocker.png"
+          x={p38X}
+          y={p38Y + capOffset}
+          width={capW}
+          opacity={capOp}
+        />
+      ) : null}
+
+      {largeLayout && offTargetRings > 0.02 ? (
+        <>
+          <CueToken
+            src="cue-blocker.png"
+            x={x - r * 0.12}
+            y={
+              y -
+              r * 0.56 +
+              lerp(-22, -7, easeOutCubic(clamp((offTargetRings - 0.15) / 0.45)))
+            }
+            width={38}
+            opacity={clamp((offTargetRings - 0.1) / 0.25)}
+            rotation={-6}
+          />
+          <CueToken
+            src="cue-blocker.png"
+            x={x - r * 0.12}
+            y={
+              y +
+              r * 0.58 +
+              lerp(-20, -6, easeOutCubic(clamp((offTargetRings - 0.45) / 0.45)))
+            }
+            width={36}
+            opacity={clamp((offTargetRings - 0.4) / 0.25)}
+            rotation={8}
+          />
+        </>
+      ) : null}
+
+      {lpsRing > 0.01 ? (
+        <>
+          {(
+            lpsAngles ??
+            (largeLayout ? [22, 82, 142, 202, 262, 322] : [0, 55, 115, 175, 235, 300])
+          ).map((deg, idx) => {
+            const rad = (deg * Math.PI) / 180;
+            const px = x + Math.cos(rad) * (r + 16);
+            const py = y + Math.sin(rad) * (r + 16);
+            return (
+              <CueToken
+                key={idx}
+                src="cue-lps.png"
+                x={px}
+                y={py}
+                width={lpsWidth ?? (largeLayout ? 46 : 44)}
+                opacity={lpsRing}
+                rotation={deg * 0.4}
+              />
+            );
+          })}
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// Interpolated stream position along a smooth curved path from start well to target well
+export interface CellAgent {
+  sx: number;
+  sy: number;
+  ex: number;
+  ey: number;
+  cy: number;
+  size: number;
+  t0: number;
+  dur: number;
+  rot: number;
+}
+
+export function evalCellAgent(
+  a: CellAgent,
+  frame: number
+): { x: number; y: number; opacity: number; p: number } {
+  if (frame < a.t0) return { x: a.sx, y: a.sy, opacity: 0, p: 0 };
+  const raw = clamp((frame - a.t0) / a.dur);
+  const p = easeInOutCubic(raw);
+  const mx = (a.sx + a.ex) / 2;
+  const my = (a.sy + a.ey) / 2 + a.cy;
+  const inv = 1 - p;
+  const x = inv * inv * a.sx + 2 * inv * p * mx + p * p * a.ex;
+  const y = inv * inv * a.sy + 2 * inv * p * my + p * p * a.ey;
+  const opacity = clamp(raw * 4.5);
+  return { x, y, opacity, p };
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BrakeArm,
+  CameraLayer,
+  CappedP38Inset,
+  CELL_LEFT,
+  CELL_NODES_LEFT,
+  CELL_NODES_RIGHT,
+  CELL_RIGHT,
+  CueToken,
+  DISH,
+  evalCellAgent,
+  HazeField,
+  LaneDivider,
+  LeaderLine,
+  LeadingEdgeWaves,
+  NeutrophilDisc,
+  NODES,
+  PaintedPlate,
+  PALETTE,
+  PaperLabel,
+  plateToScreen,
+  PulseDot,
+  SignalNode,
+  SplitDishLane,
+  splitDishPlateToScreen,
+  TISSUE,
+  type CellAgent,
+} from "./world";
+
+// =====================================================================
+// Non-overlapping neutrophil streams (qualitative directional sketches)
+// =====================================================================
+
+const RESTING_MID = [
+  { x: 922, y: 505, s: 38 },
+  { x: 958, y: 506, s: 38 },
+  { x: 939, y: 539, s: 38 },
+];
+
+// s01: Majority LEFT toward faint teal bacterial cue (12 left vs 4 right)
+const S01_LEFT: Omit<CellAgent, "t0">[] = [
+  { sx: 886, sy: 521, ex: 726, ey: 521, cy: 0, size: 46, dur: 46, rot: 6 },
+  { sx: 886, sy: 502, ex: 738, ey: 468, cy: -22, size: 44, dur: 46, rot: -12 },
+  { sx: 886, sy: 540, ex: 738, ey: 574, cy: 24, size: 44, dur: 46, rot: 14 },
+  { sx: 892, sy: 488, ex: 758, ey: 414, cy: -28, size: 44, dur: 46, rot: -20 },
+  { sx: 892, sy: 554, ex: 758, ey: 628, cy: 28, size: 44, dur: 46, rot: 18 },
+  { sx: 886, sy: 506, ex: 786, ey: 472, cy: -14, size: 44, dur: 46, rot: -8 },
+  { sx: 886, sy: 538, ex: 786, ey: 570, cy: 14, size: 44, dur: 46, rot: 10 },
+  { sx: 882, sy: 521, ex: 778, ey: 521, cy: 0, size: 44, dur: 46, rot: -5 },
+  { sx: 888, sy: 492, ex: 814, ey: 426, cy: -18, size: 42, dur: 46, rot: -14 },
+  { sx: 888, sy: 548, ex: 814, ey: 616, cy: 18, size: 42, dur: 46, rot: 12 },
+  { sx: 890, sy: 498, ex: 836, ey: 486, cy: -10, size: 42, dur: 46, rot: 9 },
+  { sx: 890, sy: 544, ex: 836, ey: 556, cy: 10, size: 42, dur: 46, rot: -10 },
+];
+
+const S01_RIGHT: Omit<CellAgent, "t0">[] = [
+  { sx: 992, sy: 502, ex: 1094, ey: 472, cy: -16, size: 44, dur: 46, rot: 10 },
+  { sx: 992, sy: 540, ex: 1094, ey: 570, cy: 16, size: 44, dur: 46, rot: -12 },
+  { sx: 996, sy: 521, ex: 1044, ey: 521, cy: 0, size: 44, dur: 46, rot: 5 },
+  { sx: 996, sy: 521, ex: 1126, ey: 521, cy: 0, size: 44, dur: 46, rot: -7 },
+];
+
+// Single-cue streams for s02 split dish (left teal lane, right amber lane)
+const SINGLE_LEFT: Omit<CellAgent, "t0">[] = [
+  { sx: 888, sy: 500, ex: 734, ey: 472, cy: -18, size: 44, dur: 64, rot: -10 },
+  { sx: 886, sy: 538, ex: 738, ey: 568, cy: 18, size: 44, dur: 68, rot: 12 },
+  { sx: 878, sy: 520, ex: 724, ey: 520, cy: 0, size: 46, dur: 60, rot: 4 },
+  { sx: 890, sy: 492, ex: 786, ey: 446, cy: -16, size: 42, dur: 66, rot: -14 },
+  { sx: 890, sy: 548, ex: 788, ey: 594, cy: 16, size: 42, dur: 70, rot: 15 },
+  { sx: 884, sy: 520, ex: 828, ey: 520, cy: 0, size: 44, dur: 58, rot: -6 },
+];
+
+const SINGLE_RIGHT: Omit<CellAgent, "t0">[] = [
+  { sx: 992, sy: 500, ex: 1146, ey: 472, cy: -18, size: 44, dur: 64, rot: 10 },
+  { sx: 992, sy: 538, ex: 1142, ey: 568, cy: 18, size: 44, dur: 68, rot: -12 },
+  { sx: 998, sy: 520, ex: 1154, ey: 520, cy: 0, size: 46, dur: 60, rot: -4 },
+  { sx: 990, sy: 492, ex: 1094, ey: 446, cy: -16, size: 42, dur: 66, rot: 14 },
+  { sx: 990, sy: 548, ex: 1092, ey: 594, cy: 16, size: 42, dur: 70, rot: -15 },
+  { sx: 996, sy: 520, ex: 1052, ey: 520, cy: 0, size: 44, dur: 58, rot: 6 },
+];
+
+// s06 first half: p38-blocked majority RIGHT (12 right vs 3 left)
+const S06_RIGHT: Omit<CellAgent, "t0">[] = [
+  { sx: 992, sy: 502, ex: 1142, ey: 468, cy: -22, size: 46, dur: 54, rot: 14 },
+  { sx: 992, sy: 540, ex: 1140, ey: 572, cy: 22, size: 46, dur: 58, rot: -12 },
+  { sx: 996, sy: 521, ex: 1154, ey: 520, cy: 0, size: 48, dur: 50, rot: 6 },
+  { sx: 990, sy: 488, ex: 1118, ey: 416, cy: -28, size: 44, dur: 60, rot: 18 },
+  { sx: 990, sy: 554, ex: 1116, ey: 622, cy: 28, size: 44, dur: 56, rot: -18 },
+  { sx: 992, sy: 504, ex: 1086, ey: 476, cy: -12, size: 46, dur: 52, rot: 9 },
+  { sx: 992, sy: 538, ex: 1086, ey: 562, cy: 14, size: 46, dur: 54, rot: -10 },
+  { sx: 992, sy: 492, ex: 1062, ey: 426, cy: -18, size: 44, dur: 56, rot: 12 },
+  { sx: 992, sy: 548, ex: 1060, ey: 616, cy: 18, size: 44, dur: 56, rot: -14 },
+  { sx: 996, sy: 521, ex: 1034, ey: 520, cy: 0, size: 46, dur: 46, rot: 4 },
+  { sx: 990, sy: 498, ex: 1012, ey: 464, cy: -10, size: 44, dur: 48, rot: -8 },
+  { sx: 990, sy: 544, ex: 1012, ey: 576, cy: 10, size: 44, dur: 50, rot: 11 },
+];
+
+const S06_LEFT: Omit<CellAgent, "t0">[] = [
+  { sx: 886, sy: 502, ex: 794, ey: 468, cy: -14, size: 44, dur: 62, rot: -10 },
+  { sx: 886, sy: 540, ex: 792, ey: 572, cy: 14, size: 44, dur: 66, rot: 12 },
+  { sx: 882, sy: 521, ex: 842, ey: 520, cy: 0, size: 44, dur: 58, rot: -4 },
+];
+
+// s08 LPS split lanes (dish native coords; dishScale=1.24, dishTx=-210 keeps wells cleanly visible on left)
+const S08_UNTREATED: Omit<CellAgent, "t0">[] = [
+  { sx: 990, sy: 498, ex: 1140, ey: 468, cy: -14, size: 40, dur: 66, rot: 8 },
+  { sx: 990, sy: 542, ex: 1138, ey: 572, cy: 14, size: 40, dur: 70, rot: -10 },
+  { sx: 996, sy: 520, ex: 1152, ey: 520, cy: 0, size: 42, dur: 62, rot: 5 },
+  { sx: 992, sy: 504, ex: 1086, ey: 472, cy: -10, size: 38, dur: 64, rot: -8 },
+  { sx: 992, sy: 536, ex: 1086, ey: 568, cy: 10, size: 38, dur: 68, rot: 12 },
+  { sx: 996, sy: 520, ex: 1042, ey: 520, cy: 0, size: 40, dur: 60, rot: -4 },
+  { sx: 988, sy: 486, ex: 1112, ey: 432, cy: -16, size: 38, dur: 68, rot: 14 },
+  { sx: 988, sy: 554, ex: 1110, ey: 608, cy: 16, size: 38, dur: 70, rot: -14 },
+];
+
+const S08_LPS_SPARSE: Omit<CellAgent, "t0">[] = [
+  { sx: 994, sy: 512, ex: 1030, ey: 472, cy: -8, size: 40, dur: 78, rot: 10 },
+  { sx: 994, sy: 532, ex: 1030, ey: 572, cy: 8, size: 38, dur: 82, rot: -8 },
+];
+
+const S08_LPS_RESTORED: Omit<CellAgent, "t0">[] = [
+  { sx: 990, sy: 498, ex: 1140, ey: 468, cy: -14, size: 40, dur: 64, rot: 12 },
+  { sx: 990, sy: 542, ex: 1138, ey: 572, cy: 14, size: 40, dur: 68, rot: -10 },
+  { sx: 996, sy: 520, ex: 1152, ey: 520, cy: 0, size: 42, dur: 64, rot: 4 },
+  { sx: 992, sy: 504, ex: 1094, ey: 472, cy: -10, size: 38, dur: 68, rot: -6 },
+  { sx: 992, sy: 536, ex: 1092, ey: 568, cy: 10, size: 38, dur: 70, rot: 10 },
+  { sx: 996, sy: 520, ex: 1052, ey: 520, cy: 0, size: 40, dur: 66, rot: -4 },
+  { sx: 988, sy: 486, ex: 1122, ey: 424, cy: -16, size: 38, dur: 76, rot: 14 },
+  { sx: 988, sy: 554, ex: 1126, ey: 616, cy: 16, size: 38, dur: 78, rot: -14 },
+];
+const S08_LPS_RESTORED_OFFSETS = [-10, 2, 16, 32, 52, 72, 88, 104];
+
+// Uniform bumpy slate-teal LPS pebbles across the bottom lane (including around center well,
+// while keeping >= 75 px clear of the leader-line anchor neutrophil at (946, 592) and clear of bottom-left label!)
+const S08_LPS_PEBBLES = [
+  { x: 865, y: 432, rot: 12 },
+  { x: 902, y: 384, rot: -20 },
+  { x: 988, y: 382, rot: 35 },
+  { x: 1078, y: 394, rot: -15 },
+  { x: 1185, y: 425, rot: 22 },
+  { x: 874, y: 478, rot: 28 },
+  { x: 1012, y: 458, rot: -14 },
+  { x: 642, y: 562, rot: -25 },
+  { x: 815, y: 582, rot: 18 },
+  { x: 1074, y: 642, rot: 28 },
+  { x: 1192, y: 612, rot: -18 },
+  { x: 726, y: 500, rot: 8 },
+  { x: 1272, y: 475, rot: -12 },
+];
+const S08_ANCHOR_CELL = { x: 946, y: 592 };
+
+// =====================================================================
+// s01: Hook — Scarcer bacterial cue beats 1,000x inflammation cue
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fBac = at("bacteria");
+  const fOpposing = at("opposite");
+  const fInflam = at("inflammation");
+  const fThousand = at("thousand times");
+  const fWhy = at("Yet more");
+  const camScale = lerp(
+    1.07,
+    1.14,
+    easeInOutCubic(progress(frame, 0, Math.min(durationInFrames, fWhy + 80)))
+  );
+  const camTx = lerp(0, 22, easeInOutCubic(progress(frame, fWhy - 10, 50)));
+
+  // First sentence: "In a dish, one well held a faint signal from bacteria."
+  // Only faint teal spreads from the left well while neutrophils wait in the center well.
+  const tealP = easeOutCubic(progress(frame, Math.max(0, fBac - 30), 70));
+  const tealP2 = easeOutCubic(progress(frame, fWhy - 16, 55));
+  const fmlpEnter = easeOutCubic(progress(frame, fBac - 10, 32));
+  // Majority leftward stream — all 12 blue and 4 orange cells arrive by the end of
+  // "Yet more white blood cells followed the bacterial one." (~11.6 s) and hold for ~3 s until scene end (14.95 s).
+  const S01_LEFT_DUR = 52;
+  const S01_RIGHT_DUR = 52;
+  // Second sentence: "The opposite well held a thousand times as much of an inflammation signal."
+  const amberP = easeOutCubic(progress(frame, fOpposing - 4, 65));
+  const amberBig = easeOutCubic(progress(frame, fThousand - 6, 60));
+  const il8Enter = easeOutCubic(progress(frame, fInflam - 16, 36));
+
+  // Verbatim script.json labels
+  const leftTagOp = fadeIn(frame, fBac - 20, 14);
+  const rightTagOp = fadeIn(frame, fThousand - 6, 14);
+  const [leftTagX, leftTagY] = plateToScreen(
+    DISH.leftWell.x - 190,
+    DISH.leftWell.y - 215,
+    camScale,
+    camTx,
+    0,
+    DISH.cx,
+    DISH.cy
+  );
+  const [rightTagX, rightTagY] = plateToScreen(
+    DISH.rightWell.x + 195,
+    DISH.rightWell.y - 255,
+    camScale,
+    camTx,
+    0,
+    DISH.cx,
+    DISH.cy
+  );
+  const [leftWellSX, leftWellSY] = plateToScreen(
+    DISH.leftWell.x,
+    DISH.leftWell.y - 54,
+    camScale,
+    camTx,
+    0,
+    DISH.cx,
+    DISH.cy
+  );
+  const [rightWellSX, rightWellSY] = plateToScreen(
+    DISH.rightWell.x,
+    DISH.rightWell.y,
+    camScale,
+    camTx,
+    0,
+    DISH.cx,
+    DISH.cy
+  );
+
+  return (
+    <SceneFrame background={PALETTE.dishBg}>
+      <CameraLayer
+        scale={camScale}
+        tx={camTx}
+        originX={DISH.cx}
+        originY={DISH.cy}
+      >
+        <PaintedPlate src="agarose-dish.jpg" scale={1.07} />
+
+        {/* Faint teal haze spreading from left well */}
+        <HazeField
+          cx={DISH.leftWell.x}
+          cy={DISH.leftWell.y}
+          rx={92 + 145 * tealP + 45 * tealP2}
+          ry={88 + 130 * tealP + 35 * tealP2}
+          color={PALETTE.tealHaze}
+          opacity={0.3 + 0.28 * tealP}
+        />
+        <HazeField
+          cx={DISH.leftWell.x}
+          cy={DISH.leftWell.y}
+          rx={62 + 44 * tealP}
+          ry={60 + 40 * tealP}
+          color={PALETTE.teal}
+          opacity={0.22 + 0.16 * tealP}
+        />
+
+        {/* Dense broad amber haze spreading from right well */}
+        <HazeField
+          cx={DISH.rightWell.x + 18 * amberBig}
+          cy={DISH.rightWell.y}
+          rx={98 + 225 * amberP + 115 * amberBig}
+          ry={92 + 205 * amberP + 92 * amberBig}
+          color={PALETTE.amberHaze}
+          opacity={0.24 + 0.56 * amberP + 0.12 * amberBig}
+        />
+        <HazeField
+          cx={DISH.rightWell.x}
+          cy={DISH.rightWell.y}
+          rx={72 + 110 * amberP + 42 * amberBig}
+          ry={70 + 102 * amberP + 38 * amberBig}
+          color={PALETTE.amber}
+          opacity={0.26 + 0.44 * amberP}
+        />
+
+        {/* Cue tokens arriving in their wells */}
+        {fmlpEnter > 0.01 ? (
+          <CueToken
+            src="cue-fmlp.png"
+            x={DISH.leftWell.x}
+            y={lerp(DISH.leftWell.y - 68, DISH.leftWell.y, fmlpEnter)}
+            width={64}
+            opacity={clamp(fmlpEnter * 2)}
+          />
+        ) : null}
+        {il8Enter > 0.01 ? (
+          <CueToken
+            src="cue-il8.png"
+            x={DISH.rightWell.x}
+            y={lerp(DISH.rightWell.y - 68, DISH.rightWell.y, il8Enter)}
+            width={72}
+            opacity={clamp(il8Enter * 2)}
+          />
+        ) : null}
+
+        {/* Resting starter cells in middle well */}
+        {RESTING_MID.map((r, i) => (
+          <NeutrophilDisc
+            key={`rest-${i}`}
+            x={r.x}
+            y={r.y}
+            size={r.s}
+            opacity={0.95 * easeOutCubic(progress(frame, i * 10, 24))}
+          />
+        ))}
+
+        {/* Small right minority stream */}
+        {S01_RIGHT.map((a, i) => {
+          const st = evalCellAgent(
+            { ...a, dur: S01_RIGHT_DUR, t0: fWhy + 2 + i * 6 },
+            frame
+          );
+          return (
+            <NeutrophilDisc
+              key={`r-${i}`}
+              x={st.x}
+              y={st.y}
+              size={a.size}
+              opacity={st.opacity}
+              rotation={a.rot}
+            />
+          );
+        })}
+
+        {/* Majority leftward stream */}
+        {S01_LEFT.map((a, i) => {
+          const st = evalCellAgent(
+            { ...a, dur: S01_LEFT_DUR, t0: fWhy + i * 2 },
+            frame
+          );
+          return (
+            <NeutrophilDisc
+              key={`l-${i}`}
+              x={st.x}
+              y={st.y}
+              size={a.size}
+              opacity={st.opacity}
+              rotation={a.rot}
+            />
+          );
+        })}
+      </CameraLayer>
+
+      {/* Verbatim script.json tags */}
+      {leftTagOp > 0.01 ? (
+        <>
+          <LeaderLine
+            x1={leftTagX}
+            y1={leftTagY + 106}
+            x2={leftWellSX}
+            y2={leftWellSY}
+            color={PALETTE.teal}
+            opacity={leftTagOp}
+            draw={progress(frame, fBac - 20, 16)}
+          />
+          <PaperLabel
+            text="Signal from bacteria"
+            x={leftTagX}
+            y={leftTagY}
+            centerX
+            width={360}
+            textAlign="center"
+            whiteSpace="normal"
+            fontSize={38}
+            accentColor={PALETTE.teal}
+            opacity={leftTagOp}
+          />
+        </>
+      ) : null}
+
+      {rightTagOp > 0.01 ? (
+        <>
+          <LeaderLine
+            x1={rightTagX}
+            y1={rightTagY + 114}
+            x2={rightWellSX}
+            y2={rightWellSY}
+            color="#A86200"
+            strokeWidth={4}
+            opacity={rightTagOp}
+            draw={progress(frame, fThousand - 6, 16)}
+          />
+          <PaperLabel
+            text="Inflammation well: 1,000 times the bacterial dose"
+            x={rightTagX}
+            y={rightTagY}
+            centerX
+            width={540}
+            textAlign="center"
+            whiteSpace="normal"
+            fontSize={38}
+            accentColor={PALETTE.amber}
+            fixedNumber="starting concentration ratio from Heit et al. 2002 (1:1000)"
+            opacity={rightTagOp}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// title_card: Shared STEMhop title card
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02: Setup & single-cue split dish -> zoom to receptors -> "Lose receptors?" -> "Most stayed"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fSetup = at("researchers put");
+  const fOneHeld = at("One held");
+  const fBacSignal = at("chemical signal");
+  const fOtherHeld = at("The other held");
+  const fInflamCue = at("inflammation cue");
+  const fRightDose = at("right dose");
+  const fBind = at("cues bind");
+  const fReceptors = at("called receptors");
+  const fDidLose = at("Did the bacterial");
+  const fLose = at("lose their receptors");
+  const fAlone = at("bacterial cue alone");
+  const fMost = at("most stayed");
+
+  // Phase (a): full dish setup (0 .. fRightDose)
+  const fBetween = at("between two wells");
+  const splitIn = easeInOutCubic(progress(frame, fRightDose - 8, 10));
+  // Phase (c): cut cleanly to zoomed cell-left.jpg at fBind - 12
+  const fCutCell = fBind - 14;
+  const isCellPhase = frame >= fCutCell;
+  const dishFadeOut = 1 - easeInOutCubic(progress(frame, fCutCell - 10, 12));
+  const cellFadeIn = easeInOutCubic(progress(frame, fCutCell - 4, 14));
+
+  // Setup dish resting cells settle in two clear waves around middle well + brief zoomed neutrophil callout
+  const setupCellOp = (idx: number) =>
+    easeOutCubic(
+      progress(
+        frame,
+        Math.max(0, fSetup - 8) + (idx < 3 ? 0 : idx < 6 ? 18 : 34),
+        18
+      )
+    );
+  const setupInsetOp = fadeWindow(
+    frame,
+    fSetup + 18,
+    fBetween + 34,
+    14,
+    18
+  );
+  const setupRingsDraw = easeOutCubic(progress(frame, fBetween - 6, 30));
+  const setupRingsFade = 1 - easeInOutCubic(progress(frame, fOtherHeld + 46, 20));
+  const setupRingsOp = clamp(setupRingsDraw) * setupRingsFade;
+
+  // Cue hazes expand continuously across the entire spoken sentence for each cue (non-looping diffusion waves)
+  const setupTealP = easeOutCubic(progress(frame, fOneHeld - 12, 105));
+  const setupAmberP = easeOutCubic(progress(frame, fOtherHeld - 12, 85));
+  const setupAmberReleaseP = easeInOutCubic(
+    progress(frame, fInflamCue - 8, 52)
+  );
+  const setupAmberWaves = [
+    // Wave 1 (as "The other held an inflammation cue" plays)
+    { t0: fOtherHeld + 4, dur: 38, ex: 1126, ey: 392, w: 56, rot: -16 },
+    { t0: fOtherHeld + 10, dur: 40, ex: 1324, ey: 438, w: 58, rot: 14 },
+    { t0: fOtherHeld + 16, dur: 38, ex: 1218, ey: 654, w: 56, rot: -8 },
+    // Wave 2 (as "inflammation cue" lands)
+    { t0: fInflamCue - 2, dur: 36, ex: 1094, ey: 618, w: 58, rot: 20 },
+    { t0: fInflamCue + 4, dur: 36, ex: 1368, ey: 562, w: 58, rot: -18 },
+    { t0: fInflamCue + 10, dur: 34, ex: 1244, ey: 356, w: 56, rot: 10 },
+  ];
+
+  // Cell phase timings
+  const dockStart = fCutCell;
+  const fmlpP = easeOutCubic(progress(frame, dockStart + 6, 48));
+  const il8P = easeOutCubic(progress(frame, dockStart + 12, 48));
+  const il8Clear = 1 - easeInOutCubic(progress(frame, fDidLose - 4, 16));
+  const amberVeil = easeInOutCubic(progress(frame, fDidLose, 22)) * 0.88;
+
+  // "Lose receptors?" guess: fades cleanly OUT strictly BEFORE "Most stayed" fades IN!
+  const guessIn = fadeWindow(frame, fLose - 12, fMost - 16, 10, 10);
+  const sinkP = easeInOutCubic(progress(frame, fLose - 8, 46));
+
+  // "Most stayed": lift mask & highlight intact right-rim amber receptors ONE BY ONE
+  const mostOp = fadeIn(frame, fMost - 2, 10);
+  const mostSeq = progress(frame, fMost - 2, 34);
+
+  // Subtle cue tags in cell phase
+  const cueLabelOp = fadeWindow(frame, fBind, fDidLose - 6, 12, 12);
+  const schemLabelOp = fadeWindow(frame, fReceptors - 6, durationInFrames - 8, 12, 10);
+
+  const camScale = 1.06;
+  const [tealTargetX, tealTargetY] = plateToScreen(
+    CELL_LEFT.leftReceptors[1].x - 28,
+    CELL_LEFT.leftReceptors[1].y,
+    camScale
+  );
+  const [amberTargetX, amberTargetY] = plateToScreen(
+    CELL_LEFT.rightReceptors[1].x + 28,
+    CELL_LEFT.rightReceptors[1].y,
+    camScale
+  );
+
+  // Right-rim inward offsets for the dashed rounded loop guess (clear of dark purple nucleus!)
+  const receptorVectors = [
+    { dx: -24, dy: 44 },
+    { dx: -54, dy: 8 },
+    { dx: -56, dy: -6 },
+    { dx: -28, dy: -40 },
+  ];
+
+  // Continuous extra teal cue activity after fAlone so motion stays lively to the end
+  const extraTealP = easeOutCubic(progress(frame, fAlone - 8, 45));
+
+  return (
+    <SceneFrame background={PALETTE.cellBg}>
+      {/* ===== (a) Full dish setup ===== */}
+      {!isCellPhase && dishFadeOut > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: dishFadeOut }}>
+          <CameraLayer scale={1.07} originX={DISH.cx} originY={DISH.cy}>
+            <PaintedPlate src="agarose-dish.jpg" scale={1.07} />
+            <HazeField
+              cx={DISH.leftWell.x}
+              cy={DISH.leftWell.y}
+              rx={52 + 288 * setupTealP}
+              ry={52 + 245 * setupTealP}
+              color={PALETTE.tealHaze}
+              opacity={0.14 + 0.48 * setupTealP}
+            />
+            <HazeField
+              cx={DISH.leftWell.x}
+              cy={DISH.leftWell.y}
+              rx={42 + 95 * setupTealP}
+              ry={42 + 86 * setupTealP}
+              color={PALETTE.teal}
+              opacity={0.08 + 0.36 * setupTealP}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={52 + 312 * setupAmberP + 85 * setupAmberReleaseP}
+              ry={52 + 265 * setupAmberP + 75 * setupAmberReleaseP}
+              color={PALETTE.amberHaze}
+              opacity={0.12 + 0.54 * setupAmberP + 0.16 * setupAmberReleaseP}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={42 + 108 * setupAmberP + 90 * setupAmberReleaseP}
+              ry={42 + 96 * setupAmberP + 78 * setupAmberReleaseP}
+              color={PALETTE.amber}
+              opacity={0.06 + 0.38 * setupAmberP + 0.16 * setupAmberReleaseP}
+            />
+            {/* Non-looping soft diffusion wave rings & cue-well outlines */}
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {setupRingsOp > 0.01 ? (
+                <g opacity={setupRingsOp}>
+                  <circle
+                    cx={DISH.leftWell.x}
+                    cy={DISH.leftWell.y}
+                    r={68}
+                    fill="none"
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="12 8"
+                    strokeOpacity={0.78}
+                  />
+                  <circle
+                    cx={DISH.rightWell.x}
+                    cy={DISH.rightWell.y}
+                    r={68}
+                    fill="none"
+                    stroke={PALETTE.amber}
+                    strokeWidth={4.5}
+                    strokeDasharray="12 8"
+                    strokeOpacity={0.82}
+                  />
+                </g>
+              ) : null}
+              {[0, 0.34].map((off) => {
+                const w = clamp((setupTealP - off) / 0.66);
+                if (w <= 0.02 || w >= 0.99) return null;
+                return (
+                  <circle
+                    key={`tw-${off}`}
+                    cx={DISH.leftWell.x}
+                    cy={DISH.leftWell.y}
+                    r={64 + 190 * easeOutCubic(w)}
+                    fill="none"
+                    stroke={PALETTE.teal}
+                    strokeWidth={4}
+                    opacity={0.45 * (1 - w)}
+                  />
+                );
+              })}
+              {[0, 0.34].map((off) => {
+                const w = clamp((setupAmberP - off) / 0.66);
+                if (w <= 0.02 || w >= 0.99) return null;
+                return (
+                  <circle
+                    key={`aw-${off}`}
+                    cx={DISH.rightWell.x}
+                    cy={DISH.rightWell.y}
+                    r={64 + 215 * easeOutCubic(w)}
+                    fill="none"
+                    stroke={PALETTE.amber}
+                    strokeWidth={4.5}
+                    opacity={0.52 * (1 - w)}
+                  />
+                );
+              })}
+            </svg>
+            {/* Resting neutrophils arrive around middle well so setup is clear on phone */}
+            {[
+              { x: 920, y: 500, s: 46 },
+              { x: 958, y: 502, s: 46 },
+              { x: 939, y: 540, s: 46 },
+              { x: 874, y: 522, s: 46 },
+              { x: 1004, y: 522, s: 46 },
+              { x: 902, y: 458, s: 46 },
+              { x: 976, y: 458, s: 46 },
+              { x: 902, y: 584, s: 46 },
+              { x: 976, y: 584, s: 46 },
+            ].map((r, i) => {
+              const op = setupCellOp(i);
+              const shift = easeOutCubic(
+                progress(
+                  frame,
+                  Math.max(0, fSetup - 8) + (i < 3 ? 0 : i < 6 ? 18 : 34),
+                  28
+                )
+              );
+              return (
+                <NeutrophilDisc
+                  key={i}
+                  x={lerp(DISH.midWell.x, r.x, shift)}
+                  y={lerp(DISH.midWell.y, r.y, shift)}
+                  size={r.s}
+                  opacity={op}
+                />
+              );
+            })}
+            {/* Painted cue tokens settle gently into their respective wells on "One held" / "The other held" */}
+            {setupTealP > 0.01 ? (
+              <CueToken
+                src="cue-fmlp.png"
+                x={DISH.leftWell.x}
+                y={lerp(DISH.leftWell.y - 70, DISH.leftWell.y, easeOutCubic(clamp(setupTealP * 3)))}
+                width={66}
+                opacity={clamp(setupTealP * 3.5)}
+              />
+            ) : null}
+            {/* Released teal bacterial cue molecules diffuse slightly on "chemical signal" */}
+            {[
+              { t0: fBacSignal - 6, dur: 34, ex: 608, ey: 428, w: 48, rot: -14 },
+              { t0: fBacSignal + 4, dur: 36, ex: 752, ey: 606, w: 48, rot: 12 },
+            ].map((m, i) => {
+              const p = progress(frame, m.t0, m.dur);
+              if (p <= 0.01) return null;
+              const e = easeOutCubic(p);
+              return (
+                <CueToken
+                  key={`fmlp-rel-${i}`}
+                  src="cue-fmlp.png"
+                  x={lerp(DISH.leftWell.x, m.ex, e)}
+                  y={lerp(DISH.leftWell.y, m.ey, e)}
+                  width={m.w}
+                  rotation={m.rot}
+                  opacity={clamp(p * 3.5)}
+                />
+              );
+            })}
+            {setupAmberP > 0.01 ? (
+              <CueToken
+                src="cue-il8.png"
+                x={DISH.rightWell.x}
+                y={lerp(DISH.rightWell.y - 70, DISH.rightWell.y, easeOutCubic(clamp(setupAmberP * 3)))}
+                width={72}
+                opacity={clamp(setupAmberP * 3.5)}
+              />
+            ) : null}
+            {/* Released amber inflammation cue molecules diffuse outward from the right well */}
+            {setupAmberWaves.map((m, i) => {
+              const p = progress(frame, m.t0, m.dur);
+              if (p <= 0.01) return null;
+              const e = easeOutCubic(p);
+              return (
+                <CueToken
+                  key={`il8-rel-${i}`}
+                  src="cue-il8.png"
+                  x={lerp(DISH.rightWell.x, m.ex, e)}
+                  y={lerp(DISH.rightWell.y, m.ey, e)}
+                  width={m.w}
+                  rotation={m.rot}
+                  opacity={clamp(p * 3.5)}
+                />
+              );
+            })}
+          </CameraLayer>
+
+          {/* Zoomed circular neutrophil callout on quiet left bench during "human neutrophils, a type of white blood cell" */}
+          {setupInsetOp > 0.01 && splitIn < 0.05 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: setupInsetOp }}>
+              <LeaderLine
+                x1={336}
+                y1={521}
+                x2={896}
+                y2={521}
+                color={PALETTE.ink}
+                opacity={0.78}
+                draw={progress(frame, fSetup + 18, 18)}
+                strokeWidth={3.5}
+                dotR={7}
+              />
+              <svg
+                width={1920}
+                height={1080}
+                viewBox="0 0 1920 1080"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                <circle cx={224} cy={527} r={116} fill="rgba(31,36,40,0.16)" />
+                <circle
+                  cx={224}
+                  cy={521}
+                  r={116}
+                  fill={PALETTE.cream}
+                  stroke={PALETTE.cream}
+                  strokeWidth={8}
+                />
+                <circle
+                  cx={224}
+                  cy={521}
+                  r={118}
+                  fill="none"
+                  stroke={PALETTE.ink}
+                  strokeOpacity={0.35}
+                  strokeWidth={3}
+                />
+              </svg>
+              <NeutrophilDisc x={224} y={521} size={214} />
+            </div>
+          ) : null}
+
+          {/* ===== (b) Horizontal split dish for single-cue attraction ===== */}
+          {splitIn > 0.01 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: splitIn }}>
+              {/* Top lane: bacterial cue alone left */}
+              <SplitDishLane lane="top" dishScale={1.07} wellScreenY={315}>
+                <HazeField
+                  cx={DISH.leftWell.x}
+                  cy={DISH.leftWell.y}
+                  rx={210}
+                  ry={175}
+                  color={PALETTE.tealHaze}
+                  opacity={0.58}
+                />
+                <HazeField
+                  cx={DISH.leftWell.x}
+                  cy={DISH.leftWell.y}
+                  rx={95}
+                  ry={85}
+                  color={PALETTE.teal}
+                  opacity={0.34}
+                />
+                {RESTING_MID.map((r, i) => (
+                  <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s} />
+                ))}
+                {SINGLE_LEFT.map((a, i) => {
+                  const st = evalCellAgent(
+                    { ...a, t0: fRightDose + 4 + i * 11 },
+                    frame
+                  );
+                  return (
+                    <NeutrophilDisc
+                      key={i}
+                      x={st.x}
+                      y={st.y}
+                      size={a.size}
+                      opacity={st.opacity}
+                      rotation={a.rot}
+                    />
+                  );
+                })}
+              </SplitDishLane>
+
+              {/* Bottom lane: inflammation cue alone right */}
+              <SplitDishLane lane="bottom" dishScale={1.07} wellScreenY={790}>
+                <HazeField
+                  cx={DISH.rightWell.x}
+                  cy={DISH.rightWell.y}
+                  rx={215}
+                  ry={180}
+                  color={PALETTE.amberHaze}
+                  opacity={0.62}
+                />
+                <HazeField
+                  cx={DISH.rightWell.x}
+                  cy={DISH.rightWell.y}
+                  rx={98}
+                  ry={88}
+                  color={PALETTE.amber}
+                  opacity={0.36}
+                />
+                {RESTING_MID.map((r, i) => (
+                  <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s} />
+                ))}
+                {SINGLE_RIGHT.map((a, i) => {
+                  const st = evalCellAgent(
+                    { ...a, t0: fRightDose + 8 + i * 11 },
+                    frame
+                  );
+                  return (
+                    <NeutrophilDisc
+                      key={i}
+                      x={st.x}
+                      y={st.y}
+                      size={a.size}
+                      opacity={st.opacity}
+                      rotation={a.rot}
+                    />
+                  );
+                })}
+              </SplitDishLane>
+
+              <LaneDivider y={540} opacity={splitIn} />
+
+              <PaperLabel
+                text="Bacterial cue"
+                x={116}
+                y={82}
+                fontSize={42}
+                accentColor={PALETTE.teal}
+                opacity={splitIn}
+              />
+              <PaperLabel
+                text="Inflammation cue"
+                x={116}
+                y={576}
+                fontSize={42}
+                accentColor={PALETTE.amber}
+                opacity={splitIn}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ===== (c) & (d) Zoomed cell-left.jpg with cues docking, "Lose receptors?" -> "Still there" ===== */}
+      {cellFadeIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cellFadeIn }}>
+          <CameraLayer scale={camScale} originX={960} originY={540}>
+            <PaintedPlate src="cell-left.jpg" scale={camScale} />
+
+            {/* Soft warm cream veil fading right amber haze for "The bacterial cue alone" while keeping painted rim receptors crisp */}
+            {amberVeil > 0.01 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 1545,
+                  top: 0,
+                  width: 375,
+                  height: 1080,
+                  background: `linear-gradient(to right, rgba(250,243,230,0) 0%, rgba(250,243,230,${amberVeil * 0.52}) 14%, rgba(250,243,230,${amberVeil}) 28%, rgba(250,243,230,${Math.min(0.96, amberVeil * 1.09)}) 100%)`,
+                  pointerEvents: "none",
+                }}
+              />
+            ) : null}
+
+            {/* Left teal haze gently builds */}
+            <HazeField
+              cx={110}
+              cy={500}
+              rx={190 + 130 * fmlpP + 60 * extraTealP}
+              ry={310 + 110 * fmlpP}
+              color={PALETTE.tealHaze}
+              opacity={0.22 + 0.28 * fmlpP + 0.14 * extraTealP}
+            />
+
+            {/* Docked fMLP teal cues on left receptors */}
+            {CELL_LEFT.leftReceptors.slice(0, 3).map((rec, i) => {
+              const startX = -60 + (i === 0 ? 40 : 0);
+              const startY = rec.y + (i - 1) * 40;
+              const px = lerp(startX, rec.x - 24, fmlpP);
+              const py = lerp(startY, rec.y, fmlpP);
+              return (
+                <CueToken
+                  key={`fmlp-${i}`}
+                  src="cue-fmlp.png"
+                  x={px}
+                  y={py}
+                  width={90}
+                  opacity={clamp(fmlpP * 2)}
+                  rotation={-12 + i * 8}
+                />
+              );
+            })}
+            {/* 4th teal cue glides in during "bacterial cue alone" */}
+            {extraTealP > 0.01 ? (
+              <CueToken
+                src="cue-fmlp.png"
+                x={lerp(80, CELL_LEFT.leftReceptors[3].x - 26, extraTealP)}
+                y={lerp(900, CELL_LEFT.leftReceptors[3].y, extraTealP)}
+                width={86}
+                opacity={clamp(extraTealP * 2)}
+                rotation={10}
+              />
+            ) : null}
+
+            {/* Docked IL-8 amber cues on right receptors (cleared on question!) */}
+            {il8Clear > 0.01
+              ? CELL_LEFT.rightReceptors.slice(0, 3).map((rec, i) => {
+                  const px = lerp(1960, rec.x + 28, il8P);
+                  const py = lerp(rec.y + (i - 1) * 35, rec.y, il8P);
+                  return (
+                    <CueToken
+                      key={`il8-${i}`}
+                      src="cue-il8.png"
+                      x={px}
+                      y={py}
+                      width={96}
+                      opacity={clamp(il8P * 2) * il8Clear}
+                      rotation={12 - i * 8}
+                    />
+                  );
+                })
+              : null}
+
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {/* Soft matching ovals masking painted amber rim receptors briefly during "Lose receptors?" */}
+              {guessIn > 0.01
+                ? CELL_LEFT.rightReceptors.map((rec, i) => {
+                    const rv = receptorVectors[i];
+                    const ix = rec.x + rv.dx * sinkP;
+                    const iy = rec.y + rv.dy * sinkP;
+                    const vlen = Math.hypot(rv.dx, rv.dy) || 1;
+                    const sx = rec.x + (rv.dx / vlen) * 8;
+                    const sy = rec.y + (rv.dy / vlen) * 8;
+                    const tx = sx + (rv.dx / vlen) * 18 * sinkP;
+                    const ty = sy + (rv.dy / vlen) * 18 * sinkP;
+                    return (
+                      <g key={`guess-${i}`} opacity={guessIn}>
+                        {/* Pale lilac-cream oval masking rim receptor mark */}
+                        <ellipse
+                          cx={rec.x}
+                          cy={rec.y}
+                          rx={30}
+                          ry={28}
+                          fill="#F5E5EA"
+                          opacity={0.86 * sinkP}
+                        />
+                        {/* Short 18 px inward dashed stem */}
+                        <line
+                          x1={sx}
+                          y1={sy}
+                          x2={tx}
+                          y2={ty}
+                          stroke={PALETTE.amber}
+                          strokeWidth={4}
+                          strokeDasharray="6 5"
+                          strokeLinecap="round"
+                        />
+                        {/* High-contrast 4 px dashed amber circle (52 px diameter) stepping inward in open rim */}
+                        <circle
+                          cx={ix}
+                          cy={iy}
+                          r={26}
+                          fill="#FBF3E6"
+                          fillOpacity={0.62}
+                          stroke={PALETTE.amber}
+                          strokeWidth={4.5}
+                          strokeDasharray="10 7"
+                        />
+                      </g>
+                    );
+                  })
+                : null}
+
+              {/* Sequential highlight rings on intact painted right-rim amber receptors ("Most stayed") */}
+              {mostOp > 0.01
+                ? CELL_LEFT.rightReceptors.map((rec, i) => {
+                    const seqP = clamp((mostSeq - i * 0.19) / 0.25);
+                    if (seqP <= 0.01) return null;
+                    return (
+                      <g key={`most-${i}`} opacity={mostOp * seqP}>
+                        <circle
+                          cx={rec.x}
+                          cy={rec.y}
+                          r={28 + 6 * (1 - seqP)}
+                          fill={PALETTE.amberHaze}
+                          fillOpacity={0.18}
+                          stroke={PALETTE.amber}
+                          strokeWidth={4.5}
+                        />
+                      </g>
+                    );
+                  })
+                : null}
+            </svg>
+          </CameraLayer>
+
+          {/* Leader lines + tags in cell phase (right labels sit cleanly in quiet cream off the membrane!) */}
+          {cueLabelOp > 0.01 ? (
+            <>
+              <LeaderLine
+                x1={230}
+                y1={192}
+                x2={tealTargetX}
+                y2={tealTargetY}
+                color={PALETTE.teal}
+                opacity={cueLabelOp}
+                draw={progress(frame, fBind, 18)}
+              />
+              <LeaderLine
+                x1={1665}
+                y1={288}
+                x2={amberTargetX + 20}
+                y2={amberTargetY}
+                color={PALETTE.amber}
+                opacity={cueLabelOp}
+                draw={progress(frame, fBind + 4, 18)}
+              />
+              <PaperLabel
+                text="Bacterial cue"
+                x={116}
+                y={120}
+                fontSize={40}
+                accentColor={PALETTE.teal}
+                opacity={cueLabelOp}
+              />
+              <PaperLabel
+                text="Inflammation cue"
+                x={1670}
+                y={168}
+                centerX
+                width={290}
+                textAlign="center"
+                fontSize={38}
+                whiteSpace="normal"
+                accentColor={PALETTE.amber}
+                opacity={cueLabelOp}
+              />
+            </>
+          ) : null}
+
+          {guessIn > 0.01 ? (
+            <PaperLabel
+              text="Lose receptors?"
+              x={1692}
+              y={136}
+              centerX
+              width={246}
+              textAlign="center"
+              fontSize={38}
+              whiteSpace="normal"
+              accentColor={PALETTE.amber}
+              opacity={guessIn}
+            />
+          ) : null}
+
+          {mostOp > 0.01 ? (
+            <PaperLabel
+              text="Most stayed"
+              x={1692}
+              y={136}
+              centerX
+              width={246}
+              textAlign="center"
+              fontSize={38}
+              whiteSpace="normal"
+              accentColor={PALETTE.amber}
+              opacity={mostOp}
+            />
+          ) : null}
+
+          <PaperLabel
+            text="Schematic receptors"
+            x={116}
+            y={936}
+            fontSize={38}
+            opacity={schemLabelOp}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// Factual intracellular order on the inflammation side:
+// receptor (right) -> PI3K (nearest membrane) -> Akt (further inside)
+const INFLAM_NODES_LEFT = {
+  pi3k: CELL_NODES_LEFT.akt,
+  akt: CELL_NODES_LEFT.pi3k,
+} as const;
+
+const INFLAM_NODES_RIGHT = {
+  pi3k: CELL_NODES_RIGHT.akt,
+  akt: CELL_NODES_RIGHT.pi3k,
+} as const;
+
+function arrowHeadPoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  len = 15,
+  halfW = 9
+): string {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d;
+  const uy = dy / d;
+  const bx = x2 - ux * len;
+  const by = y2 - uy * len;
+  const nx = -uy;
+  const ny = ux;
+  return `${x2},${y2} ${bx + nx * halfW},${by + ny * halfW} ${bx - nx * halfW},${by - ny * halfW}`;
+}
+
+// =====================================================================
+// s03: Separate single-cue relays — p38 (left) and PI3K -> Akt (right, NEVER merged!)
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fEachRec = at("each receptor");
+  const fStarts = at("starts");
+  const fChain = at("chain");
+  const fRelay = at("a relay");
+  const fMoveLeft = at("follow the bacterial");
+  const fP38 = at("P30");
+  const fInflamCue = at("follow the inflammation");
+  const fPI3K = at("pi3k");
+  const fSwitchesOn = at("switches on");
+  const fAkt = at("so does");
+
+  // Cross-fade cell-left -> cell-right when inflammation cue begins
+  const toRight = easeInOutCubic(progress(frame, fInflamCue - 6, 22));
+
+  // Smoothly interpolate node positions between left- and right-polarity open cytoplasm pockets
+  const p38X = lerp(CELL_NODES_LEFT.p38.x, CELL_NODES_RIGHT.p38.x, toRight);
+  const p38Y = lerp(CELL_NODES_LEFT.p38.y, CELL_NODES_RIGHT.p38.y, toRight);
+  const pi3kX = lerp(INFLAM_NODES_LEFT.pi3k.x, INFLAM_NODES_RIGHT.pi3k.x, toRight);
+  const pi3kY = lerp(INFLAM_NODES_LEFT.pi3k.y, INFLAM_NODES_RIGHT.pi3k.y, toRight);
+  const aktX = lerp(INFLAM_NODES_LEFT.akt.x, INFLAM_NODES_RIGHT.akt.x, toRight);
+  const aktY = lerp(INFLAM_NODES_LEFT.akt.y, INFLAM_NODES_RIGHT.akt.y, toRight);
+
+  const relayTagOp = fadeWindow(frame, fRelay - 6, fMoveLeft + 18, 12, 12);
+
+  // Opening relay illustration ("Inside, each receptor starts a chain of signals, a relay.")
+  // Sequential teal baton hops from both docked left receptors into an emerging dashed outline at p38's spot.
+  const introFadeOut = 1 - easeInOutCubic(progress(frame, fMoveLeft + 2, 18));
+  const introRecRingP = progress(frame, Math.max(0, fEachRec - 8), 26);
+  const introLeg1Draw = easeOutCubic(progress(frame, fStarts - 4, 20));
+  const introLeg1Pulse = progress(frame, fStarts - 4, 22);
+  const introStep1Pop = easeOutCubic(progress(frame, fChain - 6, 16));
+  const introLeg2Draw = easeOutCubic(progress(frame, fChain + 2, 20));
+  const introLeg2Pulse = progress(frame, fChain + 2, 22);
+  const introStep2Pop = easeOutCubic(progress(frame, fRelay - 12, 16));
+  const introLeg3Draw = easeOutCubic(progress(frame, fRelay - 2, 18));
+  const introLeg3Pulse = progress(frame, fRelay - 2, 22);
+  const introTargetRing = easeOutCubic(progress(frame, fRelay + 4, 20));
+  const introWaveOp = fadeWindow(frame, fRelay + 10, fMoveLeft + 22, 10, 14);
+  const introHandOffPulse = progress(frame, fRelay + 12, 30);
+
+  // Bacterial relay (left)
+  const p38Show = easeOutCubic(progress(frame, fMoveLeft + 6, 18));
+  const p38Lit = easeOutCubic(progress(frame, fP38 - 10, 24));
+  const pulseInLeft = progress(frame, fMoveLeft + 4, 48);
+  const pulseOutLeft = progress(frame, fP38 - 2, 46);
+  const leftWaveOp = fadeWindow(frame, fP38 + 4, fInflamCue + 4, 14, 16);
+
+  // Inflammation relay (right) — show PI3K on "pi3k", Akt on "switches on" / "so does"
+  const pi3kShow = easeOutCubic(progress(frame, fInflamCue + 14, 22));
+  const pi3kLit = easeOutCubic(progress(frame, fPI3K - 8, 20));
+  const aktShow = easeOutCubic(progress(frame, fSwitchesOn - 6, 20));
+  const aktLit = easeOutCubic(progress(frame, fAkt - 4, 22));
+  const pulseInRight = progress(frame, fInflamCue + 14, 58);
+  const pulseMidRight = progress(frame, fPI3K - 4, 30);
+  const pulseOutRight = progress(frame, fAkt - 2, 44);
+  const rightWaveOp = fadeIn(frame, fAkt, 14);
+
+  // Keep ALL THREE node labels anchored and visible together at the end!
+  const p38LabelOp = fadeIn(frame, fP38 - 12, 14);
+  const pi3kLabelOp = fadeIn(frame, fPI3K - 10, 14);
+  const aktLabelOp = fadeIn(frame, fAkt - 6, 12);
+
+  const camScale = 1.06;
+  const [p38SX, p38SY] = plateToScreen(p38X, p38Y, camScale);
+  const [pi3kSX, pi3kSY] = plateToScreen(pi3kX, pi3kY, camScale);
+  const [aktSX, aktSY] = plateToScreen(aktX, aktY, camScale);
+
+  const wavePhase = frame * 0.025;
+
+  return (
+    <SceneFrame background={PALETTE.cellBg}>
+      <CameraLayer scale={camScale} originX={960} originY={540}>
+        {/* Single-cue test 1: cell-left.jpg */}
+        <PaintedPlate src="cell-left.jpg" scale={camScale} opacity={1 - toRight} />
+        {/* Single-cue test 2: cell-right.jpg */}
+        <PaintedPlate src="cell-right.jpg" scale={camScale} opacity={toRight} />
+
+        {/* Dim right amber haze during left-only test */}
+        {1 - toRight > 0.02 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 1490,
+              top: 0,
+              width: 430,
+              height: 1080,
+              opacity: 1 - toRight,
+              background:
+                "linear-gradient(to right, rgba(247,237,224,0) 0%, rgba(247,237,224,0.88) 32%, rgba(247,237,224,0.95) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Dim left teal haze during right-only test */}
+        {toRight > 0.02 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 390,
+              height: 1080,
+              opacity: toRight,
+              background:
+                "linear-gradient(to left, rgba(247,237,224,0) 0%, rgba(247,237,224,0.88) 35%, rgba(247,237,224,0.95) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Docked single cue left (test 1) */}
+        <CueToken
+          src="cue-fmlp.png"
+          x={245}
+          y={452}
+          width={92}
+          opacity={1 - toRight}
+        />
+        <CueToken
+          src="cue-fmlp.png"
+          x={256}
+          y={584}
+          width={84}
+          opacity={1 - toRight}
+        />
+
+        {/* Docked single cue right (test 2) */}
+        <CueToken
+          src="cue-il8.png"
+          x={1570}
+          y={495}
+          width={98}
+          opacity={toRight}
+        />
+        <CueToken
+          src="cue-il8.png"
+          x={1578}
+          y={585}
+          width={86}
+          opacity={toRight}
+        />
+
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Opening relay chain ("Inside, each receptor starts a chain of signals, a relay.") */}
+          {introFadeOut > 0.01 ? (
+            <g opacity={introFadeOut}>
+              {/* Highlight rings around the two docked left receptors on "each receptor" */}
+              {introRecRingP > 0.01 ? (
+                <g>
+                  {[
+                    { cx: 262, cy: 452 },
+                    { cx: 276, cy: 584 },
+                  ].map((pt, i) => {
+                    const ringOp = fadeWindow(
+                      frame,
+                      Math.max(0, fEachRec - 8) + i * 4,
+                      fMoveLeft + 4,
+                      10,
+                      14
+                    );
+                    const grow = easeOutCubic(
+                      progress(frame, Math.max(0, fEachRec - 8) + i * 4, 24)
+                    );
+                    return (
+                      <circle
+                        key={`rec-ring-${i}`}
+                        cx={pt.cx}
+                        cy={pt.cy}
+                        r={26 + 18 * grow}
+                        fill={PALETTE.tealHaze}
+                        fillOpacity={0.14 * ringOp}
+                        stroke={PALETTE.teal}
+                        strokeWidth={4.5}
+                        opacity={ringOp}
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+
+              {/* Leg 1: both docked receptors -> step-1 relay beads */}
+              {introLeg1Draw > 0.01 ? (
+                <g>
+                  <line
+                    x1={284}
+                    y1={458}
+                    x2={lerp(284, 366, introLeg1Draw)}
+                    y2={lerp(458, 474, introLeg1Draw)}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="9 7"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={296}
+                    y1={578}
+                    x2={lerp(296, 366, introLeg1Draw)}
+                    y2={lerp(578, 558, introLeg1Draw)}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="9 7"
+                    strokeLinecap="round"
+                  />
+                  <PulseDot
+                    x1={284}
+                    y1={458}
+                    x2={366}
+                    y2={474}
+                    p={introLeg1Pulse}
+                    color={PALETTE.tealBright}
+                  />
+                  <PulseDot
+                    x1={296}
+                    y1={578}
+                    x2={366}
+                    y2={558}
+                    p={introLeg1Pulse}
+                    color={PALETTE.tealBright}
+                  />
+                </g>
+              ) : null}
+
+              {/* Step-1 relay beads */}
+              {introStep1Pop > 0.01 ? (
+                <g opacity={introStep1Pop}>
+                  <circle
+                    cx={366}
+                    cy={474}
+                    r={16 + 4 * introStep1Pop}
+                    fill={PALETTE.tealHaze}
+                    fillOpacity={0.35}
+                  />
+                  <circle
+                    cx={366}
+                    cy={474}
+                    r={12}
+                    fill={PALETTE.teal}
+                    stroke={PALETTE.cream}
+                    strokeWidth={3}
+                  />
+                  <circle
+                    cx={366}
+                    cy={558}
+                    r={16 + 4 * introStep1Pop}
+                    fill={PALETTE.tealHaze}
+                    fillOpacity={0.35}
+                  />
+                  <circle
+                    cx={366}
+                    cy={558}
+                    r={12}
+                    fill={PALETTE.teal}
+                    stroke={PALETTE.cream}
+                    strokeWidth={3}
+                  />
+                </g>
+              ) : null}
+
+              {/* Leg 2: step-1 relay beads -> shared step-2 relay bead */}
+              {introLeg2Draw > 0.01 ? (
+                <g>
+                  <line
+                    x1={378}
+                    y1={476}
+                    x2={lerp(378, 456, introLeg2Draw)}
+                    y2={lerp(476, 498, introLeg2Draw)}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="9 7"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={378}
+                    y1={554}
+                    x2={lerp(378, 456, introLeg2Draw)}
+                    y2={lerp(554, 504, introLeg2Draw)}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="9 7"
+                    strokeLinecap="round"
+                  />
+                  <PulseDot
+                    x1={378}
+                    y1={476}
+                    x2={456}
+                    y2={498}
+                    p={introLeg2Pulse}
+                    color={PALETTE.tealBright}
+                  />
+                  <PulseDot
+                    x1={378}
+                    y1={554}
+                    x2={456}
+                    y2={504}
+                    p={introLeg2Pulse}
+                    color={PALETTE.tealBright}
+                  />
+                </g>
+              ) : null}
+
+              {/* Shared step-2 relay bead */}
+              {introStep2Pop > 0.01 ? (
+                <g opacity={introStep2Pop}>
+                  <circle
+                    cx={460}
+                    cy={500}
+                    r={22 + 6 * introStep2Pop}
+                    fill={PALETTE.tealHaze}
+                    fillOpacity={0.38}
+                  />
+                  <circle
+                    cx={460}
+                    cy={500}
+                    r={16}
+                    fill={PALETTE.teal}
+                    stroke={PALETTE.cream}
+                    strokeWidth={3.5}
+                  />
+                </g>
+              ) : null}
+
+              {/* Leg 3: step-2 relay bead -> emerging dashed outline at p38's spot */}
+              {introLeg3Draw > 0.01 ? (
+                <g>
+                  <line
+                    x1={476}
+                    y1={500}
+                    x2={lerp(476, p38X - 46, introLeg3Draw)}
+                    y2={500}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="9 7"
+                    strokeLinecap="round"
+                  />
+                  <PulseDot
+                    x1={476}
+                    y1={500}
+                    x2={p38X - 44}
+                    y2={500}
+                    p={introLeg3Pulse}
+                    color={PALETTE.tealBright}
+                  />
+                </g>
+              ) : null}
+
+              {/* Emerging dashed outline (unlabeled, 4 px broken line) where p38 solidifies on next sentence */}
+              {introTargetRing > 0.01 ? (
+                <g opacity={introTargetRing}>
+                  <circle
+                    cx={p38X}
+                    cy={p38Y}
+                    r={44}
+                    fill={PALETTE.tealHaze}
+                    fillOpacity={0.14}
+                    stroke={PALETTE.teal}
+                    strokeWidth={4.5}
+                    strokeDasharray="10 7"
+                  />
+                </g>
+              ) : null}
+
+              {/* Final relay baton traveling from step-1 down to p38 outline during "a relay." pause */}
+              {introWaveOp > 0.01 ? (
+                <PulseDot
+                  x1={366}
+                  y1={474}
+                  x2={p38X}
+                  y2={p38Y}
+                  p={introHandOffPulse}
+                  color={PALETTE.tealBright}
+                  r={12}
+                  opacity={introWaveOp}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Left relay connector lines (fade out completely during inflammation-cue-only test!) */}
+          {p38Show > 0.02 && 1 - toRight > 0.02 ? (
+            <g opacity={(1 - toRight) * p38Show}>
+              <line
+                x1={276}
+                y1={500}
+                x2={p38X - 48}
+                y2={p38Y}
+                stroke={PALETTE.teal}
+                strokeWidth={5}
+                strokeDasharray="10 8"
+                strokeLinecap="round"
+              />
+              {pulseOutLeft > 0.02 ? (
+                <line
+                  x1={p38X - 52}
+                  y1={p38Y}
+                  x2={lerp(p38X - 52, 265, easeOutCubic(pulseOutLeft))}
+                  y2={505}
+                  stroke={PALETTE.teal}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Right relay connector lines: receptor -> PI3K -> Akt -> leading edge */}
+          {pi3kShow > 0.02 ? (
+            <g opacity={pi3kShow}>
+              <line
+                x1={1555}
+                y1={505}
+                x2={pi3kX + 40}
+                y2={pi3kY}
+                stroke={PALETTE.amber}
+                strokeWidth={5}
+                strokeDasharray="10 8"
+                strokeLinecap="round"
+              />
+              {pulseMidRight > 0.02 ? (
+                <g opacity={clamp(pulseMidRight * 1.4)}>
+                  <line
+                    x1={pi3kX - 38}
+                    y1={pi3kY}
+                    x2={aktX + 60}
+                    y2={aktY}
+                    stroke={PALETTE.amber}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={arrowHeadPoints(
+                      pi3kX - 38,
+                      pi3kY,
+                      aktX + 48,
+                      aktY,
+                      16,
+                      10
+                    )}
+                    fill={PALETTE.amber}
+                  />
+                </g>
+              ) : null}
+              {pulseOutRight > 0.02 ? (
+                <path
+                  d={`M ${aktX + 26} ${aktY + 38} Q ${pi3kX + 10} ${pi3kY + 128} 1568 514`}
+                  fill="none"
+                  stroke={PALETTE.amber}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="1"
+                  strokeDashoffset={1 - easeOutCubic(pulseOutRight)}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Traveling pulses */}
+          <PulseDot
+            x1={276}
+            y1={500}
+            x2={p38X}
+            y2={p38Y}
+            p={pulseInLeft}
+            color={PALETTE.teal}
+            opacity={1 - toRight}
+          />
+          <PulseDot
+            x1={p38X}
+            y1={p38Y}
+            x2={262}
+            y2={508}
+            p={pulseOutLeft}
+            color={PALETTE.tealBright}
+            opacity={1 - toRight}
+          />
+          <PulseDot
+            x1={1555}
+            y1={505}
+            x2={pi3kX}
+            y2={pi3kY}
+            p={pulseInRight}
+            color={PALETTE.amber}
+          />
+          <PulseDot
+            x1={pi3kX}
+            y1={pi3kY}
+            x2={aktX}
+            y2={aktY}
+            p={pulseMidRight}
+            color={PALETTE.amberBright}
+          />
+          {pulseOutRight > 0.005 && pulseOutRight < 0.995 ? (() => {
+            const t = clamp(pulseOutRight);
+            const inv = 1 - t;
+            const x0 = aktX + 26;
+            const y0 = aktY + 38;
+            const cx = pi3kX + 10;
+            const cy = pi3kY + 128;
+            const px = inv * inv * x0 + 2 * inv * t * cx + t * t * 1568;
+            const py = inv * inv * y0 + 2 * inv * t * cy + t * t * 514;
+            const edgeFade = Math.min(clamp(t / 0.12), clamp((1 - t) / 0.12));
+            return (
+              <g opacity={edgeFade}>
+                <circle cx={px} cy={py} r={13 * 2.1} fill={PALETTE.amberBright} opacity={0.28} />
+                <circle cx={px} cy={py} r={13} fill={PALETTE.amberBright} stroke={PALETTE.cream} strokeWidth={3} />
+              </g>
+            );
+          })() : null}
+
+          {/* Leading-edge ruffling waves */}
+          <LeadingEdgeWaves
+            x={252}
+            y={512}
+            side="left"
+            color={PALETTE.teal}
+            phase={wavePhase}
+            opacity={leftWaveOp}
+          />
+          <LeadingEdgeWaves
+            x={1572}
+            y={512}
+            side="right"
+            color={PALETTE.amber}
+            phase={wavePhase}
+            opacity={rightWaveOp}
+          />
+
+          {/* Separate open-cytoplasm nodes: p38 (quiet neutral-teal in right test), PI3K, Akt */}
+          <SignalNode
+            x={p38X}
+            y={p38Y}
+            r={lerp(44, 38, toRight)}
+            color={PALETTE.teal}
+            glowColor={PALETTE.tealBright}
+            intensity={lerp(p38Lit, 0.2, toRight)}
+            opacity={p38Show}
+          />
+          <SignalNode
+            x={pi3kX}
+            y={pi3kY}
+            r={34}
+            color={PALETTE.amber}
+            glowColor={PALETTE.amberBright}
+            intensity={pi3kLit}
+            opacity={pi3kShow}
+          />
+          <SignalNode
+            x={aktX}
+            y={aktY}
+            r={46}
+            color={PALETTE.amber}
+            glowColor={PALETTE.amberBright}
+            intensity={aktLit}
+            opacity={aktShow}
+          />
+        </svg>
+      </CameraLayer>
+
+      {relayTagOp > 0.01 ? (
+        <PaperLabel
+          text="Relay"
+          x={260}
+          y={72}
+          centerX
+          fontSize={42}
+          opacity={relayTagOp}
+        />
+      ) : null}
+
+      <PaperLabel
+        text="p38"
+        x={p38SX}
+        y={p38SY - 125}
+        centerX
+        fontSize={40}
+        accentColor={PALETTE.teal}
+        fixedNumber="enzyme name p38"
+        opacity={p38LabelOp}
+      />
+      <PaperLabel
+        text="PI3K"
+        x={pi3kSX}
+        y={pi3kSY - 135}
+        centerX
+        fontSize={40}
+        accentColor={PALETTE.amber}
+        fixedNumber="enzyme name PI3K"
+        opacity={pi3kLabelOp}
+      />
+      <PaperLabel
+        text="Akt"
+        x={aktSX}
+        y={aktSY - 140}
+        centerX
+        fontSize={40}
+        accentColor={PALETTE.amber}
+        opacity={aktLabelOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s04: Block p38 -> cut to dish with capped inset + prediction choices
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fBlock = at("block");
+  const fPut = at("put the cells");
+  const fBac = at("bacterial cue");
+  const fInf = at("inflammation cue");
+  const fNeith = at("or neither");
+
+  const cutToDish = frame >= fPut - 6;
+  const blockerDrop = easeOutCubic(progress(frame, fBlock - 4, 34));
+  const insetOp = fadeIn(frame, fPut - 4, 14);
+  const bacOp = fadeIn(frame, fBac - 4, 12);
+  const infOp = fadeIn(frame, fInf - 4, 12);
+  const neithOp = fadeIn(frame, fNeith - 4, 12);
+
+  const camScale = 1.07;
+  const [s04P38SX, s04P38SY] = plateToScreen(NODES.p38.x, NODES.p38.y, 1.06);
+
+  return (
+    <SceneFrame background={cutToDish ? PALETTE.dishBg : PALETTE.cellBg}>
+      {!cutToDish ? (
+        <>
+          <CameraLayer scale={1.06} originX={960} originY={540}>
+            <PaintedPlate src="cell-left.jpg" scale={1.06} />
+            <CueToken src="cue-fmlp.png" x={245} y={452} width={88} />
+            <CueToken src="cue-il8.png" x={1575} y={500} width={96} />
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <SignalNode
+                x={NODES.p38.x}
+                y={NODES.p38.y}
+                r={46}
+                color={PALETTE.teal}
+                glowColor={PALETTE.tealBright}
+                intensity={lerp(0.85, 0.25, blockerDrop)}
+                muted={blockerDrop > 0.72}
+              />
+            </svg>
+            <CueToken
+              src="cue-blocker.png"
+              x={NODES.p38.x}
+              y={lerp(375, NODES.p38.y - 24, blockerDrop)}
+              width={120}
+              opacity={clamp(blockerDrop * 2)}
+            />
+          </CameraLayer>
+          {/* Anchor p38 label clearly above descending blocker cap throughout cell shot */}
+          <PaperLabel
+            text="p38"
+            x={s04P38SX}
+            y={s04P38SY - 225}
+            centerX
+            fontSize={42}
+            accentColor={blockerDrop > 0.72 ? PALETTE.blocker : PALETTE.teal}
+            fixedNumber="enzyme name p38"
+          />
+        </>
+      ) : (
+        <>
+          <CameraLayer scale={camScale} originX={DISH.cx} originY={DISH.cy}>
+            <PaintedPlate src="agarose-dish.jpg" scale={camScale} />
+            <HazeField
+              cx={DISH.leftWell.x}
+              cy={DISH.leftWell.y}
+              rx={210}
+              ry={190}
+              color={PALETTE.tealHaze}
+              opacity={0.54}
+            />
+            <HazeField
+              cx={DISH.leftWell.x}
+              cy={DISH.leftWell.y}
+              rx={95}
+              ry={88}
+              color={PALETTE.teal}
+              opacity={0.34}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={265}
+              ry={235}
+              color={PALETTE.amberHaze}
+              opacity={0.72}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={125}
+              ry={116}
+              color={PALETTE.amber}
+              opacity={0.5}
+            />
+            {RESTING_MID.map((r, i) => (
+              <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s + 4} />
+            ))}
+          </CameraLayer>
+
+          <CappedP38Inset
+            x={1580}
+            y={285}
+            size={215}
+            blockerProgress={1}
+            p38Lit={0.25}
+            p38Muted
+            opacity={insetOp}
+          />
+          <PaperLabel
+            text="p38"
+            x={1580}
+            y={408}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.blocker}
+            fixedNumber="enzyme name p38"
+            opacity={insetOp}
+          />
+
+          <PaperLabel
+            text="Bacterial cue?"
+            x={490}
+            y={280}
+            centerX
+            fontSize={42}
+            accentColor={PALETTE.teal}
+            opacity={bacOp}
+          />
+          <PaperLabel
+            text="Inflammation cue?"
+            x={1240}
+            y={280}
+            centerX
+            fontSize={42}
+            accentColor={PALETTE.amber}
+            opacity={infOp}
+          />
+          <PaperLabel
+            text="No preference?"
+            x={942}
+            y={760}
+            centerX
+            fontSize={42}
+            opacity={neithOp}
+          />
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s05_hold: Silent 5 s hold — NO hints toward either well!
+// =====================================================================
+const s05_hold: React.FC = () => (
+  <SceneFrame background={PALETTE.dishBg}>
+    <CameraLayer scale={1.07} originX={DISH.cx} originY={DISH.cy}>
+      <PaintedPlate src="agarose-dish.jpg" scale={1.07} />
+      <HazeField
+        cx={DISH.leftWell.x}
+        cy={DISH.leftWell.y}
+        rx={210}
+        ry={190}
+        color={PALETTE.tealHaze}
+        opacity={0.54}
+      />
+      <HazeField
+        cx={DISH.leftWell.x}
+        cy={DISH.leftWell.y}
+        rx={95}
+        ry={88}
+        color={PALETTE.teal}
+        opacity={0.34}
+      />
+      <HazeField
+        cx={DISH.rightWell.x}
+        cy={DISH.rightWell.y}
+        rx={265}
+        ry={235}
+        color={PALETTE.amberHaze}
+        opacity={0.72}
+      />
+      <HazeField
+        cx={DISH.rightWell.x}
+        cy={DISH.rightWell.y}
+        rx={125}
+        ry={116}
+        color={PALETTE.amber}
+        opacity={0.5}
+      />
+      {RESTING_MID.map((r, i) => (
+        <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s + 4} />
+      ))}
+    </CameraLayer>
+
+    <CappedP38Inset
+      x={1580}
+      y={285}
+      size={215}
+      blockerProgress={1}
+      p38Lit={0.25}
+      p38Muted
+    />
+    <PaperLabel
+      text="p38"
+      x={1580}
+      y={408}
+      centerX
+      fontSize={40}
+      accentColor={PALETTE.blocker}
+      fixedNumber="enzyme name p38"
+    />
+
+    <PaperLabel text="?" x={942} y={325} centerX fontSize={54} />
+
+    <CountdownRing durationSec={5} startFrame={0} />
+  </SceneFrame>
+);
+
+// =====================================================================
+// s06: p38 blocked -> cells favor inflammation cue (NO comparison panels, NO 'alone' label!)
+//      -> push softly into cell-right.jpg bringing up glowing Akt node (bridges into s07!)
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fFavored = at("cells favored");
+  const fLooked = at("looked inside");
+  const fAkt = at("at a kt");
+
+  const title1Op = fadeWindow(frame, 2, fLooked - 12, 12, 10);
+
+  // Smoothly push/cross-fade from full 3-well dish into cell-right.jpg on "looked inside the cells, at Akt"
+  // (seamless visual bridge straight into s07!)
+  const cellCloseIn = easeInOutCubic(progress(frame, fLooked - 16, 26));
+  const camScale = 1.06;
+
+  // Intracellular close-up progression showing the cue signaling PI3K -> Akt
+  const il8Glide = easeOutCubic(progress(frame, fLooked - 8, 28));
+  const lineInP = easeOutCubic(progress(frame, fLooked + 2, 24));
+  const pi3kNodeOp = easeOutCubic(progress(frame, fLooked, 18));
+  const aktNodeOp = easeOutCubic(progress(frame, fLooked + 8, 18));
+  const aktActiveP = easeOutCubic(progress(frame, fAkt - 14, 24));
+  const pulseOutP = progress(frame, fAkt - 18, 36);
+  const waveOp = fadeIn(frame, fAkt - 12, 14);
+
+  const p38X = CELL_NODES_RIGHT.p38.x;
+  const p38Y = CELL_NODES_RIGHT.p38.y;
+  const pi3kX = INFLAM_NODES_RIGHT.pi3k.x;
+  const pi3kY = INFLAM_NODES_RIGHT.pi3k.y;
+  const aktX = INFLAM_NODES_RIGHT.akt.x;
+  const aktY = INFLAM_NODES_RIGHT.akt.y;
+
+  const [s06P38SX, s06P38SY] = plateToScreen(p38X, p38Y, camScale);
+  const [s06Pi3kSX, s06Pi3kSY] = plateToScreen(pi3kX, pi3kY, camScale);
+  const [s06AktSX, s06AktSY] = plateToScreen(aktX, aktY, camScale);
+
+  const activeHaloP = easeOutCubic(progress(frame, fAkt - 12, 24));
+  const aktHaloR = lerp(95, 135, activeHaloP);
+
+  return (
+    <SceneFrame background={cellCloseIn > 0.5 ? PALETTE.cellBg : PALETTE.dishBg}>
+      {/* Full 3-well dish with p38-blocked cells streaming predominantly RIGHT into amber */}
+      {cellCloseIn < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - cellCloseIn }}>
+          <CameraLayer scale={1.07} originX={DISH.cx} originY={DISH.cy}>
+            <PaintedPlate src="agarose-dish.jpg" scale={1.07} />
+            <HazeField
+              cx={DISH.leftWell.x}
+              cy={DISH.leftWell.y}
+              rx={210}
+              ry={190}
+              color={PALETTE.tealHaze}
+              opacity={0.5}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={285}
+              ry={245}
+              color={PALETTE.amberHaze}
+              opacity={0.76}
+            />
+            <HazeField
+              cx={DISH.rightWell.x}
+              cy={DISH.rightWell.y}
+              rx={135}
+              ry={120}
+              color={PALETTE.amber}
+              opacity={0.52}
+            />
+            {RESTING_MID.map((r, i) => (
+              <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s} />
+            ))}
+            {S06_LEFT.map((a, i) => {
+              const st = evalCellAgent(
+                { ...a, dur: 58, t0: Math.max(0, fFavored - 8) + i * 14 },
+                frame
+              );
+              return (
+                <NeutrophilDisc
+                  key={`l-${i}`}
+                  x={st.x}
+                  y={st.y}
+                  size={a.size}
+                  opacity={st.opacity}
+                  rotation={a.rot}
+                />
+              );
+            })}
+            {S06_RIGHT.map((a, i) => {
+              const st = evalCellAgent(
+                { ...a, dur: 48, t0: Math.max(0, fFavored - 8) + i * 5 },
+                frame
+              );
+              return (
+                <NeutrophilDisc
+                  key={`r-${i}`}
+                  x={st.x}
+                  y={st.y}
+                  size={a.size}
+                  opacity={st.opacity}
+                  rotation={a.rot}
+                />
+              );
+            })}
+          </CameraLayer>
+
+          <CappedP38Inset
+            x={1580}
+            y={285}
+            size={215}
+            blockerProgress={1}
+            p38Lit={0.25}
+            p38Muted
+          />
+          <PaperLabel
+            text="p38"
+            x={1580}
+            y={408}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.blocker}
+            fixedNumber="enzyme name p38"
+          />
+
+          <PaperLabel
+            text="p38 blocked: cells favor the inflammation cue"
+            x={960}
+            y={920}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.amber}
+            fixedNumber="enzyme name p38"
+            opacity={title1Op}
+          />
+        </div>
+      ) : null}
+
+      {/* Third part: push into cell-right.jpg showing phosphate attaching to Akt -> bridges seamlessly into s07 */}
+      {cellCloseIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cellCloseIn }}>
+          <CameraLayer scale={camScale} originX={960} originY={540}>
+            <PaintedPlate src="cell-right.jpg" scale={camScale} />
+
+            {/* Soft cream veil dimming left teal haze (matches s07 opening!) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 390,
+                height: 1080,
+                background:
+                  "linear-gradient(to left, rgba(247,237,224,0) 0%, rgba(247,237,224,0.88) 34%, rgba(247,237,224,0.95) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+
+            <CueToken
+              src="cue-il8.png"
+              x={lerp(1820, 1572, il8Glide)}
+              y={498}
+              width={98}
+              opacity={clamp(il8Glide * 1.5)}
+            />
+
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {/* Receptor -> PI3K -> Akt dashed connector */}
+              {lineInP > 0.01 ? (
+                <line
+                  x1={1555}
+                  y1={505}
+                  x2={lerp(1555, pi3kX + 36, lineInP)}
+                  y2={lerp(505, pi3kY, lineInP)}
+                  stroke={PALETTE.amber}
+                  strokeWidth={5}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                />
+              ) : null}
+              {aktNodeOp > 0.05 ? (
+                <g opacity={aktNodeOp}>
+                  <line
+                    x1={pi3kX - 36}
+                    y1={pi3kY}
+                    x2={aktX + 58}
+                    y2={aktY}
+                    stroke={PALETTE.amber}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={arrowHeadPoints(
+                      pi3kX - 36,
+                      pi3kY,
+                      aktX + 46,
+                      aktY,
+                      15,
+                      9
+                    )}
+                    fill={PALETTE.amber}
+                  />
+                </g>
+              ) : null}
+
+              {/* Outward active pulse curve from Akt to right leading edge (routed cleanly above PI3K) */}
+              {pulseOutP > 0.01 ? (
+                <path
+                  d={`M ${aktX + 34} ${aktY - 26} Q ${pi3kX + 16} ${pi3kY - 148} 1568 514`}
+                  fill="none"
+                  stroke={PALETTE.amber}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="1"
+                  strokeDashoffset={1 - easeOutCubic(pulseOutP)}
+                />
+              ) : null}
+
+              {pulseOutP > 0.005 && pulseOutP < 0.995 ? (() => {
+                const t = clamp(pulseOutP);
+                const inv = 1 - t;
+                const x0 = aktX + 34;
+                const y0 = aktY - 26;
+                const cx = pi3kX + 16;
+                const cy = pi3kY - 148;
+                const px = inv * inv * x0 + 2 * inv * t * cx + t * t * 1568;
+                const py = inv * inv * y0 + 2 * inv * t * cy + t * t * 514;
+                const edgeFade = Math.min(clamp(t / 0.12), clamp((1 - t) / 0.12));
+                return (
+                  <g opacity={edgeFade}>
+                    <circle cx={px} cy={py} r={28} fill={PALETTE.amberBright} opacity={0.32} />
+                    <circle cx={px} cy={py} r={14} fill={PALETTE.amberBright} stroke={PALETTE.cream} strokeWidth={3.5} />
+                  </g>
+                );
+              })() : null}
+
+              <LeadingEdgeWaves
+                x={1570}
+                y={512}
+                side="right"
+                color={PALETTE.amber}
+                phase={frame * 0.028}
+                opacity={waveOp * 0.68}
+              />
+
+              {/* Expanded bright amber halo behind Akt when "active" is spoken (95 -> 135 px) */}
+              {aktNodeOp > 0.1 ? (
+                <circle
+                  cx={aktX}
+                  cy={aktY}
+                  r={aktHaloR}
+                  fill={PALETTE.amberBright}
+                  opacity={aktNodeOp * (0.16 + 0.34 * activeHaloP)}
+                />
+              ) : null}
+
+              {/* Nodes match s07 opening positions exactly */}
+              <SignalNode
+                x={p38X}
+                y={p38Y}
+                r={40}
+                color={PALETTE.teal}
+                glowColor={PALETTE.tealBright}
+                intensity={0.22}
+                opacity={0.9}
+              />
+              <SignalNode
+                x={pi3kX}
+                y={pi3kY}
+                r={32}
+                color={PALETTE.amber}
+                glowColor={PALETTE.amberBright}
+                intensity={0.55 + 0.3 * aktActiveP}
+                opacity={pi3kNodeOp}
+              />
+              <SignalNode
+                x={aktX}
+                y={aktY}
+                r={lerp(36, 52, aktActiveP)}
+                color={PALETTE.amber}
+                glowColor={PALETTE.amberBright}
+                intensity={0.34 + 0.56 * aktActiveP}
+                opacity={aktNodeOp}
+                ring={activeHaloP > 0.1 ? 0.8 * activeHaloP : 0}
+              />
+            </svg>
+          </CameraLayer>
+
+          {/* Keep already-introduced node labels visible throughout s06 close-up (matches s03 & s07!) */}
+          <PaperLabel
+            text="p38"
+            x={s06P38SX}
+            y={s06P38SY - 185}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.teal}
+            fixedNumber="enzyme name p38"
+            opacity={cellCloseIn}
+          />
+          <PaperLabel
+            text="Akt"
+            x={s06AktSX}
+            y={s06AktSY + 84}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.amber}
+            opacity={cellCloseIn}
+          />
+          <PaperLabel
+            text="PI3K"
+            x={s06Pi3kSX}
+            y={s06Pi3kSY + 84}
+            centerX
+            fontSize={40}
+            accentColor={PALETTE.amber}
+            fixedNumber="enzyme name PI3K"
+            opacity={cellCloseIn}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s07: KEY CARRYING SHOT — Akt alone -> Both cues (brake!) -> Blocked (Akt swells) -> Replay & reveal model!
+// All nodes stay strictly in open pale lilac cytoplasm in BOTH polarity states!
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fSwitched = at("switched");
+  const fBoth = at("both cues present");
+  const fLess = at("less active");
+  const fBlocking = at("blocking");
+  const fBlocked = at("blocking", { offsetSec: 0.45 }); // cap seats shortly after "blocking" (~10.09 s)
+  const fResults = at("results suggest");
+  const fBrake = at("break"); // aligner transcribes "brake" as "break" in words.json
+
+  // Shared timing for the blocked-p38 beat:
+  // brake retracts BEFORE cap seats, Akt grows right as p38 is capped, never showing brake from capped p38.
+  const fBrakeRetractStart = fBlocking - 26;
+  const fCapDropStart = fBlocking - 20;
+  const fAktGrowStart = fBlocking - 14;
+
+  // Single smooth polarity factor: 0 = cell-right.jpg, 1 = cell-left.jpg
+  // Test (1) alone: right (0) -> Test (2) both cues: left (1) -> Test (3) blocked: right (0) -> Conclusion brake: left (1)!
+  const toLeft1 = easeInOutCubic(progress(frame, fBoth - 10, 22));
+  const backRight = easeInOutCubic(progress(frame, fBlocked + 2, 24));
+  const toLeftFinal = easeInOutCubic(progress(frame, fResults + 14, 24));
+  const leftFactor = clamp(toLeft1 - backRight + toLeftFinal);
+  const cellLeftOp = leftFactor;
+  const cellRightOp = 1 - leftFactor;
+
+  // Open-cytoplasm node coordinates on cell-left.jpg measured directly from RGB lobe map:
+  // Keeps ALL nodes, the curved PI3K->Akt pathway, the dashed teal T-bar, and ALL labels completely off purple nucleus lobes!
+  const s07LeftNodes = {
+    p38: { x: 540, y: 510 },
+    pi3k: { x: 1420, y: 678 },
+    akt: { x: 960, y: 545 },
+  };
+
+  // Interpolate ALL THREE nodes smoothly across open cytoplasm pockets (never over dark purple nucleus!)
+  const p38X = lerp(CELL_NODES_RIGHT.p38.x, s07LeftNodes.p38.x, leftFactor);
+  const p38Y = lerp(CELL_NODES_RIGHT.p38.y, s07LeftNodes.p38.y, leftFactor);
+  const pi3kX = lerp(INFLAM_NODES_RIGHT.pi3k.x, s07LeftNodes.pi3k.x, leftFactor);
+  const pi3kY = lerp(INFLAM_NODES_RIGHT.pi3k.y, s07LeftNodes.pi3k.y, leftFactor);
+  const aktX = lerp(INFLAM_NODES_RIGHT.akt.x, s07LeftNodes.akt.x, leftFactor);
+  const aktY = lerp(INFLAM_NODES_RIGHT.akt.y, s07LeftNodes.akt.y, leftFactor);
+  const p38R = lerp(40, 44, leftFactor);
+  const pi3kR = lerp(32, 26, leftFactor);
+
+  // Receptor anchor moves down to lower-right amber receptor (1548, 608) on cell-left.jpg so line stays clear of purple lobe!
+  const recX = lerp(1555, 1548, leftFactor);
+  const recY = lerp(505, 608, leftFactor);
+
+  // Cue presence
+  const fmlpIn = easeOutCubic(progress(frame, fBoth - 12, 22));
+  const il8In = easeOutCubic(progress(frame, 4, 24));
+
+  // Brake arm & blocker cap timing (tightly synced with caption switch!):
+  // (b) Both cues -> extends 4 px dashed teal T-bar across to Akt
+  const brakeExtend1 = easeOutCubic(progress(frame, fBoth + 4, 30));
+  // (c) Brake retracts cleanly before cap seats onto p38; hard-gated so a capped p38 NEVER shows a brake line.
+  const blockerDrop = easeInOutCubic(progress(frame, fCapDropStart, 22));
+  const brakeRetract = easeInOutCubic(progress(frame, fBrakeRetractStart, 14));
+  // (d) Conclusion ("results suggest... puts a brake") -> lift cap, cross-fade to cell-left, sweep T-bar on "brake"!
+  const replayLift = easeInOutCubic(progress(frame, fResults + 6, 22));
+  const replayBrake = progress(frame, fBrake - 15, 20);
+
+  const blockerVis = clamp(blockerDrop * (1 - replayLift));
+  // p38 intensity (muted gray immediately once cap seats on p38!)
+  const p38Muted = blockerVis > 0.55;
+  const brakeProg =
+    p38Muted || blockerVis > 0.45
+      ? 0
+      : clamp(brakeExtend1 * (1 - brakeRetract) + replayBrake);
+
+  // Akt radius and intensity across all 4 beats (grows right with p38 capping & brake removal!)
+  const aktBaseLit = lerp(0.48, 0.88, easeOutCubic(progress(frame, fSwitched - 10, 24)));
+  const aktDimmed = lerp(aktBaseLit, 0.16, easeOutCubic(progress(frame, fLess - 14, 24)));
+  const aktSwelled = lerp(aktDimmed, 1.0, easeOutCubic(progress(frame, fAktGrowStart, 26)));
+  const aktFinal = lerp(aktSwelled, 0.2, easeOutCubic(progress(frame, fBrake - 8, 24)));
+  const aktIntensity =
+    frame < fLess - 14
+      ? aktBaseLit
+      : frame < fAktGrowStart
+        ? aktDimmed
+        : frame < fBrake - 8
+          ? aktSwelled
+          : aktFinal;
+
+  const aktRadius =
+    frame < fLess - 14
+      ? lerp(44, 52, easeOutCubic(progress(frame, fSwitched - 10, 24)))
+      : frame < fAktGrowStart
+        ? lerp(52, 32, easeOutCubic(progress(frame, fLess - 14, 24)))
+        : frame < fBrake - 8
+          ? lerp(32, 64, easeOutCubic(progress(frame, fAktGrowStart, 26)))
+          : lerp(64, 32, easeOutCubic(progress(frame, fBrake - 8, 24)));
+
+  const p38Lit =
+    frame < fBoth - 6
+      ? 0.22
+      : frame < fBrakeRetractStart
+        ? lerp(0.22, 0.92, easeOutCubic(progress(frame, fBoth - 4, 22)))
+        : frame < fResults + 8
+          ? 0.22
+          : lerp(0.22, 0.92, easeOutCubic(progress(frame, fResults + 12, 20)));
+
+  // PI3K subtle link pulse during active inflammation phases
+  const pi3kLit = frame < fLess - 14 || (frame >= fAktGrowStart && frame < fBrake - 8) ? 0.85 : 0.35;
+
+  // Leading-edge right wave blooms when Akt runs unbraked
+  const rightWaveOp =
+    frame < fBoth - 4
+      ? easeOutCubic(progress(frame, fSwitched - 8, 22)) * 0.65
+      : fadeWindow(frame, fBlocking - 4, fBrake - 2, 16, 18);
+
+  // Non-overlapping bottom-left captions (explicit fade-out gap before next fades in!)
+  // cap1 out before fBoth - 14; cap2 in fBoth - 8, out before fBlocking - 22; cap3 in fBlocking - 8 (cap seated, brake gone, Akt growing!)
+  const cap1Op = fadeWindow(frame, 4, fBoth - 14, 10, 10);
+  const cap2Op = fadeWindow(frame, fBoth - 8, fBlocking - 22, 10, 10);
+  const cap3Op = fadeWindow(frame, fBlocking - 8, fResults + 10, 10, 12);
+
+  // Reveal "Model: p38 brakes PI3K/Akt" as the brake swings onto Akt
+  const modelOp = fadeIn(frame, fBrake - 6, 14);
+
+  const camScale = 1.06;
+  const [p38SX, p38SY] = plateToScreen(p38X, p38Y, camScale);
+  const [pi3kSX, pi3kSY] = plateToScreen(pi3kX, pi3kY, camScale);
+  const [aktSX, aktSY] = plateToScreen(aktX, aktY, camScale);
+
+  const wavePhase = frame * 0.028;
+
+  return (
+    <SceneFrame background={PALETTE.cellBg}>
+      <CameraLayer scale={camScale} originX={960} originY={540}>
+        <PaintedPlate src="cell-right.jpg" scale={camScale} opacity={cellRightOp} />
+        <PaintedPlate src="cell-left.jpg" scale={camScale} opacity={cellLeftOp} />
+
+        {/* Subtle veil dimming left teal haze during test (a) inflammation cue alone */}
+        {fmlpIn < 0.99 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 390,
+              height: 1080,
+              opacity: 1 - fmlpIn,
+              background:
+                "linear-gradient(to left, rgba(247,237,224,0) 0%, rgba(247,237,224,0.88) 34%, rgba(247,237,224,0.95) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Right inflammation cue */}
+        <CueToken
+          src="cue-il8.png"
+          x={1572}
+          y={498}
+          width={98}
+          opacity={il8In}
+        />
+        {/* Left bacterial cue joins in test (b) */}
+        <CueToken
+          src="cue-fmlp.png"
+          x={lerp(80, 245, fmlpIn)}
+          y={452}
+          width={92}
+          opacity={fmlpIn}
+        />
+
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Receptor -> PI3K dashed signal line (connects lower-right receptor on cell-left to avoid purple lobe!) */}
+          {cellLeftOp > 0.02 ? (
+            <line
+              x1={recX}
+              y1={recY}
+              x2={pi3kX + pi3kR + 4}
+              y2={pi3kY - 6 * cellLeftOp}
+              stroke={PALETTE.cream}
+              strokeOpacity={0.78 * cellLeftOp}
+              strokeWidth={9}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+          ) : null}
+          <line
+            x1={recX}
+            y1={recY}
+            x2={pi3kX + pi3kR + 4}
+            y2={pi3kY - 6 * cellLeftOp}
+            stroke={PALETTE.amber}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            opacity={0.55 + 0.45 * pi3kLit}
+          />
+
+          {/* PI3K -> Akt feed arrow: straight on cell-right, smoothly curved along lower open cytoplasm boundary on cell-left */}
+          <g opacity={0.45 + 0.55 * pi3kLit}>
+            {leftFactor < 0.02 ? (
+              <>
+                <line
+                  x1={pi3kX - pi3kR - 4}
+                  y1={pi3kY}
+                  x2={aktX + aktRadius + 18}
+                  y2={aktY}
+                  stroke={PALETTE.amber}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={arrowHeadPoints(
+                    pi3kX - pi3kR - 4,
+                    pi3kY,
+                    aktX + aktRadius + 6,
+                    aktY,
+                    15,
+                    9
+                  )}
+                  fill={PALETTE.amber}
+                />
+              </>
+            ) : (
+              <>
+                {/* Smooth cubic bezier sweeping under the lower-middle purple lobe & around the left of the Akt label */}
+                <path
+                  d={`M ${pi3kX - 20} ${pi3kY + 20} C ${pi3kX - 45} 878, 1140 892, 922 852 C 818 832, 838 662, ${aktX - aktRadius * 0.45} ${aktY + aktRadius * 0.85}`}
+                  fill="none"
+                  stroke={PALETTE.cream}
+                  strokeOpacity={0.78 * leftFactor}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${pi3kX - 20} ${pi3kY + 20} C ${pi3kX - 45} 878, 1140 892, 922 852 C 818 832, 838 662, ${aktX - aktRadius * 0.45} ${aktY + aktRadius * 0.85}`}
+                  fill="none"
+                  stroke={PALETTE.amber}
+                  strokeWidth={5.5}
+                  strokeLinecap="round"
+                  opacity={clamp((leftFactor - 0.1) * 1.4)}
+                />
+                <polygon
+                  points={arrowHeadPoints(
+                    aktX - 58,
+                    aktY + 72,
+                    aktX - aktRadius * 0.35,
+                    aktY + aktRadius * 0.72,
+                    15,
+                    9
+                  )}
+                  fill={PALETTE.amber}
+                  opacity={clamp((leftFactor - 0.1) * 1.4)}
+                />
+              </>
+            )}
+          </g>
+
+          {/* Right leading-edge glow waves when Akt runs unbraked */}
+          <LeadingEdgeWaves
+            x={1570}
+            y={512}
+            side="right"
+            color={PALETTE.amber}
+            phase={wavePhase}
+            opacity={rightWaveOp}
+          />
+
+          {/* Dashed 4 px teal brake arm cleanly across open cytoplasm from p38 to Akt */}
+          <BrakeArm
+            x1={p38X + p38R + 8}
+            y1={p38Y + 4}
+            x2={aktX - aktRadius - 18}
+            y2={aktY}
+            progress={brakeProg}
+            strokeWidth={4.5}
+            barHalfMax={26}
+          />
+
+          {/* Open-cytoplasm nodes: p38 left, PI3K middle-right, Akt right */}
+          <SignalNode
+            x={p38X}
+            y={p38Y}
+            r={p38R}
+            color={PALETTE.teal}
+            glowColor={PALETTE.tealBright}
+            intensity={p38Lit}
+            muted={p38Muted}
+          />
+          <SignalNode
+            x={pi3kX}
+            y={pi3kY}
+            r={pi3kR}
+            color={PALETTE.amber}
+            glowColor={PALETTE.amberBright}
+            intensity={pi3kLit}
+          />
+          <SignalNode
+            x={aktX}
+            y={aktY}
+            r={aktRadius}
+            color={PALETTE.amber}
+            glowColor={PALETTE.amberBright}
+            intensity={aktIntensity}
+            dashedRing={brakeProg > 0.6}
+            ring={brakeProg > 0.6 ? 0.78 : 0}
+          />
+        </svg>
+
+        {/* Plum-gray C-clasp blocker tracks p38 cleanly across open cytoplasm */}
+        {blockerVis > 0.01 ? (
+          <CueToken
+            src="cue-blocker.png"
+            x={p38X}
+            y={p38Y + lerp(-128, -24, blockerVis)}
+            width={114}
+            opacity={clamp(blockerVis * 1.6)}
+          />
+        ) : null}
+      </CameraLayer>
+
+      {/* Node labels stay strictly in open pale pink cytoplasm (Akt & PI3K below nodes, p38 above) */}
+      <PaperLabel
+        text="p38"
+        x={p38SX}
+        y={lerp(p38SY - 185, p38SY - 138, leftFactor)}
+        centerX
+        fontSize={40}
+        accentColor={p38Muted ? PALETTE.blocker : PALETTE.teal}
+        fixedNumber="enzyme name p38"
+      />
+      <PaperLabel
+        text="PI3K"
+        x={pi3kSX + 16 * leftFactor}
+        y={lerp(pi3kSY - 150, pi3kSY + 50, leftFactor)}
+        centerX
+        fontSize={40}
+        accentColor={PALETTE.amber}
+        fixedNumber="enzyme name PI3K"
+      />
+      <PaperLabel
+        text="Akt"
+        x={aktSX}
+        y={aktSY + 84}
+        centerX
+        fontSize={40}
+        accentColor={PALETTE.amber}
+      />
+
+      {/* Non-overlapping bottom-left test condition caption */}
+      <PaperLabel
+        text="Inflammation cue alone"
+        x={116}
+        y={930}
+        fontSize={40}
+        accentColor={PALETTE.amber}
+        opacity={cap1Op}
+      />
+      <PaperLabel
+        text="Both cues"
+        x={116}
+        y={930}
+        fontSize={40}
+        accentColor={PALETTE.teal}
+        opacity={cap2Op}
+      />
+      <PaperLabel
+        text="Both cues + p38 blocked"
+        x={116}
+        y={930}
+        fontSize={40}
+        accentColor={PALETTE.blocker}
+        fixedNumber="enzyme name p38"
+        opacity={cap3Op}
+      />
+
+      {/* Model reveal in clean upper-left cream background outside the cell (clear of all top receptors!) */}
+      {modelOp > 0.01 ? (
+        <PaperLabel
+          text="Model: p38 brakes PI3K/Akt"
+          x={98}
+          y={56}
+          width={440}
+          textAlign="center"
+          fontSize={36}
+          whiteSpace="normal"
+          accentColor={PALETTE.teal}
+          fixedNumber="enzyme names p38 and PI3K"
+          opacity={modelOp}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s08: LPS brake-only test — split horizontal lanes + paired inset card BELOW divider
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fSub = at("bacterial substance");
+  const fLPS = at("called LPS");
+  const fSwitches = at("switches on");
+  const fWithLPS = at("kept", { offsetSec: -0.42 }); // "LPS kept Akt low" (~12.76 s)
+  const fFewer = at("fewer cells");
+  const fBlocking = at("blocked first");
+  const fRestored = at("no longer held");
+  const fDishTests = at("dish tests");
+  const fDrugs = at("drugs");
+
+  // Hold bottom lane gently dimmed & WITHOUT amber haze during 119.0–124.3 s so an untreated dish
+  // is never shown refusing to follow the inflammation cue! Bring in amber haze, LPS pebbles,
+  // banner, and inset card together on "bacterial substance called LPS" (~124.3–125.5 s).
+  const bottomWake = easeOutCubic(progress(frame, fSub - 2, 24));
+  const lpsIn = easeOutCubic(progress(frame, fSub - 2, 28));
+  const lpsLabelOp = fadeIn(frame, fSub - 2, 16);
+  const insetCardOp = fadeIn(frame, fSub - 2, 18);
+
+  const lpsSwitchTag = fadeWindow(frame, fSwitches - 6, fWithLPS + 6, 12, 12);
+
+  // Immediately light p38 AND extend dashed T-bar on "switches on p38" so Akt is visibly dim
+  // throughout "With LPS, Akt stayed low"!
+  const insetP38Lit =
+    frame < fSwitches - 4
+      ? 0.2
+      : frame < fBlocking + 12
+        ? lerp(0.2, 0.92, easeOutCubic(progress(frame, fSwitches - 4, 20)))
+        : 0.22;
+  const blockerP = easeOutCubic(progress(frame, fBlocking - 4, 26));
+  const brakeP =
+    frame < fBlocking - 4
+      ? easeOutCubic(progress(frame, fSwitches + 2, 36))
+      : 1 - easeInOutCubic(progress(frame, fBlocking - 4, 18));
+  const aktLit =
+    frame < fSwitches
+      ? 0.88
+      : frame < fRestored - 10
+        ? lerp(0.88, 0.14, easeInOutCubic(progress(frame, fSwitches, 42)))
+        : lerp(0.14, 0.96, easeOutCubic(progress(frame, fRestored - 10, 24)));
+  const aktR =
+    frame < fSwitches
+      ? 36
+      : frame < fRestored - 10
+        ? lerp(36, 21, easeInOutCubic(progress(frame, fSwitches, 42)))
+        : lerp(21, 38, easeOutCubic(progress(frame, fRestored - 10, 24)));
+
+  // Gentle drift on LPS pebbles across the bottom lane
+  const lpsSpread = easeOutCubic(progress(frame, fWithLPS, 140));
+
+  const modelOp = fadeIn(frame, fDishTests - 4, 14);
+  const offTargetP = easeOutCubic(progress(frame, fDrugs - 6, 42));
+
+  // Non-overlapping title swap inside inset card
+  const title1Op = insetCardOp * (1 - clamp((blockerP - 0.35) / 0.2));
+  const title2Op = insetCardOp * clamp((blockerP - 0.55) / 0.2);
+
+  // Cream-bordered inset card strictly BELOW y = 540 horizontal lane divider
+  const cardLeft = 1270;
+  const cardTop = 562;
+  const cardW = 552;
+  const cardH = 442;
+  const insetCX = cardLeft + cardW / 2; // 1546
+  const insetCY = 796;
+  const insetSize = 198;
+
+  // Exact screen coordinates of the pale lilac anchor neutrophil in the bottom lane
+  const [anchorSX, anchorSY] = splitDishPlateToScreen(
+    S08_ANCHOR_CELL.x,
+    S08_ANCHOR_CELL.y,
+    "bottom",
+    1.24,
+    -210,
+    785
+  );
+
+  return (
+    <SceneFrame background={PALETTE.dishBg}>
+      {/* Top lane: Untreated + inflammation cue (moderate stream right) */}
+      <SplitDishLane lane="top" dishScale={1.24} dishTx={-210} wellScreenY={315}>
+        <HazeField
+          cx={DISH.rightWell.x}
+          cy={DISH.rightWell.y}
+          rx={110 + 115 * easeOutCubic(progress(frame, 0, 140))}
+          ry={90 + 90 * easeOutCubic(progress(frame, 0, 140))}
+          color={PALETTE.amberHaze}
+          opacity={0.34 + 0.36 * easeOutCubic(progress(frame, 0, 140))}
+        />
+        <HazeField
+          cx={DISH.rightWell.x}
+          cy={DISH.rightWell.y}
+          rx={55 + 45 * easeOutCubic(progress(frame, 10, 140))}
+          ry={50 + 40 * easeOutCubic(progress(frame, 10, 140))}
+          color={PALETTE.amber}
+          opacity={0.22 + 0.24 * easeOutCubic(progress(frame, 10, 140))}
+        />
+        {RESTING_MID.map((r, i) => (
+          <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s} />
+        ))}
+        {S08_UNTREATED.map((a, i) => {
+          const starts = [6, 28, 52, 92, 136, 184, 340, 445];
+          const st = evalCellAgent({ ...a, t0: starts[i] ?? 14 + i * 48 }, frame);
+          return (
+            <NeutrophilDisc
+              key={i}
+              x={st.x}
+              y={st.y}
+              size={a.size}
+              opacity={st.opacity}
+              rotation={a.rot}
+            />
+          );
+        })}
+      </SplitDishLane>
+
+      {/* Bottom lane: gently dimmed & NO amber haze until "bacterial substance called LPS", then LPS pebbles + amber + banner together;
+          banner updates cleanly when p38 is blocked to match restored rightward migration! */}
+      <SplitDishLane
+        lane="bottom"
+        dishScale={1.24}
+        dishTx={-210}
+        wellScreenY={785}
+        opacity={lerp(0.38, 1, bottomWake)}
+      >
+        <HazeField
+          cx={DISH.rightWell.x}
+          cy={DISH.rightWell.y}
+          rx={110 + 115 * bottomWake}
+          ry={90 + 90 * bottomWake}
+          color={PALETTE.amberHaze}
+          opacity={0.7 * bottomWake}
+        />
+        <HazeField
+          cx={DISH.rightWell.x}
+          cy={DISH.rightWell.y}
+          rx={55 + 45 * bottomWake}
+          ry={50 + 40 * bottomWake}
+          color={PALETTE.amber}
+          opacity={0.46 * bottomWake}
+        />
+        {RESTING_MID.map((r, i) => (
+          <NeutrophilDisc key={i} x={r.x} y={r.y} size={r.s} />
+        ))}
+        {/* Dedicated anchor neutrophil (clear of all LPS pebbles) linked to the cell inset card */}
+        <NeutrophilDisc
+          x={S08_ANCHOR_CELL.x}
+          y={S08_ANCHOR_CELL.y}
+          size={42}
+          highlightColor={insetCardOp > 0.1 ? PALETTE.ink : null}
+          highlightOpacity={insetCardOp * 0.7}
+        />
+
+        {/* Uniform bumpy slate-teal LPS pebbles (zero gradient, clear of anchor cell!) */}
+        {lpsIn > 0.01
+          ? S08_LPS_PEBBLES.map((p, i) => {
+              const driftX = (i % 2 === 0 ? 1 : -1) * 14 * lpsSpread;
+              const driftY = (i < 7 ? -8 : 8) * lpsSpread;
+              return (
+                <CueToken
+                  key={i}
+                  src="cue-lps.png"
+                  x={p.x + driftX}
+                  y={p.y + driftY}
+                  width={54}
+                  opacity={clamp(lpsIn * 1.6 - i * 0.03)}
+                  rotation={p.rot + 22 * lpsSpread}
+                />
+              );
+            })
+          : null}
+
+        {/* Sparse stream under LPS */}
+        {S08_LPS_SPARSE.map((a, i) => {
+          const st = evalCellAgent({ ...a, t0: i === 0 ? fWithLPS : fFewer + 14 }, frame);
+          return (
+            <NeutrophilDisc
+              key={`sp-${i}`}
+              x={st.x}
+              y={st.y}
+              size={a.size}
+              opacity={st.opacity}
+              rotation={a.rot}
+            />
+          );
+        })}
+
+        {/* Restored stronger stream after blocking p38 beforehand */}
+        {frame >= fRestored - 12
+          ? S08_LPS_RESTORED.map((a, i) => {
+              const st = evalCellAgent(
+                { ...a, t0: fRestored + (S08_LPS_RESTORED_OFFSETS[i] ?? i * 14) },
+                frame
+              );
+              return (
+                <NeutrophilDisc
+                  key={`res-${i}`}
+                  x={st.x}
+                  y={st.y}
+                  size={a.size}
+                  opacity={st.opacity}
+                  rotation={a.rot}
+                />
+              );
+            })
+          : null}
+      </SplitDishLane>
+
+      {/* Full edge-to-edge white lane divider running cleanly ABOVE the inset card */}
+      <LaneDivider y={540} width={1920} />
+
+      {/* Inset card + leader line appear ONLY on "called LPS" */}
+      {insetCardOp > 0.01 ? (
+        <>
+          <LeaderLine
+            x1={cardLeft}
+            y1={836}
+            x2={anchorSX + 16}
+            y2={anchorSY}
+            color={PALETTE.ink}
+            opacity={insetCardOp}
+            strokeWidth={4}
+            dotR={8}
+          />
+
+          {/* Clean cream-bordered inset card strictly below y = 540 divider */}
+          <div
+            style={{
+              position: "absolute",
+              left: cardLeft,
+              top: cardTop,
+              width: cardW,
+              height: cardH,
+              borderRadius: 22,
+              backgroundColor: "rgba(250, 243, 230, 0.96)",
+              border: `3px solid ${PALETTE.creamBorder}`,
+              boxShadow: "0 10px 28px rgba(31, 36, 40, 0.2)",
+              opacity: insetCardOp,
+              pointerEvents: "none",
+            }}
+          />
+
+          <CappedP38Inset
+            x={insetCX}
+            y={insetCY}
+            size={insetSize}
+            blockerProgress={blockerP}
+            p38Lit={insetP38Lit}
+            p38Muted={blockerP > 0.55}
+            aktLit={aktLit}
+            aktRadiusOverride={aktR}
+            p38RadiusOverride={25}
+            brakeProgress={brakeP}
+            brakeBarHalf={16}
+            lpsRing={lpsIn * 0.9}
+            lpsAngles={[180, 0, 148, 32]}
+            lpsWidth={38}
+            offTargetRings={offTargetP}
+            largeLayout
+            opacity={insetCardOp}
+          />
+
+          {/* Inset titles cleanly above circle rim (explicit width prevents CSS left+translate shrink-wrap!) */}
+          <PaperLabel
+            text="Inside an LPS-treated cell"
+            x={insetCX}
+            y={592}
+            centerX
+            width={490}
+            textAlign="center"
+            fontSize={36}
+            accentColor={PALETTE.lps}
+            whiteSpace="normal"
+            opacity={title1Op}
+          />
+          <PaperLabel
+            text="p38 blocked before LPS treatment"
+            x={insetCX}
+            y={576}
+            centerX
+            width={496}
+            textAlign="center"
+            fontSize={35}
+            accentColor={PALETTE.blocker}
+            fixedNumber="enzyme name p38"
+            whiteSpace="normal"
+            opacity={title2Op}
+          />
+
+          {/* Node tags cleanly below the circle inside the card */}
+          <PaperLabel
+            text="p38"
+            x={insetCX - 82}
+            y={916}
+            centerX
+            fontSize={36}
+            accentColor={blockerP > 0.55 ? PALETTE.blocker : PALETTE.teal}
+            fixedNumber="enzyme name p38"
+            opacity={insetCardOp}
+          />
+          <PaperLabel
+            text="Akt"
+            x={insetCX + 82}
+            y={916}
+            centerX
+            fontSize={36}
+            accentColor={PALETTE.amber}
+            opacity={insetCardOp}
+          />
+        </>
+      ) : null}
+
+      {/* Top lane label always visible */}
+      <PaperLabel
+        text="Untreated + inflammation cue"
+        x={116}
+        y={76}
+        fontSize={40}
+        accentColor={PALETTE.amber}
+      />
+      {/* Bottom lane banner swaps cleanly on p38 blocking so lane header matches restored rightward migration! */}
+      <PaperLabel
+        text="LPS-treated cells facing the inflammation cue"
+        x={104}
+        y={558}
+        width={470}
+        fontSize={35}
+        whiteSpace="normal"
+        accentColor={PALETTE.lps}
+        opacity={lpsLabelOp * (1 - clamp((blockerP - 0.35) / 0.2))}
+      />
+      <PaperLabel
+        text="p38 blocked before LPS treatment"
+        x={104}
+        y={558}
+        width={470}
+        fontSize={35}
+        whiteSpace="normal"
+        accentColor={PALETTE.blocker}
+        fixedNumber="enzyme name p38"
+        opacity={lpsLabelOp * clamp((blockerP - 0.55) / 0.2)}
+      />
+
+      {/* LPS behavior tag cleanly in quiet bottom-left bench margin */}
+      {lpsSwitchTag > 0.01 ? (
+        <PaperLabel
+          text="LPS: activates p38, no attraction"
+          x={110}
+          y={940}
+          fontSize={36}
+          accentColor={PALETTE.lps}
+          fixedNumber="enzyme name p38"
+          opacity={lpsSwitchTag}
+        />
+      ) : null}
+
+      {/* Final sentence ONLY: "Model from dish tests" in quiet upper-right bench margin (clear of Hex mark!) */}
+      {modelOp > 0.01 ? (
+        <PaperLabel
+          text="Model from dish tests"
+          x={1560}
+          y={152}
+          centerX
+          width={440}
+          textAlign="center"
+          fontSize={38}
+          whiteSpace="normal"
+          accentColor={PALETTE.teal}
+          opacity={modelOp}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s09: Tissue cutaway — neutralized far-right orange glow, amber centered near bacteria,
+// larger 110 px neutrophil crawling continuously to bacteria + legible 260 px zoom callout!
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fBacCue = at("Bacterial cues");
+  const fOverlap = at("One relay");
+  const fTurnDown = at("turn the other down");
+  const fHeads = at("heads one way");
+  const fSignal = at("signal integration");
+
+  // Single 1.06x plate transform anchored at left edge (originX=0, originY=540) — NO double-scaling!
+  // Native rod bacteria (x=75..255, y=455..545) map sharply into x=80..270, y=450..545 with center (175, 500)!
+  const bacCX = 175;
+  const bacCY = 500;
+
+  // Spatial sequence matching narration:
+  // 0 .. fBacCue (0–4.40 s): climb leftward up amber gradient from (1420, 515) to (520, 510) (outside teal aura!)
+  // fBacCue .. fOverlap (4.40–9.20 s): enter outer edge of teal aura (520 -> 415)
+  // fOverlap .. fHeads (9.20–12.50 s): turn toward bacteria (415 -> 335)
+  // fHeads .. fSignal + 24 (12.50–16.40 s): final deliberate push right onto the 4 rod bacteria (335 -> 276)!
+  const fArriveEnd = fSignal + 24;
+  const p1 = easeInOutCubic(progress(frame, 0, Math.max(1, fBacCue)));
+  const p2 = easeInOutCubic(
+    progress(frame, fBacCue, Math.max(1, fOverlap - fBacCue))
+  );
+  const p3 = easeInOutCubic(
+    progress(frame, fOverlap, Math.max(1, fHeads - fOverlap))
+  );
+  const p4 = easeInOutCubic(
+    progress(frame, fHeads, Math.max(1, fArriveEnd - fHeads))
+  );
+
+  const heroX =
+    frame < fBacCue
+      ? lerp(1420, 520, p1)
+      : frame < fOverlap
+        ? lerp(520, 415, p2)
+        : frame < fHeads
+          ? lerp(415, 335, p3)
+          : lerp(335, 276, p4);
+  const heroY = lerp(518, 502, easeInOutCubic(progress(frame, 0, fArriveEnd)));
+  const heroSize = lerp(92, 108, p4);
+
+  // Soft warm amber leading-edge halo while climbing the amber gradient (fades once entering teal aura)
+  const tealEntry = easeOutCubic(progress(frame, fBacCue + 12, 32));
+  const amberHaloOp = 0.56 * (1 - tealEntry);
+
+  // Callout bubble opens cleanly as neutrophil approaches infection neighborhood so viewer sees Akt active FIRST,
+  // then p38 lights bright teal & T-bar clamps Akt as cues overlap / one relay turns the other down!
+  const calloutOp = fadeIn(frame, Math.max(12, fBacCue - 72), 18);
+  const calloutP38Lit = lerp(0.18, 0.96, easeOutCubic(progress(frame, fBacCue + 14, 24)));
+  const calloutBrake = easeOutCubic(progress(frame, fTurnDown - 18, 36));
+  const calloutAktDim = easeOutCubic(progress(frame, fTurnDown - 10, 36));
+  const calloutAktLit = lerp(0.96, 0.14, calloutAktDim);
+  const calloutAktR = lerp(34, 18, calloutAktDim);
+
+  // Cue token settles onto leading edge of neutrophil on "signal integration"
+  const cueDockP = easeOutCubic(progress(frame, fSignal - 16, 42));
+
+  const calloutX = 860;
+  const calloutY = 290;
+  const calloutSize = 240;
+
+  return (
+    <SceneFrame background={PALETTE.tissueCorridor}>
+      {/* Single 1.06x painted tissue cutaway preserving 100% of fibers & cells across the ENTIRE frame! */}
+      <PaintedPlate
+        src="tissue.jpg"
+        scale={1.06}
+        originX={0}
+        originY={540}
+      />
+
+      {/* Subtle desaturated color-attenuation layer on right half (ZERO opaque cream veil — 100% of painted fibers stay crisp!) */}
+      <Img
+        src={staticFile("tissue.jpg")}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "0px 540px",
+          transform: "scale(1.06)",
+          filter: "saturate(0.32) brightness(1.05) contrast(0.96)",
+          WebkitMaskImage:
+            "linear-gradient(to right, rgba(0,0,0,0) 34%, rgba(0,0,0,0.85) 68%, rgba(0,0,0,0.92) 100%)",
+          maskImage:
+            "linear-gradient(to right, rgba(0,0,0,0) 34%, rgba(0,0,0,0.85) 68%, rgba(0,0,0,0.92) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Broad translucent amber inflammation glow centered around (360, 505), peak 0.34, tapering smoothly to 0 by x=1480 */}
+      <div
+        style={{
+          position: "absolute",
+          left: 360 - 620,
+          top: 505 - 500,
+          width: 1240,
+          height: 1000,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse 68% 62% at 38% 50%, rgba(229,154,28,0.34) 0%, rgba(243,179,76,0.22) 42%, rgba(243,179,76,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Soft borderless teal bacterial aura wash around the 4 rods (no circles/rings around bacteria) */}
+      <div
+        style={{
+          position: "absolute",
+          left: bacCX - 250,
+          top: bacCY - 220,
+          width: 500,
+          height: 440,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse closest-side at 50% 50%, rgba(45,152,164,0.12) 0%, rgba(159,190,192,0.08) 55%, rgba(159,190,192,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Bacterial cue token settles right onto leading edge of neutrophil on "signal integration" */}
+      {cueDockP > 0.01 ? (
+        <CueToken
+          src="cue-fmlp.png"
+          x={lerp(bacCX + 56, heroX - 42, cueDockP)}
+          y={lerp(bacCY - 12, heroY - 6, cueDockP)}
+          width={48}
+          opacity={clamp(cueDockP * 2)}
+        />
+      ) : null}
+
+      {/* Soft warm amber leading-edge glow halo while neutrophil climbs amber gradient */}
+      {amberHaloOp > 0.02 ? (
+        <HazeField
+          cx={heroX - 36}
+          cy={heroY}
+          rx={62}
+          ry={56}
+          color={PALETTE.amberBright}
+          opacity={amberHaloOp}
+        />
+      ) : null}
+
+      {/* Crisp masked neutrophil migrating all the way beside the 4 sharp rod bacteria */}
+      <NeutrophilDisc
+        x={heroX}
+        y={heroY}
+        size={heroSize}
+        rotation={lerp(0, -14, p2 + p3 * 0.35 + p4 * 0.35)}
+      />
+
+      {/* Phone-readable 240 px zoom callout bubble with clearly labeled p38 & Akt */}
+      {calloutOp > 0.01 ? (
+        <>
+          <LeaderLine
+            x1={calloutX - 116}
+            y1={calloutY + 28}
+            x2={heroX + 34}
+            y2={heroY - 30}
+            color={PALETTE.ink}
+            opacity={calloutOp}
+            strokeWidth={3.5}
+            dotR={7}
+          />
+          <CappedP38Inset
+            x={calloutX}
+            y={calloutY}
+            size={calloutSize}
+            blockerProgress={0}
+            p38Lit={calloutP38Lit}
+            p38RadiusOverride={32}
+            aktLit={calloutAktLit}
+            aktRadiusOverride={calloutAktR}
+            brakeProgress={calloutBrake}
+            brakeBarHalf={20}
+            lpsRing={0}
+            offTargetRings={0}
+            largeLayout
+            opacity={calloutOp}
+          />
+          <PaperLabel
+            text="p38"
+            x={calloutX - 80}
+            y={calloutY + 132}
+            centerX
+            fontSize={36}
+            accentColor={calloutP38Lit > 0.5 ? PALETTE.teal : PALETTE.creamBorder}
+            fixedNumber="enzyme name p38"
+            opacity={calloutOp}
+          />
+          <PaperLabel
+            text="Akt"
+            x={calloutX + 80}
+            y={calloutY + 132}
+            centerX
+            fontSize={36}
+            accentColor={calloutAktLit > 0.5 ? PALETTE.amber : PALETTE.creamBorder}
+            opacity={calloutOp}
+          />
+        </>
+      ) : null}
+
+      <PaperLabel
+        text="How this might work in tissue."
+        x={116}
+        y={76}
+        fontSize={42}
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s10_end_card: Shared STEMhop end card
+// =====================================================================
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
