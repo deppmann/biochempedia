@@ -1,0 +1,2736 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =====================================================================
+// PALETTE — strictly one color, one meaning, for the entire film
+// =====================================================================
+const PAL = {
+  bg: "#0f1015",
+  cellFill: "#161B26",
+  cellWall: "#50678A",
+  gridMinor: "rgba(148, 163, 184, 0.055)",
+  gridMajor: "rgba(148, 163, 184, 0.11)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  inkDim: "#6E7B91",
+  // Film signal colors (fixed meanings)
+  oldStrand: "#6E8FBF", // old template DNA strands
+  oldRung: "rgba(110, 143, 191, 0.42)",
+  newDna: "#83C167", // new DNA strands (leading & lagging)
+  newRung: "rgba(131, 193, 103, 0.56)",
+  primer: "#FF9F43", // RNA primers (short starter strips)
+  primerRung: "rgba(255, 159, 67, 0.62)",
+  enzyme: "#F2E6C9", // enzymes (copying enzyme, primase, ligase)
+  enzymeEdge: "#B9A984",
+  forkArrow: "#FFD166", // fork direction
+  white: "#F6F8FC", // strand polarity / direction arrows
+  blocked: "#8B95A7", // blocked/inactive 5' slot
+} as const;
+
+// Shared flat-ladder geometry (1920 x 1080) — thicker & wider for phone readability
+const Y_MID = 540;
+const Y_TOP = 280; // open top old strand (3' LEFT, 5' RIGHT)
+const Y_BOT = 800; // open bottom old strand (5' LEFT, 3' RIGHT)
+const PAIR_GAP = 86; // gap between old strand and its paired new strand
+const DUPLEX_HALF = 42; // closed duplex strands at Y_MID +/- 42
+const Y_TOP_NEW = Y_TOP + PAIR_GAP; // 366
+const Y_BOT_NEW = Y_BOT - PAIR_GAP; // 714
+const FORK_OPEN_LEN = 144; // horizontal distance over which duplex opens
+const RUNG_STEP = 30;
+const X_LEFT = 140;
+const X_RIGHT = 1780;
+const OLD_STROKE = 20;
+const NEW_STROKE = 20;
+const RUNG_STROKE = 8.5;
+const PRIMER_THICK = 22;
+
+// Shared lagging-strand piece coordinates for s05, s06, s07
+const PRIMER_LEN = 72;
+const NICK_GAP = 6;
+const LEADING_PRIMER_START = 170;
+const LEADING_PRIMER_END = LEADING_PRIMER_START + PRIMER_LEN; // 242
+
+// Four lagging pieces on the bottom old strand (each new primer lies nearer the right fork!)
+const LAG_PIECES = [
+  { greenStart: 170, greenEnd: 420, primerStart: 420, primerEnd: 492 }, // Piece 1 (built in s05)
+  { greenStart: 498, greenEnd: 748, primerStart: 748, primerEnd: 820 }, // Piece 2 (s06 round 1)
+  { greenStart: 826, greenEnd: 1076, primerStart: 1076, primerEnd: 1148 }, // Piece 3 (s06 round 2)
+  { greenStart: 1154, greenEnd: 1404, primerStart: 1404, primerEnd: 1476 }, // Piece 4 (s06 fast round)
+] as const;
+
+// Smooth cubic S-curve y for a single right-moving fork whose mouth is at forkX
+function singleForkY(x: number, forkX: number, isTop: boolean): number {
+  const openY = isTop ? Y_TOP : Y_BOT;
+  const closedY = isTop ? Y_MID - DUPLEX_HALF : Y_MID + DUPLEX_HALF;
+  const openEnd = forkX - FORK_OPEN_LEN;
+  if (x <= openEnd) return openY;
+  if (x >= forkX) return closedY;
+  const u = (x - openEnd) / FORK_OPEN_LEN;
+  const s = u * u * (3 - 2 * u);
+  return lerp(openY, closedY, s);
+}
+
+// Smooth spike-free wide oval S-curve y for a two-fork bubble centered at originX = 960
+function bubbleForkY(
+  x: number,
+  leftForkX: number,
+  rightForkX: number,
+  isTop: boolean,
+  openLen = 112
+): number {
+  const openY = isTop ? Y_TOP : Y_BOT;
+  const closedY = isTop ? Y_MID - DUPLEX_HALF : Y_MID + DUPLEX_HALF;
+  const halfSpan = (rightForkX - leftForkX) / 2;
+  if (halfSpan <= 0.5 || x <= leftForkX || x >= rightForkX) return closedY;
+  const d = Math.min(x - leftForkX, rightForkX - x);
+  const rampLen = Math.min(openLen, halfSpan);
+  const u = d / rampLen;
+  const s = u >= 1 ? 1 : u * u * (3 - 2 * u);
+  // Keep vertical opening proportional while narrow so the bubble opens as a wide smooth oval
+  const t = clamp(halfSpan / 220);
+  const amp = t * t * (3 - 2 * t);
+  return lerp(closedY, openY, s * amp);
+}
+
+function buildCurvePath(
+  xStart: number,
+  xEnd: number,
+  yFn: (x: number) => number,
+  step = 6
+): string {
+  const pts: string[] = [];
+  for (let x = xStart; x < xEnd; x += step) {
+    pts.push(`${pts.length === 0 ? "M" : "L"} ${x.toFixed(1)} ${yFn(x).toFixed(1)}`);
+  }
+  pts.push(`L ${xEnd.toFixed(1)} ${yFn(xEnd).toFixed(1)}`);
+  return pts.join(" ");
+}
+
+// =====================================================================
+// BACKDROP & SHARED PRIMITIVES
+// =====================================================================
+const DiagramBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="dnaGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="dnaGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#dnaGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#dnaGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// Bold arrow with solid head and dark casing (HYBRID_LOOK: >= 10 px shaft)
+const Arrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaft?: number;
+  headLen?: number;
+  headW?: number;
+  casing?: boolean;
+  opacity?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaft = 10,
+  headLen = 24,
+  headW = 24,
+  casing = true,
+  opacity = 1,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 6 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const hl = Math.min(headLen, len * 0.48);
+  const bx = x2 - ux * hl;
+  const by = y2 - uy * hl;
+  const pts = `${x2},${y2} ${bx + px * (headW / 2)},${by + py * (headW / 2)} ${bx - px * (headW / 2)},${by - py * (headW / 2)}`;
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 1.5}
+            y2={by + uy * 1.5}
+            stroke={PAL.bg}
+            strokeWidth={shaft + 10}
+            strokeLinecap="round"
+          />
+          <polygon points={pts} fill={PAL.bg} stroke={PAL.bg} strokeWidth={8} strokeLinejoin="round" />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 1.5}
+        y2={by + uy * 1.5}
+        stroke={color}
+        strokeWidth={shaft}
+        strokeLinecap="round"
+      />
+      <polygon points={pts} fill={color} />
+    </g>
+  );
+};
+
+// Base-pair rung connecting two horizontal strands
+const RungRow: React.FC<{
+  x1: number;
+  x2: number;
+  yA: number;
+  yB: number;
+  color: string;
+  step?: number;
+  strokeWidth?: number;
+  opacity?: number;
+}> = ({ x1, x2, yA, yB, color, step = RUNG_STEP, strokeWidth = RUNG_STROKE, opacity = 1 }) => {
+  if (x2 <= x1 + 4 || opacity <= 0.01) return null;
+  const start = Math.ceil(x1 / step) * step;
+  const xs: number[] = [];
+  for (let x = start; x <= x2 - 4; x += step) xs.push(x);
+  return (
+    <g opacity={opacity}>
+      {xs.map((x) => (
+        <line
+          key={x}
+          x1={x}
+          y1={yA}
+          x2={x}
+          y2={yB}
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+        />
+      ))}
+    </g>
+  );
+};
+
+// Short orange RNA primer strip with subtle segmented ticks so it reads as RNA
+const PrimerBar: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  oldY: number;
+  thickness?: number;
+  opacity?: number;
+}> = ({ x1, x2, y, oldY, thickness = PRIMER_THICK, opacity = 1 }) => {
+  if (x2 <= x1 + 2 || opacity <= 0.01) return null;
+  const w = x2 - x1;
+  const top = y - thickness / 2;
+  const tickXs: number[] = [];
+  for (let tx = x1 + 18; tx < x2 - 12; tx += 18) tickXs.push(tx);
+  return (
+    <g opacity={opacity}>
+      <RungRow x1={x1} x2={x2} yA={oldY} yB={y} color={PAL.primerRung} step={24} strokeWidth={8} />
+      <rect
+        x={x1}
+        y={top}
+        width={w}
+        height={thickness}
+        rx={7}
+        fill={PAL.primer}
+        stroke={PAL.bg}
+        strokeWidth={2.5}
+      />
+      {tickXs.map((tx) => (
+        <line
+          key={tx}
+          x1={tx}
+          y1={top + 2.5}
+          x2={tx}
+          y2={top + thickness - 2.5}
+          stroke="rgba(15,16,21,0.48)"
+          strokeWidth={4}
+        />
+      ))}
+    </g>
+  );
+};
+
+// Green DNA strand segment with base-pair rungs to its old template strand
+const DnaSegment: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  oldY: number;
+  thickness?: number;
+  opacity?: number;
+}> = ({ x1, x2, y, oldY, thickness = NEW_STROKE, opacity = 1 }) => {
+  if (x2 <= x1 + 2 || opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <RungRow x1={x1} x2={x2} yA={oldY} yB={y} color={PAL.newRung} step={RUNG_STEP} strokeWidth={RUNG_STROKE} />
+      <line
+        x1={x1 + 3}
+        y1={y}
+        x2={x2 - 3}
+        y2={y}
+        stroke={PAL.newDna}
+        strokeWidth={thickness}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// Cream copying enzyme blob (DNA polymerase) — distinct rounded kidney/bean shape
+const BuilderEnzyme: React.FC<{
+  cx: number;
+  cy: number;
+  facingRight?: boolean;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, facingRight = true, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const flip = facingRight ? 1 : -1;
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx} ${cy}) scale(${flip * scale} ${scale})`}
+    >
+      <path
+        d="M -38 -18 C -42 -36, -12 -42, 16 -34 C 38 -28, 44 -10, 38 10 C 34 28, 12 40, -14 34 C -36 30, -34 4, -38 -18 Z"
+        fill={PAL.enzyme}
+        stroke={PAL.bg}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -38 -18 C -42 -36, -12 -42, 16 -34 C 38 -28, 44 -10, 38 10 C 34 28, 12 40, -14 34 C -36 30, -34 4, -38 -18 Z"
+        fill="none"
+        stroke={PAL.enzymeEdge}
+        strokeWidth={2.5}
+      />
+      {/* Active-site notch pointing toward the growing 3' tip */}
+      <circle cx={14} cy={0} r={9} fill={PAL.newDna} fillOpacity={0.35} stroke={PAL.bg} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// Cream primase (starter enzyme) — smaller rounded teardrop
+const PrimaseEnzyme: React.FC<{ cx: number; cy: number; opacity?: number }> = ({
+  cx,
+  cy,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity} transform={`translate(${cx} ${cy})`}>
+      <ellipse rx={28} ry={22} fill={PAL.enzyme} stroke={PAL.bg} strokeWidth={4.5} />
+      <ellipse rx={28} ry={22} fill="none" stroke={PAL.enzymeEdge} strokeWidth={2.2} />
+      <circle cx={0} cy={0} r={7} fill={PAL.primer} fillOpacity={0.65} />
+    </g>
+  );
+};
+
+// Cream ligase enzyme — distinct C-clamp ring that closes when sealing a nick
+const LigaseEnzyme: React.FC<{
+  cx: number;
+  cy: number;
+  closed?: number; // 0 = open, 1 = clamped closed
+  opacity?: number;
+}> = ({ cx, cy, closed = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const gap = lerp(14, 2, clamp(closed));
+  return (
+    <g opacity={opacity} transform={`translate(${cx} ${cy})`}>
+      <circle r={34} fill="none" stroke={PAL.bg} strokeWidth={22} />
+      <circle
+        r={34}
+        fill="none"
+        stroke={PAL.enzyme}
+        strokeWidth={14}
+        strokeDasharray={`${214 - gap} ${gap}`}
+        transform="rotate(90)"
+        strokeLinecap="round"
+      />
+      <circle r={34} fill="none" stroke={PAL.enzymeEdge} strokeWidth={2} />
+    </g>
+  );
+};
+
+// Single right-moving fork template strands + closed duplex rungs
+const SingleForkTemplate: React.FC<{
+  forkX: number;
+  xLeft?: number;
+  xRight?: number;
+  topOpacity?: number;
+  botOpacity?: number;
+  topStroke?: number;
+  botStroke?: number;
+  showForkArrow?: boolean;
+  forkArrowOpacity?: number;
+}> = ({
+  forkX,
+  xLeft = X_LEFT,
+  xRight = X_RIGHT,
+  topOpacity = 1,
+  botOpacity = 1,
+  topStroke = OLD_STROKE,
+  botStroke = OLD_STROKE,
+  showForkArrow = true,
+  forkArrowOpacity = 1,
+}) => {
+  const topD = buildCurvePath(xLeft, xRight, (x) => singleForkY(x, forkX, true));
+  const botD = buildCurvePath(xLeft, xRight, (x) => singleForkY(x, forkX, false));
+  const rungXs: number[] = [];
+  for (let x = Math.ceil((forkX - 30) / RUNG_STEP) * RUNG_STEP; x <= xRight - 6; x += RUNG_STEP) {
+    rungXs.push(x);
+  }
+  return (
+    <g>
+      {rungXs.map((x) => {
+        const y1 = singleForkY(x, forkX, true);
+        const y2 = singleForkY(x, forkX, false);
+        return (
+          <line
+            key={x}
+            x1={x}
+            y1={y1}
+            x2={x}
+            y2={y2}
+            stroke={PAL.oldRung}
+            strokeWidth={RUNG_STROKE}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      <path
+        d={topD}
+        fill="none"
+        stroke={PAL.oldStrand}
+        strokeWidth={topStroke}
+        strokeLinecap="round"
+        opacity={topOpacity}
+      />
+      <path
+        d={botD}
+        fill="none"
+        stroke={PAL.oldStrand}
+        strokeWidth={botStroke}
+        strokeLinecap="round"
+        opacity={botOpacity}
+      />
+      {showForkArrow && forkArrowOpacity > 0.01 ? (
+        <Arrow
+          x1={Math.max(xLeft + 40, forkX - 104)}
+          y1={Y_MID}
+          x2={Math.min(xRight + 28, forkX + 26)}
+          y2={Y_MID}
+          color={PAL.forkArrow}
+          shaft={13}
+          headLen={30}
+          headW={30}
+          opacity={forkArrowOpacity}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Two-fork bubble template strands + outward yellow arrows
+const BubbleTemplate: React.FC<{
+  leftForkX: number;
+  rightForkX: number;
+  originX?: number;
+  topOpacity?: number;
+  botOpacity?: number;
+  topStroke?: number;
+  botStroke?: number;
+  showArrows?: boolean;
+  arrowOpacity?: number;
+}> = ({
+  leftForkX,
+  rightForkX,
+  originX = 960,
+  topOpacity = 1,
+  botOpacity = 1,
+  topStroke = OLD_STROKE,
+  botStroke = OLD_STROKE,
+  showArrows = true,
+  arrowOpacity = 1,
+}) => {
+  const topD = buildCurvePath(X_LEFT, X_RIGHT, (x) => bubbleForkY(x, leftForkX, rightForkX, true), 4);
+  const botD = buildCurvePath(X_LEFT, X_RIGHT, (x) => bubbleForkY(x, leftForkX, rightForkX, false), 4);
+  const rungXs: number[] = [];
+  for (let x = X_LEFT + 8; x <= X_RIGHT - 8; x += RUNG_STEP) {
+    if (x <= leftForkX + 16 || x >= rightForkX - 16) rungXs.push(x);
+  }
+  return (
+    <g>
+      {/* Subtle dashed origin guide line */}
+      <line
+        x1={originX}
+        y1={Y_TOP - 32}
+        x2={originX}
+        y2={Y_BOT + 32}
+        stroke={PAL.forkArrow}
+        strokeWidth={3}
+        strokeDasharray="10 10"
+        strokeOpacity={0.45}
+      />
+      {rungXs.map((x) => (
+        <line
+          key={x}
+          x1={x}
+          y1={bubbleForkY(x, leftForkX, rightForkX, true)}
+          x2={x}
+          y2={bubbleForkY(x, leftForkX, rightForkX, false)}
+          stroke={PAL.oldRung}
+          strokeWidth={RUNG_STROKE}
+          strokeLinecap="round"
+        />
+      ))}
+      <path
+        d={topD}
+        fill="none"
+        stroke={PAL.oldStrand}
+        strokeWidth={topStroke}
+        strokeLinecap="round"
+        opacity={topOpacity}
+      />
+      <path
+        d={botD}
+        fill="none"
+        stroke={PAL.oldStrand}
+        strokeWidth={botStroke}
+        strokeLinecap="round"
+        opacity={botOpacity}
+      />
+      {showArrows && arrowOpacity > 0.01 ? (
+        <>
+          <Arrow
+            x1={Math.min(originX - 12, leftForkX + 86)}
+            y1={Y_MID}
+            x2={Math.max(X_LEFT - 12, leftForkX - 30)}
+            y2={Y_MID}
+            color={PAL.forkArrow}
+            shaft={12}
+            headLen={28}
+            headW={28}
+            opacity={arrowOpacity}
+          />
+          <Arrow
+            x1={Math.max(originX + 12, rightForkX - 86)}
+            y1={Y_MID}
+            x2={Math.min(X_RIGHT + 12, rightForkX + 30)}
+            y2={Y_MID}
+            color={PAL.forkArrow}
+            shaft={12}
+            headLen={28}
+            headW={28}
+            opacity={arrowOpacity}
+          />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// Quiet blocked 5' slot indicator (shows addition cannot happen here)
+const BlockedSlot: React.FC<{ cx: number; cy: number; opacity?: number }> = ({
+  cx,
+  cy,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={cx - 22}
+        y={cy - 14}
+        width={44}
+        height={28}
+        rx={6}
+        fill="rgba(139, 149, 167, 0.14)"
+        stroke={PAL.blocked}
+        strokeWidth={4}
+        strokeDasharray="8 6"
+      />
+      <line
+        x1={cx - 18}
+        y1={cy + 16}
+        x2={cx + 18}
+        y2={cy - 16}
+        stroke={PAL.blocked}
+        strokeWidth={5}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// Large phone-legible label (always >= 60 px, bold sans-serif)
+const StageLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color: string;
+  size?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  fixed?: string;
+}> = ({ text, x, y, color, size = 60, opacity = 1, align = "left", fixed }) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translate(-50%, -50%)"
+      : align === "right"
+        ? "translate(-100%, -50%)"
+        : "translate(0, -50%)";
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixed ? { "data-fixed-number": fixed } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        fontSize: size,
+        fontWeight: FONT.weight.bold,
+        color,
+        whiteSpace: "nowrap",
+        lineHeight: 1.05,
+        letterSpacing: -0.5,
+        opacity,
+        textShadow: "0 3px 14px rgba(15, 16, 21, 0.92)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Polarity mark (3' / 5') with data-fixed-number so counters ignore the prime digit
+const EndMark: React.FC<{
+  label: "3'" | "5'";
+  x: number;
+  y: number;
+  color?: string;
+  size?: number;
+  opacity?: number;
+}> = ({ label, x, y, color = PAL.inkMuted, size = 60, opacity = 1 }) => (
+  <StageLabel
+    text={label}
+    x={x}
+    y={y}
+    color={color}
+    size={size}
+    opacity={opacity}
+    align="center"
+    fixed="DNA strand end polarity mark"
+  />
+);
+
+// =====================================================================
+// SCENE 1: s01 — E. coli rod outline -> zoom into fork
+// Labels allowed: "DNA replication: copying DNA", "Fork", "Not to scale", "Old strand", "New strand"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fCopy = at("is copying its DNA", { offsetSec: -0.2 });
+  const fTerm = at("DNA replication");
+  const fZipper = at("open like a zipper");
+  const fForkLabel = at("the fork");
+  const fNewPartner = at("each gets a new partner");
+  const fLook = at("look closely", { offsetSec: -0.15 });
+  const fSmooth = at("single smooth run", { offsetSec: -0.1 });
+  const fOther = at("other is made", { offsetSec: -0.05 });
+  const fPieces = at("short pieces", { offsetSec: -0.1 });
+  const fWhy = at("Why");
+
+  // Phase 1: E. coli rod-shaped cell with circular chromosome opening clearly (NO new DNA in ring)
+  const cellDrawP = easeInOutCubic(progress(frame, 0, Math.max(40, fCopy + 18)));
+  const zoomStart = Math.max(fTerm + 80, fZipper - 4);
+  const zoomP = easeInOutCubic(progress(frame, zoomStart, 38));
+  const cellOpacity = clamp(1 - progress(frame, zoomStart + 18, 20));
+  const cellBubbleP = easeInOutCubic(
+    progress(frame, fCopy + 6, Math.max(48, zoomStart - fCopy + 14))
+  );
+  const cellScale = lerp(1, 3.1, zoomP);
+
+  // Phase 2: Full flat replication fork (unzipping RIGHT steadily)
+  const forkOpacity = fadeIn(frame, fZipper + 8, 18);
+  const forkUnzip1 = lerp(
+    0,
+    420,
+    easeOutCubic(progress(frame, fZipper + 8, Math.max(24, fForkLabel - fZipper)))
+  );
+  const forkUnzip2 = lerp(
+    0,
+    380,
+    easeInOutCubic(progress(frame, fForkLabel, Math.max(30, fSmooth - fForkLabel)))
+  );
+  const forkUnzip3 = lerp(
+    0,
+    220,
+    easeOutCubic(progress(frame, fSmooth, Math.max(30, fWhy - fSmooth + 16)))
+  );
+  const forkX = clamp(560 + forkUnzip1 + forkUnzip2 + forkUnzip3, 560, 1580);
+
+  // Fork yellow arrow and "Fork" label appear together on exact "the fork" cue (never before)
+  const forkArrowP = fadeIn(frame, fForkLabel, 8);
+  const forkLabelP = fadeIn(frame, fForkLabel, 8);
+
+  // Top leading strand: starts at "each gets a new partner" with ONE orange primer, continuous green right
+  const leadEnterP = fadeIn(frame, fNewPartner, 8);
+  const leadCatchupP = easeOutCubic(progress(frame, fNewPartner + 4, 42));
+  const leadMaxRight = Math.max(LEADING_PRIMER_END + 16, forkX - FORK_OPEN_LEN + 20);
+  const leadRight = lerp(LEADING_PRIMER_END + 4, leadMaxRight, leadCatchupP);
+
+  // Bottom lagging strand: 3 short pieces, each new primer nearer the right fork
+  const lag1Enter = fadeIn(frame, fNewPartner + 12, 8);
+  const lag1Prog = easeOutCubic(progress(frame, fNewPartner + 16, 40));
+  const lag2Enter = fadeIn(frame, fOther, 8);
+  const lag2Prog = easeOutCubic(progress(frame, fOther + 4, 28));
+  const lag3Enter = fadeIn(frame, fPieces, 8);
+  const lag3Prog = easeOutCubic(progress(frame, fPieces + 4, 32));
+
+  // Labels (<= 5 at once, >= 60 px, exact wording from script.json)
+  // "DNA replication: copying DNA" appears on "DNA replication" and stays ~3 s
+  const termDur = Math.round(FRAME.fps * 3);
+  const termLblP =
+    fadeIn(frame, fTerm, 10) * clamp(1 - progress(frame, fTerm + termDur, 12));
+  // "Old strand" on top blue strand once flat fork opens (after term fades out)
+  const oldLblStart = Math.max(fTerm + termDur + 16, fZipper + 22);
+  const oldLblEnd = fLook + 22;
+  const oldLblP =
+    fadeIn(frame, oldLblStart, 10) * clamp(1 - progress(frame, oldLblEnd, 12));
+  // "New strand" on top green strand when voice says "each gets a new partner"
+  const newLblP =
+    fadeIn(frame, fNewPartner, 10) * clamp(1 - progress(frame, oldLblEnd, 12));
+  // "Not to scale" stays visible on the cell outline (and fork diagram)
+  const notToScaleP = fadeIn(frame, 12, 16);
+
+  // Direction arrows highlighting smooth top run vs short bottom pieces
+  const smoothArrowP = fadeIn(frame, fSmooth, 10);
+  const smoothArrowSweep = easeOutCubic(progress(frame, fSmooth, 34));
+  const piecesArrowP = fadeIn(frame, fPieces, 10);
+
+  // Clean leader geometry for "Fork" pointing directly above the closed top strand at junction
+  const forkLeaderX = clamp(forkX, 860, 1580);
+
+  // Coordinates for the E. coli circular chromosome bubble (smooth polar sin^2 bump, NO new DNA)
+  const ringCx = 960;
+  const ringCy = 540;
+  const ringR = 205;
+  const ringHalfSep = 16;
+  const ringCirc = 2 * Math.PI * ringR;
+  const cellOutlineCirc = 2 * 640 + 2 * Math.PI * 330;
+  const cellPathD =
+    "M 640 210 L 1280 210 A 330 330 0 0 1 1280 870 L 640 870 A 330 330 0 0 1 640 210 Z";
+  const bubbleAngle = lerp(0.08, 1.08, cellBubbleP);
+  const bubbleExtraR = lerp(8, 102, cellBubbleP);
+  const buildRingArc = (isOuter: boolean): string => {
+    const segs = 40;
+    const pts: string[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const theta = lerp(-bubbleAngle, bubbleAngle, u);
+      const s = Math.sin(u * Math.PI);
+      const bump = s * s;
+      const r = isOuter
+        ? ringR + ringHalfSep + bump * bubbleExtraR
+        : ringR - ringHalfSep - bump * bubbleExtraR;
+      const px = ringCx + Math.cos(theta) * r;
+      const py = ringCy + Math.sin(theta) * r;
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+  const topForkX = ringCx + Math.cos(-bubbleAngle) * ringR;
+  const topForkY = ringCy + Math.sin(-bubbleAngle) * ringR;
+  const botForkX = ringCx + Math.cos(bubbleAngle) * ringR;
+  const botForkY = ringCy + Math.sin(bubbleAngle) * ringR;
+  const outerRingD = buildRingArc(true);
+  const innerRingD = buildRingArc(false);
+
+  return (
+    <DiagramBackdrop>
+      {/* PHASE 1: Rod-shaped E. coli cell outline (drawn in code, no paint) */}
+      {cellOpacity > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          style={{ position: "absolute", inset: 0, opacity: cellOpacity }}
+        >
+          <g transform={`translate(${ringCx} ${ringCy}) scale(${cellScale}) translate(${-ringCx} ${-ringCy})`}>
+            {/* Rod-shaped bacterium capsule revealing smoothly from frame 0 */}
+            <path
+              d={cellPathD}
+              fill={PAL.cellFill}
+              fillOpacity={lerp(0.18, 1, cellDrawP)}
+              stroke={PAL.cellWall}
+              strokeWidth={16}
+              strokeDasharray={cellOutlineCirc}
+              strokeDashoffset={(1 - clamp(cellDrawP * 1.25)) * cellOutlineCirc}
+              strokeLinecap="round"
+            />
+            <rect
+              x={338}
+              y={238}
+              width={1244}
+              height={604}
+              rx={302}
+              fill="none"
+              stroke="rgba(110, 143, 191, 0.28)"
+              strokeWidth={6}
+              opacity={clamp((cellDrawP - 0.15) * 1.4)}
+            />
+            {/* Circular DNA ring (two concentric slate-blue strands drawing in steadily) */}
+            <circle
+              cx={ringCx}
+              cy={ringCy}
+              r={ringR + ringHalfSep}
+              fill="none"
+              stroke={PAL.oldStrand}
+              strokeWidth={16}
+              strokeDasharray={ringCirc * 1.08}
+              strokeDashoffset={(1 - clamp((cellDrawP - 0.08) * 1.2)) * ringCirc * 1.08}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={ringCx}
+              cy={ringCy}
+              r={ringR - ringHalfSep}
+              fill="none"
+              stroke={PAL.oldStrand}
+              strokeWidth={16}
+              strokeDasharray={ringCirc * 0.92}
+              strokeDashoffset={(1 - clamp((cellDrawP - 0.16) * 1.28)) * ringCirc * 0.92}
+              strokeLinecap="round"
+            />
+            {/* Replication bubble opening smoothly — ONLY the two old strands separating, NO new DNA in ring */}
+            {cellBubbleP > 0.02 ? (
+              <g>
+                <path
+                  d={`M ${topForkX} ${topForkY} A ${ringR} ${ringR} 0 0 1 ${botForkX} ${botForkY}`}
+                  fill="none"
+                  stroke={PAL.cellFill}
+                  strokeWidth={60}
+                />
+                <path
+                  d={outerRingD}
+                  fill="none"
+                  stroke={PAL.oldStrand}
+                  strokeWidth={17}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={innerRingD}
+                  fill="none"
+                  stroke={PAL.oldStrand}
+                  strokeWidth={17}
+                  strokeLinecap="round"
+                />
+                {/* Yellow fork junction dots advancing around the ring (no arrow before "the fork") */}
+                <circle cx={topForkX} cy={topForkY} r={16} fill={PAL.forkArrow} />
+                <circle cx={botForkX} cy={botForkY} r={16} fill={PAL.forkArrow} />
+              </g>
+            ) : null}
+          </g>
+        </svg>
+      ) : null}
+
+      {/* PHASE 2: Zoomed flat replication fork (same fixed orientation as s04, s06, s09) */}
+      {forkOpacity > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          style={{ position: "absolute", inset: 0, opacity: forkOpacity }}
+        >
+          <SingleForkTemplate
+            forkX={forkX}
+            showForkArrow={forkArrowP > 0.01}
+            forkArrowOpacity={forkArrowP}
+          />
+
+          {/* TOP = LEADING STRAND (one orange primer at start, smooth green growing RIGHT toward fork) */}
+          {leadEnterP > 0.01 ? (
+            <g opacity={leadEnterP}>
+              <PrimerBar
+                x1={LEADING_PRIMER_START}
+                x2={LEADING_PRIMER_END}
+                y={Y_TOP_NEW}
+                oldY={Y_TOP}
+              />
+              <DnaSegment
+                x1={LEADING_PRIMER_END}
+                x2={leadRight}
+                y={Y_TOP_NEW}
+                oldY={Y_TOP}
+              />
+              <BuilderEnzyme cx={leadRight} cy={Y_TOP_NEW} facingRight={true} scale={1.0} />
+            </g>
+          ) : null}
+
+          {/* BOTTOM = LAGGING STRAND (each new primer nearer the fork, green grows LEFT away from fork) */}
+          {lag1Enter > 0.01 ? (
+            <g opacity={lag1Enter}>
+              <PrimerBar
+                x1={LAG_PIECES[0].primerStart}
+                x2={LAG_PIECES[0].primerEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              <DnaSegment
+                x1={lerp(LAG_PIECES[0].greenEnd, LAG_PIECES[0].greenStart, lag1Prog)}
+                x2={LAG_PIECES[0].greenEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              {lag2Enter < 0.01 ? (
+                <BuilderEnzyme
+                  cx={lerp(LAG_PIECES[0].greenEnd, LAG_PIECES[0].greenStart, lag1Prog)}
+                  cy={Y_BOT_NEW}
+                  facingRight={false}
+                  scale={1.0}
+                />
+              ) : null}
+            </g>
+          ) : null}
+          {lag2Enter > 0.01 ? (
+            <g opacity={lag2Enter}>
+              <PrimerBar
+                x1={LAG_PIECES[1].primerStart}
+                x2={LAG_PIECES[1].primerEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              <DnaSegment
+                x1={lerp(LAG_PIECES[1].greenEnd, LAG_PIECES[1].greenStart, lag2Prog)}
+                x2={LAG_PIECES[1].greenEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              {lag3Enter < 0.01 ? (
+                <BuilderEnzyme
+                  cx={lerp(LAG_PIECES[1].greenEnd, LAG_PIECES[1].greenStart, lag2Prog)}
+                  cy={Y_BOT_NEW}
+                  facingRight={false}
+                  scale={1.0}
+                />
+              ) : null}
+            </g>
+          ) : null}
+          {lag3Enter > 0.01 ? (
+            <g opacity={lag3Enter}>
+              <PrimerBar
+                x1={LAG_PIECES[2].primerStart}
+                x2={LAG_PIECES[2].primerEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              <DnaSegment
+                x1={lerp(LAG_PIECES[2].greenEnd, LAG_PIECES[2].greenStart, lag3Prog)}
+                x2={LAG_PIECES[2].greenEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              <BuilderEnzyme
+                cx={lerp(LAG_PIECES[2].greenEnd, LAG_PIECES[2].greenStart, lag3Prog)}
+                cy={Y_BOT_NEW}
+                facingRight={false}
+                scale={1.0}
+              />
+            </g>
+          ) : null}
+
+          {/* Direction callout arrows during smooth vs short pieces comparison */}
+          {smoothArrowP > 0.01 ? (
+            <Arrow
+              x1={260}
+              y1={Y_TOP_NEW + 74}
+              x2={lerp(340, Math.min(leadRight - 18, 1080), smoothArrowSweep)}
+              y2={Y_TOP_NEW + 74}
+              color={PAL.newDna}
+              shaft={12}
+              headLen={28}
+              headW={28}
+              opacity={smoothArrowP}
+            />
+          ) : null}
+          {piecesArrowP > 0.01 ? (
+            <>
+              <Arrow
+                x1={LAG_PIECES[0].greenEnd - 10}
+                y1={Y_BOT_NEW - 74}
+                x2={LAG_PIECES[0].greenStart + 18}
+                y2={Y_BOT_NEW - 74}
+                color={PAL.newDna}
+                shaft={12}
+                headLen={28}
+                headW={28}
+                opacity={piecesArrowP}
+              />
+              <Arrow
+                x1={LAG_PIECES[1].greenEnd - 10}
+                y1={Y_BOT_NEW - 74}
+                x2={LAG_PIECES[1].greenStart + 18}
+                y2={Y_BOT_NEW - 74}
+                color={PAL.newDna}
+                shaft={12}
+                headLen={28}
+                headW={28}
+                opacity={piecesArrowP}
+              />
+              {lag3Prog > 0.3 ? (
+                <Arrow
+                  x1={LAG_PIECES[2].greenEnd - 10}
+                  y1={Y_BOT_NEW - 74}
+                  x2={LAG_PIECES[2].greenStart + 18}
+                  y2={Y_BOT_NEW - 74}
+                  color={PAL.newDna}
+                  shaft={12}
+                  headLen={28}
+                  headW={28}
+                  opacity={piecesArrowP * clamp((lag3Prog - 0.3) * 2)}
+                />
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Clean leader line from "Fork" label directly down to top edge of fork junction */}
+          {forkLabelP > 0.01 ? (
+            <g opacity={forkLabelP}>
+              <line
+                x1={forkLeaderX}
+                y1={202}
+                x2={forkLeaderX}
+                y2={Y_MID - DUPLEX_HALF - 34}
+                stroke={PAL.forkArrow}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <circle cx={forkLeaderX} cy={Y_MID - DUPLEX_HALF - 32} r={9} fill={PAL.forkArrow} />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Key term label: "DNA replication: copying DNA" (>= 60 px, stays ~3 s) */}
+      <StageLabel
+        text="DNA replication: copying DNA"
+        x={960}
+        y={118}
+        color={PAL.ink}
+        size={64}
+        align="center"
+        opacity={termLblP}
+      />
+
+      <StageLabel
+        text="Fork"
+        x={forkLeaderX}
+        y={152}
+        color={PAL.forkArrow}
+        size={64}
+        align="center"
+        opacity={forkLabelP * forkOpacity}
+      />
+
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {oldLblP * forkOpacity > 0.01 ? (
+          <g opacity={oldLblP * forkOpacity}>
+            <line x1={420} y1={228} x2={420} y2={Y_TOP - 22} stroke={PAL.oldStrand} strokeWidth={6} strokeLinecap="round" />
+            <circle cx={420} cy={Y_TOP - 22} r={7} fill={PAL.oldStrand} />
+          </g>
+        ) : null}
+        {newLblP * forkOpacity > 0.01 ? (
+          <g opacity={newLblP * forkOpacity}>
+            <line x1={420} y1={438} x2={420} y2={Y_TOP_NEW + 22} stroke={PAL.newDna} strokeWidth={6} strokeLinecap="round" />
+            <circle cx={420} cy={Y_TOP_NEW + 22} r={7} fill={PAL.newDna} />
+          </g>
+        ) : null}
+      </svg>
+      <StageLabel text="Old strand" x={420} y={192} color={PAL.oldStrand} size={64} align="center" opacity={oldLblP * forkOpacity} />
+      <StageLabel text="New strand" x={420} y={476} color={PAL.newDna} size={64} align="center" opacity={newLblP * forkOpacity} />
+
+      <StageLabel
+        text="Not to scale"
+        x={1800}
+        y={978}
+        color={PAL.inkMuted}
+        size={60}
+        align="right"
+        opacity={notToScaleP}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// title_card (2.4 s) — shared BrandTitle
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// SCENE 2: s02 — Copying enzyme adds letters ONLY at the 3' end
+// Labels: "5'", "3'"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fEnzyme = at("enzyme that builds", { offsetSec: -0.25 });
+  const fAdd = at("add letters", { offsetSec: -0.15 });
+  const fOneEnd = at("only one end", { offsetSec: -0.1 });
+  const fThreePrime = at("three prime end", { offsetSec: -0.2 });
+  const fEvery = at("every new strand", { offsetSec: -0.15 });
+
+  // Single old top strand (3' left, 5' right), zoomed big across center
+  const oldY = 408;
+  const newY = 580;
+  const blockW = 68;
+  const blockGap = 8;
+  const step = blockW + blockGap; // 76 px per nucleotide block
+  const startX = 320;
+
+  // Start with 4 existing green blocks; add blocks 5..13 ONLY at the right (3') end!
+  const addTimes = [
+    fEnzyme + 8,
+    fAdd,
+    fAdd + 32,
+    fOneEnd + 24,
+    fThreePrime - 12,
+    fEvery,
+    fEvery + 18,
+    fEvery + 36,
+    fEvery + 54,
+  ];
+  const initialCount = 4;
+  let totalAdded = 0;
+  for (const t of addTimes) {
+    if (frame >= t) totalAdded += easeOutCubic(progress(frame, t, 14));
+  }
+  const activeTipX = startX + (initialCount + totalAdded) * step - blockGap;
+
+  const enzymeEnter = easeOutCubic(progress(frame, 18, 22));
+  const enzymeX = clamp(activeTipX + 26, 520, 1460);
+  const label3P = fadeIn(frame, fThreePrime - 6, 14);
+  const label5P = fadeIn(frame, fOneEnd + 4, 14);
+  const dirArrowP = fadeIn(frame, fEvery - 8, 16);
+  const enzLblP = fadeIn(frame, fEnzyme, 12);
+  const addsLblP = fadeIn(frame, fOneEnd - 4, 12);
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Old template strand (slate-blue, bold horizontal) */}
+        <line
+          x1={160}
+          y1={oldY}
+          x2={1760}
+          y2={oldY}
+          stroke={PAL.oldStrand}
+          strokeWidth={24}
+          strokeLinecap="round"
+        />
+        {/* Open template teeth waiting to be paired */}
+        {Array.from({ length: 18 }).map((_, i) => {
+          const tx = startX + i * step + blockW / 2;
+          if (tx > 1700) return null;
+          return (
+            <line
+              key={`tpl-${i}`}
+              x1={tx}
+              y1={oldY}
+              x2={tx}
+              y2={oldY + 42}
+              stroke={PAL.oldStrand}
+              strokeWidth={13}
+              strokeLinecap="round"
+            />
+          );
+        })}
+
+        {/* Existing 4 green blocks + newly snapped blocks (ONLY at right 3' end!) */}
+        {Array.from({ length: initialCount + addTimes.length }).map((_, i) => {
+          const bx = startX + i * step;
+          const isInitial = i < initialCount;
+          const t = isInitial ? -1 : addTimes[i - initialCount];
+          const p = isInitial ? 1 : easeOutCubic(progress(frame, t, 14));
+          if (p <= 0.01) return null;
+          const dropY = lerp(88, 0, p);
+          return (
+            <g key={`nb-${i}`} opacity={p} transform={`translate(0 ${dropY})`}>
+              {/* Base-pair rung connecting to old template */}
+              <line
+                x1={bx + blockW / 2}
+                y1={oldY + 14}
+                x2={bx + blockW / 2}
+                y2={newY - 14}
+                stroke={PAL.newRung}
+                strokeWidth={10}
+                opacity={clamp((p - 0.35) / 0.65)}
+              />
+              {/* Nucleotide block */}
+              <rect
+                x={bx}
+                y={newY - 28}
+                width={blockW}
+                height={56}
+                rx={12}
+                fill={PAL.newDna}
+                stroke={PAL.bg}
+                strokeWidth={3.5}
+              />
+            </g>
+          );
+        })}
+
+        {/* Backbone connecting placed green blocks */}
+        <line
+          x1={startX + 10}
+          y1={newY}
+          x2={Math.min(1680, activeTipX - 6)}
+          y2={newY}
+          stroke={PAL.newDna}
+          strokeWidth={22}
+          strokeLinecap="round"
+        />
+
+        {/* Cream copying enzyme docked at the growing RIGHT (3') tip */}
+        <BuilderEnzyme
+          cx={enzymeX}
+          cy={newY}
+          facingRight={true}
+          scale={lerp(0.85, 1.38, enzymeEnter)}
+          opacity={enzymeEnter}
+        />
+
+        {/* Green growth-direction arrow when narrator says "grows in one direction only" */}
+        {dirArrowP > 0.01 ? (
+          <Arrow
+            x1={startX + 40}
+            y1={852}
+            x2={Math.min(1680, activeTipX + 64)}
+            y2={852}
+            color={PAL.newDna}
+            shaft={14}
+            headLen={32}
+            headW={32}
+            opacity={dirArrowP}
+          />
+        ) : null}
+      </svg>
+
+      {/* Both 5' and 3' marks in GREEN, directly on the NEW strand's own horizontal line */}
+      {/* hand-drawn labels: Copying enzyme (while the enzyme is named), Adds only here (from "only one end" to the end of the scene) */}
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <line x1={enzymeX} y1={668} x2={enzymeX} y2={newY + 66} stroke={PAL.enzyme} strokeWidth={6} opacity={enzLblP} />
+        <line x1={activeTipX + 46} y1={520} x2={activeTipX + 2} y2={newY - 26} stroke={PAL.newDna} strokeWidth={6} opacity={addsLblP} />
+      </svg>
+      <StageLabel text="Copying enzyme" x={clamp(enzymeX, 520, 1480)} y={712} color={PAL.enzyme} size={64} align="center" opacity={enzLblP} />
+      <StageLabel text="Adds only here" x={clamp(activeTipX + 52, 400, 1400)} y={494} color={PAL.newDna} size={64} align="left" opacity={addsLblP} />
+      <EndMark label="5'" x={startX - 54} y={newY} color={PAL.newDna} size={64} opacity={label5P} />
+      <EndMark
+        label="3'"
+        x={clamp(enzymeX + 114, 640, 1720)}
+        y={newY}
+        color={PAL.newDna}
+        size={68}
+        opacity={label3P}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 3: s03 — Old strands point opposite ways; new strands opposite too
+// Labels: polarity marks "3'", "5'" (from script.json s02)
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fSide = at("lie side by side", { offsetSec: -0.15 });
+  const fOpp = at("opposite directions", { offsetSec: -0.2 });
+  const fNewRuns = at("always runs opposite", { offsetSec: -0.2 });
+  const fHaveGrow = at("have to grow", { offsetSec: -0.2 });
+
+  const x1 = 220;
+  const x2 = 1700;
+  const enterP = fadeIn(frame, 0, 14);
+  const sideP = fadeIn(frame, fSide, 14) * clamp(1 - progress(frame, fNewRuns + 10, 18));
+  const oldArrowP = easeOutCubic(progress(frame, fOpp - 6, 28));
+  const newStrandP = easeOutCubic(progress(frame, fNewRuns, 48));
+  const newArrowP = easeOutCubic(progress(frame, fHaveGrow - 6, 28));
+
+  const topNewEnd = lerp(x1 + 120, x2 - 80, newStrandP);
+  const botNewStart = lerp(x2 - 120, x1 + 80, newStrandP);
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0, opacity: enterP }}>
+        {/* Side-by-side subtle vertical guide ticks */}
+        {sideP > 0.01 ? (
+          <g opacity={sideP * 0.55}>
+            {[460, 760, 1060, 1360].map((tx) => (
+              <line
+                key={tx}
+                x1={tx}
+                y1={Y_TOP + 24}
+                x2={tx}
+                y2={Y_BOT - 24}
+                stroke={PAL.inkMuted}
+                strokeWidth={3}
+                strokeDasharray="10 12"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* TOP OLD STRAND (3' LEFT, 5' RIGHT -> 5' to 3' arrow points LEFT) */}
+        <line x1={x1} y1={Y_TOP} x2={x2} y2={Y_TOP} stroke={PAL.oldStrand} strokeWidth={OLD_STROKE} strokeLinecap="round" />
+        {/* White polarity arrows pointing LEFT along top old strand */}
+        {oldArrowP > 0.01 ? (
+          <>
+            <Arrow
+              x1={lerp(1560, 1180, oldArrowP)}
+              y1={Y_TOP - 64}
+              x2={lerp(1540, 960, oldArrowP)}
+              y2={Y_TOP - 64}
+              color={PAL.white}
+              shaft={13}
+              headLen={30}
+              headW={30}
+              opacity={oldArrowP}
+            />
+            <Arrow
+              x1={lerp(940, 760, oldArrowP)}
+              y1={Y_TOP - 64}
+              x2={lerp(920, 460, oldArrowP)}
+              y2={Y_TOP - 64}
+              color={PAL.white}
+              shaft={13}
+              headLen={30}
+              headW={30}
+              opacity={oldArrowP}
+            />
+          </>
+        ) : null}
+
+        {/* BOTTOM OLD STRAND (5' LEFT, 3' RIGHT -> 5' to 3' arrow points RIGHT) */}
+        <line x1={x1} y1={Y_BOT} x2={x2} y2={Y_BOT} stroke={PAL.oldStrand} strokeWidth={OLD_STROKE} strokeLinecap="round" />
+        {/* White polarity arrows pointing RIGHT along bottom old strand */}
+        {oldArrowP > 0.01 ? (
+          <>
+            <Arrow
+              x1={lerp(360, 460, oldArrowP)}
+              y1={Y_BOT + 64}
+              x2={lerp(380, 760, oldArrowP)}
+              y2={Y_BOT + 64}
+              color={PAL.white}
+              shaft={13}
+              headLen={30}
+              headW={30}
+              opacity={oldArrowP}
+            />
+            <Arrow
+              x1={lerp(960, 1180, oldArrowP)}
+              y1={Y_BOT + 64}
+              x2={lerp(980, 1500, oldArrowP)}
+              y2={Y_BOT + 64}
+              color={PAL.white}
+              shaft={13}
+              headLen={30}
+              headW={30}
+              opacity={oldArrowP}
+            />
+          </>
+        ) : null}
+
+        {/* NEW TOP PARTNER (grows RIGHT: 5' LEFT -> 3' RIGHT) */}
+        {newStrandP > 0.01 ? (
+          <>
+            <DnaSegment x1={x1 + 40} x2={topNewEnd} y={Y_TOP_NEW + 12} oldY={Y_TOP} />
+            <BuilderEnzyme cx={topNewEnd} cy={Y_TOP_NEW + 12} facingRight={true} scale={1.0} />
+          </>
+        ) : null}
+        {newArrowP > 0.01 ? (
+          <Arrow
+            x1={x1 + 80}
+            y1={Y_TOP_NEW + 86}
+            x2={lerp(x1 + 140, x2 - 120, newArrowP)}
+            y2={Y_TOP_NEW + 86}
+            color={PAL.newDna}
+            shaft={14}
+            headLen={32}
+            headW={32}
+            opacity={newArrowP}
+          />
+        ) : null}
+
+        {/* NEW BOTTOM PARTNER (grows LEFT: 3' LEFT <- 5' RIGHT) */}
+        {newStrandP > 0.01 ? (
+          <>
+            <DnaSegment x1={botNewStart} x2={x2 - 40} y={Y_BOT_NEW - 12} oldY={Y_BOT} />
+            <BuilderEnzyme cx={botNewStart} cy={Y_BOT_NEW - 12} facingRight={false} scale={1.0} />
+          </>
+        ) : null}
+        {newArrowP > 0.01 ? (
+          <Arrow
+            x1={x2 - 80}
+            y1={Y_BOT_NEW - 86}
+            x2={lerp(x2 - 140, x1 + 120, newArrowP)}
+            y2={Y_BOT_NEW - 86}
+            color={PAL.newDna}
+            shaft={14}
+            headLen={32}
+            headW={32}
+            opacity={newArrowP}
+          />
+        ) : null}
+      </svg>
+
+      {/* Old strand polarity marks (fixed throughout entire film!) */}
+      <EndMark label="3'" x={156} y={Y_TOP} color={PAL.oldStrand} size={64} opacity={enterP} />
+      <EndMark label="5'" x={1764} y={Y_TOP} color={PAL.oldStrand} size={64} opacity={enterP} />
+      <EndMark label="5'" x={156} y={Y_BOT} color={PAL.oldStrand} size={64} opacity={enterP} />
+      <EndMark label="3'" x={1764} y={Y_BOT} color={PAL.oldStrand} size={64} opacity={enterP} />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 4: s04 — Top strand, Leading strand (smooth, toward fork)
+// Labels: "Leading strand" (visible >= 3 s across s04->s05) + green 5'/3' on NEW strand
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fPartner = at("new partner", { offsetSec: -0.15 });
+  const fToward = at("toward the fork", { offsetSec: -0.2 });
+  const fOpens = at("fork opens", { offsetSec: -0.2 });
+  const fFollows = at("enzyme follows", { offsetSec: -0.1 });
+  const fUnbroken = at("unbroken piece", { offsetSec: -0.2 });
+  const fLeading = at("called the leading", { offsetSec: -0.25 });
+
+  // Focus smoothly onto the top old strand right from frame 0
+  const focusP = easeInOutCubic(progress(frame, 0, 56));
+  const botOpacity = lerp(1, 0.55, focusP);
+  const topStroke = lerp(OLD_STROKE, 24, focusP);
+
+  // Fork opens steadily across the scene: 660 -> 780 -> 920 (exact handoff to s05!)
+  const earlyFork = easeInOutCubic(progress(frame, 20, Math.max(40, fOpens - 20)));
+  const mainFork = easeInOutCubic(progress(frame, fOpens, fLeading - fOpens + 24));
+  const forkX = 660 + earlyFork * 120 + mainFork * 140;
+
+  // Primer lays down on the top strand and copying enzyme glides in to dock
+  const topPrimerP = easeOutCubic(progress(frame, 8, 34));
+  const enzymeDockP = easeOutCubic(progress(frame, 18, 42));
+  const topPolArrowP = easeOutCubic(progress(frame, 12, 48));
+
+  // Leading strand grows continuously rightward toward fork; stops 74px before curve start
+  // so green 3' sits cleanly on Y_TOP_NEW with zero overlap on the blue curve!
+  const earlyLead = easeInOutCubic(progress(frame, fPartner - 16, Math.max(36, fOpens - fPartner + 16)));
+  const mainLead = easeInOutCubic(progress(frame, fOpens, fUnbroken - fOpens + 30));
+  const leadMax = forkX - FORK_OPEN_LEN - 74;
+  const leadRight = Math.max(
+    LEADING_PRIMER_END + 20,
+    lerp(LEADING_PRIMER_END + 20, 460, earlyLead) + lerp(0, Math.max(0, leadMax - 460), mainLead)
+  );
+  const clampedLeadRight = Math.min(leadRight, leadMax);
+
+  // Growth arrow draws right across the gap toward the yellow fork arrow
+  const arrowP = easeOutCubic(progress(frame, fToward - 34, 48));
+  const labelP = fadeIn(frame, fLeading, 14);
+  const enzymeScale = lerp(0.92, 1.02, Math.sin(clamp((frame - fFollows) / 24) * Math.PI) * 0.4);
+  const enzymeX = lerp(120, clampedLeadRight, enzymeDockP);
+  const enzymeY = lerp(Y_TOP_NEW + 150, Y_TOP_NEW, enzymeDockP);
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Same fixed fork (top 3' left -> 5' right; bottom 5' left -> 3' right) */}
+        <SingleForkTemplate forkX={forkX} botOpacity={botOpacity} topStroke={topStroke} />
+
+        {/* White polarity arrow running LEFT along the top old strand (recalling s03) */}
+        {topPolArrowP > 0.01 ? (
+          <Arrow
+            x1={lerp(1360, 1180, topPolArrowP)}
+            y1={Y_TOP - 64}
+            x2={lerp(1320, 740, topPolArrowP)}
+            y2={Y_TOP - 64}
+            color={PAL.white}
+            shaft={13}
+            headLen={30}
+            headW={30}
+            opacity={topPolArrowP * clamp(1 - progress(frame, fLeading - 14, 18))}
+          />
+        ) : null}
+
+        {/* Single orange starter primer at far-left start of leading strand */}
+        <PrimerBar
+          x1={LEADING_PRIMER_START}
+          x2={lerp(LEADING_PRIMER_START + 10, LEADING_PRIMER_END, topPrimerP)}
+          y={Y_TOP_NEW}
+          oldY={Y_TOP}
+        />
+        {/* Smooth continuous green leading strand */}
+        <DnaSegment
+          x1={LEADING_PRIMER_END}
+          x2={clampedLeadRight}
+          y={Y_TOP_NEW}
+          oldY={Y_TOP}
+        />
+
+        {/* Cream copying enzyme docks onto primer and follows smoothly RIGHT behind fork */}
+        <BuilderEnzyme cx={enzymeX} cy={enzymeY} facingRight={true} scale={enzymeScale} />
+
+        {/* Growth arrow pointing RIGHT directly toward the yellow fork arrow */}
+        {arrowP > 0.01 ? (
+          <Arrow
+            x1={LEADING_PRIMER_END + 16}
+            y1={Y_TOP_NEW + 78}
+            x2={lerp(LEADING_PRIMER_END + 60, Math.max(LEADING_PRIMER_END + 140, clampedLeadRight + 24), arrowP)}
+            y2={Y_TOP_NEW + 78}
+            color={PAL.newDna}
+            shaft={14}
+            headLen={32}
+            headW={32}
+            opacity={arrowP}
+          />
+        ) : null}
+      </svg>
+
+      {/* Both 5' and 3' marks in GREEN, directly on the NEW leading strand's own line */}
+      <EndMark label="5'" x={LEADING_PRIMER_START - 46} y={Y_TOP_NEW} color={PAL.newDna} size={60} />
+      <EndMark label="3'" x={clampedLeadRight + 72} y={Y_TOP_NEW} color={PAL.newDna} size={62} />
+      <StageLabel
+        text="Leading strand"
+        x={470}
+        y={162}
+        color={PAL.newDna}
+        size={64}
+        align="center"
+        opacity={labelP}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 5: s05 — Bottom strand, bare old strand grows longer!
+// Continuous handoff from s04 (forkX: 820 -> 1080)
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fPartner = at("new partner", { offsetSec: -0.15 });
+  const fAway = at("away from the fork", { offsetSec: -0.15 });
+  const fKeepsMoving = at("fork keeps moving", { offsetSec: -0.15 });
+  const fBare = at("lies bare", { offsetSec: -0.25 });
+  const fOtherWay = at("build the other way", { offsetSec: -0.2 });
+
+  // Continue seamlessly from s04 end (forkX = 920 -> 1160)
+  const forkX = lerp(920, 1160, easeInOutCubic(progress(frame, fKeepsMoving - 6, fBare - fKeepsMoving + 60)));
+  const leadRight = forkX - FORK_OPEN_LEN + lerp(-74, 10, easeInOutCubic(progress(frame, 0, 60)));
+
+  // Keep "Leading strand" visible across from s04 until ~2.3s so it stays on screen >= 4.0 s total
+  const leadLabelOut = 1; // stays through the end of s05 and the s05 hold (>= 3 s from where it is spoken)
+
+  // Bottom strand: Piece 1 starts at primer (420..492) and grows ONLY LEFT (420 -> 170)!
+  const p1Grow = easeOutCubic(progress(frame, fPartner, fKeepsMoving - fPartner));
+  const p1Left = lerp(LAG_PIECES[0].greenEnd - 30, LAG_PIECES[0].greenStart, p1Grow);
+  const awayArrowP = fadeIn(frame, fAway - 8, 16);
+  const bareRight = Math.max(LAG_PIECES[0].primerEnd + 30, forkX - FORK_OPEN_LEN - 10);
+  const bareHighlightP = fadeIn(frame, fBare - 14, 18);
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <SingleForkTemplate forkX={forkX} topOpacity={0.92} botStroke={23} />
+
+        {/* Completed leading strand on top (continuous from s04) */}
+        <PrimerBar x1={LEADING_PRIMER_START} x2={LEADING_PRIMER_END} y={Y_TOP_NEW} oldY={Y_TOP} />
+        <DnaSegment x1={LEADING_PRIMER_END} x2={leadRight} y={Y_TOP_NEW} oldY={Y_TOP} />
+        <BuilderEnzyme cx={leadRight} cy={Y_TOP_NEW} facingRight={true} scale={1.0} />
+
+        {/* Bottom lagging Piece 1 growing STRICTLY LEFT (away from fork) */}
+        <PrimerBar
+          x1={LAG_PIECES[0].primerStart}
+          x2={LAG_PIECES[0].primerEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+        <DnaSegment
+          x1={p1Left}
+          x2={LAG_PIECES[0].greenEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+        <BuilderEnzyme cx={p1Left} cy={Y_BOT_NEW} facingRight={false} scale={1.02} />
+
+        {/* Green arrow pointing LEFT (away from fork) */}
+        {awayArrowP > 0.01 ? (
+          <Arrow
+            x1={LAG_PIECES[0].greenEnd - 10}
+            y1={Y_BOT_NEW - 74}
+            x2={Math.min(LAG_PIECES[0].greenStart + 6, p1Left + 10)}
+            y2={Y_BOT_NEW - 74}
+            color={PAL.newDna}
+            shaft={13}
+            headLen={30}
+            headW={30}
+            opacity={awayArrowP}
+          />
+        ) : null}
+
+        {/* Bare uncopied stretch highlighted cleanly with yellow dashed bracket */}
+        {bareHighlightP > 0.01 ? (
+          <g opacity={bareHighlightP}>
+            <line
+              x1={LAG_PIECES[0].primerEnd + 16}
+              y1={Y_BOT + 46}
+              x2={bareRight}
+              y2={Y_BOT + 46}
+              stroke={PAL.forkArrow}
+              strokeWidth={8}
+              strokeDasharray="18 14"
+              strokeLinecap="round"
+            />
+            <line x1={LAG_PIECES[0].primerEnd + 16} y1={Y_BOT + 28} x2={LAG_PIECES[0].primerEnd + 16} y2={Y_BOT + 54} stroke={PAL.forkArrow} strokeWidth={7} />
+            <line x1={bareRight} y1={Y_BOT + 28} x2={bareRight} y2={Y_BOT + 54} stroke={PAL.forkArrow} strokeWidth={7} />
+          </g>
+        ) : null}
+
+        {/* Blocked 5' right end of Piece 1: cannot grow right toward fork */}
+      </svg>
+
+      {leadLabelOut > 0.01 ? (
+        <StageLabel
+          text="Leading strand"
+          x={470}
+          y={162}
+          color={PAL.newDna}
+          size={64}
+          align="center"
+          opacity={leadLabelOut}
+        />
+      ) : null}
+      <EndMark label="3'" x={Math.max(128, p1Left - 46)} y={Y_BOT_NEW - 76} color={PAL.newDna} size={60} />
+      <EndMark label="5'" x={LAG_PIECES[0].primerEnd + 4} y={Y_BOT_NEW - 76} color={PAL.newDna} size={60} />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 5 HOLD: s05_hold (4.0 s silent) — Exact label + CountdownRing
+// =====================================================================
+const s05_hold: React.FC = () => {
+  const forkX = 1160;
+  const leadRight = forkX - FORK_OPEN_LEN + 10;
+  const bareRight = forkX - FORK_OPEN_LEN - 10;
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <SingleForkTemplate forkX={forkX} topOpacity={0.92} botStroke={23} />
+        <PrimerBar x1={LEADING_PRIMER_START} x2={LEADING_PRIMER_END} y={Y_TOP_NEW} oldY={Y_TOP} />
+        <DnaSegment x1={LEADING_PRIMER_END} x2={leadRight} y={Y_TOP_NEW} oldY={Y_TOP} />
+        <BuilderEnzyme cx={leadRight} cy={Y_TOP_NEW} facingRight={true} scale={1.0} />
+
+        <PrimerBar
+          x1={LAG_PIECES[0].primerStart}
+          x2={LAG_PIECES[0].primerEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+        <DnaSegment
+          x1={LAG_PIECES[0].greenStart}
+          x2={LAG_PIECES[0].greenEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+        <BuilderEnzyme cx={LAG_PIECES[0].greenStart} cy={Y_BOT_NEW} facingRight={false} scale={1.02} />
+
+        {/* Bare stretch remains highlighted */}
+        <line
+          x1={LAG_PIECES[0].primerEnd + 16}
+          y1={Y_BOT + 46}
+          x2={bareRight}
+          y2={Y_BOT + 46}
+          stroke={PAL.forkArrow}
+          strokeWidth={8}
+          strokeDasharray="18 14"
+          strokeLinecap="round"
+        />
+        <line x1={LAG_PIECES[0].primerEnd + 16} y1={Y_BOT + 28} x2={LAG_PIECES[0].primerEnd + 16} y2={Y_BOT + 54} stroke={PAL.forkArrow} strokeWidth={7} />
+        <line x1={bareRight} y1={Y_BOT + 28} x2={bareRight} y2={Y_BOT + 54} stroke={PAL.forkArrow} strokeWidth={7} />
+      </svg>
+
+      <EndMark label="3'" x={LAG_PIECES[0].greenStart - 44} y={Y_BOT_NEW - 76} color={PAL.newDna} size={60} />
+      <EndMark label="5'" x={LAG_PIECES[0].primerEnd + 4} y={Y_BOT_NEW - 76} color={PAL.newDna} size={60} />
+      <StageLabel text="Leading strand" x={470} y={162} color={PAL.newDna} size={64} align="center" />
+      <StageLabel
+        text="It can only build away from the fork."
+        x={960}
+        y={946}
+        color={PAL.forkArrow}
+        size={60}
+        align="center"
+      />
+      <CountdownRing durationSec={4} />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 6: s06 — Primers + Okazaki pieces (2 slow rounds, then faster!)
+// Labels: "Primer" (once), "Lagging strand"
+// No counter (per Round 2 fix).
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fCloser = at("closer to the fork", { offsetSec: -0.1 });
+  const fPrimase2 = at("another enzyme", { offsetSec: -0.1 });
+  const fPrimerLbl = at("called a primer", { offsetSec: -0.3 });
+  const fGrow2 = at("grows away from the fork", { offsetSec: -0.15 });
+  const fReach2 = at("reaches the piece", { offsetSec: -0.1 });
+  const fOpen3 = at("opened further", { offsetSec: -0.2 });
+  const fPrim3 = at("new primer", { offsetSec: -0.15 });
+  const fPiece3 = at("and a new piece", { offsetSec: -0.1 });
+  const fFast4 = at("letters long", { offsetSec: -0.4 });
+  const fLagLbl = at("lagging strand", { offsetSec: -0.35 });
+  const fLeadNeeds = at("leading strand needs", { offsetSec: -0.15 });
+  const fAtStart = at("at its start", { offsetSec: -0.25 });
+  const tNewPiece = fGrow2 + 8;
+  const newPieceP = fadeIn(frame, tNewPiece, 10) * clamp(1 - progress(frame, Math.max(tNewPiece + Math.round(FRAME.fps * 2.8), fOpen3 - 10), 12));
+
+  // Fork moves smoothly right across the whole scene: 1160 -> 1660 (exact start of s07!)
+  // Reaches 1660 before Piece 4 lays down so 1476 stays strictly inside the flat region (1516).
+  const forkMove0 = easeInOutCubic(progress(frame, 8, Math.max(40, fPrimase2 - 12)));
+  const forkMove0b = easeInOutCubic(progress(frame, fPrimase2 - 12, Math.max(60, fGrow2 - fPrimase2 + 24)));
+  const forkMove1 = easeInOutCubic(progress(frame, fOpen3 - 8, 52));
+  const forkMove2 = easeInOutCubic(progress(frame, fPiece3 - 10, Math.max(48, fFast4 - fPiece3 - 10)));
+  const forkX = 1160 + forkMove0 * 100 + forkMove0b * 80 + forkMove1 * 140 + forkMove2 * 180;
+  const leadRight = Math.max(LEADING_PRIMER_END + 24, forkX - FORK_OPEN_LEN + 10);
+
+  // Copying enzyme visibly hops rightward from Piece 1's far-left 3' end to near the fork,
+  // tries to start bare (blocked slot!), steps back, then docks onto the fresh primer!
+  const hopToForkP = easeInOutCubic(progress(frame, fCloser - 18, 56));
+  const cantStartStepP = easeInOutCubic(progress(frame, fCloser + 46, 36));
+  const dockOnPrimerP = easeInOutCubic(progress(frame, fPrimerLbl + 8, Math.max(28, fGrow2 - fPrimerLbl - 12)));
+  const bareSlotOp =
+    fadeIn(frame, fCloser + 18, 16) * clamp(1 - progress(frame, fPrimase2 + 4, 14));
+
+  // Round 1 (Piece 2): primase sweeps down from above, glides across as it lays the orange primer, then lifts away
+  const p2PrimaseEnter = easeOutCubic(progress(frame, fPrimase2 - 14, 34));
+  const p2PrimerProg = easeInOutCubic(progress(frame, fPrimase2 + 4, Math.max(54, fPrimerLbl - fPrimase2 + 12)));
+  const p2PrimaseExit = easeInOutCubic(progress(frame, fPrimerLbl + 6, 34));
+  const p2PrimaseVis =
+    fadeIn(frame, fPrimase2 - 14, 12) * clamp(1 - progress(frame, fPrimerLbl + 22, 18));
+  const p2PrimaseX =
+    lerp(1120, LAG_PIECES[1].primerStart + 8, p2PrimaseEnter) +
+    p2PrimerProg * (PRIMER_LEN - 16) +
+    p2PrimaseExit * 260;
+  const p2PrimaseY = lerp(Y_BOT_NEW - 220, Y_BOT_NEW - 46, p2PrimaseEnter) - p2PrimaseExit * 185;
+  const p2GreenProg = easeOutCubic(progress(frame, fGrow2, Math.max(30, fReach2 - fGrow2 + 12)));
+  const p2GreenLeft = lerp(LAG_PIECES[1].greenEnd, LAG_PIECES[1].greenStart, p2GreenProg);
+  const p2AwayArrowP =
+    easeOutCubic(progress(frame, fPrimerLbl + 20, Math.max(34, fGrow2 - fPrimerLbl))) *
+    clamp(1 - progress(frame, fReach2 + 4, 16));
+  const p2PrimerBracketP =
+    easeOutCubic(progress(frame, fPrimerLbl - 8, 28)) *
+    clamp(1 - progress(frame, fGrow2 + 10, 16));
+
+  // Round 2 (Piece 3): primer nearer fork at x=1076..1148, green grows LEFT 1076 -> 826
+  const p3PrimerProg = easeOutCubic(progress(frame, fPrim3 - 6, 18));
+  const p3PrimaseVis =
+    fadeIn(frame, fPrim3 - 10, 8) * clamp(1 - progress(frame, fPiece3, 12));
+  const p3GreenProg = easeOutCubic(progress(frame, fPiece3 - 4, 34));
+  const p3GreenLeft = lerp(LAG_PIECES[2].greenEnd, LAG_PIECES[2].greenStart, p3GreenProg);
+
+  // Faster round (Piece 4): primer nearest fork at x=1404..1476, green grows LEFT 1404 -> 1154
+  const p4PrimerProg = easeOutCubic(progress(frame, fFast4 - 14, 18));
+  const p4GreenProg = easeOutCubic(progress(frame, fFast4 + 2, 34));
+  const p4GreenLeft = lerp(LAG_PIECES[3].greenEnd, LAG_PIECES[3].greenStart, p4GreenProg);
+
+  // Active copying enzyme position
+  const enzymeX =
+    p4GreenProg > 0.01
+      ? p4GreenLeft
+      : p3GreenProg > 0.01
+        ? p3GreenLeft
+        : p2GreenProg > 0.01
+          ? p2GreenLeft
+          : frame >= fCloser - 18 && frame < fGrow2
+            ? lerp(LAG_PIECES[0].greenStart, LAG_PIECES[1].greenEnd - 12, hopToForkP) -
+              cantStartStepP * 92 +
+              dockOnPrimerP * 104
+            : LAG_PIECES[0].greenStart;
+  const enzymeY =
+    frame >= fCloser - 18 && frame < fGrow2
+      ? Y_BOT_NEW - Math.sin(hopToForkP * Math.PI) * 110 - cantStartStepP * 14 + dockOnPrimerP * 14
+      : Y_BOT_NEW;
+
+  // "Primer" appears ONCE on the first new primer when first spoken
+  const primerLblLagOp =
+    fadeIn(frame, fPrimerLbl, 14) * clamp(1 - progress(frame, fFast4 - 10, 16));
+  const lagLblOp = fadeIn(frame, fLagLbl, 14);
+  const lagSpanP = easeOutCubic(progress(frame, fLagLbl - 10, 48));
+  const leadArrowSpanP = easeOutCubic(progress(frame, fLeadNeeds - 4, 62));
+  const leadPrimerHighlight = fadeIn(frame, fAtStart - 24, 18);
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <SingleForkTemplate forkX={forkX} />
+
+        {/* Leading strand (top): ONE primer at its far-left start + smooth green DNA */}
+        <PrimerBar
+          x1={LEADING_PRIMER_START}
+          x2={LEADING_PRIMER_END}
+          y={Y_TOP_NEW}
+          oldY={Y_TOP}
+        />
+        <DnaSegment x1={LEADING_PRIMER_END} x2={leadRight} y={Y_TOP_NEW} oldY={Y_TOP} />
+        <BuilderEnzyme cx={leadRight} cy={Y_TOP_NEW} facingRight={true} scale={1.0} />
+
+        {/* Continuous green arrow sweeping along the entire leading strand at end of s06 */}
+        {leadArrowSpanP > 0.01 ? (
+          <Arrow
+            x1={LEADING_PRIMER_END + 14}
+            y1={Y_TOP_NEW + 74}
+            x2={lerp(LEADING_PRIMER_END + 80, leadRight - 10, leadArrowSpanP)}
+            y2={Y_TOP_NEW + 74}
+            color={PAL.newDna}
+            shaft={13}
+            headLen={30}
+            headW={30}
+            opacity={clamp(leadArrowSpanP * 2)}
+          />
+        ) : null}
+
+        {/* Highlight box on leading strand's single orange primer at end of s06 */}
+        {leadPrimerHighlight > 0.01 ? (
+          <rect
+            x={LEADING_PRIMER_START - 14}
+            y={Y_TOP_NEW - 28}
+            width={PRIMER_LEN + 28}
+            height={56}
+            rx={14}
+            fill="none"
+            stroke={PAL.forkArrow}
+            strokeWidth={7}
+            opacity={leadPrimerHighlight}
+          />
+        ) : null}
+
+        {/* Dashed arc + empty blocked starter slot showing enzyme can't start from nothing */}
+        {hopToForkP > 0.02 && frame < fPrimase2 + 4 ? (
+          <path
+            d={`M ${LAG_PIECES[0].greenStart} ${Y_BOT_NEW - 30} Q ${(LAG_PIECES[0].greenStart + LAG_PIECES[1].greenEnd) / 2} ${Y_BOT_NEW - 160} ${LAG_PIECES[1].greenEnd - 12} ${Y_BOT_NEW - 30}`}
+            fill="none"
+            stroke={PAL.enzyme}
+            strokeWidth={5}
+            strokeDasharray="14 12"
+            opacity={clamp(hopToForkP * 1.4) * clamp(1 - progress(frame, fPrimase2 - 12, 16)) * 0.65}
+          />
+        ) : null}
+        {bareSlotOp > 0.01 ? (
+          <g opacity={bareSlotOp}>
+            <rect
+              x={LAG_PIECES[1].primerStart}
+              y={Y_BOT_NEW - 16}
+              width={PRIMER_LEN}
+              height={32}
+              rx={8}
+              fill="rgba(255, 159, 67, 0.16)"
+              stroke={PAL.primer}
+              strokeWidth={5}
+              strokeDasharray="10 8"
+            />
+            <line
+              x1={LAG_PIECES[1].primerStart + 10}
+              y1={Y_BOT_NEW + 20}
+              x2={LAG_PIECES[1].primerEnd - 10}
+              y2={Y_BOT_NEW - 20}
+              stroke={PAL.blocked}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Piece 1 (already completed from s05) */}
+        <PrimerBar
+          x1={LAG_PIECES[0].primerStart}
+          x2={LAG_PIECES[0].primerEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+        <DnaSegment
+          x1={LAG_PIECES[0].greenStart}
+          x2={LAG_PIECES[0].greenEnd}
+          y={Y_BOT_NEW}
+          oldY={Y_BOT}
+        />
+
+        {/* Piece 2 (slow Round 1) */}
+        {p2PrimerProg > 0.01 ? (
+          <PrimerBar
+            x1={LAG_PIECES[1].primerStart}
+            x2={lerp(LAG_PIECES[1].primerStart + 8, LAG_PIECES[1].primerEnd, p2PrimerProg)}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+        {p2PrimerBracketP > 0.01 ? (
+          <rect
+            x={LAG_PIECES[1].primerStart - 12}
+            y={Y_BOT_NEW - 26}
+            width={Math.max(18, PRIMER_LEN * p2PrimerProg + 24)}
+            height={52}
+            rx={12}
+            fill="none"
+            stroke={PAL.primer}
+            strokeWidth={6}
+            opacity={clamp(p2PrimerBracketP * 1.4)}
+          />
+        ) : null}
+        {p2AwayArrowP > 0.01 ? (
+          <Arrow
+            x1={LAG_PIECES[1].greenEnd - 10}
+            y1={Y_BOT + 54}
+            x2={lerp(LAG_PIECES[1].greenEnd - 40, LAG_PIECES[1].greenStart + 14, p2AwayArrowP)}
+            y2={Y_BOT + 54}
+            color={PAL.newDna}
+            shaft={12}
+            headLen={28}
+            headW={28}
+            opacity={clamp(p2AwayArrowP * 1.8)}
+          />
+        ) : null}
+        {p2GreenProg > 0.01 ? (
+          <DnaSegment
+            x1={p2GreenLeft}
+            x2={LAG_PIECES[1].greenEnd}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+        <g transform={`translate(${p2PrimaseX} ${p2PrimaseY}) scale(1.32)`} opacity={p2PrimaseVis}>
+          <PrimaseEnzyme cx={0} cy={0} opacity={1} />
+        </g>
+
+        {/* Piece 3 (slow Round 2 — nearer fork!) */}
+        {p3PrimerProg > 0.01 ? (
+          <PrimerBar
+            x1={LAG_PIECES[2].primerStart}
+            x2={lerp(LAG_PIECES[2].primerStart + 8, LAG_PIECES[2].primerEnd, p3PrimerProg)}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+        {p3GreenProg > 0.01 ? (
+          <DnaSegment
+            x1={p3GreenLeft}
+            x2={LAG_PIECES[2].greenEnd}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+        <g transform={`translate(${(LAG_PIECES[2].primerStart + LAG_PIECES[2].primerEnd) / 2} ${Y_BOT_NEW - 42}) scale(1.2)`} opacity={p3PrimaseVis}>
+          <PrimaseEnzyme cx={0} cy={0} opacity={1} />
+        </g>
+
+        {/* Piece 4 (fast round — nearest fork!) */}
+        {p4PrimerProg > 0.01 ? (
+          <PrimerBar
+            x1={LAG_PIECES[3].primerStart}
+            x2={lerp(LAG_PIECES[3].primerStart + 8, LAG_PIECES[3].primerEnd, p4PrimerProg)}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+        {p4GreenProg > 0.01 ? (
+          <DnaSegment
+            x1={p4GreenLeft}
+            x2={LAG_PIECES[3].greenEnd}
+            y={Y_BOT_NEW}
+            oldY={Y_BOT}
+          />
+        ) : null}
+
+        {/* Green span bracket + leftward piece arrows sweeping along lagging strand */}
+        {lagSpanP > 0.01 ? (
+          <g opacity={clamp(lagSpanP * 1.5)}>
+            <line
+              x1={LAG_PIECES[0].greenStart}
+              y1={Y_BOT + 46}
+              x2={lerp(LAG_PIECES[0].greenStart + 40, LAG_PIECES[3].primerEnd, lagSpanP)}
+              y2={Y_BOT + 46}
+              stroke={PAL.newDna}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            {LAG_PIECES.map((piece, i) => {
+              const ap = clamp((lagSpanP - i * 0.2) / 0.35);
+              if (ap <= 0.05) return null;
+              return (
+                <Arrow
+                  key={`larr-${i}`}
+                  x1={piece.greenEnd - 8}
+                  y1={Y_BOT_NEW - 64}
+                  x2={lerp(piece.greenEnd - 28, piece.greenStart + 14, ap)}
+                  y2={Y_BOT_NEW - 64}
+                  color={PAL.newDna}
+                  shaft={11}
+                  headLen={24}
+                  headW={24}
+                  opacity={ap * clamp(1 - progress(frame, fLeadNeeds + 10, 18))}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Active copying enzyme building LEFT on lagging strand */}
+        <BuilderEnzyme cx={enzymeX} cy={enzymeY} facingRight={false} scale={1.0} />
+
+        {/* Leader line for lagging "Primer" label (shown ONCE) */}
+        {primerLblLagOp > 0.01 ? (
+          <g opacity={primerLblLagOp}>
+            <line
+              x1={880}
+              y1={560}
+              x2={784}
+              y2={Y_BOT_NEW - 24}
+              stroke={PAL.primer}
+              strokeWidth={5}
+            />
+            <circle cx={784} cy={Y_BOT_NEW - 22} r={8} fill={PAL.primer} />
+          </g>
+        ) : null}
+      </svg>
+
+      <StageLabel
+        text="Primer"
+        x={880}
+        y={516}
+        color={PAL.primer}
+        size={60}
+        align="center"
+        opacity={primerLblLagOp}
+      />
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <line x1={623} y1={866} x2={623} y2={Y_BOT + 30} stroke={PAL.newDna} strokeWidth={6} opacity={newPieceP} />
+      </svg>
+      <StageLabel text="New piece" x={623} y={904} color={PAL.newDna} size={64} align="center" opacity={newPieceP} />
+      <StageLabel
+        text="Lagging strand"
+        x={820}
+        y={924}
+        color={PAL.newDna}
+        size={64}
+        align="center"
+        opacity={lagLblOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 7: s07 — Primers 0..2 replaced by DNA; ligase seals seams!
+// Newest primer (Piece 4, nearest fork) STAYS ORANGE (no piece beside it yet).
+// Top leading strand is dimmed and its primer is left alone.
+// Final lagging arrow points LEFT (5' to 3'). No counter.
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fRna = at("made of RNA", { offsetSec: -0.2 });
+  const fTakeOut = at("taken out", { offsetSec: -0.15 });
+  const fReplaced = at("replaced with DNA", { offsetSec: -0.15 });
+  const fLigase = at("called ligase", { offsetSec: -0.25 });
+  const fSeals = at("seals the last breaks", { offsetSec: -0.15 });
+  const fOne = at("just like the other", { offsetSec: -0.2 });
+
+  const forkX = 1660;
+  const leadRight = forkX - FORK_OPEN_LEN + 10;
+
+  // Replace ONLY the 3 lagging primers that have a piece beside them (indices 0, 1, 2).
+  // Index 3 (nearest the fork) MUST stay orange! Top leading strand primer is left alone!
+  const replaceStart = fTakeOut - 4;
+  const replaceSpan = Math.max(46, fReplaced - fTakeOut + 36);
+  const lagSwaps = LAG_PIECES.map((_, i) => {
+    if (i === 3) return 0; // newest primer nearest the fork stays orange
+    return easeInOutCubic(progress(frame, replaceStart + i * (replaceSpan / 3.2), 20));
+  });
+
+  // Subtle upward lift on primers 0..2 only when narrator says "made of RNA"
+  const rnaCue = easeOutCubic(progress(frame, fRna, 18)) * clamp(1 - progress(frame, fTakeOut, 14));
+
+  // Ligase seals the 3 lagging nicks (495, 823, 1151) one after another!
+  const nicks = [495, 823, 1151];
+  const sealStart = fSeals - 12;
+  const sealStep = 28;
+  const nickSealed = nicks.map((_, i) =>
+    easeInOutCubic(progress(frame, sealStart + i * sealStep, 18))
+  );
+
+  const ligaseEnter = easeOutCubic(progress(frame, fLigase - 18, 26));
+  const ligaseOp = fadeIn(frame, fLigase - 18, 14);
+  const ligaseOut = clamp(1 - progress(frame, fOne - 18, 14));
+  const ligaseVis = ligaseOp * ligaseOut;
+
+  // Smooth travel between the 3 nicks
+  let ligaseX = nicks[0];
+  let ligaseY = lerp(920, Y_BOT_NEW, ligaseEnter);
+  let ligaseClosed = 0;
+  if (frame < sealStart + sealStep) {
+    ligaseX = nicks[0];
+    ligaseClosed = Math.sin(progress(frame, sealStart, 18) * Math.PI);
+  } else if (frame < sealStart + sealStep * 2) {
+    const t = easeInOutCubic(progress(frame, sealStart + 18, 10));
+    ligaseX = lerp(nicks[0], nicks[1], t);
+    ligaseClosed = Math.sin(progress(frame, sealStart + sealStep, 18) * Math.PI);
+  } else {
+    const t = easeInOutCubic(progress(frame, sealStart + sealStep + 18, 10));
+    ligaseX = lerp(nicks[1], nicks[2], t);
+    ligaseClosed = Math.sin(progress(frame, sealStart + sealStep * 2, 18) * Math.PI);
+  }
+
+  // Green completion arrow on the bottom lagging strand points LEFT (5' -> 3')!
+  const oneStrandP = easeOutCubic(progress(frame, fOne - 18, 42));
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <SingleForkTemplate forkX={forkX} topOpacity={0.32} />
+
+        {/* TOP LEADING STRAND: dimmed & left untouched (primer stays orange!) */}
+        <g opacity={0.32}>
+          <PrimerBar
+            x1={LEADING_PRIMER_START}
+            x2={LEADING_PRIMER_END}
+            y={Y_TOP_NEW}
+            oldY={Y_TOP}
+          />
+          <DnaSegment x1={LEADING_PRIMER_END} x2={leadRight} y={Y_TOP_NEW} oldY={Y_TOP} />
+        </g>
+
+        {/* BOTTOM LAGGING STRAND: primers 0..2 lift out & become green DNA; primer 3 stays orange! */}
+        {LAG_PIECES.map((piece, i) => {
+          const sw = lagSwaps[i];
+          const pOp = i === 3 ? 1 : sw < 0.99 ? 1 - sw : 0;
+          const lift = i === 3 ? 0 : rnaCue * 12 + sw * 76;
+          return (
+            <g key={`lag7-${i}`}>
+              <DnaSegment
+                x1={piece.greenStart}
+                x2={piece.greenEnd}
+                y={Y_BOT_NEW}
+                oldY={Y_BOT}
+              />
+              {pOp > 0.01 ? (
+                <PrimerBar
+                  x1={piece.primerStart}
+                  x2={piece.primerEnd}
+                  y={Y_BOT_NEW + lift}
+                  oldY={Y_BOT}
+                  opacity={pOp}
+                />
+              ) : null}
+              {sw > 0.01 ? (
+                <DnaSegment
+                  x1={piece.primerStart - 4}
+                  x2={piece.primerEnd + 2}
+                  y={Y_BOT_NEW - (1 - sw) * 58}
+                  oldY={Y_BOT}
+                  opacity={sw}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+
+        {/* Vertical nick ticks remain visible UNTIL ligase seals each break! */}
+        {nicks.map((nx, i) => {
+          const sealed = nickSealed[i];
+          if (sealed >= 0.99) {
+            return (
+              <line
+                key={`seal-${nx}`}
+                x1={nx - 18}
+                y1={Y_BOT_NEW}
+                x2={nx + 18}
+                y2={Y_BOT_NEW}
+                stroke={PAL.newDna}
+                strokeWidth={NEW_STROKE}
+                strokeLinecap="round"
+              />
+            );
+          }
+          return (
+            <g key={`nick-${nx}`}>
+              <line
+                x1={nx}
+                y1={Y_BOT_NEW - 30}
+                x2={nx}
+                y2={Y_BOT_NEW + 30}
+                stroke={PAL.forkArrow}
+                strokeWidth={5}
+                strokeDasharray="6 6"
+                opacity={(1 - sealed) * fadeIn(frame, fReplaced - 18, 12)}
+              />
+              <line
+                x1={nx}
+                y1={Y_BOT_NEW - 14}
+                x2={nx}
+                y2={Y_BOT_NEW + 14}
+                stroke={PAL.bg}
+                strokeWidth={12}
+                opacity={1 - sealed}
+              />
+              {sealed > 0.02 ? (
+                <line
+                  x1={nx - 12}
+                  y1={Y_BOT_NEW}
+                  x2={nx + 12}
+                  y2={Y_BOT_NEW}
+                  stroke={PAL.newDna}
+                  strokeWidth={NEW_STROKE}
+                  opacity={sealed}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+
+        {/* Ligase enzyme clamp sealing each seam */}
+        <g transform={`translate(${ligaseX} ${ligaseY}) scale(1.36)`}>
+          <LigaseEnzyme cx={0} cy={0} closed={ligaseClosed} opacity={ligaseVis} />
+        </g>
+
+        {/* Bottom lagging strand arrow points LEFT (5' -> 3') across the sealed DNA (stops at primer 3) */}
+        {oneStrandP > 0.01 ? (
+          <Arrow
+            x1={LAG_PIECES[3].greenEnd}
+            y1={Y_BOT_NEW - 72}
+            x2={lerp(LAG_PIECES[3].greenEnd - 80, LAG_PIECES[0].greenStart, oneStrandP)}
+            y2={Y_BOT_NEW - 72}
+            color={PAL.newDna}
+            shaft={13}
+            headLen={30}
+            headW={30}
+            opacity={clamp(oneStrandP * 1.8)}
+          />
+        ) : null}
+      </svg>
+
+      <StageLabel
+        text="Ligase"
+        x={ligaseX}
+        y={ligaseY - 112}
+        color={PAL.enzyme}
+        size={64}
+        align="center"
+        opacity={ligaseVis}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 8: s08 — Two forks open from one origin; ask about the top strand!
+// No answer revealed yet! Each spoken choice sweeps symmetrically across top lane,
+// then clears back to a neutral "?" before s08_hold.
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fSpot = at("starts at one spot", { offsetSec: -0.2 });
+  const fTwoOpen = at("two forks open", { offsetSec: -0.15 });
+  const fMoveRight = at("moving right", { offsetSec: -0.2 });
+  const fTopStrand = at("top old strand", { offsetSec: -0.2 });
+  const fSmoothly = at("smoothly all the way", { offsetSec: -0.2 });
+
+  const originX = 960;
+  const openStart = easeOutCubic(progress(frame, fSpot, 24));
+  const openWide = easeInOutCubic(progress(frame, fTwoOpen, Math.max(48, fMoveRight - fTwoOpen + 42)));
+  const finalSpread = easeInOutCubic(progress(frame, fTopStrand - 12, 62));
+  const spread = openStart * 86 + openWide * 474 + finalSpread * 120; // 0 -> 86 -> 560 -> 680 (exact match to s08_hold!)
+  const leftForkX = originX - spread;
+  const rightForkX = originX + spread;
+
+  const focusTop = easeInOutCubic(progress(frame, fTopStrand - 6, 22));
+  const botOpacity = lerp(1, 0.34, focusTop);
+  const topStroke = lerp(OLD_STROKE, 24, focusTop);
+  const polarityOp = fadeIn(frame, fTopStrand, 14);
+  const topArrowsOp = fadeIn(frame, fTopStrand + 10, 18);
+  const qOp = fadeIn(frame, fSmoothly - 10, 16);
+
+  // Neutral previews of the 3 spoken choices (zero spoiler, all return to "?" before s08_hold!)
+  // Choice 1: "smoothly all the way" (~11.46s - 12.95s)
+  const c1In = easeOutCubic(progress(frame, fSmoothly - 6, 30));
+  const c1Op = c1In * clamp(1 - progress(frame, fSmoothly + 40, 14));
+  // Choice 2: "in pieces all the way" (~13.1s - 14.4s)
+  const c2Start = fSmoothly + 44;
+  const c2In = easeOutCubic(progress(frame, c2Start, 26));
+  const c2Op = c2In * clamp(1 - progress(frame, c2Start + 36, 14));
+  // Choice 3: "or one on each side?" (~14.4s - 15.8s) — symmetric neutral split, no hint which side is which!
+  const c3Start = c2Start + 38;
+  const c3In = easeOutCubic(progress(frame, c3Start, 22));
+  const c3Op = c3In * clamp(1 - progress(frame, c3Start + 30, 14));
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <BubbleTemplate
+          leftForkX={leftForkX}
+          rightForkX={rightForkX}
+          originX={originX}
+          topStroke={topStroke}
+          botOpacity={botOpacity}
+          arrowOpacity={fadeIn(frame, fTwoOpen - 4, 16)}
+        />
+
+        {/* White polarity arrows pointing LEFT along the highlighted top old strand */}
+        {topArrowsOp > 0.01 ? (
+          <>
+            <Arrow x1={820} y1={Y_TOP - 64} x2={520} y2={Y_TOP - 64} color={PAL.white} shaft={13} headLen={30} headW={30} opacity={topArrowsOp} />
+            <Arrow x1={1400} y1={Y_TOP - 64} x2={1100} y2={Y_TOP - 64} color={PAL.white} shaft={13} headLen={30} headW={30} opacity={topArrowsOp} />
+          </>
+        ) : null}
+
+        {/* Empty partner lane indicator directly below the top old strand (no spoiler!) */}
+        {qOp > 0.01 ? (
+          <>
+            <line
+              x1={420}
+              y1={Y_TOP_NEW + 8}
+              x2={1500}
+              y2={Y_TOP_NEW + 8}
+              stroke={PAL.inkMuted}
+              strokeWidth={4}
+              strokeDasharray="16 14"
+              strokeOpacity={0.55 * qOp}
+            />
+
+            {/* Candidate 1: unbroken neutral smooth bar all the way */}
+            {c1Op > 0.01 ? (
+              <line
+                x1={420}
+                y1={Y_TOP_NEW + 8}
+                x2={lerp(460, 1500, c1In)}
+                y2={Y_TOP_NEW + 8}
+                stroke={PAL.newDna}
+                strokeWidth={18}
+                strokeLinecap="round"
+                opacity={c1Op * 0.62}
+              />
+            ) : null}
+
+            {/* Candidate 2: short neutral pieces all the way */}
+            {c2Op > 0.01
+              ? [420, 646, 872, 1098, 1324].map((sx, i) => {
+                  const segP = clamp((c2In - i * 0.14) / 0.35);
+                  if (segP <= 0.01) return null;
+                  return (
+                    <line
+                      key={`cand2-${sx}`}
+                      x1={sx}
+                      y1={Y_TOP_NEW + 8}
+                      x2={sx + 176 * segP}
+                      y2={Y_TOP_NEW + 8}
+                      stroke={PAL.newDna}
+                      strokeWidth={18}
+                      strokeLinecap="round"
+                      opacity={c2Op * 0.62}
+                    />
+                  );
+                })
+              : null}
+
+            {/* Candidate 3: symmetric neutral left/right split (no spoiler of which side!) */}
+            {c3Op > 0.01 ? (
+              <g opacity={c3Op * 0.72}>
+                <line
+                  x1={originX}
+                  y1={Y_TOP_NEW - 28}
+                  x2={originX}
+                  y2={Y_TOP_NEW + 44}
+                  stroke={PAL.forkArrow}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <rect
+                  x={430}
+                  y={Y_TOP_NEW - 8}
+                  width={lerp(0, 494, c3In)}
+                  height={32}
+                  rx={10}
+                  fill="rgba(188, 199, 218, 0.2)"
+                  stroke={PAL.inkMuted}
+                  strokeWidth={5}
+                  strokeDasharray="12 10"
+                />
+                <rect
+                  x={originX + 36}
+                  y={Y_TOP_NEW - 8}
+                  width={lerp(0, 494, c3In)}
+                  height={32}
+                  rx={10}
+                  fill="rgba(188, 199, 218, 0.2)"
+                  stroke={PAL.inkMuted}
+                  strokeWidth={5}
+                  strokeDasharray="12 10"
+                />
+              </g>
+            ) : null}
+
+            <circle cx={originX} cy={Y_TOP_NEW + 68} r={46} fill={PAL.bg} opacity={qOp} />
+          </>
+        ) : null}
+      </svg>
+
+      <EndMark label="3'" x={156} y={422} color={PAL.oldStrand} size={64} opacity={polarityOp} />
+      <EndMark label="5'" x={1764} y={422} color={PAL.oldStrand} size={64} opacity={polarityOp} />
+      <StageLabel
+        text="?"
+        x={originX}
+        y={Y_TOP_NEW + 80}
+        color={PAL.ink}
+        size={96}
+        align="center"
+        opacity={qOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 8 HOLD: s08_hold (4.0 s silent) — Exact question + CountdownRing
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const originX = 960;
+  const leftForkX = originX - 680;
+  const rightForkX = originX + 680;
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <BubbleTemplate
+          leftForkX={leftForkX}
+          rightForkX={rightForkX}
+          originX={originX}
+          topStroke={24}
+          botOpacity={0.34}
+        />
+        <Arrow x1={820} y1={Y_TOP - 64} x2={520} y2={Y_TOP - 64} color={PAL.white} shaft={13} headLen={30} headW={30} />
+        <Arrow x1={1400} y1={Y_TOP - 64} x2={1100} y2={Y_TOP - 64} color={PAL.white} shaft={13} headLen={30} headW={30} />
+        <line
+          x1={420}
+          y1={Y_TOP_NEW + 8}
+          x2={1500}
+          y2={Y_TOP_NEW + 8}
+          stroke={PAL.inkMuted}
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          strokeOpacity={0.55}
+        />
+        <circle cx={originX} cy={Y_TOP_NEW + 80} r={46} fill={PAL.bg} />
+      </svg>
+
+      <EndMark label="3'" x={156} y={422} color={PAL.oldStrand} size={64} />
+      <EndMark label="5'" x={1764} y={422} color={PAL.oldStrand} size={64} />
+      <StageLabel
+        text="?"
+        x={originX}
+        y={Y_TOP_NEW + 80}
+        color={PAL.ink}
+        size={96}
+        align="center"
+      />
+      <StageLabel
+        text="Smooth, in pieces, or one on each side?"
+        x={960}
+        y={946}
+        color={PAL.forkArrow}
+        size={60}
+        align="center"
+      />
+      <CountdownRing durationSec={4} />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 9: s09 — THE PAYOFF (readable with sound off!)
+// Top partner: ALWAYS grows RIGHT -> smooth on RIGHT, pieces on LEFT.
+// Bottom partner: MIRROR -> smooth on LEFT, pieces on RIGHT.
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fGrowRight = at("only grow to the right", { offsetSec: -0.2 });
+  const fOnRight = at("On the right", { offsetSec: -0.15 });
+  const fSmooth = at("smooth", { offsetSec: -0.35 });
+  const fOnLeft = at("On the left", { offsetSec: -0.15 });
+  const fPieces = at("made in pieces", { offsetSec: -0.25 });
+  const fRule = at("rule never changed", { offsetSec: -0.2 });
+
+  const originX = 960;
+  const leftForkX = originX - 680; // 280 (flat bubble starts at 392!)
+  const rightForkX = originX + 680; // 1640 (flat bubble ends at 1528!)
+
+  // Fade out the question from s08_hold smoothly
+  const qOut = clamp(1 - progress(frame, 0, 12));
+
+  // Green rightward direction arrow for top new partner (ALWAYS grows RIGHT!)
+  const topDirP = fadeIn(frame, fGrowRight - 6, 16);
+
+  // RIGHT HALF of TOP = LEADING (one primer at origin, smooth green growing RIGHT to fork!)
+  const topLeadEnd = lerp(1026, 1502, easeOutCubic(progress(frame, fOnRight, fSmooth - fOnRight + 32)));
+  const topLeadVis = fadeIn(frame, fOnRight - 6, 12);
+  const topLeadLabelP = fadeIn(frame, fSmooth - 4, 14);
+
+  // LEFT HALF of TOP = LAGGING (all 100% on flat strand x>=408! Each new primer nearer LEFT fork, grows RIGHT!)
+  const topLagPieces = [
+    { primerStart: 776, primerEnd: 836, greenStart: 836, greenEnd: 954 }, // near origin
+    { primerStart: 592, primerEnd: 652, greenStart: 652, greenEnd: 770 }, // nearer left fork
+    { primerStart: 408, primerEnd: 468, greenStart: 468, greenEnd: 586 }, // nearest left fork
+  ];
+  const tl1 = easeOutCubic(progress(frame, fOnLeft, 24));
+  const tl2 = easeOutCubic(progress(frame, fOnLeft + 24, 24));
+  const tl3 = easeOutCubic(progress(frame, fPieces - 14, 24));
+  const topLagVis = [tl1, tl2, tl3];
+  const topLagLabelP = fadeIn(frame, fPieces - 4, 14);
+
+  // Active copying enzyme on top-left lagging strand (moves LEFT to each new primer, builds RIGHT!)
+  const topLagEnzymeX =
+    tl3 > 0.01
+      ? lerp(topLagPieces[2].greenStart + 4, topLagPieces[2].greenEnd, tl3)
+      : tl2 > 0.01
+        ? lerp(topLagPieces[1].greenStart + 4, topLagPieces[1].greenEnd, tl2)
+        : tl1 > 0.01
+          ? lerp(topLagPieces[0].greenStart + 4, topLagPieces[0].greenEnd, tl1)
+          : 0;
+
+  // BOTTOM OLD STRAND MIRROR arrives when "The rule never changed. Only the fork's direction did."
+  const botOp = lerp(0.34, 1, easeInOutCubic(progress(frame, fRule - 10, 22)));
+  const mirrorProg = easeOutCubic(progress(frame, fRule, 52));
+  const botLeadStart = lerp(894, 418, mirrorProg);
+  const botLagPieces = [
+    { greenStart: 966, greenEnd: 1084, primerStart: 1084, primerEnd: 1144 }, // near origin
+    { greenStart: 1150, greenEnd: 1268, primerStart: 1268, primerEnd: 1328 }, // nearer right fork
+    { greenStart: 1334, greenEnd: 1452, primerStart: 1452, primerEnd: 1512 }, // nearest right fork
+  ];
+
+  return (
+    <DiagramBackdrop>
+      <svg width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <BubbleTemplate
+          leftForkX={leftForkX}
+          rightForkX={rightForkX}
+          originX={originX}
+          topStroke={22}
+          botOpacity={botOp}
+        />
+
+        {/* Subtle constant green arrow showing top new strand ALWAYS grows RIGHT */}
+        {topDirP > 0.01 ? (
+          <Arrow
+            x1={420}
+            y1={Y_TOP_NEW + 74}
+            x2={1500}
+            y2={Y_TOP_NEW + 74}
+            color={PAL.newDna}
+            shaft={12}
+            headLen={30}
+            headW={30}
+            opacity={topDirP * 0.92}
+          />
+        ) : null}
+
+        {/* TOP RIGHT = LEADING STRAND (matches s01, s04, s06!) */}
+        {topLeadVis > 0.01 ? (
+          <g opacity={topLeadVis}>
+            <PrimerBar x1={966} x2={1026} y={Y_TOP_NEW} oldY={Y_TOP} />
+            <DnaSegment x1={1026} x2={topLeadEnd} y={Y_TOP_NEW} oldY={Y_TOP} />
+            <BuilderEnzyme cx={topLeadEnd} cy={Y_TOP_NEW} facingRight={true} scale={0.9} />
+          </g>
+        ) : null}
+
+        {/* TOP LEFT = LAGGING STRAND (each new primer nearer LEFT fork, grows RIGHT!) */}
+        {topLagPieces.map((p, i) => {
+          const prog = topLagVis[i];
+          if (prog <= 0.01) return null;
+          return (
+            <g key={`tl-${i}`}>
+              <PrimerBar x1={p.primerStart} x2={p.primerEnd} y={Y_TOP_NEW} oldY={Y_TOP} />
+              <DnaSegment
+                x1={p.greenStart}
+                x2={lerp(p.greenStart + 4, p.greenEnd, prog)}
+                y={Y_TOP_NEW}
+                oldY={Y_TOP}
+              />
+            </g>
+          );
+        })}
+        {topLagEnzymeX > 0 ? (
+          <BuilderEnzyme cx={topLagEnzymeX} cy={Y_TOP_NEW} facingRight={true} scale={0.86} />
+        ) : null}
+
+        {/* Mirror bottom strand: LEFT = LEADING (grows LEFT), RIGHT = LAGGING (grows LEFT!) */}
+        {mirrorProg > 0.01 ? (
+          <>
+            {/* Bottom left leading */}
+            <PrimerBar x1={894} x2={954} y={Y_BOT_NEW} oldY={Y_BOT} />
+            <DnaSegment x1={botLeadStart} x2={894} y={Y_BOT_NEW} oldY={Y_BOT} />
+            <BuilderEnzyme cx={botLeadStart} cy={Y_BOT_NEW} facingRight={false} scale={0.9} />
+
+            {/* Bottom right lagging (matches s01, s04, s06!) */}
+            {botLagPieces.map((p, i) => {
+              const segP = clamp((mirrorProg - i * 0.24) / 0.42);
+              if (segP <= 0.01) return null;
+              return (
+                <g key={`bl-${i}`}>
+                  <PrimerBar x1={p.primerStart} x2={p.primerEnd} y={Y_BOT_NEW} oldY={Y_BOT} />
+                  <DnaSegment
+                    x1={lerp(p.greenEnd - 4, p.greenStart, segP)}
+                    x2={p.greenEnd}
+                    y={Y_BOT_NEW}
+                    oldY={Y_BOT}
+                  />
+                </g>
+              );
+            })}
+            <Arrow
+              x1={1500}
+              y1={Y_BOT_NEW - 74}
+              x2={420}
+              y2={Y_BOT_NEW - 74}
+              color={PAL.newDna}
+              shaft={12}
+              headLen={30}
+              headW={30}
+              opacity={clamp((mirrorProg - 0.15) * 1.4)}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {qOut > 0.01 ? (
+        <>
+          <StageLabel
+            text="?"
+            x={originX}
+            y={Y_TOP_NEW + 80}
+            color={PAL.ink}
+            size={96}
+            align="center"
+            opacity={qOut}
+          />
+          <StageLabel
+            text="Smooth, in pieces, or one on each side?"
+            x={960}
+            y={946}
+            color={PAL.forkArrow}
+            size={60}
+            align="center"
+            opacity={qOut}
+          />
+        </>
+      ) : null}
+
+      <EndMark label="3'" x={156} y={422} color={PAL.oldStrand} size={64} />
+      <EndMark label="5'" x={1764} y={422} color={PAL.oldStrand} size={64} />
+      <StageLabel
+        text="Lagging strand"
+        x={630}
+        y={166}
+        color={PAL.newDna}
+        size={60}
+        align="center"
+        opacity={topLagLabelP}
+      />
+      <StageLabel
+        text="Leading strand"
+        x={1290}
+        y={166}
+        color={PAL.newDna}
+        size={60}
+        align="center"
+        opacity={topLeadLabelP}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// END CARD: s10_end_card (3.9 s) — shared BrandEnd
+// =====================================================================
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s10_end_card,
+};
