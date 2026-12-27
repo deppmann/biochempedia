@@ -1,0 +1,3147 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  Img,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BASE_COLOR,
+  BaseGlyph,
+  DiagramBackdrop,
+  EnzymeBlob,
+  LeaderLine,
+  PAL,
+  StageLabel,
+  ChoicePill,
+  bondCount,
+  bondYFractions,
+  buildBaseShapePath,
+  isPurine,
+  partnerOf,
+  sugarPentagonPoints,
+  type BaseKind,
+} from "./dnaHelpers";
+import { SvgImg } from "./svgimg";
+
+// =====================================================================
+// HELPER: Horizontal base-pair rung for vertical ladders (s04, s04_hold, s05)
+// Same total width for every valid A-T and C-G pair!
+// =====================================================================
+const V_PURINE_LEN = 330;
+const V_PYRIM_LEN = 210;
+const V_BOND_GAP = 64;
+const V_RUNG_SPAN = V_PURINE_LEN + V_PYRIM_LEN + V_BOND_GAP; // 604 px inner span!
+const V_BASE_H = 162;
+const V_DEPTH = 28;
+
+function baseLen(kind: BaseKind, purine = V_PURINE_LEN, pyrim = V_PYRIM_LEN): number {
+  return isPurine(kind) ? purine : pyrim;
+}
+
+/**
+ * Draws a single puzzle-piece base attached at (attachX, cy), extending RIGHT (dir = 1) or LEFT (dir = -1).
+ * Letter is drawn unflipped right inside the flat colored body.
+ */
+const HorizontalBase: React.FC<{
+  kind: BaseKind;
+  attachX: number;
+  cy: number;
+  dir: 1 | -1;
+  bodyLen: number;
+  height: number;
+  depth?: number;
+  letterOpacity?: number;
+  letterSize?: number;
+  opacity?: number;
+  strokeColor?: string;
+  strokeWidth?: number;
+  highlightOpacity?: number;
+}> = ({
+  kind,
+  attachX,
+  cy,
+  dir,
+  bodyLen,
+  height,
+  depth = V_DEPTH,
+  letterOpacity = 1,
+  letterSize = 68,
+  opacity = 1,
+  strokeColor = PAL.bg,
+  strokeWidth = 6,
+  highlightOpacity = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const path = buildBaseShapePath(kind, bodyLen, height, depth);
+  const color = BASE_COLOR[kind];
+  const letterOffset = isPurine(kind) ? bodyLen * 0.48 : bodyLen * 0.44;
+  const textX = attachX + dir * letterOffset;
+  return (
+    <g opacity={opacity}>
+      <g transform={`translate(${attachX}, ${cy}) scale(${dir}, 1)`}>
+        <path
+          d={path}
+          fill={color}
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+        {highlightOpacity > 0.01 ? (
+          <path
+            d={path}
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth={7}
+            strokeLinejoin="round"
+            opacity={highlightOpacity}
+          />
+        ) : null}
+      </g>
+      <BaseGlyph
+        kind={kind}
+        cx={textX}
+        cy={cy}
+        size={letterSize}
+        fill={PAL.bg}
+        opacity={letterOpacity}
+      />
+    </g>
+  );
+};
+
+/**
+ * Draws a single puzzle-piece base attached at (cx, attachY), extending DOWN (dir = 1) or UP (dir = -1).
+ * Letter is drawn unrotated right inside the flat colored body.
+ */
+const VerticalBase: React.FC<{
+  kind: BaseKind;
+  cx: number;
+  attachY: number;
+  dir: 1 | -1; // 1 = points DOWN (from top strand), -1 = points UP (from bottom strand)
+  bodyLen: number;
+  width: number;
+  depth?: number;
+  letterOpacity?: number;
+  letterSize?: number;
+  opacity?: number;
+  strokeColor?: string;
+  strokeWidth?: number;
+  highlightOpacity?: number;
+}> = ({
+  kind,
+  cx,
+  attachY,
+  dir,
+  bodyLen,
+  width,
+  depth = 16,
+  letterOpacity = 1,
+  letterSize = 60,
+  opacity = 1,
+  strokeColor = PAL.bg,
+  strokeWidth = 5,
+  highlightOpacity = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const path = buildBaseShapePath(kind, bodyLen, width, depth);
+  const color = BASE_COLOR[kind];
+  const rot = dir === 1 ? 90 : -90;
+  const letterOffset = isPurine(kind) ? bodyLen * 0.48 : bodyLen * 0.41;
+  const textY = attachY + dir * letterOffset;
+  return (
+    <g opacity={opacity}>
+      <g transform={`translate(${cx}, ${attachY}) rotate(${rot})`}>
+        <path
+          d={path}
+          fill={color}
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+        {highlightOpacity > 0.01 ? (
+          <path
+            d={path}
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth={6}
+            strokeLinejoin="round"
+            opacity={highlightOpacity}
+          />
+        ) : null}
+      </g>
+      <BaseGlyph
+        kind={kind}
+        cx={cx}
+        cy={textY}
+        size={letterSize}
+        fill={PAL.bg}
+        opacity={letterOpacity}
+      />
+    </g>
+  );
+};
+
+// =====================================================================
+// SCENE 1: s01 (13.55 s) — Cheek cell -> DNA laid end-to-end (~2 m) -> copy -> zoom in
+// =====================================================================
+const S01_SEG_COLORS: BaseKind[] = ["A", "T", "C", "G", "A", "G", "T", "C"];
+
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fDna = at("the DNA");
+  const fAbout = at("about");
+  const fDivides = at("divides");
+  const fCopied = at("copied");
+  const fEasy = at("easy to copy");
+
+  // Painted cell stays full color, zero tint/dim! Positioned cleanly upper-left.
+  const cellCX = 380;
+  const cellCY = 370;
+  const cellSize = 460; // well below 1400x1400 native size
+  const nucR = 116;
+
+  // 6 separate lengths of DNA emerge from nucleus and lay end-to-end across x = 140..1780
+  const rowY = 748;
+  const rowLeft = 140;
+  const rowRight = 1780;
+  const segCount = 6;
+  const segGap = 16;
+  const totalSpan = rowRight - rowLeft;
+  const segLen = (totalSpan - segGap * (segCount - 1)) / segCount; // ~260 px each
+
+  // Continuous camera zoom right into the middle DNA segment near the end (no cut!)
+  const zoomP = easeInOutCubic(progress(frame, fEasy - 14, Math.max(24, durationInFrames - (fEasy - 14))));
+  const camScale = lerp(1.0, 2.55, zoomP);
+  const camFocusX = 960;
+  const camFocusY = rowY;
+  // Translate so (camFocusX, camFocusY) zooms smoothly toward frame center (960, 540)
+  const targetCenterY = lerp(rowY, 540, zoomP);
+  const camTx = 960 - camFocusX * camScale;
+  const camTy = targetCenterY - camFocusY * camScale;
+
+  // Measurement bracket & label appear on "about" and fade cleanly before camera zoom ramps
+  const bracketP = easeOutCubic(progress(frame, fAbout, 22));
+  const labelOp = fadeIn(frame, fAbout + 2, 10) * fadeOut(frame, fEasy - 24, 10);
+
+  // Copy strand grows right below the main row when "divides" / "copied" is spoken
+  const copyP = easeInOutCubic(progress(frame, fDivides, fCopied - fDivides + 44));
+  const copyRowY = rowY + 86 * copyP;
+
+  // Coiled DNA path inside the nucleus (deterministic)
+  const coilPts: string[] = [];
+  for (let i = 0; i <= 140; i++) {
+    const t = i / 140;
+    const ang = t * Math.PI * 11;
+    const r = 18 + 78 * Math.pow(t, 0.72) + 8 * Math.sin(t * 23);
+    const px = cellCX + Math.cos(ang) * r;
+    const py = cellCY + Math.sin(ang) * r * 0.92;
+    coilPts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  const coilPath = coilPts.join(" ");
+
+  return (
+    <DiagramBackdrop>
+      {/* Camera layer transforms world smoothly without scaling text */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${camTx}px, ${camTy}px) scale(${camScale})`,
+        }}
+      >
+        {/* Painted cheek cell (full native color, never tinted or dimmed) */}
+        <Img
+          src={mediaSrc("cell.png")}
+          style={{
+            position: "absolute",
+            left: cellCX - cellSize / 2,
+            top: cellCY - cellSize / 2,
+            width: cellSize,
+            height: cellSize,
+            objectFit: "contain",
+            pointerEvents: "none",
+          }}
+        />
+
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Drawn nucleus sitting inside the empty painted cheek cell */}
+          <circle
+            cx={cellCX}
+            cy={cellCY}
+            r={nucR}
+            fill="rgba(34, 48, 78, 0.72)"
+            stroke="#3C5988"
+            strokeWidth={6}
+          />
+          <path
+            d={coilPath}
+            fill="none"
+            stroke={PAL.oldSide}
+            strokeWidth={7}
+            strokeLinecap="round"
+            opacity={0.95}
+          />
+
+          {/* Connecting spool stream emerging out of the nucleus toward the row */}
+          {(() => {
+            const streamP = easeOutCubic(progress(frame, Math.max(0, fDna - 24), 48));
+            if (streamP <= 0.01) return null;
+            const pathD = `M ${cellCX + nucR - 6} ${cellCY + 14} C ${cellCX + 260} ${cellCY + 40}, ${cellCX + 290} ${rowY - 120}, ${rowLeft + segLen * 0.5} ${rowY - 18}`;
+            return (
+              <path
+                d={pathD}
+                fill="none"
+                stroke={PAL.oldSide}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeDasharray="1200"
+                strokeDashoffset={1200 * (1 - streamP)}
+                opacity={0.8 * (1 - zoomP * 0.85)}
+              />
+            );
+          })()}
+
+          {/* 6 lengths of DNA laid end-to-end in ONE straight row */}
+          {Array.from({ length: segCount }).map((_, idx) => {
+            const startF = idx * 18;
+            const arriveP = easeOutCubic(progress(frame, startF, 34));
+            if (arriveP <= 0.01) return null;
+
+            const finalX = rowLeft + idx * (segLen + segGap);
+            const curX = lerp(cellCX + nucR - 10, finalX, arriveP);
+            const curY = lerp(cellCY + 14, rowY, easeInOutCubic(progress(frame, startF, 30)));
+            const scaleLen = lerp(0.28, 1, arriveP);
+            const w = segLen * scaleLen;
+            const tickCount = 6;
+            const segH = 34;
+
+            return (
+              <g key={idx} opacity={clamp(arriveP * 1.4)}>
+                {/* Main double-stranded DNA backbone rails */}
+                <line
+                  x1={curX}
+                  y1={curY - segH / 2}
+                  x2={curX + w}
+                  y2={curY - segH / 2}
+                  stroke={PAL.oldSide}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={curX}
+                  y1={curY + segH / 2}
+                  x2={curX + w}
+                  y2={curY + segH / 2}
+                  stroke={PAL.oldSide}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                {/* Tiny colored rung ticks hinting at the 4 bases inside */}
+                {Array.from({ length: tickCount }).map((__, k) => {
+                  const tx = curX + ((k + 0.5) / tickCount) * w;
+                  const bA = S01_SEG_COLORS[(idx * 3 + k) % S01_SEG_COLORS.length];
+                  const bB = partnerOf(bA);
+                  return (
+                    <g key={k}>
+                      <line
+                        x1={tx}
+                        y1={curY - segH / 2 + 4}
+                        x2={tx}
+                        y2={curY - 1}
+                        stroke={BASE_COLOR[bA]}
+                        strokeWidth={9}
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1={tx}
+                        y1={curY + 1}
+                        x2={tx}
+                        y2={curY + segH / 2 - 4}
+                        stroke={BASE_COLOR[bB]}
+                        strokeWidth={9}
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  );
+                })}
+
+                {/* Copied twin length sliding cleanly below on "divides" / "copied" */}
+                {copyP > 0.01 ? (
+                  <g opacity={clamp(copyP * 1.2)}>
+                    <line
+                      x1={finalX}
+                      y1={copyRowY - segH / 2}
+                      x2={finalX + segLen}
+                      y2={copyRowY - segH / 2}
+                      stroke={PAL.oldSide}
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={finalX}
+                      y1={copyRowY + segH / 2}
+                      x2={finalX + segLen}
+                      y2={copyRowY + segH / 2}
+                      stroke={PAL.newSideStroke}
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                    {Array.from({ length: tickCount }).map((__, k) => {
+                      const tx = finalX + ((k + 0.5) / tickCount) * segLen;
+                      const bA = S01_SEG_COLORS[(idx * 3 + k) % S01_SEG_COLORS.length];
+                      const bB = partnerOf(bA);
+                      return (
+                        <g key={k}>
+                          <line
+                            x1={tx}
+                            y1={copyRowY - segH / 2 + 4}
+                            x2={tx}
+                            y2={copyRowY - 1}
+                            stroke={BASE_COLOR[bA]}
+                            strokeWidth={9}
+                            strokeLinecap="round"
+                          />
+                          <line
+                            x1={tx}
+                            y1={copyRowY + 1}
+                            x2={tx}
+                            y2={copyRowY + segH / 2 - 4}
+                            stroke={BASE_COLOR[bB]}
+                            strokeWidth={9}
+                            strokeLinecap="round"
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                ) : null}
+              </g>
+            );
+          })}
+
+          {/* Yellow full-row measurement bracket slides smoothly below the copy row */}
+          {bracketP > 0.01 ? (
+            <g opacity={bracketP * (1 - zoomP)}>
+              {(() => {
+                const by = rowY + 58 + 84 * copyP;
+                return (
+                  <>
+                    <line
+                      x1={lerp(960, rowLeft, bracketP)}
+                      y1={by}
+                      x2={lerp(960, rowRight, bracketP)}
+                      y2={by}
+                      stroke={PAL.highlight}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={lerp(960, rowLeft, bracketP)}
+                      y1={by - 16}
+                      x2={lerp(960, rowLeft, bracketP)}
+                      y2={by + 16}
+                      stroke={PAL.highlight}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={lerp(960, rowRight, bracketP)}
+                      y1={by - 16}
+                      x2={lerp(960, rowRight, bracketP)}
+                      y2={by + 16}
+                      stroke={PAL.highlight}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                  </>
+                );
+              })()}
+            </g>
+          ) : null}
+
+          {/* Right-side ghost highlight box hinting at the section being zoomed */}
+          {zoomP > 0.05 && zoomP < 0.75 ? (
+            <rect
+              x={rowLeft + 2 * (segLen + segGap) - 10}
+              y={rowY - 40}
+              width={segLen * 2 + segGap + 20}
+              height={166}
+              rx={16}
+              fill="none"
+              stroke={PAL.highlight}
+              strokeWidth={5}
+              opacity={Math.sin(zoomP * Math.PI) * 0.75}
+            />
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Unscaled crisp label outside camera transform */}
+      <StageLabel
+        text="About two meters in all"
+        x={960}
+        y={962}
+        color={PAL.highlight}
+        size={64}
+        opacity={labelOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 2: title_card (3.8 s) — shared BrandTitle
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// SCENE 3: s02 (14.975 s) — Right-handed double helix, sides, bases, A T C G
+// =====================================================================
+const S02_RUNGS: BaseKind[] = ["A", "C", "T", "G", "A", "G", "C", "T"];
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fLadder = at("twisted ladder");
+  const fHelix = at("double helix");
+  const fSides = at("two sides");
+  const fSugar = at("sugar and phosphate");
+  const fRungs = at("rungs");
+  const fBases = at("bases");
+  const fKinds = at("four kinds");
+  const fT = at("T");
+  const fC = at("C");
+  const fG = at("G");
+  const fA = Math.min(fT - 4, fKinds + 28);
+
+  // Smooth right-handed twist: 0 = flat ladder, 1 = full right-handed double helix
+  const twistP = easeInOutCubic(progress(frame, 8, Math.max(48, fLadder + 28)));
+  // Continuous slow rotation once twisted (gives unmistakable 3D depth)
+  const spinPhase = twistP * 0.5 + progress(frame, fLadder + 28, 360) * 1.45 * Math.PI;
+
+  const cx = 960;
+  const yTop = 104;
+  const yBot = 976;
+  const rungCount = S02_RUNGS.length;
+  const rungStep = (yBot - yTop) / (rungCount - 1); // ~124.5 px spacing!
+  const radius = 290; // full helix width = 580 px (HUGE on screen!)
+  const pitch = 760; // vertical height of one full right-handed turn
+  const strandW = 30;
+  const rungH = 58; // big bold rungs
+
+  // Highlight states on narration cues
+  const sidePulse =
+    progress(frame, fSides, 20) * (1 - progress(frame, fRungs - 8, 22)) * 0.9;
+  const rungFocus = fadeIn(frame, fRungs, 14);
+  const labelHelixOp = fadeIn(frame, fHelix, 10) * fadeOut(frame, fRungs - 16, 12);
+  const labelSideOp = fadeIn(frame, fSugar, 10) * fadeOut(frame, fKinds - 14, 12);
+  const labelBaseOp = fadeIn(frame, fBases, 10);
+
+  // Sequential A, T, C, G reveals (crisp 6-frame pop on each spoken letter)
+  const showLetter = (b: BaseKind) => {
+    if (b === "A") return fadeIn(frame, fA, 6);
+    if (b === "T") return fadeIn(frame, fT, 6);
+    if (b === "C") return fadeIn(frame, fC, 6);
+    return fadeIn(frame, fG, 6);
+  };
+
+  // Sample right-handed helix strands:
+  // Going UP (y decreases), theta INCREASES.
+  // x = cx + R * sin(theta), z = cos(theta) (+1 = FRONT).
+  // At front (theta=0, z=+1), moving UP (dtheta > 0) gives dx > 0 -> slopes '/' (right-handed!)
+  const strandSample = (y: number, strandIdx: 0 | 1) => {
+    const s = (y - 540) / pitch;
+    const rawTheta = -2 * Math.PI * s + spinPhase + (strandIdx === 1 ? Math.PI : 0);
+    // Blend from flat vertical ladder (x = cx -/+ R, z = +/- 0.2) to full right-handed helix
+    const flatX = strandIdx === 0 ? cx - radius : cx + radius;
+    const hx = cx + radius * Math.sin(rawTheta);
+    const x = lerp(flatX, hx, twistP);
+    const z = lerp(strandIdx === 0 ? 0.35 : -0.35, Math.cos(rawTheta), twistP);
+    return { x, y, z, theta: rawTheta };
+  };
+
+  // Build smooth continuous SVG path runs grouped by front/back (NO dotted segment overlaps!)
+  const sampleCount = 120;
+  const railRuns: { d: string; isFront: boolean; strandIdx: 0 | 1 }[] = [];
+  for (let sIdx of [0, 1] as (0 | 1)[]) {
+    let curFront: boolean | null = null;
+    let pts: string[] = [];
+    for (let i = 0; i <= sampleCount; i++) {
+      const y = lerp(yTop - 36, yBot + 36, i / sampleCount);
+      const p = strandSample(y, sIdx);
+      const isFront = p.z >= 0;
+      if (curFront === null) {
+        curFront = isFront;
+        pts.push(`M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+      } else if (isFront !== curFront) {
+        pts.push(`L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+        railRuns.push({ d: pts.join(" "), isFront: curFront, strandIdx: sIdx });
+        curFront = isFront;
+        pts = [`M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`];
+      } else {
+        pts.push(`L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+      }
+    }
+    if (pts.length > 1 && curFront !== null) {
+      railRuns.push({ d: pts.join(" "), isFront: curFront, strandIdx: sIdx });
+    }
+  }
+
+  // Sugar-phosphate bead marks along both rails (antiparallel pentagon tips: strand 0 UP, strand 1 DOWN!)
+  const sugarBeads: { x: number; y: number; z: number; strandIdx: 0 | 1; isSugar: boolean }[] = [];
+  for (let sIdx of [0, 1] as (0 | 1)[]) {
+    for (let k = 0; k < rungCount; k++) {
+      const y = yTop + k * rungStep;
+      const p = strandSample(y, sIdx);
+      sugarBeads.push({ x: p.x, y: p.y, z: p.z, strandIdx: sIdx, isSugar: true });
+      if (k < rungCount - 1) {
+        const pm = strandSample(y + rungStep * 0.5, sIdx);
+        sugarBeads.push({ x: pm.x, y: pm.y, z: pm.z, strandIdx: sIdx, isSugar: false });
+      }
+    }
+  }
+
+  // Build rungs with depth sorting per half
+  const rungHalves: {
+    xAttach: number;
+    xMid: number;
+    y: number;
+    z: number;
+    kind: BaseKind;
+    partner: BaseKind;
+    isLeftHalf: boolean;
+    idx: number;
+  }[] = [];
+  S02_RUNGS.forEach((leftKind, idx) => {
+    const y = yTop + idx * rungStep;
+    const p0 = strandSample(y, 0);
+    const p1 = strandSample(y, 1);
+    const rightKind = partnerOf(leftKind);
+    // Split point based on purine vs pyrimidine proportion
+    const leftFrac = isPurine(leftKind) ? 0.59 : 0.37;
+    const midX = lerp(p0.x, p1.x, leftFrac);
+    rungHalves.push({
+      xAttach: p0.x,
+      xMid: midX,
+      y,
+      z: p0.z,
+      kind: leftKind,
+      partner: rightKind,
+      isLeftHalf: true,
+      idx,
+    });
+    rungHalves.push({
+      xAttach: p1.x,
+      xMid: midX,
+      y,
+      z: p1.z,
+      kind: rightKind,
+      partner: leftKind,
+      isLeftHalf: false,
+      idx,
+    });
+  });
+
+  // Sort back-to-front draw list
+  const backRuns = railRuns.filter((s) => !s.isFront);
+  const frontRuns = railRuns.filter((s) => s.isFront);
+  const backBeads = sugarBeads.filter((b) => b.z < 0);
+  const frontBeads = sugarBeads.filter((b) => b.z >= 0);
+  const backHalves = rungHalves.filter((r) => r.z < 0);
+  const frontHalves = rungHalves.filter((r) => r.z >= 0);
+
+  const renderHalf = (r: (typeof rungHalves)[number], i: number) => {
+    const span = Math.abs(r.xMid - r.xAttach);
+    const dir = r.xMid >= r.xAttach ? 1 : -1;
+    const depthScale = lerp(0.55, 1.0, (r.z + 1) / 2);
+    const isHighlighted = rungFocus > 0.01 && r.idx === 3;
+    const xStart = r.xAttach;
+    const xEnd = r.xMid - dir * 12;
+    const bodyW = Math.max(0, Math.abs(xEnd - xStart));
+    const letterX = (xStart + xEnd) / 2;
+    // Hide/fade letters when the opposing helix strand passes directly in front of them,
+    // so letters never appear occluded behind a crossing backbone (and stay off artwork edges).
+    const otherIdx: 0 | 1 = r.isLeftHalf ? 1 : 0;
+    const pOther = strandSample(r.y, otherIdx);
+    const otherClear =
+      pOther.z <= r.z ? 1 : clamp((Math.abs(pOther.x - letterX) - 52) / 22);
+    const letterOp = showLetter(r.kind) * clamp((bodyW - 84) / 28) * otherClear;
+
+    return (
+      <g key={`${r.idx}-${r.isLeftHalf ? "L" : "R"}-${i}`} opacity={clamp(0.45 + 0.55 * depthScale)}>
+        {bodyW > 14 ? (
+          <rect
+            x={Math.min(xStart, xEnd)}
+            y={r.y - rungH / 2}
+            width={bodyW}
+            height={rungH}
+            rx={10}
+            fill={BASE_COLOR[r.kind]}
+            stroke={isHighlighted ? "#FFFFFF" : PAL.bg}
+            strokeWidth={isHighlighted ? 7 : 5}
+          />
+        ) : null}
+        {/* Tiny hydrogen bond indicator dots in the gap */}
+        {span > 95 && r.isLeftHalf ? (
+          <>
+            {bondYFractions(r.kind).map((yf, bi) => (
+              <line
+                key={bi}
+                x1={r.xMid - dir * 12}
+                y1={r.y + yf * rungH}
+                x2={r.xMid + dir * 12}
+                y2={r.y + yf * rungH}
+                stroke={PAL.bond}
+                strokeWidth={5}
+                strokeLinecap="round"
+                opacity={0.9}
+              />
+            ))}
+          </>
+        ) : null}
+        {letterOp > 0.05 && bodyW > 86 ? (
+          <BaseGlyph
+            kind={r.kind}
+            cx={letterX}
+            cy={r.y}
+            size={48}
+            fill={PAL.bg}
+            opacity={letterOp}
+          />
+        ) : null}
+      </g>
+    );
+  };
+
+  const renderRailRun = (s: (typeof railRuns)[number], idx: number) => {
+    const col = sidePulse > 0.1 ? PAL.oldSideHi : PAL.oldSide;
+    return (
+      <path
+        key={`run-${s.strandIdx}-${idx}`}
+        d={s.d}
+        fill="none"
+        stroke={col}
+        strokeWidth={strandW + sidePulse * 6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={s.isFront ? 1 : 0.6}
+      />
+    );
+  };
+
+  const renderBead = (b: (typeof sugarBeads)[number], idx: number) => {
+    const shade = lerp(0.6, 1.0, (b.z + 1) / 2);
+    if (b.isSugar) {
+      return (
+        <polygon
+          key={`sug-${b.strandIdx}-${idx}`}
+          points={sugarPentagonPoints(b.x, b.y, 17, b.strandIdx === 0 ? "up" : "down")}
+          fill={sidePulse > 0.1 ? "#F5E9D6" : "#CFC0AA"}
+          stroke={PAL.oldSideDark}
+          strokeWidth={3}
+          opacity={shade}
+        />
+      );
+    }
+    return (
+      <circle
+        key={`pho-${b.strandIdx}-${idx}`}
+        cx={b.x}
+        cy={b.y}
+        r={9}
+        fill={sidePulse > 0.1 ? "#FFD166" : "#9E907C"}
+        stroke={PAL.oldSideDark}
+        strokeWidth={3}
+        opacity={shade}
+      />
+    );
+  };
+
+  // Pick clean target points: left backbone & right edge of the highlighted rung 3 right base (clear of the letter "C"!)
+  const pLeftSide = strandSample(602, 0);
+  const pRung1 = strandSample(yTop + 3 * rungStep, 1);
+  const pRightBaseEdge = pRung1.x - 42;
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Back layer */}
+        {backHalves.map(renderHalf)}
+        {backRuns.map(renderRailRun)}
+        {backBeads.map(renderBead)}
+        {/* Front layer */}
+        {frontHalves.map(renderHalf)}
+        {frontRuns.map(renderRailRun)}
+        {frontBeads.map(renderBead)}
+
+        {/* Leader lines staying well clear of label text boxes */}
+        <LeaderLine
+          x1={568}
+          y1={626}
+          x2={Math.min(648, pLeftSide.x - 16)}
+          y2={602}
+          color={PAL.oldSideHi}
+          opacity={labelSideOp}
+        />
+        <LeaderLine
+          x1={1418}
+          y1={515}
+          x2={Math.max(1150, Math.min(1260, pRightBaseEdge))}
+          y2={yTop + 3 * rungStep}
+          color={PAL.ink}
+          opacity={labelBaseOp}
+        />
+      </svg>
+
+      {/* Clean labels on quiet dark space */}
+      <StageLabel
+        text="Double helix"
+        x={140}
+        y={250}
+        color={PAL.ink}
+        size={64}
+        align="left"
+        opacity={labelHelixOp}
+      />
+      <StageLabel
+        text="Sugar-phosphate side"
+        lines={["Sugar-phosphate", "side"]}
+        x={108}
+        y={640}
+        color={PAL.oldSideHi}
+        size={52}
+        align="left"
+        opacity={labelSideOp}
+      />
+      <StageLabel
+        text="Base"
+        x={1445}
+        y={515}
+        color={PAL.ink}
+        size={64}
+        align="left"
+        opacity={labelBaseOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 4: s03 (12.5 s) — Close-up: A-T fits, C-G fits (same width!), A-G crowds!
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fAFits = at("A fits");
+  const fCFits = at("C fits");
+  const fPairing = at("base pairing");
+  const fWrong = at("wrong two");
+  const fDontFit = at("don't fit");
+
+  // Exact equal rung span for A-T and C-G (enlarged to fill ~70% of frame height):
+  const purineLen = 520;
+  const pyrimLen = 330;
+  const bondGap = 80;
+  const rungInner = purineLen + pyrimLen + bondGap; // 930 px!
+  const railLeft = 960 - rungInner / 2; // 495
+  const railRight = 960 + rungInner / 2; // 1425
+  const railW = 50;
+  const baseH = 172;
+  const depth = 32;
+
+  const yRow1 = 286; // A (left) + T (right) — 2 H-bonds
+  const yRow2 = 544; // C (left) + G (right) — 3 H-bonds
+  const yRow3 = 816; // A (left) + G (right) — WRONG PAIR (too wide, clash!)
+
+  // Row 1 (A-T) slides in from rails to snap together on "A fits"
+  const atSlide = easeOutCubic(progress(frame, 8, Math.max(42, fAFits + 8)));
+  const atOffset = lerp(90, 0, atSlide);
+  const atBondP = easeOutCubic(progress(frame, fAFits + 10, 14));
+
+  // Row 2 (C-G) slides in and locks on "C fits"
+  const cgReveal = fadeIn(frame, fCFits - 20, 12);
+  const cgSlide = easeOutCubic(progress(frame, fCFits - 14, 28));
+  const cgOffset = lerp(110, 0, cgSlide);
+  const cgBondP = easeOutCubic(progress(frame, fCFits + 16, 14));
+
+  // Row 3 (A-G wrong pair) slides in on "wrong two", clashes, bounces slightly back & shows red clash
+  const wrongReveal = fadeIn(frame, fWrong - 10, 10);
+  const wrongPush = easeInOutCubic(progress(frame, fWrong, 28));
+  const wrongRecoil = easeOutCubic(progress(frame, fDontFit, 18));
+  // Both wide (520 + 520 = 1040 > 930!): when pushed straight in, they overlap in center / push rails outward!
+  const bowOut = 62 * wrongPush * (1 - 0.18 * wrongRecoil);
+  const clashOp = fadeIn(frame, fDontFit - 2, 10);
+
+  // Subtle single title label at top (clear dark sky)
+  const labelOp = fadeIn(frame, fPairing, 12);
+
+  // Draw gently bowing rails where wrong pair pushes outward
+  const leftRailPath = `M ${railLeft - railW / 2} 186 L ${railLeft - railW / 2} ${yRow2 + 102} Q ${railLeft - railW / 2 - bowOut} ${yRow3} ${railLeft - railW / 2} ${yRow3 + 122}`;
+  const rightRailPath = `M ${railRight + railW / 2} 186 L ${railRight + railW / 2} ${yRow2 + 102} Q ${railRight + railW / 2 + bowOut} ${yRow3} ${railRight + railW / 2} ${yRow3 + 122}`;
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle vertical width-alignment guide lines showing A-T and C-G share exact rung width */}
+        <line
+          x1={railLeft}
+          y1={174}
+          x2={railLeft}
+          y2={952}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="10 10"
+          opacity={0.45}
+        />
+        <line
+          x1={railRight}
+          y1={174}
+          x2={railRight}
+          y2={952}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="10 10"
+          opacity={0.45}
+        />
+
+        {/* Sugar-phosphate backbone rails (bow outward at wrong pair!) */}
+        <path d={leftRailPath} fill="none" stroke={PAL.oldSide} strokeWidth={railW} strokeLinecap="round" />
+        <path d={rightRailPath} fill="none" stroke={PAL.oldSide} strokeWidth={railW} strokeLinecap="round" />
+
+        {/* Antiparallel sugar pentagons (left UP, right DOWN — no word about it) */}
+        {[yRow1, yRow2, yRow3].map((ry, i) => {
+          const bow = i === 2 ? bowOut * 0.5 : 0;
+          return (
+            <g key={i} opacity={i === 2 ? wrongReveal : 1}>
+              <polygon
+                points={sugarPentagonPoints(railLeft - railW / 2 - bow, ry, 20, "up")}
+                fill="#DDD0BC"
+                stroke={PAL.oldSideDark}
+                strokeWidth={3}
+              />
+              <polygon
+                points={sugarPentagonPoints(railRight + railW / 2 + bow, ry, 20, "down")}
+                fill="#DDD0BC"
+                stroke={PAL.oldSideDark}
+                strokeWidth={3}
+              />
+            </g>
+          );
+        })}
+
+        {/* ROW 1: A (green, 2 teeth, wide) + T (orange, 2 sockets, narrow) */}
+        <HorizontalBase
+          kind="A"
+          attachX={railLeft - atOffset}
+          cy={yRow1}
+          dir={1}
+          bodyLen={purineLen}
+          height={baseH}
+          depth={depth}
+          letterSize={96}
+          highlightOpacity={atBondP > 0.2 ? 0.5 : 0}
+        />
+        <HorizontalBase
+          kind="T"
+          attachX={railRight + atOffset}
+          cy={yRow1}
+          dir={-1}
+          bodyLen={pyrimLen}
+          height={baseH}
+          depth={depth}
+          letterSize={96}
+          highlightOpacity={atBondP > 0.2 ? 0.5 : 0}
+        />
+        {/* 2 crisp white H-bond lines between A and T */}
+        {atBondP > 0.01
+          ? bondYFractions("A").map((yf, bi) => {
+              const x1 = railLeft + purineLen + depth + 4;
+              const x2 = railRight - pyrimLen + depth - 4;
+              return (
+                <line
+                  key={bi}
+                  x1={x1}
+                  y1={yRow1 + yf * baseH}
+                  x2={lerp(x1, x2, atBondP)}
+                  y2={yRow1 + yf * baseH}
+                  stroke={PAL.bond}
+                  strokeWidth={13}
+                  strokeLinecap="round"
+                />
+              );
+            })
+          : null}
+
+        {/* ROW 2: C (blue, 3 sockets, narrow) + G (yellow, 3 bumps, wide) */}
+        <g opacity={cgReveal}>
+          <HorizontalBase
+            kind="C"
+            attachX={railLeft - cgOffset}
+            cy={yRow2}
+            dir={1}
+            bodyLen={pyrimLen}
+            height={baseH}
+            depth={depth}
+            letterSize={96}
+            highlightOpacity={cgBondP > 0.2 ? 0.5 : 0}
+          />
+          <HorizontalBase
+            kind="G"
+            attachX={railRight + cgOffset}
+            cy={yRow2}
+            dir={-1}
+            bodyLen={purineLen}
+            height={baseH}
+            depth={depth}
+            letterSize={96}
+            highlightOpacity={cgBondP > 0.2 ? 0.5 : 0}
+          />
+          {/* 3 crisp white H-bond lines between C and G */}
+          {cgBondP > 0.01
+            ? bondYFractions("C").map((yf, bi) => {
+                const x1 = railLeft + pyrimLen - depth + 6;
+                const x2 = railRight - purineLen - depth - 6;
+                return (
+                  <line
+                    key={bi}
+                    x1={x1}
+                    y1={yRow2 + yf * baseH}
+                    x2={lerp(x1, x2, cgBondP)}
+                    y2={yRow2 + yf * baseH}
+                    stroke={PAL.bond}
+                    strokeWidth={13}
+                    strokeLinecap="round"
+                  />
+                );
+              })
+            : null}
+        </g>
+
+        {/* ROW 3: WRONG PAIR — A (wide, 2 pointed teeth) + G (wide, 3 rounded bumps) crowding & clashing! */}
+        <g opacity={wrongReveal}>
+          <HorizontalBase
+            kind="A"
+            attachX={railLeft - bowOut * 0.5}
+            cy={yRow3}
+            dir={1}
+            bodyLen={purineLen}
+            height={baseH}
+            depth={depth}
+            letterSize={96}
+            strokeColor={clashOp > 0.1 ? PAL.clash : PAL.bg}
+            strokeWidth={clashOp > 0.1 ? 8 : 6}
+          />
+          <HorizontalBase
+            kind="G"
+            attachX={railRight + bowOut * 0.5}
+            cy={yRow3}
+            dir={-1}
+            bodyLen={purineLen}
+            height={baseH}
+            depth={depth}
+            letterSize={96}
+            strokeColor={clashOp > 0.1 ? PAL.clash : PAL.bg}
+            strokeWidth={clashOp > 0.1 ? 8 : 6}
+          />
+          {/* Red clash cross indicating they do NOT fit or bond */}
+          {clashOp > 0.01 ? (
+            <g opacity={clashOp}>
+              <circle cx={960} cy={yRow3} r={46} fill="#1A1215" stroke={PAL.clash} strokeWidth={8} />
+              <line x1={938} y1={yRow3 - 22} x2={982} y2={yRow3 + 22} stroke={PAL.clash} strokeWidth={10} strokeLinecap="round" />
+              <line x1={982} y1={yRow3 - 22} x2={938} y2={yRow3 + 22} stroke={PAL.clash} strokeWidth={10} strokeLinecap="round" />
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      <StageLabel
+        text="Base pairing: A with T, C with G"
+        x={960}
+        y={92}
+        color={PAL.ink}
+        size={60}
+        opacity={labelOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SHARED LADDER FOR s04, s04_hold, s05 (seamless continuity!)
+// Left strand: A, A, C, G, T   |   Right partner: T, T, G, C, A
+// =====================================================================
+const QUIZ_STRAND: BaseKind[] = ["A", "A", "C", "G", "T"];
+const QUIZ_YS = [164, 352, 540, 728, 916];
+const S04_LEGEND_ITEMS: { kind: BaseKind; y: number; offset: number }[] = [
+  { kind: "A", y: 260, offset: 0 },
+  { kind: "T", y: 440, offset: 26 },
+  { kind: "C", y: 620, offset: 12 },
+  { kind: "G", y: 800, offset: 19 },
+];
+
+const QuizLadderStage: React.FC<{
+  mode: "ask" | "hold" | "answer";
+}> = ({ mode }) => {
+  const { frame, at, durationInFrames } = useScene();
+
+  // Compute position & animated progress per mode while matching exact end->start frames
+  let railLeft = 450;
+  let tornOutX = 0;
+  let tornOp = 1;
+  let showChoicesOp = 0;
+  let showSlotsOp = 1;
+  let slotPulse = 0;
+  let revealBaseP = (_idx: number) => 1;
+  let partnerArriveP = (_idx: number) => 0;
+  let newBackboneP = 0;
+  let pairRipple = (_idx: number) => 0;
+  let legendOp = (_offset: number) => 0;
+
+  if (mode === "ask") {
+    const fSeq = at("AACGT");
+    const fOther = at("other side");
+    const fTorn = at("torn away");
+    const fRebuild = at("rebuild");
+
+    railLeft = 450;
+    // Sequential highlight on AACGT
+    revealBaseP = (idx) => easeOutCubic(progress(frame, fSeq + idx * 7, 10));
+    // Legend rows (real text labels A, T, C, G on bare left ground) appear as each letter is spoken
+    // and fade cleanly at the end of s04 so s04_hold/s05 only show their own script.json labels.
+    legendOp = (offset) =>
+      fadeIn(frame, fSeq + offset, 6) * fadeOut(frame, durationInFrames - 12, 10);
+    // Old partner side slides cleanly off to the right and vanishes ("torn away")
+    const tearP = easeInOutCubic(progress(frame, fOther, Math.max(24, fTorn - fOther + 14)));
+    tornOutX = tearP * 680;
+    tornOp = clamp(1 - tearP * 1.15);
+    // Empty uniform dashed slots fade in as partner tears away
+    showSlotsOp = fadeIn(frame, fOther + 6, 16);
+    slotPulse = Math.sin(clamp(progress(frame, fRebuild, 26)) * Math.PI) * 0.65;
+  } else if (mode === "hold") {
+    // Strictly still except CountdownRing! Exact match with end of s04.
+    railLeft = 450;
+    tornOp = 0;
+    showSlotsOp = 1;
+    showChoicesOp = 1;
+  } else {
+    // s05: "All of it. T, T, G, C, A. Each base tells you its partner..."
+    const fTTGC = at("TTGC");
+    const fPartner = at("partner");
+    const fStrand = at("each strand");
+
+    showChoicesOp = fadeOut(frame, 0, 10);
+    // Shift ladder cleanly from left-weighted (450) to dead-center (658) so the rebuilt ladder fills the frame!
+    const shiftP = easeInOutCubic(progress(frame, 4, 34));
+    railLeft = lerp(450, 658, shiftP);
+    tornOp = 0;
+    showSlotsOp = clamp(1 - progress(frame, fTTGC + 4, 48));
+
+    // T, T, G, C, A fly in cleanly one by one!
+    partnerArriveP = (idx) => easeOutCubic(progress(frame, fTTGC + idx * 9, 18));
+    // Green-tinted new backbone connects them right down the right side
+    newBackboneP = easeInOutCubic(progress(frame, fPartner - 18, 36));
+    // Ripple highlight showing each base tells you its partner
+    pairRipple = (idx) => {
+      const t = progress(frame, fStrand + idx * 11, 20);
+      return t > 0 && t < 1 ? Math.sin(t * Math.PI) : 0;
+    };
+  }
+
+  const railRight = railLeft + V_RUNG_SPAN;
+  const railW = 48;
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Colored legend chips on bare left ground in s04 (60+ px clear of text labels & ladder) */}
+        {mode === "ask"
+          ? S04_LEGEND_ITEMS.map(({ kind, y, offset }) => {
+              const op = legendOp(offset);
+              if (op <= 0.01) return null;
+              return (
+                <rect
+                  key={`chip-${kind}`}
+                  x={120}
+                  y={y - 33}
+                  width={66}
+                  height={66}
+                  rx={14}
+                  fill={BASE_COLOR[kind]}
+                  opacity={op}
+                />
+              );
+            })
+          : null}
+
+        {/* Left sugar-phosphate old backbone */}
+        <line
+          x1={railLeft - railW / 2}
+          y1={76}
+          x2={railLeft - railW / 2}
+          y2={1004}
+          stroke={PAL.oldSide}
+          strokeWidth={railW}
+          strokeLinecap="round"
+        />
+        {QUIZ_YS.map((ry, idx) => (
+          <polygon
+            key={`lps-${idx}`}
+            points={sugarPentagonPoints(railLeft - railW / 2, ry, 20, "up")}
+            fill="#DDD0BC"
+            stroke={PAL.oldSideDark}
+            strokeWidth={3}
+          />
+        ))}
+
+        {/* Torn-away ghost right strand sliding off in s04 */}
+        {tornOp > 0.01 ? (
+          <g transform={`translate(${tornOutX}, 0)`} opacity={tornOp * 0.65}>
+            <line
+              x1={railRight + railW / 2}
+              y1={76}
+              x2={railRight + railW / 2}
+              y2={1004}
+              stroke={PAL.oldSide}
+              strokeWidth={railW}
+              strokeLinecap="round"
+            />
+            {QUIZ_YS.map((ry, idx) => (
+              <rect
+                key={`ghost-${idx}`}
+                x={railRight - 230}
+                y={ry - V_BASE_H / 2}
+                width={230}
+                height={V_BASE_H}
+                rx={14}
+                fill="#2E3645"
+                stroke="#5A6475"
+                strokeWidth={5}
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Right new green-tinted backbone drawing in during s05 */}
+        {newBackboneP > 0.01 ? (
+          <g>
+            <line
+              x1={railRight + railW / 2}
+              y1={76}
+              x2={railRight + railW / 2}
+              y2={lerp(76, 1004, newBackboneP)}
+              stroke={PAL.newSideStroke}
+              strokeWidth={railW}
+              strokeLinecap="round"
+            />
+            <line
+              x1={railRight + railW / 2}
+              y1={76}
+              x2={railRight + railW / 2}
+              y2={lerp(76, 1004, newBackboneP)}
+              stroke={PAL.newSideFill}
+              strokeWidth={railW - 14}
+              strokeLinecap="round"
+            />
+            {QUIZ_YS.map((ry, idx) =>
+              lerp(76, 1004, newBackboneP) >= ry ? (
+                <polygon
+                  key={`rps-${idx}`}
+                  points={sugarPentagonPoints(railRight + railW / 2, ry, 20, "down")}
+                  fill={PAL.newSideFill}
+                  stroke={PAL.newSideStroke}
+                  strokeWidth={4}
+                />
+              ) : null
+            )}
+          </g>
+        ) : null}
+
+        {/* 5 BIG base rows */}
+        {QUIZ_STRAND.map((leftBase, idx) => {
+          const ry = QUIZ_YS[idx];
+          const rightBase = partnerOf(leftBase);
+          const lLen = baseLen(leftBase);
+          const rLen = baseLen(rightBase);
+          const pArr = partnerArriveP(idx);
+          const rGlow = pairRipple(idx);
+          const slotOp = showSlotsOp * clamp(1 - pArr * 1.4);
+
+          return (
+            <g key={idx}>
+              {/* Left known base */}
+              <HorizontalBase
+                kind={leftBase}
+                attachX={railLeft}
+                cy={ry}
+                dir={1}
+                bodyLen={lLen}
+                height={V_BASE_H}
+                depth={V_DEPTH}
+                letterOpacity={revealBaseP(idx)}
+                letterSize={96}
+                highlightOpacity={rGlow * 0.75}
+              />
+
+              {/* Uniform empty unknown slot with "?" — NEVER reveals shape or width before answer! */}
+              {slotOp > 0.01 ? (
+                <g opacity={slotOp}>
+                  <rect
+                    x={railRight - 230}
+                    y={ry - V_BASE_H / 2}
+                    width={230}
+                    height={V_BASE_H}
+                    rx={16}
+                    fill={slotPulse > 0.05 ? "rgba(110, 123, 145, 0.25)" : "rgba(22, 27, 36, 0.72)"}
+                    stroke={slotPulse > 0.05 ? PAL.ink : PAL.inkDim}
+                    strokeWidth={6}
+                    strokeDasharray="16 12"
+                  />
+                  <text
+                    x={railRight - 115}
+                    y={ry + 28}
+                    textAnchor="middle"
+                    fontSize={84}
+                    fontWeight={800}
+                    fill={PAL.inkMuted}
+                    style={{ fontFamily: "inherit" }}
+                  >
+                    ?
+                  </text>
+                </g>
+              ) : null}
+
+              {/* Partner base sliding in on s05 */}
+              {pArr > 0.01 ? (
+                <g>
+                  <HorizontalBase
+                    kind={rightBase}
+                    attachX={railRight + lerp(420, 0, pArr)}
+                    cy={ry}
+                    dir={-1}
+                    bodyLen={rLen}
+                    height={V_BASE_H}
+                    depth={V_DEPTH}
+                    letterSize={96}
+                    opacity={clamp(pArr * 1.4)}
+                    highlightOpacity={rGlow * 0.75}
+                  />
+                  {/* Hydrogen bond lines lock in when partner docks */}
+                  {pArr > 0.72
+                    ? bondYFractions(leftBase).map((yf, bi) => {
+                        const bp = clamp((pArr - 0.72) / 0.28);
+                        const x1 = railLeft + lLen + (isPurine(leftBase) ? V_DEPTH + 4 : -V_DEPTH + 4);
+                        const x2 = railRight - rLen + (isPurine(rightBase) ? -V_DEPTH - 4 : V_DEPTH - 4);
+                        return (
+                          <line
+                            key={bi}
+                            x1={x1}
+                            y1={ry + yf * V_BASE_H}
+                            x2={lerp(x1, x2, bp)}
+                            y2={ry + yf * V_BASE_H}
+                            stroke={PAL.bond}
+                            strokeWidth={12}
+                            strokeLinecap="round"
+                          />
+                        );
+                      })
+                    : null}
+                </g>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Real text legend labels A, T, C, G on bare left ground (s04 only, >= 60 px clear of chip & ladder) */}
+      {mode === "ask"
+        ? S04_LEGEND_ITEMS.map(({ kind, y, offset }) => (
+            <StageLabel
+              key={`lbl-${kind}`}
+              text={kind}
+              x={246}
+              y={y}
+              color={BASE_COLOR[kind]}
+              size={72}
+              align="left"
+              opacity={legendOp(offset)}
+            />
+          ))
+        : null}
+
+      {/* Neutral choice pills (only on s04_hold, fading cleanly on s05 frame 0..10) */}
+      <ChoicePill label="None" x={1480} y={330} width={440} opacity={showChoicesOp} />
+      <ChoicePill label="Half" x={1480} y={540} width={440} opacity={showChoicesOp} />
+      <ChoicePill label="All of it" x={1480} y={750} width={440} opacity={showChoicesOp} />
+
+      {mode === "hold" ? <CountdownRing durationSec={5} size={76} /> : null}
+    </DiagramBackdrop>
+  );
+};
+
+const s04: React.FC = () => <QuizLadderStage mode="ask" />;
+const s04_hold: React.FC = () => <QuizLadderStage mode="hold" />;
+const s05: React.FC = () => <QuizLadderStage mode="answer" />;
+
+// =====================================================================
+// SCENE 8: s06 (26.125 s) — HERO ZIPPER REPLICATION SCENE
+// Horizontal ladder opens left->right; enzymes open fork; new blocks
+// (base + sugar + phosphate) pair up along each side; enzymes join into
+// two ladders, each with one old side and one new side!
+// =====================================================================
+const S06_TOP_SEQ: BaseKind[] = ["A", "C", "T", "G", "A", "C", "G", "T"];
+const S06_XS = [250, 452, 654, 856, 1058, 1260, 1462, 1664]; // 8 HUGE columns!
+const S06_BASE_W = 114;
+const S06_RAIL_W = 32;
+const S06_RAIL_HALF = S06_RAIL_W / 2; // 16
+const S06_PUR_LEN = 122;
+const S06_PYR_LEN = 88;
+const S06_DEPTH = 14;
+const S06_PAIR_GAP = 278; // center-to-center (inner = 246 = 122 + 88 + 36 bond gap!)
+const S06_OPEN_LEN = 175;
+
+const S06_Y_CLOSED_TOP = 401;
+const S06_Y_CLOSED_BOT = 679;
+const S06_Y_OPEN_TOP = 168;
+const S06_Y_OPEN_TOP_NEW = S06_Y_OPEN_TOP + S06_PAIR_GAP; // 446
+const S06_Y_OPEN_BOT = 912;
+const S06_Y_OPEN_BOT_NEW = S06_Y_OPEN_BOT - S06_PAIR_GAP; // 634
+
+function forkY(x: number, forkX: number, isTop: boolean): number {
+  const closedY = isTop ? S06_Y_CLOSED_TOP : S06_Y_CLOSED_BOT;
+  const openY = isTop ? S06_Y_OPEN_TOP : S06_Y_OPEN_BOT;
+  const openEnd = forkX - S06_OPEN_LEN;
+  if (x <= openEnd) return openY;
+  if (x >= forkX) return closedY;
+  const u = (x - openEnd) / S06_OPEN_LEN;
+  const s = u * u * (3 - 2 * u);
+  return lerp(openY, closedY, s);
+}
+
+function buildS06Curve(x1: number, x2: number, yFn: (x: number) => number, step = 10): string {
+  const parts: string[] = [];
+  for (let x = x1; x < x2; x += step) {
+    parts.push(`${parts.length === 0 ? "M" : "L"} ${x.toFixed(1)} ${yFn(x).toFixed(1)}`);
+  }
+  parts.push(`L ${x2.toFixed(1)} ${yFn(x2).toFixed(1)}`);
+  return parts.join(" ");
+}
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fSides = at("sides of the ladder");
+  const fStrong = at("strongly bonded");
+  const fMiddle = at("bonds in the middle");
+  const fWeak = at("weak");
+  const fEnzymes = at("enzymes can open");
+  const fBlocks = at("building blocks");
+  const fAT = at("a with T");
+  const fCG = at("C with G");
+  const fSugar = at("a sugar");
+  const fPhos = at("a phosphate");
+  const fJoin = at("enzymes join");
+  const fTwo = at("becomes two");
+  const fOldLabel = at("one old side");
+  const fNewLabel = at("one new side");
+
+  // Strong sides: persistent left-to-right covalent bond lock-in along both old rails
+  const strongLockP = easeInOutCubic(progress(frame, fSides - 10, Math.max(46, fStrong - fSides + 32)));
+  const strongLockX = lerp(150, 1764, strongLockP);
+  // Weak middle bonds: persistent left-to-right switch to dotted lines as "bonds in the middle ... are weak" is spoken
+  const weakSweepP = progress(frame, fMiddle - 18, Math.max(44, fWeak - fMiddle + 28));
+  const weakSweepX = lerp(150, 1800, weakSweepP);
+  const weakPulse = Math.sin(clamp(progress(frame, fMiddle - 8, Math.max(30, fWeak - fMiddle + 26))) * Math.PI);
+
+  // Zipper fork position sweeps steadily left -> cleanly past right edge + open length so rails end flat!
+  // Start sliding the cream zipper enzyme in slightly earlier (on "weak") so the visual motion bridges right into opening.
+  const forkEnter = easeOutCubic(progress(frame, fWeak - 12, 22));
+  const forkSweep = progress(frame, fEnzymes - 18, Math.max(230, fTwo - fEnzymes - 6));
+  const forkX = lerp(130, 2040, forkSweep);
+  const zipperOp = forkEnter * fadeOut(frame, fTwo - 30, 18);
+
+  // Each new building block arrives shortly after the fork opens its column
+  const blockArrival = (idx: number) => {
+    const tOpen = fEnzymes - 18 + ((S06_XS[idx] - 130) / (2040 - 130)) * (fTwo - fEnzymes - 6);
+    return easeOutCubic(progress(frame, Math.max(fBlocks - 10, tOpen + 20), 28));
+  };
+  void fAT;
+  void fCG;
+
+  // Joining enzymes trail cleanly behind the fork, fusing building blocks into continuous green-tinted backbones!
+  const joinSweep = progress(frame, fJoin - 16, Math.max(70, fTwo - fJoin + 10));
+  const joinX = lerp(120, 1840, joinSweep);
+  const builderOp = fadeIn(frame, fJoin - 24, 12) * fadeOut(frame, fTwo + 4, 14);
+
+  // Callout pulse on one docked block's base/sugar/phosphate around "carries a base, a sugar and a phosphate"
+  const inspectBase = Math.sin(clamp(progress(frame, fBlocks + 130, 26)) * Math.PI);
+  const inspectSugar = Math.sin(clamp(progress(frame, fSugar, 26)) * Math.PI);
+  const inspectPhos = Math.sin(clamp(progress(frame, fPhos, 26)) * Math.PI);
+
+  // Labels (clear dark bands, zero collisions!)
+  const labelEnzymeOp = fadeIn(frame, fEnzymes, 12) * fadeOut(frame, fSugar - 10, 12);
+  const labelOldOp = fadeIn(frame, fOldLabel, 12);
+  const labelNewOp = fadeIn(frame, fNewLabel, 12);
+
+  const railStart = 150;
+  const railEnd = 1764;
+  const topOldPath = buildS06Curve(railStart, railEnd, (x) => forkY(x, forkX, true));
+  const botOldPath = buildS06Curve(railStart, railEnd, (x) => forkY(x, forkX, false));
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Original paired H-bonds where fork has NOT yet opened */}
+        {S06_XS.map((bx, idx) => {
+          const topBase = S06_TOP_SEQ[idx];
+          const botBase = partnerOf(topBase);
+          const yT = forkY(bx, forkX, true);
+          const yB = forkY(bx, forkX, false);
+          const openAmt = clamp((forkX - bx) / S06_OPEN_LEN);
+
+          return (
+            <g key={`col-${idx}`}>
+              {/* Top old base (attached at INNER rail edge so letters NEVER clip under backbone!) */}
+              <VerticalBase
+                kind={topBase}
+                cx={bx}
+                attachY={yT + S06_RAIL_HALF}
+                dir={1}
+                bodyLen={isPurine(topBase) ? S06_PUR_LEN : S06_PYR_LEN}
+                width={S06_BASE_W}
+                depth={S06_DEPTH}
+                letterSize={isPurine(topBase) ? 62 : 50}
+              />
+              {/* Bottom old base (attached at INNER rail edge) */}
+              <VerticalBase
+                kind={botBase}
+                cx={bx}
+                attachY={yB - S06_RAIL_HALF}
+                dir={-1}
+                bodyLen={isPurine(botBase) ? S06_PUR_LEN : S06_PYR_LEN}
+                width={S06_BASE_W}
+                depth={S06_DEPTH}
+                letterSize={isPurine(botBase) ? 62 : 50}
+              />
+
+              {/* Old white H-bonds switch to dotted weak bonds across the rungs, then break as zipper opens */}
+              {openAmt < 0.25 ? (
+                <g opacity={1 - openAmt / 0.25}>
+                  {(() => {
+                    const isWeakDotted = weakSweepP > 0 && bx <= weakSweepX;
+                    return bondYFractions(topBase).map((yf, bi) => {
+                      const lx = bx + yf * S06_BASE_W;
+                      const y1 =
+                        yT +
+                        S06_RAIL_HALF +
+                        (isPurine(topBase) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                      const y2 =
+                        yB -
+                        S06_RAIL_HALF -
+                        (isPurine(botBase) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                      const midY = (y1 + y2) / 2;
+                      const gapHalf = isWeakDotted ? (y2 - y1) * 0.14 : 0;
+                      return (
+                        <g key={bi}>
+                          {isWeakDotted ? (
+                            <>
+                              <circle cx={lx} cy={y1 + (y2 - y1) * 0.2} r={5} fill={weakPulse > 0.15 ? "#FFFFFF" : PAL.bond} />
+                              <circle cx={lx} cy={midY} r={5} fill={weakPulse > 0.15 ? "#FFFFFF" : PAL.bond} opacity={0.92} />
+                              <circle cx={lx} cy={y2 - (y2 - y1) * 0.2} r={5} fill={weakPulse > 0.15 ? "#FFFFFF" : PAL.bond} />
+                              {weakPulse > 0.2 ? (
+                                <line
+                                  x1={lx}
+                                  y1={midY - gapHalf}
+                                  x2={lx}
+                                  y2={midY + gapHalf}
+                                  stroke="rgba(255,255,255,0.35)"
+                                  strokeWidth={3}
+                                  strokeDasharray="4 6"
+                                />
+                              ) : null}
+                            </>
+                          ) : (
+                            <line
+                              x1={lx}
+                              y1={y1}
+                              x2={lx}
+                              y2={y2}
+                              stroke={PAL.bond}
+                              strokeWidth={8}
+                              strokeLinecap="round"
+                            />
+                          )}
+                        </g>
+                      );
+                    });
+                  })()}
+                </g>
+              ) : null}
+
+              {/* NEW BUILDING BLOCKS pairing onto top and bottom old strands */}
+              {(() => {
+                if (openAmt < 0.65) return null;
+                const pArr = blockArrival(idx);
+                if (pArr <= 0.01) return null;
+                const newTopPartner = botBase; // pairs with topBase
+                const newBotPartner = topBase; // pairs with botBase
+
+                const topAttachY = lerp(520, S06_Y_OPEN_TOP_NEW, pArr);
+                const botAttachY = lerp(560, S06_Y_OPEN_BOT_NEW, pArr);
+                const isJoined = joinX >= bx;
+
+                return (
+                  <g>
+                    {/* New TOP partner building block (base first, sugar + phosphate clearly visible on top!) */}
+                    <g opacity={clamp(pArr * 1.4)}>
+                      <VerticalBase
+                        kind={newTopPartner}
+                        cx={bx}
+                        attachY={topAttachY - S06_RAIL_HALF}
+                        dir={-1}
+                        bodyLen={isPurine(newTopPartner) ? S06_PUR_LEN : S06_PYR_LEN}
+                        width={S06_BASE_W}
+                        depth={S06_DEPTH}
+                        letterSize={isPurine(newTopPartner) ? 62 : 50}
+                        highlightOpacity={idx === 1 && inspectBase > 0.1 ? inspectBase * 0.85 : 0}
+                      />
+                      {/* Mini sugar-phosphate unit if not yet fused into continuous side */}
+                      {!isJoined ? (
+                        <>
+                          <line
+                            x1={bx - 46}
+                            y1={topAttachY}
+                            x2={bx + 46}
+                            y2={topAttachY}
+                            stroke={PAL.newSideStroke}
+                            strokeWidth={18}
+                            strokeLinecap="round"
+                          />
+                          <polygon
+                            points={sugarPentagonPoints(bx - 12, topAttachY, 15, "right")}
+                            fill={PAL.newSideFill}
+                            stroke={PAL.newSideStroke}
+                            strokeWidth={4}
+                          />
+                          <circle
+                            cx={bx + 30}
+                            cy={topAttachY}
+                            r={10}
+                            fill={PAL.highlight}
+                            stroke={PAL.bg}
+                            strokeWidth={3}
+                          />
+                        </>
+                      ) : null}
+                      {/* Highlight rings for "carries a base, a sugar and a phosphate" on block 1 */}
+                      {idx === 1 && inspectSugar > 0.08 ? (
+                        <circle
+                          cx={bx - 12}
+                          cy={topAttachY}
+                          r={28}
+                          fill="none"
+                          stroke={PAL.highlight}
+                          strokeWidth={6}
+                          opacity={inspectSugar}
+                        />
+                      ) : null}
+                      {idx === 1 && inspectPhos > 0.08 ? (
+                        <circle
+                          cx={bx + 30}
+                          cy={topAttachY}
+                          r={22}
+                          fill="none"
+                          stroke={PAL.highlight}
+                          strokeWidth={6}
+                          opacity={inspectPhos}
+                        />
+                      ) : null}
+                      {/* White H-bonds lock when block docks */}
+                      {pArr > 0.78
+                        ? bondYFractions(topBase).map((yf, bi) => {
+                            const lx = bx + yf * S06_BASE_W;
+                            const y1 =
+                              S06_Y_OPEN_TOP +
+                              S06_RAIL_HALF +
+                              (isPurine(topBase) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                            const y2 =
+                              S06_Y_OPEN_TOP_NEW -
+                              S06_RAIL_HALF -
+                              (isPurine(newTopPartner) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                            return (
+                              <line
+                                key={bi}
+                                x1={lx}
+                                y1={y1}
+                                x2={lx}
+                                y2={y2}
+                                stroke={PAL.bond}
+                                strokeWidth={7}
+                                strokeLinecap="round"
+                              />
+                            );
+                          })
+                        : null}
+                    </g>
+
+                    {/* New BOTTOM partner building block */}
+                    <g opacity={clamp(pArr * 1.4)}>
+                      <VerticalBase
+                        kind={newBotPartner}
+                        cx={bx}
+                        attachY={botAttachY + S06_RAIL_HALF}
+                        dir={1}
+                        bodyLen={isPurine(newBotPartner) ? S06_PUR_LEN : S06_PYR_LEN}
+                        width={S06_BASE_W}
+                        depth={S06_DEPTH}
+                        letterSize={isPurine(newBotPartner) ? 62 : 50}
+                      />
+                      {!isJoined ? (
+                        <>
+                          <line
+                            x1={bx - 46}
+                            y1={botAttachY}
+                            x2={bx + 46}
+                            y2={botAttachY}
+                            stroke={PAL.newSideStroke}
+                            strokeWidth={18}
+                            strokeLinecap="round"
+                          />
+                          <polygon
+                            points={sugarPentagonPoints(bx + 12, botAttachY, 15, "left")}
+                            fill={PAL.newSideFill}
+                            stroke={PAL.newSideStroke}
+                            strokeWidth={4}
+                          />
+                          <circle
+                            cx={bx - 30}
+                            cy={botAttachY}
+                            r={10}
+                            fill={PAL.highlight}
+                            stroke={PAL.bg}
+                            strokeWidth={3}
+                          />
+                        </>
+                      ) : null}
+                      {pArr > 0.78
+                        ? bondYFractions(botBase).map((yf, bi) => {
+                            const lx = bx + yf * S06_BASE_W;
+                            const y1 =
+                              S06_Y_OPEN_BOT_NEW +
+                              S06_RAIL_HALF +
+                              (isPurine(newBotPartner) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                            const y2 =
+                              S06_Y_OPEN_BOT -
+                              S06_RAIL_HALF -
+                              (isPurine(botBase) ? S06_PUR_LEN + S06_DEPTH + 2 : S06_PYR_LEN - S06_DEPTH + 2);
+                            return (
+                              <line
+                                key={bi}
+                                x1={lx}
+                                y1={y1}
+                                x2={lx}
+                                y2={y2}
+                                stroke={PAL.bond}
+                                strokeWidth={7}
+                                strokeLinecap="round"
+                              />
+                            );
+                          })
+                        : null}
+                    </g>
+                  </g>
+                );
+              })()}
+            </g>
+          );
+        })}
+
+        {/* Continuous green-tinted NEW backbone strands behind joining enzymes */}
+        {joinX > railStart + 8 ? (
+          <>
+            <line
+              x1={railStart}
+              y1={S06_Y_OPEN_TOP_NEW}
+              x2={Math.min(railEnd, joinX)}
+              y2={S06_Y_OPEN_TOP_NEW}
+              stroke={PAL.newSideStroke}
+              strokeWidth={S06_RAIL_W}
+              strokeLinecap="round"
+            />
+            <line
+              x1={railStart}
+              y1={S06_Y_OPEN_TOP_NEW}
+              x2={Math.min(railEnd, joinX)}
+              y2={S06_Y_OPEN_TOP_NEW}
+              stroke={PAL.newSideFill}
+              strokeWidth={S06_RAIL_W - 10}
+              strokeLinecap="round"
+            />
+            <line
+              x1={railStart}
+              y1={S06_Y_OPEN_BOT_NEW}
+              x2={Math.min(railEnd, joinX)}
+              y2={S06_Y_OPEN_BOT_NEW}
+              stroke={PAL.newSideStroke}
+              strokeWidth={S06_RAIL_W}
+              strokeLinecap="round"
+            />
+            <line
+              x1={railStart}
+              y1={S06_Y_OPEN_BOT_NEW}
+              x2={Math.min(railEnd, joinX)}
+              y2={S06_Y_OPEN_BOT_NEW}
+              stroke={PAL.newSideFill}
+              strokeWidth={S06_RAIL_W - 10}
+              strokeLinecap="round"
+            />
+            {/* Antiparallel pentagons along fused new strands */}
+            {S06_XS.filter((bx) => bx <= Math.min(railEnd, joinX)).map((bx, idx) => (
+              <g key={`np-${idx}`}>
+                <polygon
+                  points={sugarPentagonPoints(bx, S06_Y_OPEN_TOP_NEW, 13, "right")}
+                  fill={PAL.newSideFill}
+                  stroke={PAL.newSideStroke}
+                  strokeWidth={3}
+                />
+                <polygon
+                  points={sugarPentagonPoints(bx, S06_Y_OPEN_BOT_NEW, 13, "left")}
+                  fill={PAL.newSideFill}
+                  stroke={PAL.newSideStroke}
+                  strokeWidth={3}
+                />
+              </g>
+            ))}
+          </>
+        ) : null}
+
+        {/* Strong OLD sugar-phosphate backbones (warm grey #B9A78F, locking bright left->right on "strongly bonded") */}
+        <path
+          d={topOldPath}
+          fill="none"
+          stroke={PAL.oldSide}
+          strokeWidth={S06_RAIL_W}
+          strokeLinecap="round"
+        />
+        <path
+          d={botOldPath}
+          fill="none"
+          stroke={PAL.oldSide}
+          strokeWidth={S06_RAIL_W}
+          strokeLinecap="round"
+        />
+        {strongLockP > 0.01 ? (
+          <>
+            <path
+              d={buildS06Curve(railStart, Math.min(railEnd, strongLockX), (x) => forkY(x, forkX, true))}
+              fill="none"
+              stroke={PAL.oldSideHi}
+              strokeWidth={S06_RAIL_W + 6}
+              strokeLinecap="round"
+            />
+            <path
+              d={buildS06Curve(railStart, Math.min(railEnd, strongLockX), (x) => forkY(x, forkX, false))}
+              fill="none"
+              stroke={PAL.oldSideHi}
+              strokeWidth={S06_RAIL_W + 6}
+              strokeLinecap="round"
+            />
+            {/* Persistent solid covalent bond clasps along both strongly bonded rails */}
+            {S06_XS.slice(0, -1).map((bx, idx) => {
+              const bxNext = S06_XS[idx + 1];
+              const midX = (bx + bxNext) / 2;
+              if (midX > strongLockX) return null;
+              const yTm = forkY(midX, forkX, true);
+              const yBm = forkY(midX, forkX, false);
+              return (
+                <g key={`lock-${idx}`}>
+                  <rect x={midX - 24} y={yTm - 9} width={48} height={18} rx={9} fill="#F5E9D6" stroke={PAL.oldSideDark} strokeWidth={3} />
+                  <rect x={midX - 24} y={yBm - 9} width={48} height={18} rx={9} fill="#F5E9D6" stroke={PAL.oldSideDark} strokeWidth={3} />
+                </g>
+              );
+            })}
+          </>
+        ) : null}
+        {/* Antiparallel sugar pentagons along old strands (top LEFT, bottom RIGHT) */}
+        {S06_XS.map((bx, idx) => (
+          <g key={`op-${idx}`}>
+            <polygon
+              points={sugarPentagonPoints(bx, forkY(bx, forkX, true), 13, "left")}
+              fill="#DDD0BC"
+              stroke={PAL.oldSideDark}
+              strokeWidth={3}
+            />
+            <polygon
+              points={sugarPentagonPoints(bx, forkY(bx, forkX, false), 13, "right")}
+              fill="#DDD0BC"
+              stroke={PAL.oldSideDark}
+              strokeWidth={3}
+            />
+          </g>
+        ))}
+
+        {/* Cream enzyme blobs: zipper tucked cleanly inside open V-fork (never covering base letters!)
+            and builders hugging the outside backbone edge of each growing new strand */}
+        <EnzymeBlob cx={forkX - 104} cy={540} rx={62} ry={46} variant="zipper" opacity={zipperOp} />
+        <EnzymeBlob cx={joinX} cy={S06_Y_OPEN_TOP_NEW + 20} rx={46} ry={28} variant="builder" opacity={builderOp} />
+        <EnzymeBlob cx={joinX} cy={S06_Y_OPEN_BOT_NEW - 20} rx={46} ry={28} variant="builder" opacity={builderOp} />
+
+        {/* Leader lines for Old side and New side (kept well clear of text!) */}
+        <LeaderLine x1={960} y1={131} x2={960} y2={150} color={PAL.oldSideHi} opacity={labelOldOp} />
+        <LeaderLine x1={960} y1={502} x2={960} y2={460} color={PAL.newSideStroke} opacity={labelNewOp} />
+        <LeaderLine x1={960} y1={578} x2={960} y2={620} color={PAL.newSideStroke} opacity={labelNewOp} />
+      </svg>
+
+      {/* Clean unboxed labels in wide dark margins */}
+      <StageLabel
+        text="Enzymes open the ladder"
+        x={960}
+        y={94}
+        color={PAL.enzyme}
+        size={58}
+        opacity={labelEnzymeOp}
+      />
+      <StageLabel
+        text="Old side"
+        x={960}
+        y={94}
+        color={PAL.oldSideHi}
+        size={58}
+        opacity={labelOldOp}
+      />
+      <StageLabel
+        text="New side"
+        x={960}
+        y={540}
+        color={PAL.newSideStroke}
+        size={58}
+        opacity={labelNewOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 9: s07 (10.8 s) — DNA winds on proteins -> chromosome.png -> gene highlight
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fPack = at("packed up");
+  const fChrom = at("chromosome");
+  const fStretch = at("stretch of it");
+  const fProduct = at("product");
+  const fGene = at("gene");
+
+  const wrapP = easeInOutCubic(progress(frame, fPack - 6, Math.max(40, fChrom - fPack + 4)));
+  const chromOp = fadeIn(frame, fChrom - 18, 18);
+  const labelChromOp = fadeIn(frame, fChrom, 12);
+  const geneSweepP = easeInOutCubic(progress(frame, fStretch, 40));
+  const proteinOp = fadeIn(frame, fProduct - 6, 22);
+  const proteinFoldP = easeInOutCubic(progress(frame, fProduct, 48));
+  const labelGeneOp = fadeIn(frame, fGene - 4, 12);
+
+  // 4 cream protein spools DNA winds tightly around
+  const spools = [
+    { x0: 270, x1: 310, cy: 520 },
+    { x0: 500, x1: 500, cy: 520 },
+    { x0: 730, x1: 690, cy: 520 },
+    { x0: 960, x1: 880, cy: 520 },
+  ];
+
+  // Single chromatid cut from painted chromosome.png (383x700): keep ONLY the right
+  // chromatid along the centromere seam so the DNA molecule is shown as ONE rod, never an X.
+  const chromNatW = 383;
+  const chromNatH = 700;
+  const chromPivotX = 260.2;
+  const chromPivotY = 363.5;
+  const chromScale = 1.02; // ~696 px tall (~2/3 of 1080 frame height, crisp near-1:1 pixels)
+  const chromRotateDeg = -10.7; // brings the right chromatid upright
+  const chromCX = 1480;
+  const chromCY = 468;
+
+  // Exact polygon in chromosome.png natural coordinates (383x700) following the transparent
+  // gaps above/below and the dark seam between the two chromatids at y=280..374.
+  const singleChromatidClipPath = [
+    "M 260 0",
+    "L 383 0",
+    "L 383 700",
+    "L 155 700",
+    "L 146 660",
+    "L 146 600",
+    "L 152 560",
+    "L 158 520",
+    "L 164 480",
+    "L 169 440",
+    "L 174 420",
+    "L 179 395",
+    "L 183 378",
+    "L 185 364",
+    "L 184 350",
+    "L 184 330",
+    "L 185 320",
+    "L 188 312",
+    "L 192 304",
+    "L 196 294",
+    "L 202 280",
+    "L 205 270",
+    "L 210 250",
+    "L 222 220",
+    "L 235 180",
+    "L 255 100",
+    "Z",
+  ].join(" ");
+
+  // Build smooth double-wrapped chromatin coil around the 4 protein spools
+  const buildWrappedPath = (startX: number, endX: number, yShift = 0) => {
+    const pts: string[] = [];
+    const steps = 320;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const baseX = lerp(startX, endX, t);
+      const baseY = 520 + yShift;
+      let dy = 14 * Math.sin(t * 20);
+      let dx = 0;
+      for (const sp of spools) {
+        const sx = lerp(sp.x0, sp.x1, wrapP);
+        const dist = (baseX - sx) / 80;
+        if (Math.abs(dist) < 1) {
+          // Smooth bell curve envelope so loops are silky ellipses with zero sharp corners
+          const env = 0.5 * (1 + Math.cos(dist * Math.PI));
+          dy += wrapP * env * 62 * Math.sin(dist * Math.PI * 2);
+          dx += wrapP * env * 18 * Math.cos(dist * Math.PI * 2);
+        }
+      }
+      pts.push(`${i === 0 ? "M" : "L"} ${(baseX + dx).toFixed(1)} ${(baseY + dy).toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  // Highlighted gene segment spans spools 1 & 2 (x ~ 410..790)
+  const geneStartX = 415;
+  const geneEndX = 785;
+
+  // Schematic folded protein chain emerging beneath gene stretch
+  const beadCount = 7;
+  const beadColors = ["#83C167", "#4C9BE8", "#FF9F43", "#FFD166", "#83C167", "#4C9BE8", "#FF9F43"];
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s07SingleChromatidClip" clipPathUnits="userSpaceOnUse">
+            <path d={singleChromatidClipPath} />
+          </clipPath>
+        </defs>
+
+        {/* Histone/packaging protein spools */}
+        {spools.map((sp, i) => {
+          const sx = lerp(sp.x0, sp.x1, wrapP);
+          return (
+            <g key={i} opacity={fadeIn(frame, fPack - 10 + i * 6, 14)}>
+              <circle
+                cx={sx}
+                cy={sp.cy}
+                r={56}
+                fill={PAL.protein}
+                stroke={PAL.proteinEdge}
+                strokeWidth={7}
+              />
+              <circle cx={sx - 14} cy={sp.cy - 14} r={14} fill="rgba(255,255,255,0.22)" />
+            </g>
+          );
+        })}
+
+        {/* Double-stranded DNA wrapping around spools */}
+        <path
+          d={buildWrappedPath(140, 1140, -10)}
+          fill="none"
+          stroke={PAL.oldSide}
+          strokeWidth={11}
+          strokeLinecap="round"
+        />
+        <path
+          d={buildWrappedPath(140, 1140, 10)}
+          fill="none"
+          stroke="#9E8F7B"
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Connector line linking coiled DNA straight into single painted chromosome rod */}
+        <path
+          d={`M 1140 520 C 1225 520, 1315 520, ${chromCX - 48} 520`}
+          fill="none"
+          stroke={PAL.oldSide}
+          strokeWidth={8}
+          strokeDasharray="16 12"
+          opacity={chromOp * 0.85}
+        />
+
+        {/* Single painted chromatid rod (upright, full native color, NEVER tinted/dimmed) */}
+        <g
+          opacity={chromOp}
+          transform={`translate(${chromCX}, ${chromCY}) scale(${chromScale}) rotate(${chromRotateDeg}) translate(${-chromPivotX}, ${-chromPivotY})`}
+        >
+          <g clipPath="url(#s07SingleChromatidClip)">
+            <SvgImg
+              href={mediaSrc("chromosome.png")}
+              x={0}
+              y={0}
+              width={chromNatW}
+              height={chromNatH}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          </g>
+        </g>
+
+        {/* Highlighted gene stretch bracket & yellow glow bar */}
+        {geneSweepP > 0.01 ? (
+          <g opacity={geneSweepP}>
+            <rect
+              x={geneStartX}
+              y={408}
+              width={lerp(0, geneEndX - geneStartX, geneSweepP)}
+              height={224}
+              rx={28}
+              fill="rgba(255, 209, 102, 0.14)"
+              stroke={PAL.highlight}
+              strokeWidth={7}
+            />
+            <line
+              x1={geneStartX + 20}
+              y1={356}
+              x2={geneEndX - 20}
+              y2={356}
+              stroke={PAL.highlight}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <line x1={geneStartX + 20} y1={356} x2={geneStartX + 20} y2={388} stroke={PAL.highlight} strokeWidth={7} strokeLinecap="round" />
+            <line x1={geneEndX - 20} y1={356} x2={geneEndX - 20} y2={388} stroke={PAL.highlight} strokeWidth={7} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Small folded protein bead chain emerging from the gene stretch */}
+        {proteinOp > 0.01 ? (
+          <g opacity={proteinOp}>
+            <line
+              x1={600}
+              y1={646}
+              x2={600}
+              y2={748}
+              stroke={PAL.highlight}
+              strokeWidth={6}
+              strokeDasharray="10 10"
+            />
+            {Array.from({ length: beadCount }).map((_, idx) => {
+              const bxLine = 468 + idx * 44;
+              const byLine = 810;
+              // Fold into a compact cluster as proteinFoldP -> 1
+              const ang = (idx / beadCount) * Math.PI * 2.1;
+              const r = 34 + (idx % 2) * 20;
+              const bxFold = 600 + Math.cos(ang) * r;
+              const byFold = 810 + Math.sin(ang) * r * 0.72;
+              const cx = lerp(bxLine, bxFold, proteinFoldP);
+              const cy = lerp(byLine, byFold, proteinFoldP);
+              const nextAng = ((idx + 1) / beadCount) * Math.PI * 2.1;
+              const nextR = 34 + ((idx + 1) % 2) * 20;
+              const nx = lerp(468 + (idx + 1) * 44, 600 + Math.cos(nextAng) * nextR, proteinFoldP);
+              const ny = lerp(810, 810 + Math.sin(nextAng) * nextR * 0.72, proteinFoldP);
+              return (
+                <g key={idx}>
+                  {idx < beadCount - 1 ? (
+                    <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={PAL.inkMuted} strokeWidth={8} />
+                  ) : null}
+                  <circle cx={cx} cy={cy} r={22} fill={beadColors[idx]} stroke={PAL.bg} strokeWidth={5} />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Clean labels on quiet paint */}
+      <StageLabel
+        text="Gene"
+        x={600}
+        y={286}
+        color={PAL.highlight}
+        size={66}
+        opacity={labelGeneOp}
+      />
+      <StageLabel
+        text="Chromosome"
+        x={chromCX}
+        y={900}
+        color={PAL.ink}
+        size={64}
+        opacity={labelChromOp}
+      />
+    </DiagramBackdrop>
+  );
+};
+
+// =====================================================================
+// SHARED FROG-PROBLEM STAGE FOR s08, s08_hold, s09 (seamless continuity!)
+// 5 rungs = 10 total bases: 3 A (30%), 3 T (30%), 2 C (20%), 2 G (20%)
+// =====================================================================
+const FROG_RUNGS: { top: BaseKind; bot: BaseKind }[] = [
+  { top: "A", bot: "T" }, // Rung 0 — A visible in s08
+  { top: "C", bot: "G" }, // Rung 1 — both ? in s08
+  { top: "A", bot: "T" }, // Rung 2 — A visible in s08
+  { top: "G", bot: "C" }, // Rung 3 — both ? in s08
+  { top: "T", bot: "A" }, // Rung 4 — A (bottom) visible in s08
+];
+const FROG_XS = [400, 680, 960, 1240, 1520];
+const FROG_BASE_W = 148;
+const FROG_RAIL_W = 28;
+const FROG_RAIL_HALF = FROG_RAIL_W / 2; // 14
+const FROG_PUR_LEN = 166;
+const FROG_PYR_LEN = 122;
+const FROG_DEPTH = 18;
+const BAR_LEFT = 180;
+const BAR_W = 1560; // exact width: 30% = 468, 20% = 312
+const BAR_Y = 524;
+const BAR_H = 196;
+
+const FrogProblemStage: React.FC<{
+  mode: "ask" | "hold" | "answer";
+}> = ({ mode }) => {
+  const { frame, at } = useScene();
+
+  let railDrawP = 1;
+  let slotEnterP = (_idx: number) => 1;
+  let aSlotVis = (_idx: number) => 1;
+  let barDrawP = 1;
+  let barQOp = 1;
+  let aBarP = 1;
+  let tBarP = 0;
+  let cgBarP = 0;
+  let showAOp = 1;
+  let showATLabelOp = 0;
+  let showCGLabelOp = 0;
+  let showChoicesOp = 0;
+  let showTOp = 0;
+  let showCGOp = 0;
+  let unknownPulse = 0;
+
+  if (mode === "ask") {
+    const fTest = at("test the DNA");
+    const fBoth = at("both strands");
+    const fBasesA = at("bases are A");
+    const fHowMuch = at("How much");
+
+    // 0.0-1.4s: Backbone rails draw in left-to-right ("Now, try one.")
+    railDrawP = easeInOutCubic(progress(frame, 2, 42));
+    // 1.5-3.8s: All 10 uniform "?" slots slide cleanly into place ("Imagine you test the DNA of a frog")
+    slotEnterP = (idx) => easeOutCubic(progress(frame, Math.max(36, fTest - 36) + idx * 12, 18));
+    // 4.1-5.8s: 100% bar draws across left-to-right ("and across both strands")
+    barDrawP = easeInOutCubic(progress(frame, fBoth - 14, 42));
+    barQOp = fadeIn(frame, fBoth + 14, 14);
+    // 6.1-7.6s: The 3 A bases flip in sequentially (10% each -> 30% A!) synced with the green bar fill
+    const aOrder = [0, 2, 4];
+    aSlotVis = (rungIdx) => {
+      const k = aOrder.indexOf(rungIdx);
+      if (k === -1) return 0;
+      return fadeIn(frame, fBasesA - 28 + k * 14, 12);
+    };
+    const step1 = easeOutCubic(progress(frame, fBasesA - 28, 16)) / 3;
+    const step2 = easeOutCubic(progress(frame, fBasesA - 14, 16)) / 3;
+    const step3 = easeOutCubic(progress(frame, fBasesA, 16)) / 3;
+    aBarP = step1 + step2 + step3;
+    showAOp = fadeIn(frame, fBasesA, 12);
+    unknownPulse = Math.sin(clamp(progress(frame, fHowMuch, 26)) * Math.PI) * 0.55;
+  } else if (mode === "hold") {
+    // Strictly still except CountdownRing! Exact match with end of s08.
+    aBarP = 1;
+    showAOp = 1;
+    showChoicesOp = 1;
+  } else {
+    // s09: "30 percent. Every A has a T across from it. The other 40 percent is C and G. They pair up too, so each gets 20 percent."
+    const fEveryA = at("Every A");
+    const fOther = at("other");
+    const fCG = at("C and G");
+    const fEachGets = at("each gets");
+
+    showChoicesOp = fadeOut(frame, 0, 10);
+    showAOp = fadeOut(frame, fEveryA - 4, 10);
+
+    // Every A reveals its T partner + orange 30% bar!
+    showTOp = fadeIn(frame, fEveryA + 6, 16);
+    tBarP = easeInOutCubic(progress(frame, fEveryA + 8, 28));
+    showATLabelOp = fadeIn(frame, fEveryA + 22, 12);
+
+    // Other 40% splits into 20% C and 20% G on the DNA ladder AND bar!
+    showCGOp = fadeIn(frame, fCG, 18);
+    cgBarP = easeInOutCubic(progress(frame, Math.max(fOther + 16, fCG - 8), 32));
+    showCGLabelOp = fadeIn(frame, fEachGets - 6, 12);
+  }
+
+  const w30 = BAR_W * 0.3; // 468
+  const w20 = BAR_W * 0.2; // 312
+  const w40 = BAR_W * 0.4; // 624
+
+  // DNA ladder strip above bar (enlarged: inner gap = 352 - 28 = 324 px -> big crisp bases!)
+  const topRailY = 104;
+  const botRailY = 456;
+  const frogRailHalf = FROG_RAIL_HALF;
+
+  return (
+    <DiagramBackdrop>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* DNA sample ladder (5 rungs = 10 bases total!) */}
+        {railDrawP > 0.01 ? (
+          <>
+            <line
+              x1={240}
+              y1={topRailY}
+              x2={lerp(240, 1680, railDrawP)}
+              y2={topRailY}
+              stroke={PAL.oldSide}
+              strokeWidth={FROG_RAIL_W}
+              strokeLinecap="round"
+            />
+            <line
+              x1={240}
+              y1={botRailY}
+              x2={lerp(240, 1680, railDrawP)}
+              y2={botRailY}
+              stroke={PAL.oldSide}
+              strokeWidth={FROG_RAIL_W}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+
+        {FROG_RUNGS.map((rung, idx) => {
+          const bx = FROG_XS[idx];
+          const topIsA = rung.top === "A";
+          const botIsA = rung.bot === "A";
+          const isATPair = topIsA || botIsA;
+          const enterP = slotEnterP(idx);
+          if (enterP <= 0.01) return null;
+
+          const topVisible = topIsA ? aSlotVis(idx) : isATPair ? showTOp : showCGOp;
+          const botVisible = botIsA ? aSlotVis(idx) : isATPair ? showTOp : showCGOp;
+
+          const drawSlot = (cy: number, dir: 1 | -1, kind: BaseKind, vis: number) => {
+            const unknownOp = clamp(1 - vis * 1.4) * clamp(enterP * 1.3);
+            const innerY = cy + dir * frogRailHalf;
+            const slideShift = dir * (1 - enterP) * -28;
+            const centerY = innerY + dir * 64 + slideShift;
+            return (
+              <g>
+                {unknownOp > 0.01 ? (
+                  <g opacity={unknownOp}>
+                    <rect
+                      x={bx - 64}
+                      y={centerY - 48}
+                      width={128}
+                      height={96}
+                      rx={14}
+                      fill={unknownPulse > 0.08 ? "rgba(110, 123, 145, 0.28)" : PAL.panel}
+                      stroke={unknownPulse > 0.08 ? PAL.ink : PAL.inkDim}
+                      strokeWidth={6}
+                      strokeDasharray="14 11"
+                    />
+                    <text
+                      x={bx}
+                      y={centerY + 24}
+                      textAnchor="middle"
+                      fontSize={68}
+                      fontWeight={800}
+                      fill={PAL.inkMuted}
+                      style={{ fontFamily: "inherit" }}
+                    >
+                      ?
+                    </text>
+                  </g>
+                ) : null}
+                {vis > 0.01 ? (
+                  <VerticalBase
+                    kind={kind}
+                    cx={bx}
+                    attachY={innerY}
+                    dir={dir}
+                    bodyLen={isPurine(kind) ? FROG_PUR_LEN : FROG_PYR_LEN}
+                    width={FROG_BASE_W}
+                    depth={FROG_DEPTH}
+                    letterSize={isPurine(kind) ? 74 : 60}
+                    opacity={vis}
+                  />
+                ) : null}
+              </g>
+            );
+          };
+
+          const pairBondOp = Math.min(topVisible, botVisible);
+
+          return (
+            <g key={idx}>
+              {drawSlot(topRailY, 1, rung.top, topVisible)}
+              {drawSlot(botRailY, -1, rung.bot, botVisible)}
+              {pairBondOp > 0.5 ? (
+                <g opacity={clamp((pairBondOp - 0.5) * 2)}>
+                  {bondYFractions(rung.top).map((yf, bi) => {
+                    const lx = bx + yf * FROG_BASE_W;
+                    const y1 =
+                      topRailY +
+                      frogRailHalf +
+                      (isPurine(rung.top) ? FROG_PUR_LEN + FROG_DEPTH + 2 : FROG_PYR_LEN - FROG_DEPTH + 2);
+                    const y2 =
+                      botRailY -
+                      frogRailHalf -
+                      (isPurine(rung.bot) ? FROG_PUR_LEN + FROG_DEPTH + 2 : FROG_PYR_LEN - FROG_DEPTH + 2);
+                    return (
+                      <line
+                        key={bi}
+                        x1={lx}
+                        y1={y1}
+                        x2={lx}
+                        y2={y2}
+                        stroke={PAL.bond}
+                        strokeWidth={9}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+            </g>
+          );
+        })}
+
+        {/* 100% BAR: A (30% green) | T (30% orange) | C (20% blue) | G (20% yellow) */}
+        {barDrawP > 0.01 ? (
+          <rect
+            x={BAR_LEFT}
+            y={BAR_Y}
+            width={Math.max(40, BAR_W * barDrawP)}
+            height={BAR_H}
+            rx={22}
+            fill={PAL.panel}
+            stroke={PAL.panelBorder}
+            strokeWidth={6}
+          />
+        ) : null}
+
+        {/* Segment 1: 30% A (green) */}
+        {aBarP > 0.01 ? (
+          <g>
+            <rect
+              x={BAR_LEFT + 3}
+              y={BAR_Y + 3}
+              width={Math.max(0, w30 * aBarP - 3)}
+              height={BAR_H - 6}
+              rx={18}
+              fill={PAL.A}
+            />
+            {aBarP > 0.6 ? (
+              <BaseGlyph
+                kind="A"
+                cx={BAR_LEFT + w30 / 2}
+                cy={BAR_Y + BAR_H / 2}
+                size={102}
+                fill={PAL.bg}
+                opacity={clamp((aBarP - 0.6) / 0.4)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Unknown 70% "?" before answer */}
+        {tBarP < 0.15 && barQOp > 0.01 ? (
+          <text
+            x={BAR_LEFT + w30 + (BAR_W - w30) / 2}
+            y={BAR_Y + BAR_H / 2 + 36}
+            textAnchor="middle"
+            fontSize={102}
+            fontWeight={800}
+            fill={unknownPulse > 0.08 ? PAL.ink : PAL.inkDim}
+            opacity={(1 - tBarP / 0.15) * barQOp}
+            style={{ fontFamily: "inherit" }}
+          >
+            ?
+          </text>
+        ) : null}
+
+        {/* Segment 2: 30% T (orange) */}
+        {tBarP > 0.01 ? (
+          <g>
+            <rect
+              x={BAR_LEFT + w30}
+              y={BAR_Y + 3}
+              width={w30 * tBarP}
+              height={BAR_H - 6}
+              fill={PAL.T}
+            />
+            {tBarP > 0.55 ? (
+              <BaseGlyph
+                kind="T"
+                cx={BAR_LEFT + w30 + w30 / 2}
+                cy={BAR_Y + BAR_H / 2}
+                size={102}
+                fill={PAL.bg}
+                opacity={clamp((tBarP - 0.55) / 0.45)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Segments 3 & 4: 20% C (blue) + 20% G (yellow) */}
+        {cgBarP > 0.01 ? (
+          <g>
+            <rect
+              x={BAR_LEFT + w30 * 2}
+              y={BAR_Y + 3}
+              width={Math.min(w20, w40 * cgBarP)}
+              height={BAR_H - 6}
+              fill={PAL.C}
+            />
+            {w40 * cgBarP > w20 ? (
+              <rect
+                x={BAR_LEFT + w30 * 2 + w20}
+                y={BAR_Y + 3}
+                width={Math.max(0, w40 * cgBarP - w20 - 3)}
+                height={BAR_H - 6}
+                rx={cgBarP > 0.9 ? 16 : 0}
+                fill={PAL.G}
+              />
+            ) : null}
+            {cgBarP > 0.55 ? (
+              <BaseGlyph
+                kind="C"
+                cx={BAR_LEFT + w30 * 2 + w20 / 2}
+                cy={BAR_Y + BAR_H / 2}
+                size={102}
+                fill={PAL.bg}
+                opacity={clamp((cgBarP - 0.55) / 0.45)}
+              />
+            ) : null}
+            {cgBarP > 0.8 ? (
+              <BaseGlyph
+                kind="G"
+                cx={BAR_LEFT + w30 * 2 + w20 + w20 / 2}
+                cy={BAR_Y + BAR_H / 2}
+                size={102}
+                fill={PAL.bg}
+                opacity={clamp((cgBarP - 0.8) / 0.2)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clean divider ticks between filled bar segments */}
+        {tBarP > 0.05 ? (
+          <line x1={BAR_LEFT + w30} y1={BAR_Y} x2={BAR_LEFT + w30} y2={BAR_Y + BAR_H} stroke={PAL.bg} strokeWidth={7} />
+        ) : null}
+        {cgBarP > 0.05 ? (
+          <line x1={BAR_LEFT + w30 * 2} y1={BAR_Y} x2={BAR_LEFT + w30 * 2} y2={BAR_Y + BAR_H} stroke={PAL.bg} strokeWidth={7} />
+        ) : null}
+        {cgBarP > 0.5 ? (
+          <line x1={BAR_LEFT + w30 * 2 + w20} y1={BAR_Y} x2={BAR_LEFT + w30 * 2 + w20} y2={BAR_Y + BAR_H} stroke={PAL.bg} strokeWidth={7} />
+        ) : null}
+
+        {/* Outer border re-drawn crisp over rounded corners */}
+        {barDrawP > 0.01 ? (
+          <rect
+            x={BAR_LEFT}
+            y={BAR_Y}
+            width={Math.max(40, BAR_W * barDrawP)}
+            height={BAR_H}
+            rx={22}
+            fill="none"
+            stroke={PAL.panelBorder}
+            strokeWidth={6}
+          />
+        ) : null}
+      </svg>
+
+      {/* Spoken percentage labels — fixed values from script.json, NOT running counters */}
+      <StageLabel
+        text="30% A"
+        x={BAR_LEFT + w30 / 2}
+        y={790}
+        color={PAL.A}
+        size={64}
+        opacity={showAOp}
+        fixedNumberReason="spoken percentage from script"
+      />
+      <StageLabel
+        text="30% A, 30% T"
+        x={BAR_LEFT + w30}
+        y={792}
+        color={PAL.ink}
+        size={62}
+        opacity={showATLabelOp}
+        fixedNumberReason="spoken percentage from script"
+      />
+      <StageLabel
+        text="20% C, 20% G"
+        x={BAR_LEFT + w30 * 2 + w20}
+        y={792}
+        color={PAL.ink}
+        size={62}
+        opacity={showCGLabelOp}
+        fixedNumberReason="spoken percentage from script"
+      />
+
+      {/* Neutral choice pills for s08_hold (fading cleanly on s09 frame 0..10) */}
+      <ChoicePill label="Thirty percent" x={420} y={916} width={480} opacity={showChoicesOp} />
+      <ChoicePill label="Twenty percent" x={960} y={916} width={480} opacity={showChoicesOp} />
+      <ChoicePill label="Can't tell" x={1500} y={916} width={420} opacity={showChoicesOp} />
+
+      {mode === "hold" ? <CountdownRing durationSec={5} size={76} /> : null}
+    </DiagramBackdrop>
+  );
+};
+
+const s08: React.FC = () => <FrogProblemStage mode="ask" />;
+const s08_hold: React.FC = () => <FrogProblemStage mode="hold" />;
+const s09: React.FC = () => <FrogProblemStage mode="answer" />;
+
+// =====================================================================
+// SCENE 13: s12_end_card (3.9 s) — shared BrandEnd
+// =====================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
+
+// ===== dnaHelpers.tsx =====
+import React from "react";
+import { FONT, FRAME } from "../../engine/src";
+
+export type BaseKind = "A" | "T" | "C" | "G";
+
+// Strictly one color, one meaning, across the entire film
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.048)",
+  gridMajor: "rgba(148, 163, 184, 0.095)",
+  ink: "#F6F8FC",
+  inkMuted: "#BAC5D6",
+  inkDim: "#6E7B91",
+  panel: "#161B24",
+  panelBorder: "#525C6E",
+  // Bases
+  A: "#83C167", // green — purine (wide, 2 pointed teeth)
+  T: "#FF9F43", // orange — pyrimidine (narrow, 2 pointed sockets)
+  C: "#4C9BE8", // blue — pyrimidine (narrow, 3 round sockets)
+  G: "#FFD166", // yellow — purine (wide, 3 round bumps)
+  // Strands
+  oldSide: "#B9A78F", // warm grey sugar-phosphate backbone
+  oldSideHi: "#DED0BC", // bright highlight on old backbone
+  oldSideDark: "#6E6150",
+  newSideStroke: "#83C167", // green-tinted outline for new strand
+  newSideFill: "#1E301B", // green-tinted dark interior
+  // Bonds & molecules
+  bond: "#F6F8FC", // white hydrogen bonds (2 for A-T, 3 for C-G)
+  enzyme: "#F2E6C9", // cream organic enzyme blobs
+  enzymeEdge: "#B9A984",
+  protein: "#D9C3A3", // histone/packaging protein spools
+  proteinEdge: "#9E8768",
+  clash: "#FC6255", // wrong pair mismatch indicator
+  highlight: "#FFD166", // measurement / gene stretch highlight
+} as const;
+
+export const BASE_COLOR: Record<BaseKind, string> = {
+  A: PAL.A,
+  T: PAL.T,
+  C: PAL.C,
+  G: PAL.G,
+};
+
+export function partnerOf(b: BaseKind): BaseKind {
+  if (b === "A") return "T";
+  if (b === "T") return "A";
+  if (b === "C") return "G";
+  return "C";
+}
+
+export function isPurine(b: BaseKind): boolean {
+  return b === "A" || b === "G";
+}
+
+export function bondCount(a: BaseKind, b: BaseKind): number {
+  if ((a === "A" && b === "T") || (a === "T" && b === "A")) return 2;
+  if ((a === "C" && b === "G") || (a === "G" && b === "C")) return 3;
+  return 0;
+}
+
+/**
+ * Shared dark diagram backdrop (#0f1015) with very faint architectural grid.
+ * Grid opacity stays intentionally soft so label edge checks remain clean.
+ */
+export const DiagramBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <div
+    id="stemhop-stage"
+    style={{
+      position: "absolute",
+      inset: 0,
+      width: FRAME.width,
+      height: FRAME.height,
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="pfDnaGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="pfDnaGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#pfDnaGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.4" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#pfDnaGridMajor)" />
+    </svg>
+    {children}
+  </div>
+);
+
+/**
+ * Canonical SVG path for a puzzle-piece base attached at x = 0, extending toward +x.
+ * - A (purine, wide): 2 pointed triangular teeth (matches T sockets + 2 H-bonds)
+ * - T (pyrimidine, narrow): 2 pointed triangular sockets
+ * - G (purine, wide): 3 rounded tabs (matches C sockets + 3 H-bonds)
+ * - C (pyrimidine, narrow): 3 rounded sockets
+ */
+export function buildBaseShapePath(
+  kind: BaseKind,
+  bodyLen: number,
+  h: number,
+  depth = 24
+): string {
+  const hy = h / 2;
+  const r = Math.min(12, hy * 0.25);
+
+  if (kind === "A") {
+    // 2 crisp pointed teeth at y = -0.24h and +0.24h
+    const t1 = -h * 0.24;
+    const t2 = h * 0.24;
+    const tw = h * 0.14;
+    return [
+      `M 0 ${-hy + r}`,
+      `Q 0 ${-hy} ${r} ${-hy}`,
+      `L ${bodyLen} ${-hy}`,
+      `L ${bodyLen} ${t1 - tw}`,
+      `L ${bodyLen + depth} ${t1}`,
+      `L ${bodyLen} ${t1 + tw}`,
+      `L ${bodyLen} ${t2 - tw}`,
+      `L ${bodyLen + depth} ${t2}`,
+      `L ${bodyLen} ${t2 + tw}`,
+      `L ${bodyLen} ${hy}`,
+      `L ${r} ${hy}`,
+      `Q 0 ${hy} 0 ${hy - r}`,
+      `Z`,
+    ].join(" ");
+  }
+
+  if (kind === "T") {
+    // 2 crisp recessed pointed sockets matching A
+    const t1 = -h * 0.24;
+    const t2 = h * 0.24;
+    const tw = h * 0.145;
+    return [
+      `M 0 ${-hy + r}`,
+      `Q 0 ${-hy} ${r} ${-hy}`,
+      `L ${bodyLen} ${-hy}`,
+      `L ${bodyLen} ${t1 - tw}`,
+      `L ${bodyLen - depth} ${t1}`,
+      `L ${bodyLen} ${t1 + tw}`,
+      `L ${bodyLen} ${t2 - tw}`,
+      `L ${bodyLen - depth} ${t2}`,
+      `L ${bodyLen} ${t2 + tw}`,
+      `L ${bodyLen} ${hy}`,
+      `L ${r} ${hy}`,
+      `Q 0 ${hy} 0 ${hy - r}`,
+      `Z`,
+    ].join(" ");
+  }
+
+  if (kind === "G") {
+    // 3 rounded bumps at y = -0.30h, 0, +0.30h
+    const ys = [-h * 0.30, 0, h * 0.30];
+    const br = h * 0.105;
+    const parts = [
+      `M 0 ${-hy + r}`,
+      `Q 0 ${-hy} ${r} ${-hy}`,
+      `L ${bodyLen} ${-hy}`,
+    ];
+    for (const yc of ys) {
+      parts.push(`L ${bodyLen} ${yc - br}`);
+      parts.push(`C ${bodyLen + depth * 1.25} ${yc - br}, ${bodyLen + depth * 1.25} ${yc + br}, ${bodyLen} ${yc + br}`);
+    }
+    parts.push(`L ${bodyLen} ${hy}`);
+    parts.push(`L ${r} ${hy}`);
+    parts.push(`Q 0 ${hy} 0 ${hy - r}`);
+    parts.push(`Z`);
+    return parts.join(" ");
+  }
+
+  // C: 3 rounded sockets matching G
+  const ys = [-h * 0.30, 0, h * 0.30];
+  const br = h * 0.11;
+  const parts = [
+    `M 0 ${-hy + r}`,
+    `Q 0 ${-hy} ${r} ${-hy}`,
+    `L ${bodyLen} ${-hy}`,
+  ];
+  for (const yc of ys) {
+    parts.push(`L ${bodyLen} ${yc - br}`);
+    parts.push(`C ${bodyLen - depth * 1.25} ${yc - br}, ${bodyLen - depth * 1.25} ${yc + br}, ${bodyLen} ${yc + br}`);
+  }
+  parts.push(`L ${bodyLen} ${hy}`);
+  parts.push(`L ${r} ${hy}`);
+  parts.push(`Q 0 ${hy} 0 ${hy - r}`);
+  parts.push(`Z`);
+  return parts.join(" ");
+}
+
+/**
+ * Returns the y-fractions (relative to height h) of the hydrogen bonds for a base kind.
+ * A/T -> 2 lines, C/G -> 3 lines.
+ */
+export function bondYFractions(kind: BaseKind): number[] {
+  if (kind === "A" || kind === "T") return [-0.24, 0.24];
+  return [-0.30, 0, 0.30];
+}
+
+/**
+ * Small deoxyribose sugar pentagon oriented UP (dir = -1) or DOWN (dir = +1),
+ * used subtly along backbones to indicate antiparallel strands without any words.
+ */
+export function sugarPentagonPoints(cx: number, cy: number, size: number, pointDir: "up" | "down" | "left" | "right"): string {
+  const s = size;
+  const pts: [number, number][] =
+    pointDir === "up"
+      ? [
+          [0, -s],
+          [s * 0.95, -s * 0.22],
+          [s * 0.62, s * 0.85],
+          [-s * 0.62, s * 0.85],
+          [-s * 0.95, -s * 0.22],
+        ]
+      : pointDir === "down"
+      ? [
+          [0, s],
+          [-s * 0.95, s * 0.22],
+          [-s * 0.62, -s * 0.85],
+          [s * 0.62, -s * 0.85],
+          [s * 0.95, s * 0.22],
+        ]
+      : pointDir === "left"
+      ? [
+          [-s, 0],
+          [-s * 0.22, -s * 0.95],
+          [s * 0.85, -s * 0.62],
+          [s * 0.85, s * 0.62],
+          [-s * 0.22, s * 0.95],
+        ]
+      : [
+          [s, 0],
+          [s * 0.22, s * 0.95],
+          [-s * 0.85, s * 0.62],
+          [-s * 0.85, -s * 0.62],
+          [s * 0.22, -s * 0.95],
+        ];
+  return pts.map(([dx, dy]) => `${(cx + dx).toFixed(1)},${(cy + dy).toFixed(1)}`).join(" ");
+}
+
+/**
+ * Pure SVG <path> glyph for base letters A, T, C, G (no <text> node, so it is
+ * part of the base artwork rather than an overlaid text label).
+ * Centered at (cx, cy) with optical cap height `size`.
+ */
+const BASE_GLYPH_PATH: Record<BaseKind, string> = {
+  // Bold geometric sans-serif paths normalized to cap height 1.0 (y in [-0.5, +0.5]).
+  // Stroke thickness ~0.19 across all four letters.
+  A: [
+    "M -0.125 -0.50 L 0.125 -0.50 L 0.40 0.50 L 0.21 0.50 L 0.13 0.25 L -0.13 0.25 L -0.21 0.50 L -0.40 0.50 Z",
+    "M 0.0 -0.27 L -0.095 0.08 L 0.095 0.08 Z",
+  ].join(" "),
+  T: "M -0.35 -0.50 L 0.35 -0.50 L 0.35 -0.31 L 0.095 -0.31 L 0.095 0.50 L -0.095 0.50 L -0.095 -0.31 L -0.35 -0.31 Z",
+  C: [
+    "M 0.307 -0.293",
+    "A 0.375 0.51 0 1 0 0.307 0.293",
+    "L 0.152 0.184",
+    "A 0.185 0.32 0 1 1 0.152 -0.184",
+    "Z",
+  ].join(" "),
+  G: [
+    "M 0.322 -0.270",
+    "A 0.38 0.51 0 1 0 0.38 0.0",
+    "L 0.38 -0.08",
+    "L 0.02 -0.08",
+    "L 0.02 0.10",
+    "L 0.18 0.10",
+    "A 0.19 0.32 0 1 1 0.161 -0.170",
+    "Z",
+  ].join(" "),
+};
+
+export const BaseGlyph: React.FC<{
+  kind: BaseKind;
+  cx: number;
+  cy: number;
+  size: number;
+  fill?: string;
+  opacity?: number;
+}> = ({ kind, cx, cy, size, fill = PAL.bg, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  // Optical cap height is ~0.72 of the matching fontSize
+  const s = size * 0.72;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${s})`} opacity={opacity}>
+      <path d={BASE_GLYPH_PATH[kind]} fill={fill} fillRule="evenodd" />
+    </g>
+  );
+};
+
+/**
+ * Clean organic cream enzyme blob centered at (cx, cy).
+ */
+export const EnzymeBlob: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  variant?: "zipper" | "builder";
+  opacity?: number;
+}> = ({ cx, cy, rx, ry, variant = "zipper", opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const d =
+    variant === "zipper"
+      ? // Rounded wedge/teardrop pointing right into the fork
+        `M ${cx + rx * 1.08} ${cy}
+         C ${cx + rx * 0.88} ${cy - ry * 0.92}, ${cx - rx * 0.28} ${cy - ry * 1.08}, ${cx - rx * 0.86} ${cy - ry * 0.68}
+         C ${cx - rx * 1.15} ${cy - ry * 0.35}, ${cx - rx * 1.12} ${cy + ry * 0.38}, ${cx - rx * 0.84} ${cy + ry * 0.7}
+         C ${cx - rx * 0.28} ${cy + ry * 1.08}, ${cx + rx * 0.88} ${cy + ry * 0.92}, ${cx + rx * 1.08} ${cy} Z`
+      : // Friendly bean/oval hugging the growing new strand
+        `M ${cx - rx} ${cy}
+         C ${cx - rx * 0.98} ${cy - ry * 1.02}, ${cx + rx * 0.98} ${cy - ry * 1.02}, ${cx + rx} ${cy}
+         C ${cx + rx * 0.98} ${cy + ry * 1.02}, ${cx - rx * 0.98} ${cy + ry * 1.02}, ${cx - rx} ${cy} Z`;
+
+  return (
+    <g opacity={opacity}>
+      <path d={d} fill={PAL.enzyme} stroke={PAL.enzymeEdge} strokeWidth={7} strokeLinejoin="round" />
+      <path
+        d={`M ${cx - rx * 0.45} ${cy - ry * 0.45} Q ${cx} ${cy - ry * 0.72} ${cx + rx * 0.42} ${cy - ry * 0.38}`}
+        fill="none"
+        stroke="rgba(255,255,255,0.45)"
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/**
+ * Clean unboxed high-contrast stage label drawn outside camera transforms.
+ * Always >= 60 px bold sans-serif, crisp dark outline casing so nothing muddies it.
+ */
+export const StageLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  size?: number;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  fixedNumberReason?: string;
+  lines?: string[];
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  size = 60,
+  align = "center",
+  opacity = 1,
+  fixedNumberReason,
+  lines,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translate =
+    align === "center" ? "translate(-50%, -50%)" : align === "right" ? "translate(-100%, -50%)" : "translate(0%, -50%)";
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: translate,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.12,
+        color,
+        opacity,
+        textAlign: align,
+        whiteSpace: "nowrap",
+        letterSpacing: "-0.015em",
+        pointerEvents: "none",
+      }}
+    >
+      {lines ? lines.map((ln, idx) => <div key={idx}>{ln}</div>) : text}
+    </div>
+  );
+};
+
+/**
+ * Choice pill for silent prediction holds. Strictly neutral styling so nothing hints at the answer.
+ */
+export const ChoicePill: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  opacity?: number;
+  fixedNumberReason?: string;
+}> = ({ label, x, y, width, height = 108, opacity = 1, fixedNumberReason }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x - width / 2,
+        top: y - height / 2,
+        width,
+        height,
+        borderRadius: 24,
+        backgroundColor: PAL.panel,
+        border: `5px solid ${PAL.panelBorder}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 60,
+        fontWeight: 700,
+        color: PAL.ink,
+        opacity,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/**
+ * Thin clean leader line with target dot (stays outside label letter bounding boxes).
+ */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ x1, y1, x2, y2, color = PAL.inkMuted, opacity = 1, strokeWidth = 5 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={9} fill={color} />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;

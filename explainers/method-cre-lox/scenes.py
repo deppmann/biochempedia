@@ -26,19 +26,21 @@
 #   s02_g7_analogy    Tissue shifts left; center strip is snipped by GREEN scissors, BLUE+loxP curls into a loop and exits, WHITE strip rejoins with 1 YELLOW mark; then TEAL cells alone lose their BLUE bars.
 #   s03_hs_floxed     Hex hops 0->1; zoom into intact GREY cell's chromosome; two right-pointing YELLOW chevrons slide in; dashed bracket marks excised stretch; solid bracket names 'floxed'.
 #   s04_hs_cre        TEAL switch toggles ON Cre driver to produce GREEN Cre; Cre brings loxP chevrons together, loops out BLUE+1 loxP circle, rejoins WHITE strip with 1 YELLOW chevron.
-#   s05_hs_uses       Rejoined chromosome shrinks to top emblem; three sample containers (neurons, tissue slice, immune tube) animate in one per clause and clear.
-#   s06_col_readout   Hex hops 1->2; 3 intact chromosomes drop into 'DNA test', each adding +1/3 step to a ValueTracker-driven BLUE bar; 2 deleted chromosomes add 0; dashed 100% ref line appears.
-#   s07_col_predict   Tissue morphs to 10x10 schematic grid (80 GREY + 20 TEAL cells, all with BLUE dots); GREEN Cre sweeps the 2 TEAL rows deleting 20 dots; bar hides behind '?'; question card enters.
-#   s09_col_answer    Question card clears; bar resolves to computed 80% (80/100); equations '100 - 20 = 80' and '80 / 100 = 80%' build; 2 empty TEAL rows glow briefly.
-#   s09b_col_sort     20 empty TEAL cells detach and funnel into sorted tube; fresh BLUE bar stays near 0%; WHITE control-gene bar rises to 100% with checkmark.
-#   s10_grad_controls Hex hops 2->3; PURPLE growth bar introduced with dashed ref; floxed-only & Cre-only cells appear side by side; both PURPLE bars rise to ref; RED dashed changed-growth bars appear.
-#   s11_grad_limit    Early ancestor gains Cre, loses BLUE gene, Cre fades, cell divides into RED-outlined GREY 'extra deletion' family; missed TEAL cells ringed in dashed RED; two tubes yield partial BLUE DNA bars.
-#   s12_grad_methods  Cre+loxP emblem feeds branching PINK lineage tree, CreER capsule+clock dial (sweeping hand), and overlapping GREEN/ORANGE Flp Venn diagram with highlighted overlap.
-#   s13_close         Corner badge grows into full HopLadder at left (here=Graduate) beside mapped tissue slice; 4 rung titles fill sequentially on spoken cues.
+#   s05_hs_uses       CUT.
+#   s06_col_readout   Hex hops 1->2; 2-column layout with painted DNA gel plate + slim horizontal percent bar; 3 intact chromosomes step 'untouched' band & bar to 100%; 2 deleted stop outside; dashed arrow links band to 100% tick.
+#   s07_col_predict   10x10 schematic grid (80 GREY + 20 TEAL, all with BLUE dots); 'whole' lane & bar masked with '?'; GREEN Cre sweeps 2 TEAL rows; question card enters.
+#   s09_col_answer    Question card clears; both '?' lift simultaneously -> 'whole' 80% band & bar 'whole: 80%'; equations '100 - 20 = 80' and '80 / 100 = 80%' build; bracket compares 100% vs 80% bands.
+#   s09b_col_sort     20 empty TEAL cells funnel into sorted tube; 'sorted' trace band & bar shrinks 80% -> near 0%; bottom row of equal WHITE 'control' bands reveals across all 3 lanes with check mark.
+#   s10_grad_controls Hex hops 2->3; calm two-panel layout ('floxed-only', 'Cre-only') with shared dashed 'untouched growth' line; PURPLE growth bars match line; dashed RED 'failed control' bars appear.
+#   s11_grad_limit    Schematic tissue slice with ~5 missed TEAL (intact BLUE from frame 0) & ~5 stray left-side GRAY (Cre flash -> deleted + solid RED 'extra deletion'); dashed RED 'missed deletion'; pointers to 'DNA test: check each group'.
+#   s12_grad_methods  CUT.
+#   s13_close         Corner badge grows into full HopLadder at left (here=Graduate) beside matching patch tissue slice (no PINK/ORANGE); 4 rung titles fill sequentially on spoken cues.
 # =============================================================================
 
 from bp_parts import *
 from bp_ladder import HopLadder
+from pathlib import Path
+from PIL import Image
 
 # Concept colour aliases
 DNA_COL = WHITE
@@ -377,6 +379,318 @@ def make_readout_bar(tracker, x=3.6, y_bot=-1.75, width=1.15, height=3.5,
     return g
 
 
+# -----------------------------------------------------------------------------
+# Painted DNA gel plate & horizontal percent bar helpers (College scenes)
+# -----------------------------------------------------------------------------
+_GEL_PLATE_PATH = Path(__file__).resolve().parent / "media" / "plate_dna_gel.png"
+_GEL_CROP_CACHE = None
+
+
+def _load_gel_crop_rgba():
+    """Crop plate_dna_gel.png around the slate tray, add subtle agarose grain, feather edges."""
+    global _GEL_CROP_CACHE
+    if _GEL_CROP_CACHE is not None:
+        return _GEL_CROP_CACHE
+    im = Image.open(_GEL_PLATE_PATH).convert("RGBA")
+    arr = np.array(im, dtype=np.float32)
+    # Crop bounds measured on 1672x941 plate_dna_gel.png
+    crop = arr[44:864, 42:1010].copy()  # (820, 968, 4)
+    ch, cw, _ = crop.shape
+    # Subtle fine-grain agarose noise inside the translucent slab only
+    rng = np.random.default_rng(7)
+    x0, x1 = int(0.1085 * cw), int(0.8946 * cw)
+    y0, y1 = int(0.1427 * ch), int(0.8829 * ch)
+    noise = rng.normal(0.0, 3.8, size=(y1 - y0, x1 - x0, 1)).astype(np.float32)
+    crop[y0:y1, x0:x1, :3] = np.clip(crop[y0:y1, x0:x1, :3] + noise, 0, 255)
+    # Feather outer 14 px to alpha=0 so slate blends seamlessly onto BG
+    edge = 14
+    fx = np.ones(cw, dtype=np.float32)
+    fy = np.ones(ch, dtype=np.float32)
+    ramp = np.linspace(0.0, 1.0, edge, dtype=np.float32)
+    fx[:edge] = ramp
+    fx[-edge:] = ramp[::-1]
+    fy[:edge] = ramp
+    fy[-edge:] = ramp[::-1]
+    crop[:, :, 3] = np.clip(crop[:, :, 3] * (fy[:, None] * fx[None, :]), 0, 255)
+    _GEL_CROP_CACHE = crop.astype(np.uint8)
+    return _GEL_CROP_CACHE
+
+
+def make_gel_band_img(width_u, height_u, color_hex=GENE_COL, alpha=1.0, px_w=160, px_h=56):
+    """Soft-edged glowing Gaussian DNA band ImageMobject."""
+    c_rgb = np.array(ManimColor(color_hex).to_rgb(), dtype=np.float32) * 255.0
+    xs = np.linspace(-1.0, 1.0, px_w, dtype=np.float32)
+    ys = np.linspace(-1.0, 1.0, px_h, dtype=np.float32)
+    X, Y = np.meshgrid(xs, ys)
+    # Flat-topped horizontal band with soft Gaussian shoulders and vertical Gaussian profile
+    gx = np.exp(-((np.maximum(0.0, np.abs(X) - 0.56)) / 0.28) ** 2)
+    gy = np.exp(-(Y / 0.42) ** 2)
+    core = np.exp(-(Y / 0.18) ** 2) * gx
+    env = np.clip(gx * gy, 0.0, 1.0)
+    rgba = np.zeros((px_h, px_w, 4), dtype=np.uint8)
+    # Brighten the hot center slightly toward white for a real fluorescence look
+    rgb = np.clip(c_rgb[None, None, :] * (0.78 + 0.22 * core[:, :, None]) + 42.0 * core[:, :, None], 0, 255)
+    rgba[:, :, :3] = rgb.astype(np.uint8)
+    rgba[:, :, 3] = np.clip(env * 255.0 * alpha, 0, 255).astype(np.uint8)
+    mob = ImageMobject(rgba)
+    mob.set(width=width_u)
+    mob.set(height=height_u)
+    return mob
+
+
+def make_dna_gel(center=(2.65, 0.48, 0), width=4.95):
+    """Painted DNA gel plate with code-drawn 3 wells, faint lane guides, headers & row label."""
+    arr = _load_gel_crop_rgba()
+    ch, cw, _ = arr.shape
+    height = width * (ch / cw)
+    plate = ImageMobject(arr)
+    plate.set(width=width)
+    plate.move_to(center)
+
+    left = center[0] - width / 2
+    top = center[1] + height / 2
+    slab_x0 = left + 0.1085 * width
+    slab_x1 = left + 0.8946 * width
+    slab_y_top = top - 0.1427 * height
+    slab_y_bot = top - 0.8829 * height
+    slab_w = slab_x1 - slab_x0
+    slab_h = slab_y_top - slab_y_bot
+
+    # Dark agarose tint so glowing bands pop cleanly
+    tint = Rectangle(width=slab_w, height=slab_h, fill_color="#0E1520", fill_opacity=0.58,
+                     stroke_width=0).move_to([(slab_x0 + slab_x1) / 2, (slab_y_top + slab_y_bot) / 2, 0])
+
+    # 3 equal lanes
+    lane_w = slab_w / 3.0
+    lane_xs = [slab_x0 + (i + 0.5) * lane_w for i in range(3)]
+    guides = VGroup(*[
+        Line([slab_x0 + i * lane_w, slab_y_top - 0.08, 0],
+             [slab_x0 + i * lane_w, slab_y_bot + 0.08, 0],
+             color="#7E8FA6", stroke_width=1.4, stroke_opacity=0.28)
+        for i in (1, 2)
+    ])
+
+    # 3 wide recessed dark rectangular wells along top edge of slab
+    well_y = slab_y_top - 0.24
+    well_w = lane_w * 0.72
+    well_h = 0.22
+    wells = VGroup(*[
+        Rectangle(width=well_w, height=well_h, fill_color="#070A10", fill_opacity=0.96,
+                  stroke_color="#536378", stroke_width=1.8).move_to([lx, well_y, 0])
+        for lx in lane_xs
+    ])
+
+    # Phone-readable lane headers sitting clearly above the tray (spaced so none touch)
+    header_names = ["untouched", "whole", "sorted"]
+    headers = VGroup(*[
+        T(nm, size=22, color=TEXT, weight=BOLD).move_to([lx, top + 0.28, 0])
+        for lx, nm in zip(lane_xs, header_names)
+    ])
+
+    # Band row coordinates
+    intact_y = slab_y_top - slab_h * 0.44
+    ctrl_y = slab_y_top - slab_h * 0.77
+    band_w = lane_w * 0.78
+    band_h = 0.42
+
+    # Single right-edge BLUE row label 'intact'
+    intact_lbl = T("intact", size=24, color=GENE_COL, weight=BOLD).next_to(
+        [left + width, intact_y, 0], RIGHT, buff=0.14
+    )
+
+    g = Group(plate, tint, guides, wells, headers, intact_lbl)
+    g.plate = plate
+    g.tint = tint
+    g.guides = guides
+    g.wells = wells
+    g.headers = headers
+    g.intact_lbl = intact_lbl
+    g.lane_xs = lane_xs
+    g.lane_w = lane_w
+    g.slab_x0 = slab_x0
+    g.slab_x1 = slab_x1
+    g.slab_y_top = slab_y_top
+    g.slab_y_bot = slab_y_bot
+    g.slab_w = slab_w
+    g.slab_h = slab_h
+    g.well_y = well_y
+    g.well_h = well_h
+    g.intact_y = intact_y
+    g.ctrl_y = ctrl_y
+    g.band_w = band_w
+    g.band_h = band_h
+    g.tray_left = left
+    g.tray_right = left + width
+    g.tray_top = top
+    g.tray_bot = top - height
+    return g
+
+
+def make_lane_question_mask(gel, lane_idx=1):
+    """Solid dark matte panel holding a large crisp WHITE '?' covering one gel lane beneath its well."""
+    lx = gel.lane_xs[lane_idx]
+    mask_top = gel.well_y - gel.well_h / 2 - 0.06
+    mask_bot = gel.slab_y_bot + 0.08
+    mh = mask_top - mask_bot
+    mw = gel.lane_w * 0.88
+    panel = RoundedRectangle(corner_radius=0.06, width=mw, height=mh,
+                             fill_color="#12161E", fill_opacity=0.98,
+                             stroke_color="#465264", stroke_width=2.0).move_to([lx, (mask_top + mask_bot) / 2, 0])
+    q = T("?", size=56, color=WHITE, weight=BOLD).move_to(panel.get_center())
+    g = VGroup(panel, q)
+    g.panel = panel
+    g.q = q
+    return g
+
+
+def make_horiz_percent_bar(tracker, x0=0.62, x1=5.12, y=-2.08, height=0.34,
+                           label=None, color=GENE_COL, show_tick_label=True):
+    """Slim horizontal percent bar tied to a ValueTracker in [0, 1], with dashed WHITE 100% tick."""
+    bar_w = x1 - x0
+    track = Rectangle(width=bar_w, height=height,
+                      stroke_color=GREY, stroke_width=2.0,
+                      fill_color="#1A2029", fill_opacity=0.92).move_to([(x0 + x1) / 2, y, 0])
+
+    def _fill():
+        v = float(np.clip(tracker.get_value(), 0.0, 1.0))
+        fw = max(0.01, v * (bar_w - 0.04))
+        rect = Rectangle(width=fw, height=height - 0.05,
+                         fill_color=color, fill_opacity=0.95 if v > 0.005 else 0.0,
+                         stroke_width=0)
+        rect.move_to([x0 + 0.02 + fw / 2, y, 0])
+        return rect
+
+    fill_m = always_redraw(_fill)
+    tick = DashedLine([x1, y - height * 0.92, 0], [x1, y + height * 0.92, 0],
+                      color=DNA_COL, stroke_width=3.0, dash_length=0.09)
+    g = VGroup(track, fill_m, tick)
+    g.track = track
+    g.fill_m = fill_m
+    g.tick = tick
+    g.x0 = x0
+    g.x1 = x1
+    g.y = y
+    g.bar_w = bar_w
+    g.bar_h = height
+
+    if show_tick_label:
+        tl = T("100%", size=22, color=DNA_COL, weight=BOLD).next_to(tick, RIGHT, buff=0.12)
+        g.add(tl)
+        g.tick_lbl = tl
+
+    if label:
+        bl = T(label, size=24, color=color, weight=BOLD).next_to(track, UP, buff=0.12).align_to(track, LEFT)
+        g.add(bl)
+        g.top_lbl = bl
+
+    return g
+
+
+def make_patch_tissue_slice(center=(0.0, -0.25, 0), scale=1.0,
+                            stray_deleted=False, show_missed_ring=False, show_extra_ring=False):
+    """Schematic tissue slice for s11 & s13 with ~5 stray GRAY cells on left & ~5 missed TEAL cells inside."""
+    rng = np.random.default_rng(11)
+    cx, cy = center[0], center[1]
+    outer = RoundedRectangle(corner_radius=0.80 * scale, width=7.2 * scale, height=4.45 * scale,
+                             stroke_color=GREY, stroke_width=2.5,
+                             fill_color="#1B222C", fill_opacity=0.95).move_to(center)
+
+    # Outer ring / flanks of GRAY cells (20 polygonal cells)
+    # Indices 0..4 form a coherent patch of 5 stray GRAY cells on the LEFT side
+    gray_pos = [
+        # Stray left patch (5 cells)
+        (-2.55, 0.55), (-1.95, 0.85), (-2.68, -0.18), (-2.05, 0.08), (-2.42, -0.88),
+        # Remaining intact GRAY cells (15 cells)
+        (-1.35, 1.48), (-0.48, 1.56), (0.45, 1.55), (1.35, 1.48), (2.25, 1.25),
+        (2.72, 0.48), (2.78, -0.28), (2.55, -1.02), (1.88, -1.48), (0.98, -1.56),
+        (0.08, -1.58), (-0.82, -1.54), (-1.70, -1.40), (2.08, 0.46), (2.05, -0.42),
+    ]
+    gray_cells = VGroup()
+    gray_dots = VGroup()
+    for i, (ox, oy) in enumerate(gray_pos):
+        px = cx + ox * scale
+        py = cy + oy * scale
+        r_cell = (0.40 + rng.uniform(-0.02, 0.03)) * scale
+        verts = [
+            np.array([px + r_cell * np.cos(a + rng.uniform(-0.10, 0.10)),
+                      py + r_cell * np.sin(a + rng.uniform(-0.10, 0.10)), 0])
+            for a in np.linspace(0, TAU, 6, endpoint=False)
+        ]
+        cell = Polygon(*verts, fill_color=OTHER_COL, fill_opacity=0.42,
+                       stroke_color="#9BA6B2", stroke_width=1.8)
+        is_del = stray_deleted and (i < 5)
+        dot = Dot([px, py, 0], radius=0.115 * scale, color=GENE_COL)
+        if is_del:
+            dot.set_opacity(0.0)
+        gray_cells.add(cell)
+        gray_dots.add(dot)
+
+    # Central cluster of 16 rounded TEAL chosen cells
+    # Indices 0..10 deleted (11 cells); indices 11..15 form coherent patch of 5 MISSED TEAL cells (right side of cluster)
+    teal_pos = [
+        # Deleted TEAL cells (11 cells)
+        (-1.12, 0.62), (-0.50, 0.78), (0.12, 0.78),
+        (-1.28, 0.02), (-0.66, 0.16), (-0.04, 0.16),
+        (-1.12, -0.58), (-0.50, -0.46), (0.12, -0.48),
+        (-0.82, -1.04), (-0.18, -1.04),
+        # Missed intact TEAL patch (5 cells)
+        (0.76, 0.68), (1.30, 0.34), (0.76, 0.04), (1.30, -0.30), (0.76, -0.62),
+    ]
+    teal_cells = VGroup()
+    teal_dots = VGroup()
+    for i, (ox, oy) in enumerate(teal_pos):
+        pos = np.array([cx + ox * scale, cy + oy * scale, 0])
+        cell = Circle(radius=0.30 * scale, fill_color=CHOSEN_COL, fill_opacity=0.50,
+                      stroke_color=CHOSEN_COL, stroke_width=2.2).move_to(pos)
+        is_missed = (i >= 11)
+        dot = Dot(pos, radius=0.11 * scale, color=GENE_COL)
+        if not is_missed:
+            dot.set_opacity(0.0)
+        teal_cells.add(cell)
+        teal_dots.add(dot)
+
+    stray_patch_cells = VGroup(*[gray_cells[i] for i in range(5)])
+    stray_patch_dots = VGroup(*[gray_dots[i] for i in range(5)])
+    missed_patch_cells = VGroup(*[teal_cells[i] for i in range(11, 16)])
+    missed_patch_dots = VGroup(*[teal_dots[i] for i in range(11, 16)])
+
+    # Outlines sized tightly around the two 5-cell patches
+    extra_ring = RoundedRectangle(
+        corner_radius=0.30 * scale,
+        width=stray_patch_cells.width + 0.22 * scale,
+        height=stray_patch_cells.height + 0.20 * scale,
+        stroke_color=WARN_COL, stroke_width=4.2, fill_opacity=0.0,
+    ).move_to(stray_patch_cells.get_center())
+
+    missed_ring = DashedVMobject(
+        RoundedRectangle(
+            corner_radius=0.28 * scale,
+            width=missed_patch_cells.width + 0.20 * scale,
+            height=missed_patch_cells.height + 0.18 * scale,
+            stroke_color=WARN_COL, stroke_width=4.2, fill_opacity=0.0,
+        ).move_to(missed_patch_cells.get_center()),
+        num_dashes=26,
+    )
+
+    g = VGroup(outer, gray_cells, gray_dots, teal_cells, teal_dots)
+    g.outer = outer
+    g.gray_cells = gray_cells
+    g.gray_dots = gray_dots
+    g.teal_cells = teal_cells
+    g.teal_dots = teal_dots
+    g.stray_patch_cells = stray_patch_cells
+    g.stray_patch_dots = stray_patch_dots
+    g.missed_patch_cells = missed_patch_cells
+    g.missed_patch_dots = missed_patch_dots
+    g.extra_ring = extra_ring
+    g.missed_ring = missed_ring
+    if show_extra_ring:
+        g.add(extra_ring)
+    if show_missed_ring:
+        g.add(missed_ring)
+    return g
+
+
 # =============================================================================
 # Scene 0: Grade 7 Hook (no level badge, per TASK.md)
 # =============================================================================
@@ -432,46 +746,50 @@ class S01Title(TitleCard):
 # =============================================================================
 class S02G7Analogy(SpokenScene):
     def construct(self):
+        # Frame 0: zero blank frames — every core element is already visible immediately
         badge = level_badge(0)
         stag = scope_tag("schematic")
-        slice_g = make_tissue_slice(center=[-0.8, 0.0, 0], scale=1.08, show_gene=True)
-        self.add(slice_g, badge, stag)
 
-        # Tissue shifts left & shrinks; schematic WHITE strip with BLUE gene moves to center
+        # Crisp WHITE title banner at top center (clear of corner badge at x -6.3..-3.6)
+        banner_txt = T("Cre-lox: deleting a gene in one cell type", size=30, color=WHITE, weight=BOLD)
+        banner_bg = RoundedRectangle(corner_radius=0.14, width=banner_txt.width + 0.55,
+                                     height=banner_txt.height + 0.30,
+                                     fill_color="#1A222E", fill_opacity=0.92,
+                                     stroke_color="#536378", stroke_width=2.0)
+        banner = VGroup(banner_bg, banner_txt).move_to([1.15, 2.82, 0])
+
+        # Carried schematic tissue slice settled in left third (about one-third frame width)
+        slice_g = make_tissue_slice(center=[-4.25, -0.45, 0], scale=0.50, show_gene=True)
+        t_chosen = T("chosen", size=24, color=CHOSEN_COL, weight=BOLD).next_to(slice_g, DOWN, buff=0.22).shift(LEFT * 0.90)
+        t_other = T("other", size=24, color=OTHER_COL, weight=BOLD).next_to(slice_g, DOWN, buff=0.22).shift(RIGHT * 0.90)
+
+        # Horizontal WHITE chromosome strip with centered BLUE gene bar (center to right two-thirds)
         chrom = make_chromosome(width=5.4, gene_w=1.8, height=0.26, floxed=False)
-        chrom.move_to([2.25, -0.35, 0])
-        self.play(
-            slice_g.animate.scale(0.46).move_to([-4.25, -0.35, 0]),
-            FadeIn(chrom, shift=LEFT * 0.5),
-            run_time=0.95,
-        )
-        t_chosen = T("chosen", size=24, color=CHOSEN_COL, weight=BOLD).next_to(slice_g, DOWN, buff=0.18).shift(LEFT * 0.9)
-        t_other = T("other", size=24, color=OTHER_COL, weight=BOLD).next_to(slice_g, DOWN, buff=0.18).shift(RIGHT * 0.9)
-        self.play(FadeIn(t_chosen), FadeIn(t_other), run_time=0.35)
+        chrom.move_to([2.25, -0.45, 0])
 
-        self.at("an enzyme called cre recombinase")
-        scis_l = make_scissors(scale=0.68, color=CRE_COL).move_to([1.35, 1.45, 0])
-        cre_lbl = T("Cre recombinase", size=28, color=CRE_COL, weight=BOLD).next_to(scis_l, RIGHT, buff=0.22)
-        self.play(FadeIn(scis_l), FadeIn(cre_lbl), run_time=0.55)
+        # GREEN scissors + label above the strip on frame 0
+        scis_l = make_scissors(scale=0.68, color=CRE_COL).move_to([0.95, 1.12, 0])
+        cre_lbl = T("Cre recombinase", size=28, color=CRE_COL, weight=BOLD).next_to(scis_l, RIGHT, buff=0.24)
 
-        self.at("dna marks called lox")
-        lox_l = make_chevron(height=0.50, color=LOX_COL).move_to([0.35, -1.55, 0])
-        lox_r = make_chevron(height=0.50, color=LOX_COL).move_to([4.15, -1.55, 0])
-        lox_lbl = T("loxP", size=28, color=LOX_COL, weight=BOLD).move_to([2.25, -1.55, 0])
-        self.play(FadeIn(lox_l), FadeIn(lox_r), FadeIn(lox_lbl), run_time=0.55)
+        # Two YELLOW loxP marks flanking the BLUE gene + YELLOW 'loxP' label on frame 0
+        lox_l = make_chevron(height=0.50, color=LOX_COL).move_to(chrom.gene.get_left() + LEFT * 0.88)
+        lox_r = make_chevron(height=0.50, color=LOX_COL).move_to(chrom.gene.get_right() + RIGHT * 0.88)
+        lox_lbl = T("loxP", size=28, color=LOX_COL, weight=BOLD).move_to([2.25, -1.42, 0])
+
+        self.add(badge, stag, banner, slice_g, t_chosen, t_other, chrom, scis_l, cre_lbl, lox_l, lox_r, lox_lbl)
 
         self.at("picture scissors")
         target_l = chrom.gene.get_left() + LEFT * 0.34
         target_r = chrom.gene.get_right() + RIGHT * 0.34
         self.play(
+            banner.animate.set_opacity(0.0),
             lox_l.animate.move_to(target_l),
             lox_r.animate.move_to(target_r),
             FadeOut(lox_lbl),
-            run_time=0.55,
+            run_time=0.65,
         )
 
         self.at("snip out the piece")
-        # Move scissors to the left & right marks and snip
         scis_r = make_scissors(scale=0.52, color=CRE_COL).move_to(target_r + UP * 0.72)
         self.play(
             scis_l.animate.scale(0.76).move_to(target_l + UP * 0.72),
@@ -479,7 +797,7 @@ class S02G7Analogy(SpokenScene):
             FadeOut(cre_lbl),
             run_time=0.45,
         )
-        # Excised BLUE piece with one YELLOW mark drifts up and curls into a closed loop
+        # Excised BLUE piece with one YELLOW mark curls into a closed loop and drifts off
         loop_ring = Circle(radius=0.52, stroke_color=GENE_COL, stroke_width=10, fill_opacity=0)
         loop_mark = make_chevron(height=0.36, color=LOX_COL).move_to(loop_ring.get_top())
         loop_g = VGroup(loop_ring, loop_mark).move_to(chrom.gene.get_center())
@@ -508,8 +826,8 @@ class S02G7Analogy(SpokenScene):
         )
 
         self.at("tape the ends together")
-        # Close WHITE strip seamlessly carrying ONE YELLOW mark
-        rejoined = make_chromosome(width=5.4, height=0.26, deleted=True).move_to([2.25, -0.35, 0])
+        # Close WHITE strip smoothly into one continuous strip carrying ONE YELLOW mark
+        rejoined = make_chromosome(width=5.4, height=0.26, deleted=True).move_to([2.25, -0.45, 0])
         self.play(
             FadeOut(scis_l), FadeOut(scis_r),
             left_seg.animate.move_to(rejoined.strip.get_center() + LEFT * 1.15),
@@ -523,10 +841,9 @@ class S02G7Analogy(SpokenScene):
         )
 
         self.at("every cell has the marked gene")
-        # Reset center strip to intact marked form; tiny white+blue+yellow marks appear on cells at left
-        intact_marked = make_chromosome(width=5.4, gene_w=1.8, height=0.26, floxed=True).move_to([2.25, -0.35, 0])
+        # Reset center strip to intact marked form; small marked WHITE-BLUE-YELLOW strips inside GRAY & TEAL cells
+        intact_marked = make_chromosome(width=5.4, gene_w=1.8, height=0.26, floxed=True).move_to([2.25, -0.45, 0])
         cell_lox_marks = VGroup()
-        teal_strips = VGroup()
         teal_lox_l = []
         teal_lox_r = []
         for g in slice_g.gray_genes:
@@ -541,7 +858,6 @@ class S02G7Analogy(SpokenScene):
                                   fill_color=DNA_COL, fill_opacity=0.92, stroke_width=0).move_to(g.get_center())
             m1 = make_chevron(height=0.11, color=LOX_COL).next_to(g, LEFT, buff=0.02)
             m2 = make_chevron(height=0.11, color=LOX_COL).next_to(g, RIGHT, buff=0.02)
-            teal_strips.add(ws)
             teal_lox_l.append(m1)
             teal_lox_r.append(m2)
             cell_lox_marks.add(ws, m1, m2)
@@ -552,18 +868,27 @@ class S02G7Analogy(SpokenScene):
         )
 
         self.at("only chosen cells make cre")
-        # GREEN scissors appear only inside TEAL cells; TEAL BLUE bars disappear leaving 1 YELLOW mark on each rejoined WHITE strip
+        # GREEN scissors appear only inside TEAL cells; their BLUE bars loop out leaving 1 YELLOW mark on each rejoined WHITE strip
         mini_scis = VGroup(*[
             make_scissors(scale=0.19, color=CRE_COL).move_to(c.get_center() + UP * 0.14)
             for c in slice_g.teal_cells
         ])
-        self.play(FadeIn(mini_scis), run_time=0.35)
+        mini_loops = VGroup(*[
+            Circle(radius=0.09, stroke_color=GENE_COL, stroke_width=3.5, fill_opacity=0).move_to(g.get_center())
+            for g in slice_g.teal_genes
+        ])
+        self.play(FadeIn(mini_scis), run_time=0.32)
         self.play(
             *[g.animate.set_fill(GENE_COL, opacity=0.0) for g in slice_g.teal_genes],
+            FadeIn(mini_loops),
             *[m2.animate.set_opacity(0.0) for m2 in teal_lox_r],
             *[m1.animate.move_to(g.get_center()) for m1, g in zip(teal_lox_l, slice_g.teal_genes)],
+            run_time=0.45,
+        )
+        self.play(
+            *[lp.animate.shift(UP * 0.35 + RIGHT * 0.25).set_opacity(0.0) for lp in mini_loops],
             FadeOut(mini_scis),
-            run_time=0.65,
+            run_time=0.55,
         )
         self.finish()
 
@@ -633,7 +958,7 @@ class S03HsFloxed(SpokenScene):
             run_time=1.0,
         )
 
-        self.at("called fluxed")
+        self.at("called")
         # Solid bracket spanning BOTH yellow chevrons and BLUE gene -> "floxed" (cleanly inside box)
         span_line = Line(target_l + LEFT * 0.28 + DOWN * 1.25,
                          target_r + RIGHT * 0.28 + DOWN * 1.25,
@@ -691,7 +1016,7 @@ class S04HsCre(SpokenScene):
 
         self.add(badge, stag, teal_box, gray_box, teal_head, gray_head, chrom_t, chrom_g)
 
-        self.at("a cree driver")
+        self.at("Kree")
         drv_lbl = T("Cre driver", size=26, color=DNA_COL, weight=BOLD).next_to(drv_strip, UP, buff=0.25)
         self.play(FadeIn(drv_g), FadeIn(drv_lbl), run_time=0.6)
 
@@ -711,7 +1036,7 @@ class S04HsCre(SpokenScene):
             run_time=0.55,
         )
 
-        self.at("cree cuts out")
+        self.at("cuts")
         # Clear switch panel cleanly before the cut
         self.remove(on_lbl)
         self.play(FadeOut(drv_g), FadeOut(drv_lbl), FadeOut(cre_enz_lbl), run_time=0.4)
@@ -757,178 +1082,167 @@ class S04HsCre(SpokenScene):
 
 
 # =============================================================================
-# Scene 5: High school — Uses (three small labeled containers)
-# =============================================================================
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        stag = scope_tag("schematic")
-        # Rejoined chromosome shrinks to a small emblem at top center
-        emblem = make_chromosome(width=3.6, height=0.18, deleted=True).move_to([0.3, 2.35, 0])
-        self.add(badge, stag, emblem)
-
-        # 1. Neuroscientist: culture dish holding simple neurons
-        dish1 = Circle(radius=1.05, stroke_color=CHOSEN_COL, stroke_width=3,
-                       fill_color="#1A222D", fill_opacity=0.9).move_to([-3.8, -0.35, 0])
-        n_group = VGroup()
-        for ox, oy in [(-0.35, 0.25), (0.35, -0.2), (-0.1, -0.38)]:
-            soma = Dot(dish1.get_center() + np.array([ox, oy, 0]), radius=0.13, color=CHOSEN_COL)
-            ax1 = Line(soma.get_center(), soma.get_center() + np.array([0.38, 0.22, 0]), color=CHOSEN_COL, stroke_width=2.5)
-            ax2 = Line(soma.get_center(), soma.get_center() + np.array([-0.32, 0.26, 0]), color=CHOSEN_COL, stroke_width=2.5)
-            n_group.add(ax1, ax2, soma)
-        lbl1 = T("neuroscientist", size=26, color=TEXT, weight=BOLD).next_to(dish1, DOWN, buff=0.3)
-        c1 = VGroup(dish1, n_group, lbl1)
-
-        # 2. Cancer biologist: dish holding small tissue slice with marked cells
-        dish2 = Circle(radius=1.05, stroke_color=WARN_COL, stroke_width=3,
-                       fill_color="#1A222D", fill_opacity=0.9).move_to([0.0, -0.35, 0])
-        mini_slice = make_tissue_slice(center=dish2.get_center(), scale=0.25, show_gene=False)
-        lbl2 = T("cancer biologist", size=26, color=TEXT, weight=BOLD).next_to(dish2, DOWN, buff=0.3)
-        c2 = VGroup(dish2, mini_slice, lbl2)
-
-        # 3. Immunologist: test tube holding round immune cells
-        tube_body = RoundedRectangle(corner_radius=0.35, width=1.1, height=2.2,
-                                     stroke_color=GENE_COL, stroke_width=3,
-                                     fill_color="#1A222D", fill_opacity=0.9).move_to([3.8, -0.35, 0])
-        imm_cells = VGroup(*[
-            Circle(radius=0.14, fill_color=CHOSEN_COL, fill_opacity=0.8,
-                   stroke_color=GENE_COL, stroke_width=2).move_to(tube_body.get_center() + np.array([ox, oy, 0]))
-            for ox, oy in [(-0.2, -0.55), (0.2, -0.35), (-0.15, -0.05), (0.18, 0.25), (-0.05, 0.55)]
-        ])
-        lbl3 = T("immunologist", size=26, color=TEXT, weight=BOLD).next_to(tube_body, DOWN, buff=0.3)
-        c3 = VGroup(tube_body, imm_cells, lbl3)
-
-        self.at("neuroscientists")
-        self.play(FadeIn(c1, scale=0.85), run_time=0.55)
-        self.play(dish1.animate.scale(1.08), rate_func=there_and_back, run_time=0.45)
-
-        self.at("cancer biologists")
-        self.play(FadeIn(c2, scale=0.85), run_time=0.55)
-        self.play(dish2.animate.scale(1.08), rate_func=there_and_back, run_time=0.45)
-
-        self.at("immunologists")
-        self.play(FadeIn(c3, scale=0.85), run_time=0.55)
-        self.play(tube_body.animate.scale(1.08), rate_func=there_and_back, run_time=0.45)
-        self.finish()
-
-
-# =============================================================================
-# Scene 6: College — DNA test readout
+# Scene 6: College — DNA test readout with painted gel plate
 # =============================================================================
 class S06ColReadout(SpokenScene):
     def construct(self):
         badge = level_badge(1)  # Starts on High school for hop to College!
         stag = scope_tag("schematic")
 
-        # Carried tissue slice at left
-        slice_g = make_tissue_slice(center=[-4.0, -0.65, 0], scale=0.58, show_gene=True)
-        # Empty vertical BLUE readout bar at right (ValueTracker driven)
+        # Right half: painted DNA gel plate on top, slim horizontal BLUE percent bar below
+        gel = make_dna_gel(center=(2.20, 0.55, 0), width=5.10)
         sig = ValueTracker(0.0)
-        bar = make_readout_bar(sig, x=4.0, y_bot=-1.95, width=1.2, height=3.4,
-                               label="intact DNA", show_ref=False, color=GENE_COL)
+        hbar = make_horiz_percent_bar(
+            sig, x0=gel.slab_x0, x1=gel.slab_x1,
+            y=-2.55, height=0.34, label="intact DNA", color=GENE_COL, show_tick_label=True,
+        )
 
-        self.add(badge, stag, slice_g, bar)
+        # Left half: compact 'DNA test' box ready to receive schematic chromosome inputs
+        test_box = RoundedRectangle(corner_radius=0.18, width=2.45, height=1.18,
+                                    stroke_color=GENE_COL, stroke_width=3,
+                                    fill_color="#1D2633", fill_opacity=0.95).move_to([-2.95, -0.35, 0])
+        test_lbl = T("DNA test", size=28, color=TEXT, weight=BOLD).move_to(test_box.get_center())
+        arr_to_gel = Arrow(test_box.get_right() + RIGHT * 0.12, [gel.tray_left - 0.14, -0.35, 0],
+                           color=GENE_COL, stroke_width=3.5, buff=0)
+
+        # Untouched lane glowing BLUE 'intact' band (starts at opacity 0 — NO preview glow)
+        band_unt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=1.0)
+        band_unt.move_to([gel.lane_xs[0], gel.intact_y, 0])
+        band_unt.set_opacity(0.0)
+
+        self.add(badge, stag, gel, band_unt, hbar, test_box, test_lbl, arr_to_gel)
 
         self.at("how do you")
         hop_badge(self, badge, 2, run_time=0.6)
 
-        self.at("dna test")
-        test_box = RoundedRectangle(corner_radius=0.18, width=2.55, height=1.22,
-                                    stroke_color=GENE_COL, stroke_width=3,
-                                    fill_color="#1D2633", fill_opacity=0.95).move_to([0.2, -0.65, 0])
-        test_lbl = T("DNA test", size=28, color=TEXT, weight=BOLD).move_to(test_box.get_center())
-        arr = Arrow(test_box.get_right() + RIGHT * 0.1, [3.25, -0.65, 0], color=GENE_COL, stroke_width=4, buff=0)
-        self.play(FadeIn(test_box), FadeIn(test_lbl), GrowArrow(arr), run_time=0.55)
+        self.at("a dna test measures")
+        # Clean idle beat: untouched lane and horizontal bar sit cleanly at 0
+        self.play(test_box.animate.set_stroke(GOLD, width=3.5), rate_func=there_and_back, run_time=0.55)
 
-        self.at("every intact cell")
-        # Three intact chromosomes drop onto the top slot of the DNA test box; each raises bar by 1/3
+        self.at("picture the result as a band")
+        # Three intact WHITE-BLUE-YELLOW chromosomes enter 'DNA test' one by one
+        # stepping both the 'untouched' BLUE band and horizontal bar to 100%
         for k in range(3):
-            c = make_chromosome(width=1.9, gene_w=0.65, height=0.16, floxed=True).move_to([0.2, 1.55, 0])
+            c = make_chromosome(width=2.1, gene_w=0.72, height=0.18, floxed=True).move_to([-2.95, 1.15, 0])
             self.add(c)
-            self.play(c.animate.move_to(test_box.get_top() + UP * 0.16), run_time=0.42)
-            self.play(FadeOut(c, scale=0.6), sig.animate.set_value((k + 1) / 3.0), run_time=0.45)
+            self.play(c.animate.move_to(test_box.get_top() + UP * 0.16), run_time=0.40)
+            frac = (k + 1) / 3.0
+            self.play(
+                FadeOut(c, scale=0.55),
+                band_unt.animate.set_opacity(frac),
+                sig.animate.set_value(frac),
+                run_time=0.52,
+            )
 
         self.at("deleted cells add none")
-        # Two rejoined chromosomes with NO blue gene drop onto the top slot; bar does NOT move
-        for _ in range(2):
-            d = make_chromosome(width=1.9, height=0.16, deleted=True).move_to([0.2, 1.55, 0])
-            self.add(d)
-            self.play(d.animate.move_to(test_box.get_top() + UP * 0.16), run_time=0.42)
-            self.play(FadeOut(d, scale=0.6), run_time=0.28)
-
-        self.at("percent of untouched tissue")
-        ref_y = -1.95 + 3.4
-        ref_line = DashedLine([4.0 - 1.15, ref_y, 0], [4.0 + 1.15, ref_y, 0],
-                              color=DNA_COL, stroke_width=3, dash_length=0.14)
-        ref_lbl = T("untouched tissue = 100%", size=22, color=DNA_COL).next_to(ref_line, UP, buff=0.12).shift(LEFT * 0.15)
-        self.play(
-            bar.top_lbl.animate.next_to(ref_lbl, UP, buff=0.16),
-            Create(ref_line),
-            FadeIn(ref_lbl),
-            run_time=0.55,
+        # Two rejoined WHITE chromosomes with 1 YELLOW mark move toward 'DNA test' and stop outside
+        d1 = make_chromosome(width=1.85, height=0.16, deleted=True).move_to([-4.65, -2.05, 0])
+        d2 = make_chromosome(width=1.85, height=0.16, deleted=True).move_to([-4.65, -2.45, 0])
+        del_pair = VGroup(d1, d2)
+        del_lbl = T("deleted: no signal", size=24, color=OTHER_COL, weight=BOLD).next_to(
+            [-2.95, -2.25, 0], DOWN, buff=0.52
         )
+        self.add(del_pair)
+        self.play(
+            del_pair.animate.move_to([-2.95, -2.25, 0]),
+            run_time=0.60,
+        )
+        self.play(FadeIn(del_lbl), run_time=0.40)
+
+        self.at("we read it as a percent")
+        # Thin dashed WHITE arrow linking bright BLUE 'intact' band in 'untouched' lane down to 100% tick
+        # Routed cleanly between gel tray bottom (-1.61) and 'intact DNA' label top (~-1.98)
+        mid_y = (gel.tray_bot + hbar.top_lbl.get_top()[1]) / 2.0
+        link_pts = [
+            np.array([gel.lane_xs[0], gel.intact_y - gel.band_h * 0.55, 0]),
+            np.array([gel.lane_xs[0], mid_y, 0]),
+            np.array([hbar.x1, mid_y, 0]),
+            np.array([hbar.x1, hbar.y + hbar.bar_h * 0.96, 0]),
+        ]
+        link_path = DashedVMobject(
+            VMobject().set_points_as_corners(link_pts).set_stroke(DNA_COL, width=2.8),
+            num_dashes=26,
+        )
+        link_tip = Triangle(fill_color=DNA_COL, fill_opacity=1.0, stroke_width=0).scale(0.11).rotate(PI)
+        link_tip.move_to([hbar.x1, hbar.y + hbar.bar_h * 1.00, 0])
+        self.play(Create(link_path), FadeIn(link_tip), run_time=0.75)
         self.finish()
 
 
 # =============================================================================
-# Scene 7: College — Predict (10x10 grid)
+# Scene 7: College — Predict (10x10 grid + masked gel & bar)
 # =============================================================================
 def _build_predict_world():
     badge = level_badge(2)
     stag = scope_tag("schematic")
-    grid = make_grid_10x10(center=(-3.25, -0.52, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
+    grid = make_grid_10x10(center=(-3.25, -0.35, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
     g_lbl = T("100 cells (schematic)", size=26, color=TEXT, weight=BOLD).next_to(grid, UP, buff=0.18)
-    t_lbl = T("20 chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(grid.teal_cells, RIGHT, buff=0.26)
-    # Readout bar hidden behind '?'
-    bar_frame = Rectangle(width=1.25, height=3.4, stroke_color=GREY, stroke_width=2.5,
-                          fill_color="#1A2029", fill_opacity=0.95).move_to([4.15, -0.25, 0])
-    ref_line = DashedLine([4.15 - 1.05, 1.45, 0], [4.15 + 1.05, 1.45, 0],
-                          color=DNA_COL, stroke_width=3, dash_length=0.14)
-    ref_lbl = T("untouched tissue = 100%", size=22, color=DNA_COL).next_to(ref_line, UP, buff=0.12)
-    q_mark = T("?", size=64, color=GOLD, weight=BOLD).move_to(bar_frame.get_center())
-    return VGroup(badge, stag, grid, g_lbl, t_lbl, bar_frame, ref_line, ref_lbl, q_mark)
+    t_lbl = T("20 chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(grid.teal_cells, DOWN, buff=0.18)
+
+    gel = make_dna_gel(center=(2.20, 0.55, 0), width=5.10)
+    band_unt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=1.0)
+    band_unt.move_to([gel.lane_xs[0], gel.intact_y, 0])
+    whole_mask = make_lane_question_mask(gel, lane_idx=1)
+
+    sig_zero = ValueTracker(0.0)
+    hbar = make_horiz_percent_bar(
+        sig_zero, x0=gel.slab_x0, x1=gel.slab_x1,
+        y=-2.05, height=0.38, label=None, color=GENE_COL, show_tick_label=True,
+    )
+    bar_mask_rect = Rectangle(
+        width=hbar.bar_w - 0.04, height=hbar.bar_h + 0.08,
+        fill_color="#12161E", fill_opacity=0.98, stroke_color="#465264", stroke_width=2.0,
+    ).move_to(hbar.track.get_center())
+    bar_mask_q = T("?", size=30, color=WHITE, weight=BOLD).move_to(bar_mask_rect.get_center())
+    bar_mask = VGroup(bar_mask_rect, bar_mask_q)
+
+    return Group(badge, stag, grid, g_lbl, t_lbl, gel, band_unt, whole_mask, hbar, bar_mask)
 
 
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         stag = scope_tag("schematic")
-        grid = make_grid_10x10(center=(-3.25, -0.52, 0), cell_size=0.36, buff=0.06, deleted_teal=False)
+        grid = make_grid_10x10(center=(-3.25, -0.35, 0), cell_size=0.36, buff=0.06, deleted_teal=False)
         g_lbl = T("100 cells (schematic)", size=26, color=TEXT, weight=BOLD).next_to(grid, UP, buff=0.18)
-        t_lbl = T("20 chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(grid.teal_cells, RIGHT, buff=0.26)
+        t_lbl = T("20 chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(grid.teal_cells, DOWN, buff=0.18)
 
-        sig = ValueTracker(1.0)
-        bar = make_readout_bar(sig, x=4.15, y_bot=-1.95, width=1.25, height=3.4,
-                               label="intact DNA", show_ref=True, color=GENE_COL, show_value=True)
+        gel = make_dna_gel(center=(2.20, 0.55, 0), width=5.10)
+        band_unt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=1.0)
+        band_unt.move_to([gel.lane_xs[0], gel.intact_y, 0])
+        whole_mask = make_lane_question_mask(gel, lane_idx=1)
 
-        self.add(badge, stag, grid, g_lbl, bar)
+        sig_zero = ValueTracker(0.0)
+        hbar = make_horiz_percent_bar(
+            sig_zero, x0=gel.slab_x0, x1=gel.slab_x1,
+            y=-2.05, height=0.38, label=None, color=GENE_COL, show_tick_label=True,
+        )
+        bar_mask_rect = Rectangle(
+            width=hbar.bar_w - 0.04, height=hbar.bar_h + 0.08,
+            fill_color="#12161E", fill_opacity=0.98, stroke_color="#465264", stroke_width=2.0,
+        ).move_to(hbar.track.get_center())
+        bar_mask_q = T("?", size=30, color=WHITE, weight=BOLD).move_to(bar_mask_rect.get_center())
+        bar_mask = VGroup(bar_mask_rect, bar_mask_q)
+
+        self.add(badge, stag, grid, g_lbl, gel, band_unt, whole_mask, hbar, bar_mask)
+
         self.at("20 are the chosen")
         self.play(FadeIn(t_lbl), grid.teal_cells.animate.set_stroke(GOLD, width=2.8), run_time=0.55)
-        self.play(grid.teal_cells.animate.set_stroke(CHOSEN_COL, width=1.8), run_time=0.3)
+        self.play(grid.teal_cells.animate.set_stroke(CHOSEN_COL, width=1.8), run_time=0.30)
 
         self.at("deletes it in all 20")
-        # GREEN Cre sweeps across the 2 TEAL rows removing all 20 BLUE dots; hide bar behind '?'
-        cre_sweep = make_cre_enzyme(scale=0.52, color=CRE_COL).move_to(grid.teal_cells.get_left() + LEFT * 0.42)
-        q_cover = Rectangle(width=1.25, height=3.4, stroke_color=GREY, stroke_width=2.5,
-                            fill_color="#1A2029", fill_opacity=0.98).move_to([4.15, -0.25, 0])
-        q_mark = T("?", size=64, color=GOLD, weight=BOLD).move_to(q_cover.get_center())
+        # GREEN Cre sweeps across only the two TEAL rows removing all 20 BLUE dots; both '?' stay locked
+        cre_sweep = make_cre_enzyme(scale=0.50, color=CRE_COL).move_to(grid.teal_cells.get_left() + LEFT * 0.44)
+        self.play(FadeIn(cre_sweep), run_time=0.28)
         self.play(
-            FadeIn(cre_sweep),
-            FadeIn(q_cover),
-            FadeIn(q_mark),
-            FadeOut(bar.val_txt),
-            FadeOut(bar.top_lbl),
-            run_time=0.35,
-        )
-        self.play(
-            cre_sweep.animate.move_to(grid.teal_cells.get_right() + LEFT * 0.15),
+            cre_sweep.animate.move_to(grid.teal_cells.get_right() + LEFT * 0.12),
             *[d.animate.set_opacity(0.0) for d in grid.teal_dots],
-            run_time=1.0,
+            run_time=1.05,
         )
-        self.play(FadeOut(cre_sweep), run_time=0.25)
+        self.play(FadeOut(cre_sweep), run_time=0.22)
 
         self.at("what percent of signal")
-        q_card = question_card("What percent of signal remains overall?", y=-3.12, size=28, max_w=9.8)
+        q_card = question_card("What percent of intact signal remains?", y=-3.12, size=28, max_w=10.2)
         self.play(FadeIn(q_card), run_time=0.45)
         self.finish()
 
@@ -937,9 +1251,9 @@ class S07ColPredict(SpokenScene):
 # Scene 8: Silent Predict Pause (4.5 s)
 # =============================================================================
 class S08Pause(PredictPause):
-    QUESTION = "What percent of signal remains overall?"
-    CARD = {"y": -3.12, "size": 28, "max_w": 9.8}
-    RING_AT = (5.8, -2.35, 0)
+    QUESTION = "What percent of intact signal remains?"
+    CARD = {"y": -3.12, "size": 28, "max_w": 10.2}
+    RING_AT = (-5.95, -3.12, 0)
     SECONDS = 4.5
 
     def backdrop(self):
@@ -953,89 +1267,143 @@ class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         stag = scope_tag("schematic")
-        grid = make_grid_10x10(center=(-3.25, -0.52, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
+        grid = make_grid_10x10(center=(-3.25, -0.35, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
         g_lbl = T("100 cells (schematic)", size=26, color=TEXT, weight=BOLD).next_to(grid, UP, buff=0.18)
-        t_lbl = T("20 chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(grid.teal_cells, RIGHT, buff=0.26)
 
-        sig = ValueTracker(0.8)
-        bar = make_readout_bar(sig, x=4.15, y_bot=-1.95, width=1.25, height=3.4,
-                               label="whole tissue", show_ref=True, color=GENE_COL, show_value=True)
-        self.add(badge, stag, grid, g_lbl, t_lbl)
+        gel = make_dna_gel(center=(2.20, 0.55, 0), width=5.10)
+        band_unt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=1.0)
+        band_unt.move_to([gel.lane_xs[0], gel.intact_y, 0])
+        # 'whole' lane 80% brightness band sitting beneath its '?' mask initially
+        band_whl = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=0.80)
+        band_whl.move_to([gel.lane_xs[1], gel.intact_y, 0])
+        whole_mask = make_lane_question_mask(gel, lane_idx=1)
+
+        sig = ValueTracker(0.0)
+        hbar = make_horiz_percent_bar(
+            sig, x0=gel.slab_x0, x1=gel.slab_x1,
+            y=-2.05, height=0.38, label=None, color=GENE_COL, show_tick_label=True,
+        )
+        bar_mask_rect = Rectangle(
+            width=hbar.bar_w - 0.04, height=hbar.bar_h + 0.08,
+            fill_color="#12161E", fill_opacity=0.98, stroke_color="#465264", stroke_width=2.0,
+        ).move_to(hbar.track.get_center())
+        bar_mask_q = T("?", size=30, color=WHITE, weight=BOLD).move_to(bar_mask_rect.get_center())
+        bar_mask = VGroup(bar_mask_rect, bar_mask_q)
+
+        # Question card removed immediately on scene start
+        self.add(badge, stag, grid, g_lbl, gel, band_unt, band_whl, whole_mask, hbar, bar_mask)
 
         self.at("80 percent")
-        sig.set_value(0.0)
-        self.add(bar)
-        self.play(sig.animate.set_value(0.8), run_time=0.75)
+        whole_bar_lbl = T("whole: 80%", size=26, color=GENE_COL, weight=BOLD).next_to(
+            hbar.track, UP, buff=0.14
+        ).align_to(hbar.track, LEFT)
+        self.play(
+            FadeOut(whole_mask),
+            FadeOut(bar_mask),
+            sig.animate.set_value(0.80),
+            FadeIn(whole_bar_lbl),
+            run_time=0.75,
+        )
 
         self.at("100 minus 20")
-        eq1 = M("100 − 20 = 80", size=30, color=TEXT).move_to([1.15, 0.28, 0])
-        g_box = SurroundingRectangle(grid.gray_cells, color=OTHER_COL, stroke_width=3, buff=0.06)
-        self.play(FadeIn(eq1), Create(g_box), run_time=0.65)
+        eq1 = M("100 − 20 = 80", size=30, color=WHITE).next_to(grid, DOWN, buff=0.22)
+        g_brk = Brace(grid.gray_cells, LEFT, color=DNA_COL, buff=0.12)
+        self.play(FadeIn(eq1), Create(g_brk), run_time=0.65)
 
         self.at("80 out of 100")
-        eq2 = M("80 / 100 = 80%", size=30, color=GENE_COL).next_to(eq1, DOWN, buff=0.36)
+        eq2 = M("80 / 100 = 80%", size=30, color=GENE_COL).next_to(eq1, DOWN, buff=0.20)
         self.play(FadeIn(eq2), run_time=0.55)
 
         self.at("whole tissue can hide")
+        # Clean horizontal bracket comparing bright 'untouched' (100%) and still-bright 'whole' (80%) bands
+        cmp_y = gel.intact_y - gel.band_h * 0.68
+        cmp_line = Line([gel.lane_xs[0], cmp_y, 0], [gel.lane_xs[1], cmp_y, 0], color=GOLD, stroke_width=3.5)
+        cmp_tl = Line([gel.lane_xs[0], cmp_y, 0], [gel.lane_xs[0], cmp_y + 0.14, 0], color=GOLD, stroke_width=3.5)
+        cmp_tr = Line([gel.lane_xs[1], cmp_y, 0], [gel.lane_xs[1], cmp_y + 0.14, 0], color=GOLD, stroke_width=3.5)
+        cmp_brk = VGroup(cmp_line, cmp_tl, cmp_tr)
         self.play(
             grid.teal_cells.animate.set_stroke(GOLD, width=3.5),
             rate_func=there_and_back,
             run_time=0.85,
         )
+        self.play(Create(cmp_brk), run_time=0.45)
         self.finish()
 
 
 # =============================================================================
-# Scene 9b: College — Sort chosen cells & control gene
+# Scene 9b: College — Sort chosen cells & control band
 # =============================================================================
 class S09bColSort(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         stag = scope_tag("schematic")
-        grid = make_grid_10x10(center=(-3.25, -0.52, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
-        self.add(badge, stag, grid)
+        grid = make_grid_10x10(center=(-3.25, -0.35, 0), cell_size=0.36, buff=0.06, deleted_teal=True)
+        g_lbl = T("100 cells (schematic)", size=26, color=TEXT, weight=BOLD).next_to(grid, UP, buff=0.18)
 
-        tube = RoundedRectangle(corner_radius=0.35, width=1.6, height=2.4,
+        gel = make_dna_gel(center=(2.20, 0.55, 0), width=5.10)
+        band_unt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=1.0)
+        band_unt.move_to([gel.lane_xs[0], gel.intact_y, 0])
+        band_whl = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=0.80)
+        band_whl.move_to([gel.lane_xs[1], gel.intact_y, 0])
+        # Trace 'sorted' band (barely visible ~11% alpha so it reads on screen without printing any number)
+        band_srt = make_gel_band_img(gel.band_w, gel.band_h, GENE_COL, alpha=0.11)
+        band_srt.move_to([gel.lane_xs[2], gel.intact_y, 0])
+        band_srt.set_opacity(0.0)
+
+        sig = ValueTracker(0.80)
+        hbar = make_horiz_percent_bar(
+            sig, x0=gel.slab_x0, x1=gel.slab_x1,
+            y=-2.05, height=0.38, label=None, color=GENE_COL, show_tick_label=True,
+        )
+        bar_lbl = T("whole: 80%", size=26, color=GENE_COL, weight=BOLD).next_to(
+            hbar.track, UP, buff=0.14
+        ).align_to(hbar.track, LEFT)
+
+        tube = RoundedRectangle(corner_radius=0.28, width=1.28, height=2.05,
                                 stroke_color=CHOSEN_COL, stroke_width=3,
-                                fill_color="#1A222D", fill_opacity=0.92).move_to([-0.25, -0.25, 0])
-        tube_lbl = T("sorted chosen cells", size=24, color=CHOSEN_COL, weight=BOLD).next_to(tube, DOWN, buff=0.22)
+                                fill_color="#1A222D", fill_opacity=0.92).move_to([-1.22, -0.38, 0])
+        tube_lbl = T("sorted\nchosen cells", size=22, color=CHOSEN_COL, weight=BOLD).next_to(tube, DOWN, buff=0.22)
 
-        sig_sort = ValueTracker(0.0)
-        bar_sort = make_readout_bar(sig_sort, x=2.35, y_bot=-1.75, width=1.05, height=3.1,
-                                    label="target gene", show_ref=True, ref_text="untouched = 100%",
-                                    color=GENE_COL, show_value=True)
+        self.add(badge, stag, grid, g_lbl, gel, band_unt, band_whl, band_srt, hbar, bar_lbl)
 
-        sig_ctrl = ValueTracker(0.0)
-        bar_ctrl = make_readout_bar(sig_ctrl, x=4.85, y_bot=-1.75, width=1.05, height=3.1,
-                                    label="control gene", show_ref=False, color=DNA_COL, show_value=False)
-
-        self.at("sort out the chosen")
+        self.at("sort the chosen cells")
         self.play(
             grid.gray_cells.animate.set_opacity(0.15),
             grid.gray_dots.animate.set_opacity(0.0),
             FadeIn(tube),
-            run_time=0.55,
+            run_time=0.50,
         )
-        # Funnel the 20 empty TEAL cells into the sorted tube
+        self.bring_to_front(grid.teal_cells)
         targets = []
         for idx, c in enumerate(grid.teal_cells):
             col = idx % 4
             row = idx // 4
-            pos = tube.get_center() + np.array([(col - 1.5) * 0.28, -0.75 + row * 0.30, 0])
-            targets.append(c.animate.scale(0.55).move_to(pos))
-        self.play(*targets, run_time=0.9)
+            pos = tube.get_center() + np.array([(col - 1.5) * 0.26, -0.66 + row * 0.33, 0])
+            targets.append(c.animate.scale(0.56).set_fill(CHOSEN_COL, opacity=0.78).set_stroke(CHOSEN_COL, width=2.0).move_to(pos))
+        self.play(*targets, run_time=0.95)
         self.play(FadeIn(tube_lbl), run_time=0.35)
 
-        self.at("fall near zero")
-        self.play(FadeIn(bar_sort), run_time=0.45)
-        self.play(sig_sort.animate.set_value(0.03), run_time=0.55)
+        self.at("intact band fades near zero")
+        new_bar_lbl = T("sorted: near 0%", size=26, color=GENE_COL, weight=BOLD).next_to(
+            hbar.track, UP, buff=0.14
+        ).align_to(hbar.track, LEFT)
+        self.play(
+            band_srt.animate.set_opacity(1.0),
+            sig.animate.set_value(0.03),
+            swap(bar_lbl, new_bar_lbl, run_time=0.65),
+            run_time=0.80,
+        )
 
-        self.at("second gene")
-        self.play(FadeIn(bar_ctrl), run_time=0.4)
-
-        self.at("dna is present")
-        chk = T("✓ DNA present", size=24, color=DNA_COL, weight=BOLD).next_to(bar_ctrl.frame, DOWN, buff=0.18)
-        self.play(sig_ctrl.animate.set_value(1.0), FadeIn(chk), run_time=0.7)
+        self.at("a control gene")
+        # Reveal bottom row of equal-brightness WHITE 'control' bands across all 3 lanes
+        ctrl_bands = Group(*[
+            make_gel_band_img(gel.band_w, gel.band_h * 0.85, WHITE, alpha=0.92).move_to([lx, gel.ctrl_y, 0])
+            for lx in gel.lane_xs
+        ])
+        ctrl_lbl = T("control ✓", size=24, color=WHITE, weight=BOLD).next_to(
+            [gel.tray_right, gel.ctrl_y, 0], RIGHT, buff=0.14
+        )
+        self.play(FadeIn(ctrl_bands), FadeIn(ctrl_lbl), run_time=0.75)
         self.finish()
 
 
@@ -1046,227 +1414,163 @@ class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)  # Starts on College for hop to Graduate!
         stag = scope_tag("schematic")
-        tp = TwoPanel("floxed-only", "Cre-only", colors=(LOX_COL, CRE_COL), top=1.6, bottom=-2.9, width=12.4, size=30)
-        q_l = T("?", size=72, color=GOLD, weight=BOLD).move_to([-3.1, -0.9, 0])
-        q_r = T("?", size=72, color=GOLD, weight=BOLD).move_to([3.1, -0.9, 0])
-        self.add(badge, stag, tp, q_l, q_r)
+        tp = TwoPanel("floxed-only", "Cre-only", colors=(LOX_COL, CRE_COL), top=1.60, bottom=-2.95, width=12.4, size=30)
+
+        # Shared dashed WHITE horizontal reference line spanning both panels
+        ref_y = -0.35
+        y_bot = -2.35
+        bar_h = ref_y - y_bot  # height of untouched growth = 2.0
+        shared_ref = DashedLine([-5.85, ref_y, 0], [5.85, ref_y, 0],
+                                color=DNA_COL, stroke_width=3.0, dash_length=0.16)
+        ref_swatch = DashedLine([0.0, 0.0, 0.0], [0.68, 0.0, 0.0],
+                                color=DNA_COL, stroke_width=3.0, dash_length=0.14)
+        ref_txt = T("untouched growth", size=24, color=DNA_COL, weight=BOLD)
+        ref_lbl = VGroup(ref_swatch, ref_txt).arrange(RIGHT, buff=0.16).move_to([0.0, 1.98, 0])
+
+        # Bar trackers (max = 1.0 corresponds to ref_y)
+        gl = ValueTracker(0.0)
+        gr = ValueTracker(0.0)
+        bar_l = make_readout_bar(gl, x=-2.20, y_bot=y_bot, width=0.82, height=bar_h,
+                                 label=None, show_ref=False, color=GROWTH_COL, show_value=False)
+        bar_r = make_readout_bar(gr, x=3.95, y_bot=y_bot, width=0.82, height=bar_h,
+                                 label=None, show_ref=False, color=GROWTH_COL, show_value=False)
+
+        # Cell cartoons inside each panel (clear below shared_ref; labels sit cleanly below cells)
+        cell_l = Circle(radius=0.76, fill_color=CHOSEN_COL, fill_opacity=0.28,
+                        stroke_color=CHOSEN_COL, stroke_width=3).move_to([-4.35, -1.28, 0])
+        chr_l = make_chromosome(width=1.28, gene_w=0.45, height=0.14, floxed=True).move_to(cell_l.get_center())
+        no_cre = T("no Cre", size=24, color=TEXT, weight=BOLD).next_to(cell_l, DOWN, buff=0.18)
+
+        cell_r = Circle(radius=0.76, fill_color=CHOSEN_COL, fill_opacity=0.28,
+                        stroke_color=CHOSEN_COL, stroke_width=3).move_to([1.80, -1.28, 0])
+        chr_r = make_chromosome(width=1.28, gene_w=0.45, height=0.14, floxed=False).move_to(cell_r.get_center())
+        cre_r = make_cre_enzyme(scale=0.33, color=CRE_COL).move_to(cell_r.get_center() + UP * 0.42)
+        no_tags = T("no tags", size=24, color=TEXT, weight=BOLD).next_to(cell_r, DOWN, buff=0.18)
+
+        self.add(badge, stag, tp, cell_l, chr_l, no_cre, cell_r, chr_r, cre_r, no_tags)
 
         self.at("what could fool")
         hop_badge(self, badge, 3, run_time=0.6)
 
-        # Bar trackers
-        gl = ValueTracker(0.0)
-        gr = ValueTracker(0.0)
-        bar_l = make_readout_bar(gl, x=-1.75, y_bot=-2.25, width=0.85, height=2.3,
-                                 label="growth", show_ref=True, ref_text="untouched",
-                                 color=GROWTH_COL, show_value=False)
-        bar_r = make_readout_bar(gr, x=4.55, y_bot=-2.25, width=0.85, height=2.3,
-                                 label="growth", show_ref=True, ref_text="untouched",
-                                 color=GROWTH_COL, show_value=False)
-
-        # Cell cartoons inside each panel
-        cell_l = Circle(radius=0.88, fill_color=CHOSEN_COL, fill_opacity=0.28,
-                        stroke_color=CHOSEN_COL, stroke_width=3).move_to([-4.35, -1.05, 0])
-        chr_l = make_chromosome(width=1.45, gene_w=0.52, height=0.15, floxed=True).move_to(cell_l.get_center())
-        no_cre = T("no Cre", size=24, color=GREY, weight=BOLD).next_to(cell_l, UP, buff=0.18)
-
-        cell_r = Circle(radius=0.88, fill_color=CHOSEN_COL, fill_opacity=0.28,
-                        stroke_color=CHOSEN_COL, stroke_width=3).move_to([1.90, -1.05, 0])
-        chr_r = make_chromosome(width=1.45, gene_w=0.52, height=0.15, floxed=False).move_to(cell_r.get_center())
-        cre_r = make_cre_enzyme(scale=0.35, color=CRE_COL).move_to(cell_r.get_center() + UP * 0.48)
-        cre_r_lbl = T("no tags", size=24, color=GREY, weight=BOLD).next_to(cell_r, UP, buff=0.18)
-
-        self.at("measure cell growth")
-        self.play(FadeOut(q_l), FadeOut(q_r), FadeIn(bar_l), FadeIn(bar_r), run_time=0.55)
+        self.at("suppose you test")
+        self.play(Create(shared_ref), FadeIn(ref_lbl), FadeIn(bar_l), FadeIn(bar_r), run_time=0.70)
 
         self.at("floxed only cells")
-        self.play(FadeIn(cell_l), FadeIn(chr_l), FadeIn(no_cre), run_time=0.55)
+        self.play(
+            chr_l.chev_l.animate.scale(1.35),
+            chr_l.chev_r.animate.scale(1.35),
+            chr_l.gene.animate.set_stroke(WHITE, width=3.0),
+            rate_func=there_and_back,
+            run_time=0.85,
+        )
 
         self.at("cre only cells")
-        self.play(FadeIn(cell_r), FadeIn(chr_r), FadeIn(cre_r), FadeIn(cre_r_lbl), run_time=0.55)
+        self.play(
+            cre_r.animate.scale(1.35),
+            chr_r.gene.animate.set_stroke(WHITE, width=3.0),
+            rate_func=there_and_back,
+            run_time=0.85,
+        )
 
-        self.at("both should grow")
-        self.play(gl.animate.set_value(0.75), gr.animate.set_value(0.75), run_time=0.8)
+        self.at("both should match")
+        chk_l = T("✓", size=34, color=GREEN, weight=BOLD).next_to(bar_l.frame, UP, buff=0.10)
+        chk_r = T("✓", size=34, color=GREEN, weight=BOLD).next_to(bar_r.frame, UP, buff=0.10)
+        self.play(gl.animate.set_value(1.0), gr.animate.set_value(1.0), run_time=0.80)
+        self.play(FadeIn(chk_l), FadeIn(chk_r), run_time=0.35)
 
         self.at("if either differs")
-        # Dashed RED bars showing changed growth (one shorter, one taller)
-        chg_l = DashedVMobject(Rectangle(width=0.78, height=1.05, stroke_color=WARN_COL, stroke_width=3.5), num_dashes=16)
-        chg_l.move_to([-1.75, -2.25 + 1.05 / 2, 0])
-        chg_r = DashedVMobject(Rectangle(width=0.78, height=2.25, stroke_color=WARN_COL, stroke_width=3.5), num_dashes=22)
-        chg_r.move_to([4.55, -2.25 + 2.25 / 2, 0])
-        lbl_cl = T("changed growth", size=22, color=WARN_COL, weight=BOLD).next_to(bar_l.frame, DOWN, buff=0.12)
-        lbl_cr = T("changed growth", size=22, color=WARN_COL, weight=BOLD).next_to(bar_r.frame, DOWN, buff=0.12)
-        self.play(Create(chg_l), Create(chg_r), FadeIn(lbl_cl), FadeIn(lbl_cr), run_time=0.75)
+        # Clear dashed RED-outlined failure bar beside each PURPLE bar (shorter left, taller right)
+        fail_l = DashedVMobject(
+            Rectangle(width=0.68, height=1.10, stroke_color=WARN_COL, stroke_width=3.5), num_dashes=18
+        ).move_to([-1.25, y_bot + 1.10 / 2, 0])
+        fail_r = DashedVMobject(
+            Rectangle(width=0.68, height=2.55, stroke_color=WARN_COL, stroke_width=3.5), num_dashes=26
+        ).move_to([4.90, y_bot + 2.55 / 2, 0])
+        lbl_fl = T("failed control", size=22, color=WARN_COL, weight=BOLD).next_to(
+            VGroup(bar_l.frame, fail_l), DOWN, buff=0.14
+        )
+        lbl_fr = T("failed control", size=22, color=WARN_COL, weight=BOLD).next_to(
+            VGroup(bar_r.frame, fail_r), DOWN, buff=0.14
+        )
+        self.play(
+            FadeOut(chk_l), FadeOut(chk_r),
+            Create(fail_l), Create(fail_r),
+            FadeIn(lbl_fl), FadeIn(lbl_fr),
+            run_time=0.75,
+        )
         self.finish()
 
 
 # =============================================================================
-# Scene 11: Graduate — Extra & missed deletion limits
+# Scene 11: Graduate — Extra & missed deletion patches
 # =============================================================================
 class S11GradLimit(SpokenScene):
     def construct(self):
         badge = level_badge(3)
         stag = scope_tag("schematic")
-        slice_g = make_tissue_slice(center=[0.45, -0.25, 0], scale=0.82, show_gene=True,
-                                    teal_deleted_indices=(0, 1, 2))
+
+        # Frame 0: ~5 missed TEAL cells ALREADY hold intact BLUE dots (unmarked);
+        # other TEAL cells lost their BLUE dot; all GRAY cells keep intact BLUE dots.
+        slice_g = make_patch_tissue_slice(center=(0.0, 0.15, 0), scale=0.88, stray_deleted=False)
         self.add(badge, stag, slice_g)
 
-        self.at("extra cells")
-        # Highlight two grey cells at top-right and delete their BLUE gene bars to match extra deletion
-        self.play(
-            slice_g.gray_cells[0].animate.set_stroke(WARN_COL, width=4.0),
-            slice_g.gray_genes[0].animate.set_fill(GENE_COL, opacity=0.0),
-            run_time=0.6,
-        )
-        self.play(
-            slice_g.gray_cells[1].animate.set_stroke(WARN_COL, width=4.0),
-            slice_g.gray_genes[1].animate.set_fill(GENE_COL, opacity=0.0),
-            run_time=0.6,
-        )
-
-        self.at("a deletion is permanent")
-        # Single early ancestor at left briefly holds GREEN Cre and loses BLUE gene
-        anc = Circle(radius=0.38, fill_color=OTHER_COL, fill_opacity=0.5,
-                     stroke_color=DNA_COL, stroke_width=2.5).move_to([-5.35, -0.25, 0])
-        anc_gene = RoundedRectangle(corner_radius=0.04, width=0.30, height=0.12,
-                                    fill_color=GENE_COL, fill_opacity=1.0, stroke_width=0).move_to(anc.get_center())
-        anc_cre = make_cre_enzyme(scale=0.38, color=CRE_COL).move_to([-5.35, 1.05, 0])
-        self.play(FadeIn(anc), FadeIn(anc_gene), FadeIn(anc_cre), run_time=0.55)
-        self.play(anc_cre.animate.move_to(anc.get_center() + UP * 0.42), run_time=0.85)
-
-        self.at("early ancestor")
-        self.play(FadeOut(anc_gene, scale=0.5), run_time=0.55)
-        self.play(FadeOut(anc_cre), anc.animate.set_stroke(WARN_COL, width=3.5), run_time=0.65)
-
-        self.at("descendants of other types")
-        # Divide into a small branching family of RED-outlined GREY cells (well left of tissue slice)
-        desc = VGroup()
-        lines = VGroup()
-        for oy in (-0.82, 0.0, 0.82):
-            pos = np.array([-3.75, -0.25 + oy, 0])
-            ln = Line(anc.get_right(), pos + LEFT * 0.28, color=WARN_COL, stroke_width=2.5)
-            d = Circle(radius=0.28, fill_color=OTHER_COL, fill_opacity=0.45,
-                       stroke_color=WARN_COL, stroke_width=3).move_to(pos)
-            lines.add(ln)
-            desc.add(d)
-        extra_lbl = T("extra deletion", size=24, color=WARN_COL, weight=BOLD).next_to(desc, DOWN, buff=0.22)
-        self.play(Create(lines), FadeIn(desc), FadeIn(extra_lbl), run_time=0.85)
-
-        self.at("miscells")
-        # Ring the missed TEAL cells (indices 3, 4) that still keep intact BLUE dots
-        missed_rings = VGroup(*[
-            DashedVMobject(Circle(radius=0.40, stroke_color=WARN_COL, stroke_width=3.5).move_to(slice_g.teal_cells[i].get_center()), num_dashes=14)
-            for i in (3, 4)
+        self.at("hit a stray other cell")
+        # Brief flash of GREEN Cre on left stray patch of 5 GRAY cells -> BLUE dots loop out & disappear
+        flash_cre = make_cre_enzyme(scale=0.52, color=CRE_COL).move_to(slice_g.stray_patch_cells.get_center())
+        loops = VGroup(*[
+            Circle(radius=0.13, stroke_color=GENE_COL, stroke_width=3.2, fill_opacity=0).move_to(d.get_center())
+            for d in slice_g.stray_patch_dots
         ])
-        missed_lbl = T("missed deletion", size=24, color=WARN_COL, weight=BOLD).next_to(slice_g.outer, DOWN, buff=0.22)
-        self.play(Create(missed_rings), FadeIn(missed_lbl), run_time=0.65)
-
-        self.at("testing each cell")
-        # Clear extra-deletion tree & missed rings; bring in two tubes + DNA test box + schematic partial bars
-        # Bar fractions match the tissue slice directly: chosen = 2/5 (40%), other = 8/10 (80%), no invented numbers shown
-        tube_ch = RoundedRectangle(corner_radius=0.18, width=0.65, height=1.05,
-                                   stroke_color=CHOSEN_COL, stroke_width=2.5,
-                                   fill_color=CHOSEN_COL, fill_opacity=0.22).move_to([-0.85, 0.55, 0])
-        tube_ch_lbl = T("chosen", size=22, color=CHOSEN_COL, weight=BOLD).next_to(tube_ch, UP, buff=0.12)
-        tube_ot = RoundedRectangle(corner_radius=0.18, width=0.65, height=1.05,
-                                   stroke_color=OTHER_COL, stroke_width=2.5,
-                                   fill_color=OTHER_COL, fill_opacity=0.22).move_to([-0.85, -1.05, 0])
-        tube_ot_lbl = T("other", size=22, color=OTHER_COL, weight=BOLD).next_to(tube_ot, DOWN, buff=0.12)
-        tubes_g = VGroup(tube_ch, tube_ch_lbl, tube_ot, tube_ot_lbl)
-
-        test_box = RoundedRectangle(corner_radius=0.16, width=1.9, height=1.05,
-                                    stroke_color=GENE_COL, stroke_width=3,
-                                    fill_color="#1D2633", fill_opacity=0.95).move_to([1.3, -0.25, 0])
-        test_lbl = T("DNA test", size=24, color=TEXT, weight=BOLD).move_to(test_box.get_center())
-        arr_ch = Arrow(tube_ch.get_right() + RIGHT * 0.06, test_box.get_left() + UP * 0.22 + LEFT * 0.06,
-                       color=CHOSEN_COL, stroke_width=3, buff=0)
-        arr_ot = Arrow(tube_ot.get_right() + RIGHT * 0.06, test_box.get_left() + DOWN * 0.22 + LEFT * 0.06,
-                       color=OTHER_COL, stroke_width=3, buff=0)
-        arr_out = Arrow(test_box.get_right() + RIGHT * 0.06, [3.15, -0.25, 0],
-                        color=GENE_COL, stroke_width=3, buff=0)
-
-        c_val = ValueTracker(0.0)
-        o_val = ValueTracker(0.0)
-        b_ch = make_readout_bar(c_val, x=3.85, y_bot=-1.75, width=0.80, height=2.5,
-                                label="chosen", show_ref=True, ref_text="100%", color=GENE_COL, show_value=False)
-        b_ot = make_readout_bar(o_val, x=5.35, y_bot=-1.75, width=0.80, height=2.5,
-                                label="other", show_ref=True, ref_text="100%", color=GENE_COL, show_value=False)
+        self.play(FadeIn(flash_cre, scale=0.7), run_time=0.28)
         self.play(
-            FadeOut(anc), FadeOut(lines), FadeOut(desc), FadeOut(extra_lbl),
-            FadeOut(missed_rings), FadeOut(missed_lbl),
-            slice_g.animate.scale(0.68).move_to([-4.05, -0.25, 0]),
-            FadeIn(tubes_g),
-            FadeIn(test_box), FadeIn(test_lbl),
-            GrowArrow(arr_ch), GrowArrow(arr_ot), GrowArrow(arr_out),
-            FadeIn(b_ch), FadeIn(b_ot),
+            *[d.animate.set_opacity(0.0) for d in slice_g.stray_patch_dots],
+            FadeIn(loops),
+            FadeOut(flash_cre),
+            run_time=0.45,
+        )
+        extra_lbl = T("extra deletion", size=26, color=WARN_COL, weight=BOLD).move_to([-4.65, -0.55, 0])
+        extra_ldr = Line(extra_lbl.get_right() + RIGHT * 0.10, slice_g.extra_ring.get_left(),
+                         color=WARN_COL, stroke_width=2.6)
+        self.play(
+            *[lp.animate.shift(UP * 0.45 + LEFT * 0.25).set_opacity(0.0) for lp in loops],
+            Create(slice_g.extra_ring),
+            FadeIn(extra_lbl),
+            Create(extra_ldr),
             run_time=0.65,
         )
-        self.play(c_val.animate.set_value(2.0 / 5.0), o_val.animate.set_value(8.0 / 10.0), run_time=0.85)
-        self.finish()
 
-
-# =============================================================================
-# Scene 12: Graduate — Other methods powered by Cre-lox
-# =============================================================================
-class S12GradMethods(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        stag = scope_tag("schematic")
-        # Small Cre + loxP emblem at left
-        emblem = VGroup(
-            make_cre_enzyme(scale=0.55, color=CRE_COL),
-            make_chevron(height=0.45, color=LOX_COL),
-        ).arrange(RIGHT, buff=0.14).move_to([-5.0, -0.35, 0])
-        self.add(badge, stag, emblem)
-
-        # 1. Lineage tracing: branching tree of cells with persistent PINK reporter mark
-        t_root = Circle(radius=0.22, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-2.4, 0.85, 0])
-        t_l1 = Circle(radius=0.20, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-3.0, 0.0, 0])
-        t_r1 = Circle(radius=0.20, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-1.8, 0.0, 0])
-        t_ll = Circle(radius=0.18, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-3.3, -0.78, 0])
-        t_lr = Circle(radius=0.18, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-2.7, -0.78, 0])
-        t_rl = Circle(radius=0.18, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-2.1, -0.78, 0])
-        t_rr = Circle(radius=0.18, fill_color=REPORTER_COL, fill_opacity=0.9, stroke_color=TEXT, stroke_width=2).move_to([-1.5, -0.78, 0])
-        tree_lines = VGroup(
-            Line(t_root.get_bottom(), t_l1.get_top(), color=REPORTER_COL, stroke_width=2.5),
-            Line(t_root.get_bottom(), t_r1.get_top(), color=REPORTER_COL, stroke_width=2.5),
-            Line(t_l1.get_bottom(), t_ll.get_top(), color=REPORTER_COL, stroke_width=2.5),
-            Line(t_l1.get_bottom(), t_lr.get_top(), color=REPORTER_COL, stroke_width=2.5),
-            Line(t_r1.get_bottom(), t_rl.get_top(), color=REPORTER_COL, stroke_width=2.5),
-            Line(t_r1.get_bottom(), t_rr.get_top(), color=REPORTER_COL, stroke_width=2.5),
+        self.at("or miss a chosen one")
+        # Add bold dashed RED outline around the ~5 TEAL cells that ALREADY held BLUE dots from frame 0
+        missed_lbl = T("missed deletion", size=26, color=WARN_COL, weight=BOLD).move_to([4.65, 0.35, 0])
+        missed_ldr = Line(missed_lbl.get_left() + LEFT * 0.10, slice_g.missed_ring.get_right(),
+                          color=WARN_COL, stroke_width=2.6)
+        self.play(
+            Create(slice_g.missed_ring),
+            FadeIn(missed_lbl),
+            Create(missed_ldr),
+            run_time=0.70,
         )
-        m1_lbl = T("lineage\ntracing", size=24, color=REPORTER_COL, weight=BOLD).move_to([-2.4, -1.65, 0])
-        m1 = VGroup(tree_lines, t_root, t_l1, t_r1, t_ll, t_lr, t_rl, t_rr, m1_lbl)
 
-        # 2. Timed deletion (CreER): capsule + clock dial
-        cap = RoundedRectangle(corner_radius=0.22, width=0.95, height=0.42,
-                               fill_color=GOLD, fill_opacity=0.85, stroke_color=TEXT, stroke_width=2).move_to([0.9, 0.55, 0])
-        cre_er = make_cre_enzyme(scale=0.40, color=CRE_COL).move_to([0.9, 0.55, 0]).shift(LEFT * 0.72)
-        clk = Circle(radius=0.55, stroke_color=TEXT, stroke_width=3, fill_color="#1A222D", fill_opacity=0.9).move_to([0.9, -0.45, 0])
-        hand = Line(clk.get_center(), clk.get_center() + UP * 0.42, color=GOLD, stroke_width=4)
-        m2_lbl = T("timed deletion\n(CreER)", size=24, color=GOLD, weight=BOLD).move_to([0.9, -1.65, 0])
-        m2 = VGroup(cre_er, cap, clk, hand, m2_lbl)
+        self.at("create false or hidden effects")
+        self.play(slice_g.extra_ring.animate.set_stroke(width=7.5), rate_func=there_and_back, run_time=0.65)
+        self.play(slice_g.missed_ring.animate.set_stroke(width=7.5), rate_func=there_and_back, run_time=0.65)
 
-        # 3. Intersectional targeting (Flp): overlapping GREEN & ORANGE circles
-        v_cre = Circle(radius=0.72, fill_color=CRE_COL, fill_opacity=0.32,
-                       stroke_color=CRE_COL, stroke_width=3).move_to([3.85, -0.05, 0])
-        v_flp = Circle(radius=0.72, fill_color=FLP_COL, fill_opacity=0.32,
-                       stroke_color=FLP_COL, stroke_width=3).move_to([4.75, -0.05, 0])
-        v_both = Intersection(v_cre, v_flp, fill_color=GOLD, fill_opacity=0.72, stroke_color=TEXT, stroke_width=2)
-        v_l_cre = T("Cre", size=22, color=CRE_COL, weight=BOLD).next_to(v_cre, UP, buff=0.14).shift(LEFT * 0.25)
-        v_l_flp = T("Flp", size=22, color=FLP_COL, weight=BOLD).next_to(v_flp, UP, buff=0.14).shift(RIGHT * 0.25)
-        m3_lbl = T("intersectional\n(Flp)", size=24, color=FLP_COL, weight=BOLD).move_to([4.3, -1.65, 0])
-        m3 = VGroup(v_cre, v_flp, v_both, v_l_cre, v_l_flp, m3_lbl)
-
-        self.at("lineage tracing")
-        self.play(FadeIn(m1, scale=0.88), run_time=0.6)
-
-        self.at("time deletion")
-        self.play(FadeIn(m2, scale=0.88), run_time=0.5)
-        self.play(Rotate(hand, angle=-TAU * 0.5, about_point=clk.get_center()), run_time=0.65)
-
-        self.at("intersectional targeting")
-        self.play(FadeIn(m3, scale=0.88), run_time=0.65)
+        self.at("always test each cell")
+        # Two subtle WHITE pointers from 'chosen cells' and 'other cells' down to minimal badge
+        badge_test = boxed_label("DNA test: check each group", color=WHITE, size=24, pad=0.18,
+                                 stroke=2.4, fill_opacity=0.12).move_to([0.0, -2.85, 0])
+        ptr_other = Arrow(slice_g.outer.get_bottom() + LEFT * 1.45, badge_test.get_top() + LEFT * 1.15,
+                          color=OTHER_COL, stroke_width=2.8, buff=0.08)
+        ptr_chosen = Arrow(slice_g.outer.get_bottom() + RIGHT * 1.45, badge_test.get_top() + RIGHT * 1.15,
+                           color=CHOSEN_COL, stroke_width=2.8, buff=0.08)
+        lbl_other = T("other cells", size=22, color=OTHER_COL, weight=BOLD).next_to(ptr_other, LEFT, buff=0.14)
+        lbl_chosen = T("chosen cells", size=22, color=CHOSEN_COL, weight=BOLD).next_to(ptr_chosen, RIGHT, buff=0.14)
+        self.play(
+            FadeIn(badge_test),
+            GrowArrow(ptr_other), GrowArrow(ptr_chosen),
+            FadeIn(lbl_other), FadeIn(lbl_chosen),
+            run_time=0.75,
+        )
         self.finish()
 
 
@@ -1293,16 +1597,18 @@ class S13Close(SpokenScene):
             title_size=25,
             note_size=22,
         )
-        # Mapped tissue slice at right: most TEAL deleted + 2 RED-outlined GREY 'extra deletion'
-        # at top-right (indices 0, 1, matching s11_grad_limit) + 2 missed TEAL cells keeping BLUE gene bars
-        slice_g = make_tissue_slice(
-            center=[3.6, -0.15, 0],
-            scale=0.76,
-            show_gene=True,
-            teal_deleted_indices=(0, 1, 2),
-            extra_del_indices=(0, 1),
+        # Carried tissue slice at right matching s11_grad_limit (NO PINK or ORANGE)
+        slice_g = make_patch_tissue_slice(
+            center=(3.25, -0.05, 0), scale=0.72,
+            stray_deleted=True, show_extra_ring=True, show_missed_ring=True,
         )
-        self.add(lad, slice_g, stag)
+        extra_lbl = T("extra deletion", size=22, color=WARN_COL, weight=BOLD).next_to(
+            slice_g.outer, UP, buff=0.18
+        ).shift(LEFT * 1.15)
+        missed_lbl = T("missed deletion", size=22, color=WARN_COL, weight=BOLD).next_to(
+            slice_g.outer, DOWN, buff=0.18
+        ).shift(RIGHT * 0.95)
+        self.add(lad, slice_g, extra_lbl, missed_lbl, stag)
 
         r0 = lad.fill(0, "Marked DNA can be removed")
         r1 = lad.fill(1, "Cre driver directs\nCre production")

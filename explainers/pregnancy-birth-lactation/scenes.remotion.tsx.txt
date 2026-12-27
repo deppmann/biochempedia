@@ -1,0 +1,3427 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { HeartWorld, type HeartCamera, type HeartState } from "./HeartWorld";
+import { ChoicePill, ColorKey, Label, PAL, QuestionMark, Stage } from "./SharedUI";
+import { COLORS_HEART, MEDIA_DIM, evalSampledPath, buildSampledPath, lerpColor, seeded, type Pt } from "./heartGeo";
+import { SvgImg } from "./svgimg";
+
+// Helper to smoothly interpolate camera presets
+function lerpCam(a: HeartCamera, b: HeartCamera, t: number): HeartCamera {
+  return {
+    cx: lerp(a.cx, b.cx, t),
+    cy: lerp(a.cy, b.cy, t),
+    zoom: lerp(a.zoom, b.zoom, t),
+  };
+}
+
+// Standard camera presets (1600x900 world coords -> 1920x1080 screen)
+const CAM_WIDE_BEFORE: HeartCamera = { cx: 745, cy: 468, zoom: 0.96 };
+const CAM_WIDE_AFTER: HeartCamera = { cx: 765, cy: 458, zoom: 0.98 };
+const CAM_FORAMEN: HeartCamera = { cx: 682, cy: 382, zoom: 1.78 };
+const CAM_DUCTUS: HeartCamera = { cx: 805, cy: 175, zoom: 1.88 };
+const CAM_DUCTUS_HOLD: HeartCamera = { cx: 805, cy: 185, zoom: 2.15 };
+const CAM_LUNGS_RIGHT: HeartCamera = { cx: 1095, cy: 325, zoom: 1.68 };
+const CAM_UPPER_ROOMS: HeartCamera = { cx: 655, cy: 365, zoom: 1.76 };
+const CAM_PLACENTA_LOW: HeartCamera = { cx: 360, cy: 560, zoom: 1.28 };
+const CAM_LOOP_WIDE: HeartCamera = { cx: 810, cy: 425, zoom: 0.96 };
+
+// Subtle physiological breathing offset for s04 ONLY (strictly vertical translateY, NEVER scale/brighten!)
+function breathShift(tSec: number): number {
+  return Math.sin(tSec * 1.45) * 9;
+}
+
+// Screen coordinates of a world point under a given camera
+function worldToScreen(wx: number, wy: number, cam: HeartCamera): [number, number] {
+  const s = 1.2 * cam.zoom;
+  return [960 + (wx - cam.cx) * s, 540 + (wy - cam.cy) * s];
+}
+
+// Exact painted umbilical cord centerline in baby.png native pixel coords (1157 x 1500)
+const S01_CORD_PTS: readonly Pt[] = [
+  [36, 790],
+  [58, 764],
+  [104, 744],
+  [152, 748],
+  [200, 798],
+  [252, 848],
+  [302, 856],
+  [352, 842],
+  [402, 844],
+  [452, 870],
+  [502, 912],
+  [546, 932],
+];
+const S01_CORD_PATH = buildSampledPath(S01_CORD_PTS);
+
+// True closed filled ribbon polygon for SVG <clipPath> (SVG clipPath uses fill, NOT stroke!)
+function buildCordClipPathD(sp: typeof S01_CORD_PATH, halfW: number): string {
+  const steps = 48;
+  const top: string[] = [];
+  const bot: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const d = (i / steps) * sp.totalLen;
+    const p = evalSampledPath(sp, d);
+    top.push(`${(p.x + p.nx * halfW).toFixed(1)},${(p.y + p.ny * halfW).toFixed(1)}`);
+    bot.unshift(`${(p.x - p.nx * halfW).toFixed(1)},${(p.y - p.ny * halfW).toFixed(1)}`);
+  }
+  return `M ${top.join(" L ")} L ${bot.join(" L ")} Z`;
+}
+const S01_CORD_CLIP_D = buildCordClipPathD(S01_CORD_PATH, 20);
+
+// Right lung crop from media/lungs_pair.png (x=670..1290, y=0..1076 -> 620 x 1076)
+const LUNG_CROP_X = 670;
+const LUNG_CROP_W = 620;
+const LUNG_CROP_H = 1076;
+
+// Branching vessel tree matching the painted vessels inside the right lung of lungs_pair.png
+interface LungBranch {
+  pts: readonly Pt[];
+  narrowW: number;
+  wideW: number;
+  colorStart: string;
+  colorEnd: string;
+  depth: number;
+}
+const LUNG_VESSEL_BRANCHES: readonly LungBranch[] = [
+  // Main feeder artery entering from left hilum
+  {
+    pts: [[-200, 392], [-40, 396], [85, 402], [195, 412]],
+    narrowW: 8,
+    wideW: 36,
+    colorStart: COLORS_HEART.blue,
+    colorEnd: COLORS_HEART.blue,
+    depth: 0,
+  },
+  // Upper lobe main branch
+  {
+    pts: [[195, 412], [255, 360], [295, 275], [272, 165]],
+    narrowW: 5,
+    wideW: 22,
+    colorStart: COLORS_HEART.blue,
+    colorEnd: COLORS_HEART.red,
+    depth: 1,
+  },
+  // Upper-left twig
+  {
+    pts: [[245, 365], [192, 290], [160, 222]],
+    narrowW: 3.5,
+    wideW: 13,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Upper-right twig
+  {
+    pts: [[275, 325], [358, 252], [412, 198]],
+    narrowW: 3.5,
+    wideW: 13,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Upper-mid twig
+  {
+    pts: [[255, 406], [335, 368], [430, 330]],
+    narrowW: 4,
+    wideW: 15,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Middle branch
+  {
+    pts: [[195, 412], [312, 434], [435, 476], [512, 520]],
+    narrowW: 5,
+    wideW: 21,
+    colorStart: COLORS_HEART.blue,
+    colorEnd: COLORS_HEART.red,
+    depth: 1,
+  },
+  // Mid-lower twig
+  {
+    pts: [[372, 452], [428, 528]],
+    narrowW: 3.5,
+    wideW: 12,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Lower main branch
+  {
+    pts: [[195, 412], [255, 515], [315, 640], [360, 770], [395, 862]],
+    narrowW: 5,
+    wideW: 22,
+    colorStart: COLORS_HEART.blue,
+    colorEnd: COLORS_HEART.red,
+    depth: 1,
+  },
+  // Lower-right twig 1
+  {
+    pts: [[315, 640], [420, 648], [492, 696]],
+    narrowW: 3.5,
+    wideW: 13,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Lower-right twig 2
+  {
+    pts: [[346, 728], [435, 772]],
+    narrowW: 3.5,
+    wideW: 12,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+  // Lower-left twig
+  {
+    pts: [[315, 640], [278, 762]],
+    narrowW: 3.5,
+    wideW: 12,
+    colorStart: COLORS_HEART.purple,
+    colorEnd: COLORS_HEART.red,
+    depth: 2,
+  },
+];
+
+const LUNG_SAMPLED = LUNG_VESSEL_BRANCHES.map((b) => buildSampledPath(b.pts));
+
+// Staged pale-sky air-sac (alveoli) pockets inside the right lung silhouette (lung-crop coords: 620 x 1076).
+// Stage 0: upper lobe ("first breaths"), Stage 1: middle lobe ("Air fills"), Stage 2: lower lobe ("the lungs").
+const LUNG_AIR_SACS: readonly (readonly [number, number, number])[][] = [
+  [
+    [222, 130, 36],
+    [282, 178, 40],
+    [186, 232, 34],
+    [352, 224, 38],
+    [244, 290, 42],
+    [324, 304, 40],
+    [412, 314, 38],
+  ],
+  [
+    [230, 386, 36],
+    [322, 396, 40],
+    [444, 410, 40],
+    [304, 488, 42],
+    [396, 474, 40],
+    [486, 496, 36],
+    [412, 562, 38],
+  ],
+  [
+    [246, 568, 38],
+    [320, 608, 42],
+    [438, 628, 40],
+    [262, 692, 40],
+    [360, 704, 42],
+    [462, 728, 38],
+    [284, 788, 36],
+    [372, 808, 40],
+    [408, 840, 32],
+    [370, 872, 30],
+  ],
+];
+
+// Neutral vessel-width option icon cards placed cleanly above the 3 choice pills (strictly no text!).
+const VesselOptionCard: React.FC<{
+  kind: "squeeze" | "open" | "same";
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ kind, x, y, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const w = 264;
+  const h = 92;
+  const shiftY = (1 - opacity) * 14;
+  const tubeH = kind === "open" ? 34 : kind === "squeeze" ? 18 : 16;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2 + shiftY,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+        <rect
+          x={2}
+          y={2}
+          width={w - 4}
+          height={h - 4}
+          rx={22}
+          fill="#161B26"
+          stroke="#C9D6E8"
+          strokeWidth={3.5}
+        />
+        {/* Vessel wall & blue interior */}
+        <rect
+          x={52}
+          y={h / 2 - (tubeH + 10) / 2}
+          width={w - 104}
+          height={tubeH + 10}
+          rx={(tubeH + 10) / 2}
+          fill="#0f1219"
+          stroke="#364257"
+          strokeWidth={2}
+        />
+        {kind === "squeeze" ? (
+          // Pinched tube in the middle + inward chevrons above & below
+          <g>
+            <path
+              d={`M 56 ${h / 2 - 9} Q ${w / 2} ${h / 2 - 1.5} ${w - 56} ${h / 2 - 9} L ${w - 56} ${h / 2 + 9} Q ${w / 2} ${h / 2 + 1.5} 56 ${h / 2 + 9} Z`}
+              fill={COLORS_HEART.blue}
+            />
+            <g stroke="#E7EEF8" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" fill="none">
+              <path d={`M ${w / 2 - 13} 14 L ${w / 2} 26 L ${w / 2 + 13} 14`} />
+              <path d={`M ${w / 2 - 13} ${h - 14} L ${w / 2} ${h - 26} L ${w / 2 + 13} ${h - 14}`} />
+            </g>
+          </g>
+        ) : kind === "open" ? (
+          // Widened blue tube + outward chevrons clearly outside the vessel wall
+          <g>
+            <rect
+              x={56}
+              y={h / 2 - tubeH / 2}
+              width={w - 112}
+              height={tubeH}
+              rx={tubeH / 2}
+              fill={COLORS_HEART.blue}
+            />
+            <g stroke="#E7EEF8" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" fill="none">
+              <path d={`M ${w / 2 - 13} 17 L ${w / 2} 7 L ${w / 2 + 13} 17`} />
+              <path d={`M ${w / 2 - 13} ${h - 17} L ${w / 2} ${h - 7} L ${w / 2 + 13} ${h - 17}`} />
+            </g>
+          </g>
+        ) : (
+          // Matching narrow blue tube + flat equal parallel ticks
+          <g>
+            <rect
+              x={56}
+              y={h / 2 - tubeH / 2}
+              width={w - 112}
+              height={tubeH}
+              rx={tubeH / 2}
+              fill={COLORS_HEART.blue}
+            />
+            <g stroke="#E7EEF8" strokeWidth={4} strokeLinecap="round" fill="none">
+              <line x1={w / 2 - 22} y1={21} x2={w / 2 + 22} y2={21} />
+              <line x1={w / 2 - 22} y1={h - 21} x2={w / 2 + 22} y2={h - 21} />
+            </g>
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// Large close-up of ONE lung (right half of media/lungs_pair.png) at ~2/3 frame height.
+// Used seamlessly across s04 -> s04_hold (still, narrow) -> s05 (vessels widen right in front of us!).
+const SingleLungCloseUp: React.FC<{
+  widen: number;
+  flowPhase: number;
+  flowOpacity: number;
+  breathY?: number;
+  airOp?: number;
+  airPhase?: number;
+  airFill?: readonly [number, number, number];
+  vesselFocus?: number;
+  brightness?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({
+  widen,
+  flowPhase,
+  flowOpacity,
+  breathY = 0,
+  airOp = 0,
+  airPhase = 0,
+  airFill = [0, 0, 0],
+  vesselFocus = 0,
+  brightness = 0.84,
+  opacity = 1,
+  scale = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+
+  // Displayed height 684px (~2/3 of 1080px), centered cleanly above vessel option cards (y=832) and choice pills (y=960)
+  const lungDisplayH = 684;
+  const k = lungDisplayH / LUNG_CROP_H; // ~0.6357 px per lung-crop px
+  const lungCenterScreenX = 1000;
+  const lungTopScreenY = 58 + breathY;
+  const lungLeftScreenX = lungCenterScreenX - (LUNG_CROP_W * k) / 2;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        transformOrigin: `${lungCenterScreenX}px ${lungTopScreenY + lungDisplayH / 2}px`,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="singleLungHalfClip">
+            <rect x={0} y={0} width={LUNG_CROP_W} height={LUNG_CROP_H} />
+          </clipPath>
+        </defs>
+
+        <g transform={`translate(${lungLeftScreenX} ${lungTopScreenY}) scale(${k})`}>
+          {/* Painted single lung (right half of media/lungs_pair.png, exact colors, no gray!) */}
+          <g
+            clipPath="url(#singleLungHalfClip)"
+            style={{ filter: `brightness(${brightness.toFixed(3)}) saturate(0.92)` }}
+          >
+            <SvgImg
+              href={mediaSrc(MEDIA_DIM.lungs_pair.file)}
+              x={-LUNG_CROP_X}
+              y={0}
+              width={MEDIA_DIM.lungs_pair.w}
+              height={MEDIA_DIM.lungs_pair.h}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          </g>
+
+          {/* Staged translucent sky-blue air-sac (alveoli) pockets filling upper -> middle -> lower lobes */}
+          {LUNG_AIR_SACS.some((_, idx) => airFill[idx] > 0.01) ? (
+            <g>
+              {LUNG_AIR_SACS.map((sacs, stageIdx) => {
+                const st = airFill[stageIdx];
+                if (st <= 0.01) return null;
+                return (
+                  <g key={`air-stage-${stageIdx}`} opacity={st}>
+                    {sacs.map(([sx, sy, sr], i) => {
+                      const localT = clamp(st * 1.25 - i * 0.04);
+                      const rr = sr * easeOutCubic(localT);
+                      if (rr < 1) return null;
+                      return (
+                        <circle
+                          key={i}
+                          cx={sx}
+                          cy={sy}
+                          r={rr}
+                          fill="#7CC7FF"
+                          fillOpacity={0.34}
+                          stroke="#D8F0FF"
+                          strokeWidth={3.2}
+                          strokeOpacity={0.72}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Drawn vessel walls (squeezed narrow -> widen smoothly right in front of us!) */}
+          {LUNG_VESSEL_BRANCHES.map((b, i) => {
+            const innerW = lerp(b.narrowW, b.wideW, widen);
+            const wallW = innerW + lerp(5, 10, widen);
+            const d = `M ${LUNG_SAMPLED[i].pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L ")}`;
+            return (
+              <path
+                key={`wall-${i}`}
+                d={d}
+                fill="none"
+                stroke="#181c26"
+                strokeWidth={wallW}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            );
+          })}
+
+          {/* Drawn vessel interiors (blue feeder -> shifts deeper red as flow opens in s05!) */}
+          {LUNG_VESSEL_BRANCHES.map((b, i) => {
+            const innerW = lerp(b.narrowW, b.wideW, widen);
+            const d = `M ${LUNG_SAMPLED[i].pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L ")}`;
+            const col = lerpColor(b.colorStart, b.colorEnd, b.depth === 0 ? 0 : flowOpacity * 0.85);
+            return (
+              <path
+                key={`in-${i}`}
+                d={d}
+                fill="none"
+                stroke={col}
+                strokeWidth={innerW}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={lerp(0.92, 0.96, widen)}
+              />
+            );
+          })}
+
+          {/* Calm gold dashed ring focusing on the narrow vessel branching junction during the question */}
+          {vesselFocus > 0.02 ? (
+            <circle
+              cx={268}
+              cy={424}
+              r={154}
+              fill="none"
+              stroke="#FFD166"
+              strokeWidth={7}
+              strokeDasharray="18 14"
+              opacity={vesselFocus}
+            />
+          ) : null}
+
+          {/* Blood dots flowing through widened vessels ONLY in s05 (zero dots moving in s04_hold!) */}
+          {flowOpacity > 0.02 ? (
+            <g opacity={flowOpacity}>
+              {LUNG_VESSEL_BRANCHES.map((b, i) => {
+                const sp = LUNG_SAMPLED[i];
+                const nDots = b.depth === 0 ? 6 : b.depth === 1 ? 5 : 3;
+                const dotR = b.depth === 0 ? 12 : b.depth === 1 ? 8.8 : 6.0;
+                const speed = b.depth === 0 ? 165 : 135;
+                return Array.from({ length: nDots }, (_, j) => {
+                  const dist = ((flowPhase * speed + (j * sp.totalLen) / nDots) % sp.totalLen + sp.totalLen) % sp.totalLen;
+                  const frac = dist / Math.max(1, sp.totalLen);
+                  const p = evalSampledPath(sp, dist);
+                  const dotCol = lerpColor(b.colorStart, b.colorEnd, b.depth === 0 ? 0 : frac);
+                  return (
+                    <circle
+                      key={`d-${i}-${j}`}
+                      cx={p.x}
+                      cy={p.y}
+                      r={dotR}
+                      fill={dotCol}
+                      stroke="#0f1015"
+                      strokeWidth={1.1}
+                    />
+                  );
+                });
+              })}
+            </g>
+          ) : null}
+
+          {/* Gentle air-entry arcs entering hilum in s04 ("Air fills the lungs") */}
+          {airOp > 0.02 ? (
+            <g opacity={airOp} fill="none" strokeLinecap="round">
+              {[0, 1].map((i) => {
+                const t = (airPhase + i * 0.5) % 1;
+                const yStart = 20 + t * 88;
+                const op = Math.sin(t * Math.PI) * 0.92;
+                return (
+                  <g key={i} opacity={op}>
+                    <path d={`M ${175} ${yStart} Q ${195} ${yStart + 65} ${225} ${yStart + 115}`} stroke="#E2F1FF" strokeWidth={11} />
+                    <path d={`M ${203} ${yStart + 98} L ${228} ${yStart + 120} L ${236} ${yStart + 86}`} stroke="#E2F1FF" strokeWidth={11} strokeLinejoin="round" />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+// Maternal blood outer flow paths around villi.png in s02
+const VILLI_OUTER_LEFT = buildSampledPath([
+  [530, 260],
+  [505, 510],
+  [585, 760],
+  [820, 910],
+]);
+const VILLI_OUTER_RIGHT = buildSampledPath([
+  [1560, 270],
+  [1590, 540],
+  [1495, 790],
+  [1240, 915],
+]);
+const VILLI_OUTER_TOP = buildSampledPath([
+  [660, 155],
+  [860, 118],
+  [1240, 130],
+  [1470, 200],
+]);
+
+// Baby's capillary flow paths INSIDE the painted villi branches (clearly separated from mother's blood!)
+const VILLI_INNER_BLUE = buildSampledPath([
+  [1020, 170],
+  [1010, 340],
+  [970, 495],
+  [905, 650],
+  [845, 775],
+]);
+const VILLI_INNER_RED = buildSampledPath([
+  [1080, 770],
+  [1120, 635],
+  [1138, 490],
+  [1095, 340],
+  [1060, 170],
+]);
+const VILLI_INNER_LEFT_LOOP = buildSampledPath([
+  [960, 360],
+  [820, 445],
+  [735, 565],
+  [795, 610],
+  [920, 510],
+]);
+
+// =====================================================================
+// s01 — Hook (15.475 s)
+// "Before birth, a baby's lungs are full of fluid. It can't breathe air,
+//  yet there is oxygen in its blood. Then the baby is born, and within
+//  minutes it's breathing on its own. Where does the oxygen come from
+//  before, and what makes the switch?"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at, mediaSrc } = useScene();
+
+  const tLungs = at("lungs are full");
+  const tCantBreathe = at("can't breathe air");
+  const tOxygen = at("oxygen in its blood");
+  const tBorn = at("baby is born");
+  const tBreathing = at("breathing on its own");
+  const tWhere = at("Where does the oxygen");
+
+  // Baby painted cut-out (large, calm, dignified, 100% FULL COLOR — never tinted or veiled!)
+  const babyH = 920;
+  const babyW = babyH * (MEDIA_DIM.baby.w / MEDIA_DIM.baby.h);
+
+  // Intro shift left makes room on the right for the lungs cutaway (zero jump, zero tint!)
+  const introShift = easeInOutCubic(progress(frame, 4, 42));
+
+  // One continuous zoom into the chest & transition to the heart diagram (NO cut!)
+  const zoomT = easeInOutCubic(progress(frame, Math.max(0, tWhere - 30), 65));
+  const babyScale = lerp(1.0, 2.35, zoomT);
+  const babyOp = 1 - easeInOutCubic(progress(frame, Math.max(0, tWhere - 8), 38));
+  const babyCx =
+    lerp(900, 665, introShift) +
+    lerp(0, 65, easeInOutCubic(progress(frame, tBorn - 12, 48)));
+  const babyCy = 540;
+
+  // Heart diagram grows continuously out of the chest center
+  const heartEnter = easeInOutCubic(progress(frame, Math.max(0, tWhere - 2), 48));
+  const heartZoom = lerp(0.28, 1.0, heartEnter);
+  const heartState: HeartState = {
+    birthT: 0,
+    lungGrow: 0,
+    flapOpen: 1,
+    flapFlutterDeg: Math.sin(sec * 2.2) * 2.0,
+    ductusOpen: 1,
+    placentaOpacity: 1,
+    flowTime: sec,
+  };
+  const heartCam: HeartCamera = {
+    cx: lerp(680, CAM_WIDE_BEFORE.cx, heartEnter),
+    cy: lerp(420, CAM_WIDE_BEFORE.cy, heartEnter),
+    zoom: heartZoom,
+  };
+
+  // Side cutaway of the small lungs on the right (NO early widening of vessels!)
+  const panelOut = 1 - easeInOutCubic(progress(frame, Math.max(0, tWhere - 26), 22));
+  const cutawayIn = easeOutCubic(progress(frame, Math.max(0, tLungs - 6), 28));
+  const cutawayOp = cutawayIn * panelOut;
+  const cutawayCx = 1420;
+  const cutawayCy = 365;
+  const cutawayR = 212;
+  const cutawayShiftX = lerp(90, 0, cutawayIn);
+
+  // Fluid fills lower cutaway on "can't breathe air", drains smoothly after "baby is born"
+  const fluidFill = easeInOutCubic(progress(frame, Math.max(0, tCantBreathe - 10), 34));
+  const fluidDrain = easeInOutCubic(progress(frame, Math.max(0, tBorn - 12), 54));
+  const fluidLevel = fluidFill * (1 - fluidDrain);
+
+  // Blocked air chevron (grey with thin diagonal slash) on "can't breathe air", clears on birth
+  const airBlockedOp = fadeWindow(frame, tCantBreathe - 10, tBorn - 4, 12, 14) * panelOut;
+  const airOpenOp = fadeWindow(frame, tBorn + 6, tWhere - 14, 14, 14);
+  const lungBreathY =
+    airOpenOp > 0.02 ? Math.sin((sec - 8.2) * 2.6) * 8 * easeInOutCubic(progress(frame, tBreathing - 16, 20)) : 0;
+
+  // Question mark beside the lungs cutaway (never covering baby's face or shoulder!)
+  const qOp = fadeWindow(frame, tLungs + 6, Math.max(tLungs + 20, tWhere - 18), 14, 14);
+
+  // Oxygen cord ribbon draws ON along painted cord path into baby's belly on "oxygen in its blood"
+  const cordDrawT = easeInOutCubic(progress(frame, Math.max(0, tOxygen - 12), 42));
+  const cordOp = fadeWindow(frame, tOxygen - 12, Math.max(tOxygen + 10, tWhere - 12), 14, 18);
+
+  // Color key (right quiet space below lungs cutaway — NO "In between", only script-checked words!)
+  const keyOp = fadeIn(frame, tOxygen - 8, 16) * panelOut;
+
+  // Leader line start on baby's chest (right side of torso, clear of face!)
+  const chestX = babyCx + 82;
+  const chestY = 515;
+
+  // Lungs pair asset dimensions inside cutaway
+  const lpW = 310;
+  const lpH = lpW * (MEDIA_DIM.lungs_pair.h / MEDIA_DIM.lungs_pair.w);
+
+  return (
+    <Stage>
+      {/* Heart diagram emerging smoothly from chest at the end of s01 */}
+      {heartEnter > 0.02 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: heartEnter }}>
+          <HeartWorld state={heartState} camera={heartCam} />
+        </div>
+      ) : null}
+
+      {/* Painted baby in sac (100% pure unpainted color, zero tint/veil!) */}
+      {babyOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: babyCx - (babyW * babyScale) / 2,
+            top: babyCy - (babyH * babyScale) / 2,
+            width: babyW * babyScale,
+            height: babyH * babyScale,
+            opacity: babyOp,
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={mediaSrc(MEDIA_DIM.baby.file)}
+            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          />
+          {/* Red oxygen-rich dots flowing INSIDE the painted umbilical cord, clipped to its exact curve */}
+          {cordOp > 0.02 ? (
+            <svg
+              viewBox={`0 0 ${MEDIA_DIM.baby.w} ${MEDIA_DIM.baby.h}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                pointerEvents: "none",
+                opacity: cordOp,
+              }}
+            >
+              <defs>
+                <clipPath id="s01CordDotClip">
+                  <path d={S01_CORD_CLIP_D} />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#s01CordDotClip)">
+                {Array.from({ length: 10 }, (_, i) => {
+                  const dist = ((sec * 125 + i * (S01_CORD_PATH.totalLen / 10)) % S01_CORD_PATH.totalLen);
+                  if (dist > S01_CORD_PATH.totalLen * cordDrawT) return null;
+                  const p = evalSampledPath(S01_CORD_PATH, dist);
+                  const fade =
+                    dist < 32
+                      ? dist / 32
+                      : dist > S01_CORD_PATH.totalLen - 34
+                        ? (S01_CORD_PATH.totalLen - dist) / 34
+                        : 1;
+                  return (
+                    <circle
+                      key={i}
+                      cx={p.x}
+                      cy={p.y}
+                      r={14}
+                      fill={COLORS_HEART.red}
+                      stroke="#2a0f12"
+                      strokeWidth={2.5}
+                      opacity={fade}
+                    />
+                  );
+                })}
+              </g>
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Cutaway of the lungs on the right: fluid fills -> blocked air -> clears & breathes */}
+      {cutawayOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: cutawayOp,
+            pointerEvents: "none",
+          }}
+        >
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <defs>
+              <clipPath id="s01LungClip">
+                <circle cx={cutawayCx + cutawayShiftX} cy={cutawayCy} r={cutawayR - 4} />
+              </clipPath>
+            </defs>
+            {/* Quiet leader line from baby's chest to lungs cutaway */}
+            <line
+              x1={chestX}
+              y1={chestY}
+              x2={cutawayCx + cutawayShiftX - cutawayR + 6}
+              y2={cutawayCy + 30}
+              stroke="rgba(241, 230, 207, 0.55)"
+              strokeWidth={4}
+              strokeDasharray="10 10"
+            />
+            <circle cx={chestX} cy={chestY} r={8} fill="#F1E6CF" stroke="#0f1015" strokeWidth={3} />
+            {/* Dark cutaway backing */}
+            <circle
+              cx={cutawayCx + cutawayShiftX}
+              cy={cutawayCy}
+              r={cutawayR}
+              fill="#141822"
+              stroke="rgba(194, 204, 224, 0.45)"
+              strokeWidth={5}
+            />
+            {/* Fluid fill rising inside cutaway (visualizes "lungs are full of fluid") */}
+            {fluidLevel > 0.01 ? (
+              <g clipPath="url(#s01LungClip)">
+                <rect
+                  x={cutawayCx + cutawayShiftX - cutawayR}
+                  y={cutawayCy + cutawayR - fluidLevel * (cutawayR * 1.45)}
+                  width={cutawayR * 2}
+                  height={cutawayR * 2}
+                  fill="rgba(76, 141, 219, 0.38)"
+                />
+                <line
+                  x1={cutawayCx + cutawayShiftX - cutawayR}
+                  x2={cutawayCx + cutawayShiftX + cutawayR}
+                  y1={cutawayCy + cutawayR - fluidLevel * (cutawayR * 1.45)}
+                  y2={cutawayCy + cutawayR - fluidLevel * (cutawayR * 1.45)}
+                  stroke="rgba(147, 197, 253, 0.72)"
+                  strokeWidth={4}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Painted lungs pair inside cutaway (exact same asset as HeartWorld) */}
+          <div
+            style={{
+              position: "absolute",
+              left: cutawayCx + cutawayShiftX - lpW / 2,
+              top: cutawayCy - lpH / 2 + 18 + lungBreathY,
+              width: lpW,
+              height: lpH,
+            }}
+          >
+            <Img
+              src={mediaSrc(MEDIA_DIM.lungs_pair.file)}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          </div>
+
+          {/* Blocked air-entry symbol above trachea (grey chevron + thin slash) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {airBlockedOp > 0.02 ? (
+              <g
+                opacity={airBlockedOp}
+                transform={`translate(${cutawayCx + cutawayShiftX} ${cutawayCy - 140})`}
+                strokeLinecap="round"
+                fill="none"
+              >
+                <path d="M 0 -28 L 0 12" stroke="#9AA5B8" strokeWidth={7} />
+                <path d="M -18 -4 L 0 14 L 18 -4" stroke="#9AA5B8" strokeWidth={7} strokeLinejoin="round" />
+                <line x1={-28} y1={20} x2={28} y2={-32} stroke={COLORS_HEART.red} strokeWidth={7} />
+              </g>
+            ) : null}
+
+            {/* Fresh air entering after birth ("within minutes it's breathing on its own") */}
+            {airOpenOp > 0.02 ? (
+              <g
+                opacity={airOpenOp}
+                transform={`translate(${cutawayCx + cutawayShiftX} ${cutawayCy - 146})`}
+                strokeLinecap="round"
+                fill="none"
+              >
+                {[0, 1].map((i) => {
+                  const t = ((sec * 0.9 + i * 0.5) % 1);
+                  const dy = t * 44;
+                  const a = Math.sin(t * Math.PI);
+                  return (
+                    <g key={i} opacity={a} transform={`translate(0 ${dy})`}>
+                      <path d="M 0 -22 L 0 8" stroke="#E2F1FF" strokeWidth={6} />
+                      <path d="M -16 -6 L 0 10 L 16 -6" stroke="#E2F1FF" strokeWidth={6} strokeLinejoin="round" />
+                    </g>
+                  );
+                })}
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Question mark cleanly beside the lungs cutaway (clear of baby and Hex corner mark!) */}
+      <QuestionMark cx={1612} cy={220} size={86} opacity={qOp} />
+
+      {/* Color key (right quiet space below lungs cutaway, no "In between" text!) */}
+      <ColorKey
+        x={1185}
+        y={675}
+        opacity={keyOp}
+        fontSize={44}
+        showMiddle={false}
+        layout="column"
+        gap={18}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — Shared STEMhop BrandTitle (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Placenta & Villi close-up -> Heart diagram (16.95 s)
+// "Before birth, it comes from the placenta. There, the baby's blood
+//  flows close to the mother's blood, but the two don't normally mix.
+//  Oxygen and food cross over. Waste goes back. A vein in the umbilical
+//  cord carries the fresh blood to the baby."
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, sec, at, globalFrame, mediaSrc } = useScene();
+
+  const tPlacenta = at("placenta");
+  const tFlows = at("baby's blood flows");
+  const tNoMix = at("don't normally mix");
+  const tOxygen = at("Oxygen and food");
+  const tWaste = at("Waste goes back");
+  const tCord = at("vein in the umbilical cord");
+
+  // Phase 1: Large placenta disc -> shrinks calmly into upper-left inset during villi close-up
+  const toVilli = easeInOutCubic(progress(frame, Math.max(0, tFlows - 20), 34));
+  // Phase 2: Clean handoff back to full carrying heart diagram (no double placenta or lingering villi overlay!)
+  const villiFadeOut = 1 - easeInOutCubic(progress(frame, Math.max(0, tCord - 24), 18));
+  const toHeart = easeInOutCubic(progress(frame, Math.max(0, tCord - 10), 26));
+
+  const villiOp = toVilli * villiFadeOut;
+  const heartOp = toHeart;
+
+  // Placenta position/size interpolates: Hero left-center -> Inset top-left (during villi) -> exits cleanly as heart enters
+  const placScale = lerp(660, 290, toVilli);
+  const placCx = lerp(760, 290, toVilli);
+  const placCy = lerp(540, 315, toVilli);
+  const placOp = villiFadeOut;
+
+  // Labels
+  const lblPlacOp = fadeWindow(frame, tPlacenta - 6, tCord - 8, 12, 12);
+  const lblCordOp = fadeIn(frame, tCord + 10, 14);
+
+  // Oxygen/food crossing INWARD from mother's blood space to villi branches
+  const o2CrossT = progress(frame, tOxygen - 6, 70);
+  const o2Op = fadeWindow(frame, tOxygen - 6, tCord - 12, 12, 12);
+
+  // Waste crossing OUTWARD from villi branches to mother's blood space
+  const wasteCrossT = progress(frame, tWaste - 6, 60);
+  const wasteOp = fadeWindow(frame, tWaste - 6, tCord - 12, 12, 12);
+
+  // Separation pulse line (subtle ring around villi branch edge during "don't normally mix")
+  const mixFocus = fadeWindow(frame, tNoMix - 6, tOxygen + 12, 10, 14);
+
+  // Heart diagram state at end of s02 (matches start of s03 EXACTLY!)
+  const heartState: HeartState = {
+    birthT: 0,
+    lungGrow: 0,
+    flapOpen: 1,
+    flapFlutterDeg: Math.sin(sec * 2.2) * 2.0,
+    ductusOpen: 1,
+    placentaOpacity: 1,
+    flowTime: globalFrame / 30,
+  };
+
+  // Placenta hero umbilical cord streaming dots (before villi zoom)
+  const cordHeroOp = (1 - toVilli) * (1 - toHeart);
+
+  return (
+    <Stage>
+      {/* Full carrying heart diagram (slides smoothly in on "umbilical cord") */}
+      {heartOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: heartOp }}>
+          <HeartWorld state={heartState} camera={CAM_WIDE_BEFORE} />
+        </div>
+      ) : null}
+
+      {/* Villi close-up view (mother's blood OUTSIDE branches, baby's blood INSIDE capillaries!) */}
+      {villiOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: villiOp }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: "1045px 490px",
+              transform: "translateY(-42px) scale(0.90)",
+            }}
+          >
+            {/* Quiet dark-red outer blood chamber tint behind villi (shows maternal blood space!) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <ellipse
+              cx={1045}
+              cy={545}
+              rx={565}
+              ry={445}
+              fill="rgba(105, 32, 38, 0.42)"
+              stroke="rgba(184, 104, 95, 0.55)"
+              strokeWidth={5}
+            />
+            {/* Magnifier guide lines linking inset placenta to villi circle */}
+            <line
+              x1={420}
+              y1={280}
+              x2={560}
+              y2={275}
+              stroke="rgba(241, 230, 207, 0.48)"
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+            />
+            <line
+              x1={405}
+              y1={360}
+              x2={555}
+              y2={765}
+              stroke="rgba(241, 230, 207, 0.48)"
+              strokeWidth={3.5}
+              strokeDasharray="10 10"
+            />
+          </svg>
+
+          {/* Painted villi cut-out (large, 830px tall, clean edges, 100% pure painted color!) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1045 - (830 * MEDIA_DIM.villi.w) / MEDIA_DIM.villi.h / 2,
+              top: 545 - 830 / 2,
+              width: (830 * MEDIA_DIM.villi.w) / MEDIA_DIM.villi.h,
+              height: 830,
+              pointerEvents: "none",
+            }}
+          >
+            <Img
+              src={mediaSrc(MEDIA_DIM.villi.file)}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          </div>
+
+          {/* Animated blood dots: maternal OUTSIDE vs baby's INSIDE capillaries */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Maternal blood streams flowing outside the villi branches */}
+            {[VILLI_OUTER_LEFT, VILLI_OUTER_RIGHT, VILLI_OUTER_TOP].map((sp, sIdx) => (
+              <g key={`m-${sIdx}`}>
+                {Array.from({ length: 8 }, (_, i) => {
+                  const d = ((sec * 70 + i * (sp.totalLen / 8)) % sp.totalLen);
+                  const p = evalSampledPath(sp, d);
+                  const lat = (seeded(sIdx * 100 + i * 7.1) - 0.5) * 44;
+                  const fade = d < 35 ? d / 35 : d > sp.totalLen - 35 ? (sp.totalLen - d) / 35 : 1;
+                  return (
+                    <circle
+                      key={i}
+                      cx={p.x + p.nx * lat}
+                      cy={p.y + p.ny * lat}
+                      r={10}
+                      fill={COLORS_HEART.red}
+                      stroke="#0f1015"
+                      strokeWidth={2.5}
+                      opacity={fade}
+                    />
+                  );
+                })}
+              </g>
+            ))}
+
+            {/* Baby's blood flowing INSIDE blue & red villi capillaries */}
+            {Array.from({ length: 6 }, (_, i) => {
+              const d = ((sec * 78 + i * (VILLI_INNER_BLUE.totalLen / 6)) % VILLI_INNER_BLUE.totalLen);
+              const p = evalSampledPath(VILLI_INNER_BLUE, d);
+              return (
+                <circle
+                  key={`vb-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={7.5}
+                  fill={COLORS_HEART.blue}
+                  stroke="#0f1015"
+                  strokeWidth={2}
+                />
+              );
+            })}
+            {Array.from({ length: 6 }, (_, i) => {
+              const d = ((sec * 78 + i * (VILLI_INNER_RED.totalLen / 6)) % VILLI_INNER_RED.totalLen);
+              const p = evalSampledPath(VILLI_INNER_RED, d);
+              return (
+                <circle
+                  key={`vr-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={7.5}
+                  fill={COLORS_HEART.red}
+                  stroke="#0f1015"
+                  strokeWidth={2}
+                />
+              );
+            })}
+            {Array.from({ length: 5 }, (_, i) => {
+              const d = ((sec * 64 + i * (VILLI_INNER_LEFT_LOOP.totalLen / 5)) % VILLI_INNER_LEFT_LOOP.totalLen);
+              const p = evalSampledPath(VILLI_INNER_LEFT_LOOP, d);
+              const col = d / VILLI_INNER_LEFT_LOOP.totalLen < 0.5 ? COLORS_HEART.blue : COLORS_HEART.purple;
+              return (
+                <circle
+                  key={`vl-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={7.2}
+                  fill={col}
+                  stroke="#0f1015"
+                  strokeWidth={2}
+                />
+              );
+            })}
+
+            {/* Highlight ring emphasizing barrier ("don't normally mix") */}
+            {mixFocus > 0.02 ? (
+              <circle
+                cx={1125}
+                cy={515}
+                r={82}
+                fill="none"
+                stroke="#F6F8FC"
+                strokeWidth={5}
+                strokeDasharray="12 10"
+                opacity={mixFocus}
+              />
+            ) : null}
+
+            {/* Oxygen (red) & food (gold) dots crossing INWARD from mother's blood into villi */}
+            {o2Op > 0.02 ? (
+              <g opacity={o2Op}>
+                {[
+                  { x0: 1500, y0: 470, x1: 1185, y1: 470, col: COLORS_HEART.red },
+                  { x0: 1470, y0: 545, x1: 1170, y1: 540, col: PAL.gold },
+                  { x0: 560, y0: 495, x1: 870, y1: 495, col: COLORS_HEART.red },
+                  { x0: 610, y0: 580, x1: 895, y1: 575, col: PAL.gold },
+                ].map((tr, idx) => {
+                  const u = ((o2CrossT * 1.8 + idx * 0.23) % 1);
+                  const x = lerp(tr.x0, tr.x1, u);
+                  const y = lerp(tr.y0, tr.y1, u);
+                  return (
+                    <g key={`o2-${idx}`}>
+                      <line
+                        x1={tr.x0}
+                        y1={tr.y0}
+                        x2={tr.x1}
+                        y2={tr.y1}
+                        stroke={tr.col}
+                        strokeWidth={4}
+                        strokeDasharray="8 10"
+                        opacity={0.62}
+                      />
+                      <circle cx={x} cy={y} r={11} fill={tr.col} stroke="#0f1015" strokeWidth={3} />
+                    </g>
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Waste (cool slate-blue) dots crossing OUTWARD from villi to mother's blood */}
+            {wasteOp > 0.02 ? (
+              <g opacity={wasteOp}>
+                {[
+                  { x0: 930, y0: 695, x1: 660, y1: 770 },
+                  { x0: 1150, y0: 690, x1: 1410, y1: 755 },
+                ].map((tr, idx) => {
+                  const u = ((wasteCrossT * 1.8 + idx * 0.4) % 1);
+                  const x = lerp(tr.x0, tr.x1, u);
+                  const y = lerp(tr.y0, tr.y1, u);
+                  return (
+                    <g key={`w-${idx}`}>
+                      <line
+                        x1={tr.x0}
+                        y1={tr.y0}
+                        x2={tr.x1}
+                        y2={tr.y1}
+                        stroke="#9BB8DF"
+                        strokeWidth={4}
+                        strokeDasharray="8 10"
+                        opacity={0.65}
+                      />
+                      <circle cx={x} cy={y} r={10.5} fill="#9BB8DF" stroke="#0f1015" strokeWidth={3} />
+                    </g>
+                  );
+                })}
+              </g>
+            ) : null}
+          </svg>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Painted Placenta disc (hero -> inset top-left -> fades into heart world) */}
+      {placOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: placCx - placScale / 2,
+            top: placCy - (placScale * MEDIA_DIM.placenta.h) / MEDIA_DIM.placenta.w / 2,
+            width: placScale,
+            height: (placScale * MEDIA_DIM.placenta.h) / MEDIA_DIM.placenta.w,
+            opacity: placOp,
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={mediaSrc(MEDIA_DIM.placenta.file)}
+            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          />
+        </div>
+      ) : null}
+
+      {/* Flowing red oxygen-rich dots along hero placenta cord before villi zoom */}
+      {cordHeroOp > 0.02 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: cordHeroOp }}
+        >
+          {Array.from({ length: 6 }, (_, i) => {
+            const x = lerp(935, 1460, (sec * 0.55 + i / 6) % 1);
+            const y = 552 + Math.sin(x * 0.025 + sec * 3) * 8;
+            return (
+              <circle
+                key={i}
+                cx={x}
+                cy={y}
+                r={12}
+                fill={COLORS_HEART.red}
+                stroke="#0f1015"
+                strokeWidth={3}
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Labels (exact from s02.labels!) */}
+      <Label
+        text="Placenta"
+        x={lerp(1220, 170, toVilli)}
+        y={lerp(240, 495, toVilli)}
+        opacity={lblPlacOp}
+        targetX={lerp(945, 290, toVilli)}
+        targetY={lerp(360, 435, toVilli)}
+        leaderStartX={lerp(1220, 290, toVilli)}
+        leaderStartY={lerp(275, 495, toVilli)}
+      />
+      <Label
+        text="Umbilical vein"
+        x={108}
+        y={468}
+        fontSize={44}
+        maxWidth={250}
+        color={PAL.red}
+        opacity={lblCordOp}
+        targetX={444}
+        targetY={565}
+        leaderStartX={334}
+        leaderStartY={535}
+      />
+
+      {/* Color key (horizontal bar along quiet bottom edge during villi; single key, no "In between"!) */}
+      <ColorKey
+        x={590}
+        y={936}
+        opacity={0.95 * villiFadeOut}
+        fontSize={40}
+        showMiddle={false}
+        layout="row"
+        gap={36}
+      />
+      <ColorKey
+        x={1280}
+        y={715}
+        opacity={0.95 * toHeart}
+        fontSize={40}
+        showMiddle={false}
+        layout="column"
+        gap={18}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Fetal heart & two shortcuts (21.325 s)
+// "The lungs aren't needed yet, and their small vessels are squeezed
+//  narrow. So most of the blood takes one of two shortcuts around them.
+//  One is an opening with a flap, between the two upper rooms of the
+//  heart, the foramen ovale. The other is a short vessel that leads from
+//  the lung artery to the body's main artery, the ductus arteriosus."
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, sec, at, globalFrame } = useScene();
+
+  const tNarrow = at("squeezed narrow");
+  const tShortcuts = at("two shortcuts");
+  const tOne = at("One is an opening");
+  const tForamen = at("foramen ovale");
+  const tOther = at("The other is a short vessel");
+  const tDuctus = at("ductus arteriosus");
+
+  // Continuous camera choreography starting EXACTLY at CAM_WIDE_BEFORE (where s02 ended!)
+  const toLungsDrift = easeInOutCubic(progress(frame, Math.max(0, tNarrow - 18), 32));
+  const backWide = easeInOutCubic(progress(frame, Math.max(0, tShortcuts - 14), 30));
+  const toForamen = easeInOutCubic(progress(frame, Math.max(0, tOne - 10), 42));
+  const toDuctus = easeInOutCubic(progress(frame, Math.max(0, tOther - 8), 44));
+
+  let cam: HeartCamera = CAM_WIDE_BEFORE;
+  cam = lerpCam(cam, { cx: 880, cy: 360, zoom: 1.18 }, toLungsDrift);
+  cam = lerpCam(cam, CAM_WIDE_BEFORE, backWide);
+  cam = lerpCam(cam, CAM_FORAMEN, toForamen);
+  cam = lerpCam(cam, CAM_DUCTUS, toDuctus);
+
+  // World-space highlight indicators
+  const narrowChevrons = fadeWindow(frame, tNarrow - 12, tShortcuts + 16, 12, 16);
+  const foramenRing = fadeWindow(frame, tShortcuts - 6, tOne + 18, 12, 14);
+  const ductusRing = fadeWindow(frame, tShortcuts + 18, tOne + 8, 12, 14);
+
+  // Labels (screen space, drawn OUTSIDE camera transform!)
+  const lblForamenOp = fadeWindow(frame, tForamen - 6, tOther + 8, 12, 12);
+  const lblDuctusOp = fadeIn(frame, tDuctus - 6, 12);
+
+  // Compute screen target positions for leader lines anchored strictly to anatomy!
+  const [foramenTX, foramenTY] = worldToScreen(712, 392, cam);
+  const [ductusTX, ductusTY] = worldToScreen(822, 165, cam);
+
+  const heartState: HeartState = {
+    birthT: 0,
+    lungGrow: 0,
+    flapOpen: 1,
+    flapFlutterDeg: Math.sin(sec * 2.2) * 2.2,
+    ductusOpen: 1,
+    placentaOpacity: 1,
+    flowTime: globalFrame / 30,
+    narrowChevrons,
+    foramenRing,
+    ductusRing,
+  };
+
+  return (
+    <Stage>
+      <HeartWorld state={heartState} camera={cam} />
+
+      <Label
+        text="Foramen ovale"
+        x={1240}
+        y={255}
+        color={PAL.gold}
+        fontSize={52}
+        opacity={lblForamenOp}
+        targetX={foramenTX}
+        targetY={foramenTY}
+        leaderStartX={1232}
+        leaderStartY={295}
+      />
+      <Label
+        text="Ductus arteriosus"
+        x={1160}
+        y={565}
+        color={PAL.gold}
+        fontSize={52}
+        opacity={lblDuctusOp}
+        targetX={ductusTX}
+        targetY={ductusTY}
+        leaderStartX={1152}
+        leaderStartY={598}
+      />
+
+      {/* Color key using exact s03.labels words, in quiet bottom-right space, leaves cleanly on zoom */}
+      <ColorKey
+        x={1280}
+        y={715}
+        opacity={fadeOut(frame, Math.max(0, tOne - 12), 18)}
+        fontSize={40}
+        showMiddle={false}
+        layout="column"
+        gap={18}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — First breaths (10.15 s) — NO EARLY ANSWER!
+// "Now the baby is born and takes its first breaths. Air fills the lungs.
+//  What do the vessels in the lungs do: squeeze tighter, open up, or
+//  stay the same?"
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, sec, at, globalFrame } = useScene();
+
+  const tBreaths = at("first breaths");
+  const tAir = at("Air fills");
+  const tQuestion = at("What do the vessels");
+  const tSqueeze = at("Squeeze tighter");
+  const tOpen = at("open up");
+  const tSame = at("stay the same");
+
+  // Start EXACTLY at CAM_DUCTUS (where s03 ended!), smoothly glide into the SINGLE-LUNG close-up!
+  const toSingleLung = easeInOutCubic(progress(frame, 4, 44));
+  const heartCam = lerpCam(CAM_DUCTUS, CAM_LUNGS_RIGHT, toSingleLung);
+  const heartOp = 1 - easeInOutCubic(progress(frame, 20, 26));
+  const lungOp = easeInOutCubic(progress(frame, 18, 28));
+
+  // Monotonic staged inflation over the first breaths (nothing grown shrinks!), landing cleanly at 1.0 for s04_hold
+  const infl1 = easeOutCubic(progress(frame, Math.max(0, tBreaths - 4), 28));
+  const infl2 = easeOutCubic(progress(frame, Math.max(0, tAir - 6), 28));
+  const infl3 = easeOutCubic(progress(frame, Math.max(0, tAir + 22), 26));
+  const baseScale = lerp(0.74, 0.88, easeInOutCubic(progress(frame, 18, 30)));
+  const lungScale = baseScale + infl1 * 0.04 + infl2 * 0.04 + infl3 * 0.04; // exact 1.000 at end!
+
+  // Staged pale-sky air sacs filling upper -> middle -> lower lobes as air enters (NO vessel change!)
+  const airStage1 = easeOutCubic(progress(frame, Math.max(0, tBreaths - 2), 34));
+  const airStage2 = easeOutCubic(progress(frame, Math.max(0, tAir - 6), 30));
+  const airStage3 = easeOutCubic(progress(frame, Math.max(0, tAir + 18), 28));
+
+  // Gentle vertical rise/fall breathing — tapers to EXACT zero before s04_hold so hold starts completely still!
+  const breathIn = fadeIn(frame, tBreaths - 6, 18);
+  const breathOut = 1 - easeInOutCubic(progress(frame, 195, 45));
+  const breathY = breathShift(sec) * breathIn * breathOut;
+
+  // Air entry arcs entering the lung (tapers cleanly off before s04_hold)
+  const airOp = fadeWindow(frame, tAir - 10, 190, 14, 24);
+
+  // Focus ring on the narrow vessels + question mark cleanly beside the lung
+  const vesselFocus = fadeIn(frame, tQuestion - 4, 16);
+  const qOp = fadeIn(frame, tQuestion + 4, 14);
+
+  // Neutral drawn vessel-width option cards arrive on their exact spoken words (zero text, zero answer hint!)
+  const card1Op = fadeIn(frame, Math.max(0, tSqueeze - 4), 12);
+  const card2Op = fadeIn(frame, Math.max(0, tOpen - 4), 12);
+  const card3Op = fadeIn(frame, Math.max(0, tSame - 4), 12);
+
+  const heartState: HeartState = {
+    birthT: 0,
+    lungGrow: 0, // STRICTLY constant small dense lungs!
+    flapOpen: 1,
+    flapFlutterDeg: Math.sin(sec * 2.2) * 1.8,
+    ductusOpen: 1,
+    placentaOpacity: 1,
+    flowTime: globalFrame / 30,
+  };
+
+  return (
+    <Stage>
+      {heartOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: heartOp }}>
+          <HeartWorld state={heartState} camera={heartCam} />
+        </div>
+      ) : null}
+
+      <SingleLungCloseUp
+        widen={0}
+        flowPhase={0}
+        flowOpacity={0}
+        breathY={breathY}
+        airOp={airOp}
+        airPhase={sec * 0.65}
+        airFill={[airStage1, airStage2, airStage3]}
+        vesselFocus={vesselFocus}
+        brightness={0.84}
+        opacity={lungOp}
+        scale={lungScale}
+      />
+
+      <QuestionMark cx={680} cy={225} size={92} opacity={qOp} />
+
+      <VesselOptionCard kind="squeeze" x={450} y={832} opacity={card1Op} />
+      <VesselOptionCard kind="open" x={960} y={832} opacity={card2Op} />
+      <VesselOptionCard kind="same" x={1460} y={832} opacity={card3Op} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04_hold — Silent 5 s hold (ONE large lung with narrow vessels,
+//            3 choices below, NOTHING moves, NO answer shown!)
+// =====================================================================
+const s04_hold: React.FC = () => {
+  return (
+    <Stage>
+      <SingleLungCloseUp
+        widen={0}
+        flowPhase={0}
+        flowOpacity={0}
+        airFill={[1, 1, 1]}
+        vesselFocus={1}
+        brightness={0.84}
+        opacity={1}
+        scale={1}
+      />
+
+      <QuestionMark cx={680} cy={225} size={92} opacity={1} />
+
+      <VesselOptionCard kind="squeeze" x={450} y={832} opacity={1} />
+      <VesselOptionCard kind="open" x={960} y={832} opacity={1} />
+      <VesselOptionCard kind="same" x={1460} y={832} opacity={1} />
+
+      {/* Three equal neutral choice pills below the lung (exact from s04_hold.labels!) */}
+      <ChoicePill text="Squeeze tighter" x={450} y={960} width={420} fontSize={48} />
+      <ChoicePill text="Open up" x={960} y={960} width={350} fontSize={48} />
+      <ChoicePill text="Stay the same" x={1460} y={960} width={410} fontSize={48} />
+
+      <CountdownRing durationSec={5} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — Answer: SAME lung vessels WIDEN right in front of us, THEN
+//       pull back to the heart; full-room levels inside RA & LA (no bars!),
+//       LA level rises above RA's, flap SWINGS shut! (19.225 s)
+// "They open up. Now blood flows through the lungs easily. It comes back
+//  to the left side of the heart, full of oxygen, and the pressure there
+//  rises. Soon it's higher than the pressure on the right side, and that
+//  pushes the flap shut. Blood takes the easier way, and the easier way
+//  now leads through the lungs."
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, sec, at, globalFrame } = useScene();
+
+  const tOpen = at("open up");
+  const tFlows = at("flows through the lungs");
+  const tLeft = at("left side of the heart");
+  const tPressure = at("pressure there rises");
+  const tRight = at("right side");
+  const tFlapShut = at("pushes the flap shut");
+  const tEasier = at("easier way now leads");
+
+  // Choices from s04_hold fade cleanly out over first 10 frames!
+  const choicesOut = fadeOut(frame, 0, 10);
+
+  // Phase 1 (same single-lung close-up!): vessels WIDEN right in front of us!
+  const vesselWiden = easeInOutCubic(progress(frame, Math.max(0, tOpen - 3), 46));
+  const lungFlowOp = easeInOutCubic(progress(frame, Math.max(0, tFlows - 18), 24));
+  const lungBright = lerp(0.84, 1.08, vesselWiden);
+  // Start flow only as vessels open so blood visibly rushes through once widened
+  const lungFlowPhase = Math.max(0, (frame - Math.max(0, tFlows - 22)) / 30);
+
+  // Phase 2: Pull back from the single lung to the heart upper rooms (lungs OFF-SCREEN past x=1920!)
+  const pullBackStart = Math.max(0, tLeft - 38); // ~129 (4.3s)
+  const toHeart = easeInOutCubic(progress(frame, pullBackStart, 42));
+  const lungCloseOp = 1 - toHeart;
+  const lungCloseScale = lerp(1.0, 0.72, toHeart);
+  const heartOp = toHeart;
+
+  // Camera inside HeartWorld: settled tightly on CAM_UPPER_ROOMS (both rooms huge, lungs off-screen!),
+  // then pulls back wide on "easier way now leads through the lungs".
+  const backWide = easeInOutCubic(progress(frame, Math.max(0, tEasier - 26), 54));
+  const cam = lerpCam(CAM_UPPER_ROOMS, CAM_WIDE_AFTER, backWide);
+
+  // Postnatal state ramps smoothly after vessels widen & blood flows
+  const lungGrow = easeInOutCubic(progress(frame, Math.max(0, tOpen), 92));
+  const birthT = easeInOutCubic(progress(frame, Math.max(0, tFlows - 6), 130));
+
+  // Full-room pressure levels inside RA (viewer's left) and LA (viewer's right)
+  const gaugeOp = fadeWindow(frame, tPressure - 22, tEasier - 36, 16, 18) * toHeart;
+  const raLevel = 0.42;
+  const laRise = easeInOutCubic(progress(frame, tPressure - 10, 108));
+  const laLevel = lerp(0.32, 0.82, laRise);
+
+  // Flap swings SHUT around its fixed hinge (684, 352) just after LA level rises above RA's!
+  const flapCloseT = easeInOutCubic(progress(frame, tFlapShut - 10, 44));
+  const flapOpen = 1 - flapCloseT;
+  const foramenFlow = Math.max(0, 1 - flapCloseT * 1.4);
+
+  // Strict rule: 'Left atrium' and 'Right atrium' ONLY appear when the camera IS settled at the heart
+  // (lungs completely off-screen!), and disappear cleanly BEFORE pulling back wide!
+  const atHeart = toHeart >= 0.99 && backWide <= 0.01;
+  const lblLA = atHeart ? fadeWindow(frame, pullBackStart + 44, tEasier - 34, 12, 14) : 0;
+  const lblRA = atHeart ? fadeWindow(frame, tRight - 14, tEasier - 34, 12, 14) : 0;
+  const [laTX, laTY] = worldToScreen(855, 305, cam);
+  const [raTX, raTY] = worldToScreen(470, 300, cam);
+
+  const heartState: HeartState = {
+    birthT,
+    lungGrow,
+    flapOpen,
+    flapFlutterDeg: flapOpen > 0.25 ? Math.sin(sec * 2.2) * 1.6 : 0,
+    ductusOpen: 1, // Ductus stays open until s06 ("next day or two")!
+    placentaOpacity: 1, // Placenta fades in s06!
+    flowTime: globalFrame / 30,
+    foramenFlow,
+    ductusFlow: lerp(1, 0.45, birthT),
+    pressureGauges: {
+      opacity: gaugeOp,
+      raLevel,
+      laLevel,
+    },
+  };
+
+  return (
+    <Stage>
+      {heartOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: heartOp }}>
+          <HeartWorld state={heartState} camera={cam} />
+        </div>
+      ) : null}
+
+      <SingleLungCloseUp
+        widen={vesselWiden}
+        flowPhase={lungFlowPhase}
+        flowOpacity={lungFlowOp}
+        airFill={[1, 1, 1]}
+        vesselFocus={choicesOut}
+        brightness={lungBright}
+        opacity={lungCloseOp}
+        scale={lungCloseScale}
+      />
+
+      {/* Departing choice pills & vessel-option cards (smooth 10-frame fade, zero pop!) */}
+      {choicesOut > 0.02 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: choicesOut }}>
+          <VesselOptionCard kind="squeeze" x={450} y={832} opacity={1} />
+          <VesselOptionCard kind="open" x={960} y={832} opacity={1} />
+          <VesselOptionCard kind="same" x={1460} y={832} opacity={1} />
+          <ChoicePill text="Squeeze tighter" x={450} y={960} width={420} fontSize={48} />
+          <ChoicePill text="Open up" x={960} y={960} width={350} fontSize={48} />
+          <ChoicePill text="Stay the same" x={1460} y={960} width={410} fontSize={48} />
+        </div>
+      ) : null}
+
+      <Label
+        text="Right atrium"
+        x={126}
+        y={118}
+        color={PAL.blue}
+        fontSize={48}
+        opacity={lblRA}
+        targetX={raTX}
+        targetY={raTY}
+        leaderStartX={340}
+        leaderStartY={190}
+      />
+      <Label
+        text="Left atrium"
+        x={1485}
+        y={96}
+        color={PAL.red}
+        fontSize={48}
+        opacity={lblLA}
+        targetX={laTX}
+        targetY={laTY}
+        leaderStartX={1485}
+        leaderStartY={152}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — Cord stops, ductus narrows shut, flashback to "fetal circulation",
+//       then returns to postnatal state (19.775 s)
+// "Around the same time, blood stops flowing through the cord to the
+//  placenta. In the next day or two, the ductus arteriosus usually
+//  squeezes shut. Rising oxygen helps close it. The pattern before birth,
+//  with its shortcuts, is called fetal circulation. From now on, the
+//  baby's own lungs do the work."
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at, globalFrame, fps } = useScene();
+
+  const tCordStop = at("stops flowing");
+  const tDuctusSqueeze = at("ductus arteriosus");
+  const tRisingO2 = at("Rising oxygen");
+  const tPattern = at("pattern before birth");
+  const tFetalTerm = at("fetal circulation");
+  const tFromNow = at("From now on");
+
+  // Phase 1: placenta & umbilical vein slow to a halt and fade to 0.15
+  const placFade = easeInOutCubic(progress(frame, tCordStop, 56));
+
+  // Integrated placenta phase so red dots decelerate smoothly to zero instead of jumping!
+  const stopT = clamp((frame - tCordStop) / 50);
+  const placPhase = (globalFrame - frame) / fps + Math.min(frame, tCordStop) / fps + (stopT > 0 ? ((tCordStop > 0 ? 50 / fps : 0) * (stopT - (stopT * stopT) / 2)) : 0);
+
+  // Phase 2: ductus narrows slowly from wide tube (1) to thin closed cord (0)
+  const ductusCloseT = easeInOutCubic(progress(frame, tDuctusSqueeze - 6, 86));
+
+  // Phase 3: Smooth flashback to BEFORE state on "The pattern before birth"
+  const backToFetal = easeInOutCubic(progress(frame, tPattern - 10, 42));
+  const backToAfter = easeInOutCubic(progress(frame, tFromNow - 14, 38));
+  // 0 = normal s06 postnatal progression, 1 = restored prenatal fetal state!
+  const fetalShow = backToFetal * (1 - backToAfter);
+
+  const birthT = 1 - fetalShow;
+  const lungGrow = 1 - fetalShow;
+  const flapOpen = fetalShow;
+  const placentaOpacity = lerp(lerp(1, 0.15, placFade), 1.0, fetalShow);
+  const ductusOpen = lerp(1 - ductusCloseT, 1.0, fetalShow);
+  const foramenFlow = fetalShow;
+
+  // Camera: wide after -> pan lower-left for cord -> zoom ductus -> pull back wide for "fetal circulation" -> stay wide after!
+  const toPlac = easeInOutCubic(progress(frame, Math.max(0, tCordStop - 14), 30));
+  const toDuctus = easeInOutCubic(progress(frame, Math.max(0, tDuctusSqueeze - 42), 36));
+  const toWideFetal = easeInOutCubic(progress(frame, Math.max(0, tPattern - 14), 38));
+
+  let cam = lerpCam(CAM_WIDE_AFTER, CAM_PLACENTA_LOW, toPlac);
+  cam = lerpCam(cam, CAM_DUCTUS, toDuctus);
+  cam = lerpCam(cam, CAM_WIDE_BEFORE, toWideFetal);
+  cam = lerpCam(cam, CAM_WIDE_AFTER, backToAfter);
+
+  // Subtle focus ring on aorta oxygen flowing past ductus on "Rising oxygen"
+  const o2RingOp = fadeWindow(frame, tRisingO2 - 6, tPattern - 4, 12, 12);
+
+  // Exact label from s06.labels!
+  const lblFetalOp = fadeWindow(frame, tFetalTerm - 6, tFromNow - 6, 12, 14);
+
+  const heartState: HeartState = {
+    birthT,
+    lungGrow,
+    flapOpen,
+    flapFlutterDeg: flapOpen > 0.25 ? Math.sin(sec * 2.2) * 1.8 : 0,
+    ductusOpen,
+    placentaOpacity,
+    flowTime: globalFrame / 30,
+    placentaPhase: fetalShow > 0.15 ? globalFrame / 30 : placPhase,
+    foramenFlow,
+    ductusFlow: ductusOpen > 0.35 ? 1 : 0,
+    archRing: o2RingOp,
+  };
+
+  return (
+    <Stage>
+      <HeartWorld state={heartState} camera={cam} />
+      <Label
+        text="Fetal circulation: shortcuts around the lungs"
+        x={960}
+        y={948}
+        align="center"
+        color={PAL.gold}
+        fontSize={48}
+        opacity={lblFetalOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — New case: ductus still open a few days after birth (14.775 s)
+//       NO pressure gauges, NO arrows, NO dots inside the ductus!
+// "Suppose the ductus arteriosus is still open a few days after birth.
+//  Pressure is higher in the body's main artery than in the lung artery.
+//  Which way does blood go through the open shortcut: toward the lungs,
+//  or toward the body?"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+
+  const tPressure = at("Pressure is higher");
+  const tLungArt = at("lung artery");
+  const tWhich = at("Which way does blood go");
+
+  // Smooth zoom from wide AFTER heart -> upper arch/open bridge -> LARGE close-up on open bridge!
+  const toArch = easeInOutCubic(progress(frame, 8, 42));
+  const toClose = easeInOutCubic(progress(frame, Math.max(0, tWhich - 14), 46));
+  let cam = lerpCam(CAM_WIDE_AFTER, { cx: 810, cy: 175, zoom: 1.58 }, toArch);
+  cam = lerpCam(cam, CAM_DUCTUS_HOLD, toClose);
+
+  // Neutral outline highlight pulses (NO arrow, NO direction clue!)
+  const archRing = fadeWindow(frame, tPressure - 4, tLungArt + 4, 12, 12);
+  const lungArtRing = fadeWindow(frame, tLungArt - 8, tWhich - 4, 12, 12);
+
+  // Question mark appears right in the middle of the EMPTY open bridge
+  const qOp = fadeIn(frame, tWhich + 4, 14);
+  const [qx, qy] = worldToScreen(822, 165, cam);
+
+  const heartState: HeartState = {
+    birthT: 1,
+    lungGrow: 1,
+    flapOpen: 0,
+    ductusOpen: 1,      // STILL OPEN!
+    ductusEmpty: true,  // NO dots and NO arrow inside ductus before answer!
+    placentaOpacity: 0.15,
+    flowTime: globalFrame / 30,
+    foramenFlow: 0,
+    archRing,
+    lungArtRing,
+  };
+
+  return (
+    <Stage>
+      <HeartWorld state={heartState} camera={cam} />
+      <QuestionMark cx={qx} cy={qy} size={92} opacity={qOp} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07_hold — Silent 5 s hold (open ductus LARGE, NO arrows, NO moving dots!)
+// =====================================================================
+const s07_hold: React.FC = () => {
+  const { timeline } = useScene();
+  const holdScene = timeline.scenes.find((s) => s.id === "s07_hold");
+  const frozenFlowTime = (holdScene?.startFrame ?? 0) / 30;
+
+  const cam = CAM_DUCTUS_HOLD;
+  const [qx, qy] = worldToScreen(822, 165, cam);
+
+  const heartState: HeartState = {
+    birthT: 1,
+    lungGrow: 1,
+    flapOpen: 0,
+    ductusOpen: 1,
+    ductusEmpty: true,
+    placentaOpacity: 0.15,
+    flowTime: frozenFlowTime,
+    foramenFlow: 0,
+    paused: true,
+  };
+
+  return (
+    <Stage>
+      <HeartWorld state={heartState} camera={cam} />
+      <QuestionMark cx={qx} cy={qy} size={102} opacity={1} />
+
+      <ChoicePill text="Toward the lungs" x={620} y={954} width={470} fontSize={50} />
+      <ChoicePill text="Toward the body" x={1300} y={954} width={470} fontSize={50} />
+
+      <CountdownRing durationSec={5} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Answer: Toward the lungs (high -> low pressure), recirculation
+//       loop, heartbeat same peak size! (8.95 s)
+// "Toward the lungs. Blood flows from higher pressure to lower. So some
+//  of it goes through the lungs twice, and the heart has to work harder."
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at, globalFrame } = useScene();
+
+  const tHigher = at("higher pressure");
+  const tTwice = at("goes through the lungs twice");
+  const tWork = at("work harder");
+
+  // Choices fade out cleanly over first 10 frames
+  const choicesOut = fadeOut(frame, 0, 10);
+
+  // Bold downward arrow through ductus (from aorta down into lung artery)
+  const arrowDraw = easeOutCubic(progress(frame, 4, 24));
+  const ductusRev = easeInOutCubic(progress(frame, 8, 28));
+
+  // Minimal high vs low pressure bars beside aorta & lung artery (visual only, no extra words!)
+  const barsOp = fadeWindow(frame, tHigher - 8, tTwice + 6, 12, 16);
+
+  // Smooth pullback so the ENTIRE recirculation loop is visible at once!
+  const pullWide = easeInOutCubic(progress(frame, Math.max(0, tTwice - 38), 38));
+  const cam = lerpCam(CAM_DUCTUS_HOLD, CAM_LOOP_WIDE, pullWide);
+
+  // Extra loop trace (drawn clockwise: ductus -> lung artery -> lungs -> lung vein -> LA -> LV -> aorta -> back to ductus!)
+  const loopDraw = easeInOutCubic(progress(frame, Math.max(0, tTwice - 12), 54));
+  const loopOp = fadeIn(frame, Math.max(0, tTwice - 14), 12);
+
+  // Heartbeat pulse kept STRICTLY at or below peak size 1.0 (faster rhythm on "work harder"!)
+  const hbFreq = frame >= tWork - 10 ? 2.55 : 1.55;
+  const hbWave = Math.pow(Math.max(0, Math.sin(sec * hbFreq * Math.PI)), 6);
+  const heartbeatScale = 1.0 - 0.032 * hbWave; // peak = 1.000 EXACTLY (same size!)
+
+  const heartState: HeartState = {
+    birthT: 1,
+    lungGrow: 1,
+    flapOpen: 0,
+    ductusOpen: 1,
+    ductusEmpty: false,
+    ductusReverse: ductusRev,
+    placentaOpacity: 0.15,
+    flowTime: globalFrame / 30,
+    foramenFlow: 0,
+    ductusFlow: ductusRev,
+    pdaArrow: arrowDraw * (1 - 0.65 * loopOp),
+    pdaPressureBars: barsOp,
+    pdaLoop: {
+      opacity: loopOp,
+      draw: loopDraw,
+      runnerPhase: sec,
+    },
+    heartbeatScale,
+  };
+
+  return (
+    <Stage>
+      <HeartWorld state={heartState} camera={cam} />
+
+      {choicesOut > 0.02 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: choicesOut }}>
+          <ChoicePill text="Toward the lungs" x={620} y={954} width={470} fontSize={50} />
+          <ChoicePill text="Toward the body" x={1300} y={954} width={470} fontSize={50} />
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11_end_card — Shared STEMhop BrandEnd (3.9 s)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
+
+// ===== HeartWorld.tsx =====
+import React from "react";
+import { clamp, lerp, useScene } from "../../engine/src";
+import {
+  COLORS_HEART,
+  FLAP_HINGE,
+  HEART_BODY,
+  HIDDEN_PATHS,
+  MEDIA_DIM,
+  PDA_LOOP_PTS,
+  ROOMS,
+  SAMPLED_HIDDEN,
+  SAMPLED_VESSELS,
+  TOP,
+  VESSELS,
+  VESSEL_ORDER,
+  VESSEL_PATH_D,
+  evalSampledPath,
+  lerpColor,
+  ptsToPath,
+  seeded,
+  type RoomId,
+  type VesselId,
+} from "./heartGeo";
+import { SvgImg } from "./svgimg";
+
+export interface HeartCamera {
+  cx: number; // world X (0..1600) centered at screen 960
+  cy: number; // world Y (0..900) centered at screen 540
+  zoom: number; // 1.0 = full 1600x900 fits 1920x1080
+}
+
+export interface HeartState {
+  // Visual transformation states (0 = prenatal/before, 1 = postnatal/after)
+  birthT: number;        // room tints, dot color mix
+  lungGrow: number;      // 0 = small dense (260px, bright 0.8), 1 = large light (416px, bright 1.15)
+  breathOffsetY?: number; // subtle vertical rise/fall during first breaths (NO scaling!)
+  flapOpen: number;      // 1 = angled open into LA (~49 deg), 0 = flat shut against wall
+  flapFlutterDeg?: number; // gentle physiological angle offset when open
+  ductusOpen: number;    // 1 = full open bridge (w=40), 0 = thin closed cord (w=7)
+  ductusEmpty?: boolean; // true in s07/s07_hold: open bridge with NO dots and NO arrow
+  ductusReverse?: number; // 0..1 in s08: red blood flows DOWN through open ductus (aorta -> lung artery)
+  placentaOpacity: number; // 1 = full before birth, 0.15 = faded after birth
+
+  // Continuous flow phases (pass frozen values during silent holds so nothing moves!)
+  flowTime: number;      // general phase in seconds
+  placentaPhase?: number; // explicit integrated phase for placenta vein (so it can slow to a stop)
+  lungSpeedMult?: number; // multiplier feel for dot count/visibility
+  foramenFlow?: number;  // 0..1 strength of red stream through foramen ovale
+  ductusFlow?: number;   // 0..1 opacity/presence of dots in ductus
+  aortaPhaseScale?: number;
+  paused?: boolean;      // if true, disables all ambient motion (strict silent hold)
+
+  // Overlays attached in world coordinates (so they stay locked to exact anatomy!)
+  pressureGauges?: {
+    opacity: number;
+    raLevel: number; // 0..1
+    laLevel: number; // 0..1
+  };
+  narrowChevrons?: number;      // 0..1 subtle squeeze indicators at lung vessels (s03)
+  airPuffs?: { opacity: number; phase: number }; // gentle air arcs entering lungs (s04, NO swelling!)
+  foramenRing?: number;         // 0..1 highlight ring around foramen ovale
+  ductusRing?: number;          // 0..1 highlight ring around ductus arteriosus
+  archRing?: number;            // 0..1 highlight ring on aortic arch (neutral in s07)
+  lungArtRing?: number;         // 0..1 highlight ring on lung artery (neutral in s07)
+  pdaArrow?: number;            // 0..1 draw-on bold downward arrow in ductus (s08)
+  pdaPressureBars?: number;     // 0..1 minimal high/low bar comparison beside arch & lung artery (s08)
+  pdaLoop?: { opacity: number; draw: number; runnerPhase: number }; // s08 extra lung loop
+  heartbeatScale?: number;      // subtle pulse <= 1.0 (same peak size!)
+  showPlacenta?: boolean;
+  showLungs?: boolean;
+  heartOpacity?: number;
+  lungsOnlyFocus?: number;      // 0..1 dims heart slightly? NO — keep full contrast! Only used for camera.
+}
+
+const PDA_LOOP_D = ptsToPath(PDA_LOOP_PTS);
+
+// Helper: deterministic room dots layout (matches heart3.py density ~ w*h/2400)
+const ROOM_DOTS: Record<RoomId, { x: number; y: number; seed: number; phase: number; amp: number }[]> = {
+  RA: buildRoomDots("RA", 28, 100),
+  LA: buildRoomDots("LA", 28, 200),
+  RV: buildRoomDots("RV", 29, 300),
+  LV: buildRoomDots("LV", 29, 400),
+};
+
+function buildRoomDots(room: RoomId, count: number, seedBase: number) {
+  const [x, y, w, h] = ROOMS[room];
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      x: x + 32 + seeded(seedBase + i * 3.1) * (w - 64),
+      y: y + 32 + seeded(seedBase + i * 7.3 + 1.1) * (h - 64),
+      seed: seeded(seedBase + i * 11.7 + 2.5),
+      phase: seeded(seedBase + i * 5.3) * Math.PI * 2,
+      amp: 4 + seeded(seedBase + i * 9.1) * 6,
+    });
+  }
+  return out;
+}
+
+function pickMixColor(
+  birthT: number,
+  beforeWeights: readonly [number, number, number], // [red, purple, blue]
+  afterWeights: readonly [number, number, number],
+  u: number
+): string {
+  const wR = lerp(beforeWeights[0], afterWeights[0], birthT);
+  const wP = lerp(beforeWeights[1], afterWeights[1], birthT);
+  const wB = lerp(beforeWeights[2], afterWeights[2], birthT);
+  const sum = Math.max(1e-6, wR + wP + wB);
+  const r = u * sum;
+  if (r < wR) return COLORS_HEART.red;
+  if (r < wR + wP) return COLORS_HEART.purple;
+  return COLORS_HEART.blue;
+}
+
+function roomDotColor(room: RoomId, birthT: number, u: number): string {
+  // Exact ratios from heart3.py:
+  // Before: RA=[(PUR,4),(RED,2),(BLU,2)], LA=[(RED,3),(PUR,2)], RV=[(PUR,3),(BLU,2)], LV=[(RED,3),(PUR,2)]
+  // After:  RA=[BLU], LA=[RED], RV=[BLU], LV=[RED]
+  switch (room) {
+    case "RA":
+      return pickMixColor(birthT, [2, 4, 2], [0, 0, 1], u);
+    case "LA":
+      return pickMixColor(birthT, [3, 2, 0], [1, 0, 0], u);
+    case "RV":
+      return pickMixColor(birthT, [0, 3, 2], [0, 0, 1], u);
+    case "LV":
+      return pickMixColor(birthT, [3, 2, 0], [1, 0, 0], u);
+  }
+}
+
+function vesselDotColor(
+  vessel: VesselId,
+  birthT: number,
+  u: number,
+  ductusReverse: number,
+  distFrac: number
+): string {
+  switch (vessel) {
+    case "placenta_vein":
+      return COLORS_HEART.red;
+    case "body_vein":
+      return COLORS_HEART.blue;
+    case "br1":
+    case "br2":
+    case "br3":
+      return COLORS_HEART.red;
+    case "lung_artery":
+      // In s08 when open ductus shunts red aortic blood into lung artery past x=822 (distFrac > ~0.3)
+      if (ductusReverse > 0.1 && distFrac > 0.28) {
+        return pickMixColor(ductusReverse, [0, 0, 1], [1.2, 1.0, 1.0], u);
+      }
+      return pickMixColor(birthT, [0, 1, 2], [0, 0, 1], u);
+    case "aorta_up":
+      return pickMixColor(birthT, [3, 1, 0], [1, 0, 0], u);
+    case "ductus":
+      if (ductusReverse > 0.2) return COLORS_HEART.red;
+      return COLORS_HEART.purple;
+    case "aorta_down":
+      return pickMixColor(birthT, [1, 2, 0], [1, 0, 0], u);
+    case "lung_vein":
+      return pickMixColor(birthT, [0, 1, 1], [1, 0, 0], u);
+  }
+}
+
+function vesselTubeTint(vessel: VesselId, birthT: number, ductusEmpty: boolean, ductusReverse: number): string {
+  if (vessel === "ductus") {
+    if (ductusEmpty) return COLORS_HEART.tintEmpty;
+    if (ductusReverse > 0.25) return lerpColor(COLORS_HEART.tintEmpty, COLORS_HEART.tintRed, ductusReverse);
+    return COLORS_HEART.tintPurple;
+  }
+  switch (vessel) {
+    case "placenta_vein":
+    case "br1":
+    case "br2":
+    case "br3":
+    case "aorta_up":
+      return COLORS_HEART.tintRed;
+    case "body_vein":
+    case "lung_artery":
+      return COLORS_HEART.tintBlue;
+    case "aorta_down":
+      return lerpColor(COLORS_HEART.tintPurple, COLORS_HEART.tintRed, birthT);
+    case "lung_vein":
+      return lerpColor(COLORS_HEART.tintBlue, COLORS_HEART.tintRed, birthT);
+  }
+}
+
+// Render moving dots along a sampled vessel path
+const VesselDots: React.FC<{
+  id: VesselId;
+  width: number;
+  spacing: number;
+  phase: number;
+  speed: number;
+  direction?: 1 | -1;
+  birthT: number;
+  opacity?: number;
+  ductusReverse?: number;
+  countCap?: number;
+}> = ({
+  id,
+  width,
+  spacing,
+  phase,
+  speed,
+  direction = 1,
+  birthT,
+  opacity = 1,
+  ductusReverse = 0,
+  countCap,
+}) => {
+  if (opacity <= 0.02) return null;
+  const sp = SAMPLED_VESSELS[id];
+  const r = width > 25 ? 6.2 : 5.1;
+  const nDots = countCap ?? Math.max(2, Math.floor(sp.totalLen / spacing));
+  const step = sp.totalLen / nDots;
+  const shift = ((phase * speed * direction) % sp.totalLen + sp.totalLen) % sp.totalLen;
+
+  const nodes = [];
+  for (let i = 0; i < nDots; i++) {
+    const rawDist = (i * step + shift) % sp.totalLen;
+    const p = evalSampledPath(sp, rawDist);
+    const latSeed = seeded(id.length * 37 + i * 17.3);
+    const colSeed = seeded(id.charCodeAt(0) * 19 + i * 13.7 + 4.2);
+    const offset = (latSeed - 0.5) * width * 0.42;
+    const fill = vesselDotColor(id, birthT, colSeed, ductusReverse, rawDist / Math.max(1, sp.totalLen));
+    // Soft fade right at ends? No, keep crisp inside the hollow tube (except entering lungs/rooms)
+    nodes.push(
+      <circle
+        key={i}
+        cx={p.x + p.nx * offset}
+        cy={p.y + p.ny * offset}
+        r={r}
+        fill={fill}
+      />
+    );
+  }
+  return <g opacity={opacity}>{nodes}</g>;
+};
+
+// Render subtle moving dots along hidden roots (fade out as they pass BEHIND upper chambers / heart)
+const HiddenRootDots: React.FC<{
+  id: keyof typeof HIDDEN_PATHS;
+  phase: number;
+  speed: number;
+  count: number;
+  colorFn: (u: number) => string;
+  opacity?: number;
+}> = ({ id, phase, speed, count, colorFn, opacity = 0.72 }) => {
+  if (opacity <= 0.02) return null;
+  const sp = SAMPLED_HIDDEN[id];
+  const step = sp.totalLen / count;
+  const shift = ((phase * speed) % sp.totalLen + sp.totalLen) % sp.totalLen;
+  return (
+    <g opacity={opacity}>
+      {Array.from({ length: count }, (_, i) => {
+        const d = (i * step + shift) % sp.totalLen;
+        const frac = d / sp.totalLen;
+        // Visible near start and end edges, faded out while tucked behind the upper chambers/heart
+        const edgeFade =
+          frac < 0.28
+            ? 1 - frac / 0.28
+            : frac > 0.76
+              ? (frac - 0.76) / 0.24
+              : 0;
+        const alpha = clamp(edgeFade * 1.15);
+        if (alpha <= 0.03) return null;
+        const p = evalSampledPath(sp, d);
+        const col = colorFn(seeded(id.length * 41 + i * 19.3));
+        return (
+          <circle
+            key={i}
+            cx={p.x}
+            cy={p.y}
+            r={5.8}
+            fill={col}
+            opacity={alpha}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// Full-room pressure level indicators inside RA and LA are rendered inline in HeartWorld (s05).
+
+export const HeartWorld: React.FC<{
+  state: HeartState;
+  camera: HeartCamera;
+}> = ({ state, camera }) => {
+  const { mediaSrc } = useScene();
+  const {
+    birthT,
+    lungGrow,
+    breathOffsetY = 0,
+    flapOpen,
+    flapFlutterDeg = 0,
+    ductusOpen,
+    ductusEmpty = false,
+    ductusReverse = 0,
+    placentaOpacity,
+    flowTime,
+    placentaPhase,
+    foramenFlow = 1 - birthT,
+    ductusFlow = 1,
+    paused = false,
+    pressureGauges,
+    narrowChevrons = 0,
+    airPuffs,
+    foramenRing = 0,
+    ductusRing = 0,
+    archRing = 0,
+    lungArtRing = 0,
+    pdaArrow = 0,
+    pdaPressureBars = 0,
+    pdaLoop,
+    heartbeatScale = 1,
+    showPlacenta = true,
+    showLungs = true,
+    heartOpacity = 1,
+  } = state;
+
+  // Room fill colors (smoothly interpolated from exact heart3.py before -> after)
+  const roomTint: Record<RoomId, string> = {
+    RA: lerpColor(COLORS_HEART.roomsBefore.RA, COLORS_HEART.roomsAfter.RA, birthT),
+    LA: lerpColor(COLORS_HEART.roomsBefore.LA, COLORS_HEART.roomsAfter.LA, birthT),
+    RV: lerpColor(COLORS_HEART.roomsBefore.RV, COLORS_HEART.roomsAfter.RV, birthT),
+    LV: lerpColor(COLORS_HEART.roomsBefore.LV, COLORS_HEART.roomsAfter.LV, birthT),
+  };
+
+  // Lung sizing & brightness (exact from heart3.py: 260px/0.8 before -> 416px/1.15 after)
+  const lungW = lerp(260, 416, lungGrow);
+  const lungH = lungW * (MEDIA_DIM.lungs_pair.h / MEDIA_DIM.lungs_pair.w);
+  const lungX = lerp(1110, 1120, lungGrow);
+  const lungY = lerp(212, 142, lungGrow) + breathOffsetY;
+  const lungBright = lerp(0.8, 1.15, lungGrow);
+  const lungSat = lerp(0.9, 0.8, lungGrow);
+
+  // Placenta dimensions (exact from heart3.py: thumbnail 250)
+  const placW = 250;
+  const placH = placW * (MEDIA_DIM.placenta.h / MEDIA_DIM.placenta.w);
+  const placX = 262 - placW;
+  const placY = 725 - placH * 0.45;
+
+  // Flap hinge geometry (pivots strictly around (684, 352)!)
+  const flapAngleDeg = flapOpen * 49.2 + (flapOpen > 0.25 && !paused ? flapFlutterDeg : 0);
+  const flapRad = (flapAngleDeg * Math.PI) / 180;
+  const flapX1 = FLAP_HINGE[0] + (1 - flapOpen) * 5;
+  const flapY1 = FLAP_HINGE[1];
+  const flapLen = lerp(79, 76.6, flapOpen);
+  const flapX2 = flapX1 + Math.sin(flapRad) * flapLen;
+  const flapY2 = flapY1 + Math.cos(flapRad) * flapLen;
+
+  // Effective flow phase per vessel
+  const pPhase = placentaPhase ?? flowTime;
+  const lungArterySpeed = lerp(52, 86, birthT);
+  const lungVeinSpeed = lerp(26, 86, birthT);
+
+  // Camera transform: center world (camera.cx, camera.cy) at screen (960, 540)
+  const totalScale = 1.2 * camera.zoom;
+  const camTransform = `translate(960 540) scale(${totalScale}) translate(${-camera.cx} ${-camera.cy})`;
+
+  // Heartbeat scales gently about the heart center (660, 496) without exceeding 1.0!
+  const heartCenter = [660, 496];
+  const hbTransform =
+    heartbeatScale !== 1
+      ? `translate(${heartCenter[0]} ${heartCenter[1]}) scale(${heartbeatScale}) translate(${-heartCenter[0]} ${-heartCenter[1]})`
+      : undefined;
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, overflow: "hidden" }}
+    >
+      <g transform={camTransform}>
+        {/* Placenta painted cut-out (lower left, fades to 0.15 after birth) */}
+        {showPlacenta && placentaOpacity > 0.01 ? (
+          <g opacity={placentaOpacity}>
+            <SvgImg
+              href={mediaSrc(MEDIA_DIM.placenta.file)}
+              x={placX}
+              y={placY}
+              width={placW}
+              height={placH}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          </g>
+        ) : null}
+
+        {/* Lungs painted cut-out (one pair on the right, never lungs.png!) */}
+        {showLungs ? (
+          <g
+            style={{
+              filter: `brightness(${lungBright.toFixed(3)}) saturate(${lungSat.toFixed(3)})`,
+            }}
+          >
+            <SvgImg
+              href={mediaSrc(MEDIA_DIM.lungs_pair.file)}
+              x={lungX}
+              y={lungY}
+              width={lungW}
+              height={lungH}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle air-entry arcs for first breaths in s04 (NO growth, NO brightening!) */}
+        {airPuffs && airPuffs.opacity > 0.02 ? (
+          <g opacity={airPuffs.opacity} fill="none" strokeLinecap="round">
+            {[0, 1].map((i) => {
+              const t = (airPuffs.phase + i * 0.5) % 1;
+              const yStart = 120 + t * 88;
+              const op = Math.sin(t * Math.PI) * 0.9;
+              return (
+                <g key={i} opacity={op}>
+                  <path
+                    d={`M ${1242} ${yStart} Q ${1215} ${yStart + 42} ${1184} ${yStart + 62}`}
+                    stroke="#E2F1FF"
+                    strokeWidth={5.5}
+                  />
+                  <path
+                    d={`M ${1242} ${yStart} Q ${1269} ${yStart + 42} ${1300} ${yStart + 62}`}
+                    stroke="#E2F1FF"
+                    strokeWidth={5.5}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Heart body, rooms, flap, vessels */}
+        <g opacity={heartOpacity} transform={hbTransform}>
+          {/* Outer heart body */}
+          <rect
+            x={HEART_BODY.x}
+            y={HEART_BODY.y}
+            width={HEART_BODY.w}
+            height={HEART_BODY.h}
+            rx={HEART_BODY.rx}
+            fill={COLORS_HEART.body}
+            stroke={COLORS_HEART.wall}
+            strokeWidth={6}
+          />
+
+          {/* Four chambers tinted by their blood */}
+          {(["RA", "LA", "RV", "LV"] as RoomId[]).map((r) => {
+            const [rx, ry, rw, rh] = ROOMS[r];
+            return (
+              <rect
+                key={r}
+                x={rx}
+                y={ry}
+                width={rw}
+                height={rh}
+                rx={44}
+                fill={roomTint[r]}
+              />
+            );
+          })}
+
+          {/* Wide opening between RA and LA (foramen ovale, a third of the wall's length) */}
+          <rect x={632} y={350} width={56} height={84} fill={roomTint.RA} />
+          <rect x={662} y={350} width={26} height={84} fill={roomTint.LA} />
+
+          {/* Upper -> lower openings (AV openings, no valves drawn per heart3.py) */}
+          <rect x={450} y={462} width={100} height={56} fill={roomTint.RA} />
+          <rect x={770} y={462} width={100} height={56} fill={roomTint.LA} />
+
+          {/* Full-room pressure levels inside RA and LA (whole room acts as the gauge in s05!) */}
+          {pressureGauges && pressureGauges.opacity > 0.02 ? (
+            <g opacity={pressureGauges.opacity}>
+              <defs>
+                <clipPath id="raRoomLevelClip">
+                  <rect x={ROOMS.RA[0]} y={ROOMS.RA[1]} width={ROOMS.RA[2]} height={ROOMS.RA[3]} rx={44} />
+                </clipPath>
+                <clipPath id="laRoomLevelClip">
+                  <rect x={ROOMS.LA[0]} y={ROOMS.LA[1]} width={ROOMS.LA[2]} height={ROOMS.LA[3]} rx={44} />
+                </clipPath>
+              </defs>
+              {/* Right atrium (viewer's left): translucent rising tint + crisp horizontal level line */}
+              {(() => {
+                const [rx, ry, rw, rh] = ROOMS.RA;
+                const levelY = ry + rh - clamp(pressureGauges.raLevel) * rh;
+                return (
+                  <g clipPath="url(#raRoomLevelClip)">
+                    <rect
+                      x={rx}
+                      y={levelY}
+                      width={rw}
+                      height={rh + 4}
+                      fill="#5FA8FF"
+                      opacity={0.34}
+                    />
+                    <line
+                      x1={rx}
+                      x2={rx + rw}
+                      y1={levelY}
+                      y2={levelY}
+                      stroke="#BCE0FF"
+                      strokeWidth={5.5}
+                    />
+                  </g>
+                );
+              })()}
+              {/* Left atrium (viewer's right): translucent rising tint + dashed RA reference + crisp horizontal level line */}
+              {(() => {
+                const [lx, ly, lw, lh] = ROOMS.LA;
+                const levelY = ly + lh - clamp(pressureGauges.laLevel) * lh;
+                const refY = ly + lh - clamp(pressureGauges.raLevel) * lh;
+                return (
+                  <g clipPath="url(#laRoomLevelClip)">
+                    <rect
+                      x={lx}
+                      y={levelY}
+                      width={lw}
+                      height={lh + 4}
+                      fill="#FF6B63"
+                      opacity={0.42}
+                    />
+                    <line
+                      x1={lx}
+                      x2={lx + lw}
+                      y1={refY}
+                      y2={refY}
+                      stroke="#BCE0FF"
+                      strokeWidth={3.5}
+                      strokeDasharray="10 10"
+                      opacity={0.78}
+                    />
+                    <line
+                      x1={lx}
+                      x2={lx + lw}
+                      y1={levelY}
+                      y2={levelY}
+                      stroke="#FFD3CF"
+                      strokeWidth={6}
+                    />
+                  </g>
+                );
+              })()}
+            </g>
+          ) : null}
+
+          {/* Room blood dots (gentle alive jitter when not paused) */}
+          {(["RA", "LA", "RV", "LV"] as RoomId[]).map((r) => (
+            <g key={`dots-${r}`}>
+              {ROOM_DOTS[r].map((d, i) => {
+                const jx = paused ? 0 : Math.sin(flowTime * 1.45 + d.phase) * d.amp;
+                const jy = paused ? 0 : Math.cos(flowTime * 1.15 + d.phase * 1.3) * (d.amp * 0.85);
+                return (
+                  <circle
+                    key={i}
+                    cx={d.x + jx}
+                    cy={d.y + jy}
+                    r={7}
+                    fill={roomDotColor(r, birthT, d.seed)}
+                  />
+                );
+              })}
+            </g>
+          ))}
+
+          {/* Hidden arterial roots inside heart (fade out behind upper rooms, reappear at top edge) */}
+          <HiddenRootDots
+            id="trunk_root"
+            phase={flowTime}
+            speed={58}
+            count={6}
+            colorFn={(u) => pickMixColor(birthT, [0, 3, 2], [0, 0, 1], u)}
+            opacity={0.78}
+          />
+          <HiddenRootDots
+            id="aorta_root"
+            phase={flowTime}
+            speed={62}
+            count={6}
+            colorFn={(u) => pickMixColor(birthT, [3, 2, 0], [1, 0, 0], u)}
+            opacity={0.78}
+          />
+          <HiddenRootDots
+            id="aorta_behind"
+            phase={flowTime}
+            speed={64}
+            count={7}
+            colorFn={(u) => pickMixColor(birthT, [1, 2, 0], [1, 0, 0], u)}
+            opacity={0.4}
+          />
+
+          {/* Red stream flowing through the foramen ovale (before birth only) */}
+          {foramenFlow > 0.02 ? (
+            <g opacity={foramenFlow}>
+              {Array.from({ length: 6 }, (_, i) => {
+                const t = ((flowTime * 0.88 + i / 6) % 1 + 1) % 1;
+                const x = lerp(602, 748, t);
+                const y = 392 + Math.sin(t * Math.PI * 2 + i) * 14 + (i % 2 === 0 ? -9 : 9);
+                const fade = t < 0.12 ? t / 0.12 : t > 0.86 ? (1 - t) / 0.14 : 1;
+                return (
+                  <circle
+                    key={i}
+                    cx={x}
+                    cy={y}
+                    r={6.8}
+                    fill={COLORS_HEART.red}
+                    opacity={fade}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Foramen ovale hinged flap (fixed hinge pin at (684, 352), swings flat when closed!) */}
+          <line
+            x1={flapX1}
+            y1={flapY1}
+            x2={flapX2}
+            y2={flapY2}
+            stroke={COLORS_HEART.flap}
+            strokeWidth={18}
+            strokeLinecap="round"
+          />
+          <circle
+            cx={FLAP_HINGE[0]}
+            cy={FLAP_HINGE[1]}
+            r={11}
+            fill={COLORS_HEART.hinge}
+            stroke={COLORS_HEART.body}
+            strokeWidth={3}
+          />
+
+          {/* Full-room pressure levels are drawn directly inside RA/LA above blood dots layer */}
+
+          {/* Vessel tubes in exact heart3.py order (one crossing only: lung_artery under aorta_up!) */}
+          {VESSEL_ORDER.map((name) => {
+            const v = VESSELS[name];
+            const d = VESSEL_PATH_D[name];
+            const isPlacenta = name === "placenta_vein";
+            const isDuctus = name === "ductus";
+
+            if (isDuctus) {
+              // Ductus smoothly narrows from wide hollow tube (w=40) to thin solid closed cord (w=7)
+              const wallW = lerp(7, v.w + 8, ductusOpen);
+              const innerW = lerp(0, v.w, ductusOpen);
+              const showDots = !ductusEmpty && ductusOpen > 0.32 && ductusFlow > 0.02;
+              const dotOp = clamp((ductusOpen - 0.32) / 0.45) * ductusFlow;
+              const innerTint = vesselTubeTint("ductus", birthT, ductusEmpty, ductusReverse);
+              return (
+                <g key={name}>
+                  <path
+                    d={d}
+                    stroke={COLORS_HEART.wall}
+                    strokeWidth={wallW}
+                    strokeLinecap={ductusOpen < 0.25 ? "round" : "butt"}
+                    fill="none"
+                  />
+                  {innerW > 2 ? (
+                    <>
+                      <path
+                        d={d}
+                        stroke={innerTint}
+                        strokeWidth={innerW}
+                        strokeLinecap="butt"
+                        fill="none"
+                      />
+                      {/* Open junction notches so the bridge connects seamlessly into BOTH vessels without rounded end-caps */}
+                      {ductusOpen > 0.35 ? (
+                        <>
+                          <line
+                            x1={822}
+                            y1={115}
+                            x2={822}
+                            y2={128}
+                            stroke={innerTint}
+                            strokeWidth={Math.min(innerW, 38)}
+                            strokeLinecap="butt"
+                          />
+                          <line
+                            x1={822}
+                            y1={202}
+                            x2={822}
+                            y2={210}
+                            stroke={innerTint}
+                            strokeWidth={Math.min(innerW, 38)}
+                            strokeLinecap="butt"
+                          />
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {showDots ? (
+                    <VesselDots
+                      id="ductus"
+                      width={Math.max(12, innerW)}
+                      spacing={30}
+                      phase={flowTime}
+                      speed={ductusReverse > 0.25 ? 78 : 54}
+                      direction={ductusReverse > 0.25 ? -1 : 1}
+                      birthT={birthT}
+                      opacity={dotOp}
+                      ductusReverse={ductusReverse}
+                    />
+                  ) : null}
+                </g>
+              );
+            }
+
+            const gOp = isPlacenta ? placentaOpacity : 1;
+            const dotSpeed =
+              name === "lung_artery"
+                ? lungArterySpeed
+                : name === "lung_vein"
+                  ? lungVeinSpeed
+                  : name === "placenta_vein"
+                    ? 56
+                    : name === "body_vein"
+                      ? 52
+                      : name === "aorta_up" || name === "aorta_down"
+                        ? 64
+                        : 48;
+            const dotPhase = name === "placenta_vein" ? pPhase : flowTime;
+            const dotCount =
+              name === "lung_vein" && birthT < 0.25
+                ? 4
+                : undefined;
+
+            return (
+              <g key={name} opacity={gOp}>
+                {/* Exact crossing gap mask behind descending leg of aorta_up so lung_artery dots hide cleanly beneath it! */}
+                {name === "aorta_up" ? (
+                  <path
+                    d={`M870,182 L870,${TOP + 2}`}
+                    stroke={COLORS_HEART.ink}
+                    strokeWidth={v.w + 16}
+                    fill="none"
+                  />
+                ) : null}
+                <path
+                  d={d}
+                  stroke={COLORS_HEART.wall}
+                  strokeWidth={v.w + 8}
+                  strokeLinejoin="round"
+                  strokeLinecap={name === "aorta_down" || name === "body_vein" ? "butt" : "butt"}
+                  fill="none"
+                />
+                <path
+                  d={d}
+                  stroke={vesselTubeTint(name, birthT, ductusEmpty, ductusReverse)}
+                  strokeWidth={v.w}
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+                <VesselDots
+                  id={name}
+                  width={v.w}
+                  spacing={v.w > 25 ? 30 : 34}
+                  phase={dotPhase}
+                  speed={dotSpeed}
+                  birthT={birthT}
+                  opacity={isPlacenta && placentaOpacity < 0.25 ? 0 : 1}
+                  ductusReverse={ductusReverse}
+                  countCap={dotCount}
+                />
+              </g>
+            );
+          })}
+
+          {/* Subtle narrow-vessel squeeze chevrons on lung_artery before birth (s03) */}
+          {narrowChevrons > 0.02 ? (
+            <g opacity={narrowChevrons} stroke="#FFD166" strokeWidth={5} strokeLinecap="round" fill="none">
+              <path d="M 1030 166 L 1052 186 L 1074 166" />
+              <path d="M 1030 250 L 1052 230 L 1074 250" />
+            </g>
+          ) : null}
+
+          {/* Highlight rings for focusing viewer attention (NO glow/white veil over people!) */}
+          {foramenRing > 0.02 ? (
+            <circle
+              cx={690}
+              cy={392}
+              r={72}
+              fill="none"
+              stroke="#FFD166"
+              strokeWidth={5}
+              strokeDasharray="12 10"
+              opacity={foramenRing}
+            />
+          ) : null}
+          {ductusRing > 0.02 ? (
+            <rect
+              x={786}
+              y={114}
+              width={72}
+              height={102}
+              rx={28}
+              fill="none"
+              stroke="#FFD166"
+              strokeWidth={5}
+              strokeDasharray="12 10"
+              opacity={ductusRing}
+            />
+          ) : null}
+          {archRing > 0.02 ? (
+            <ellipse
+              cx={735}
+              cy={102}
+              rx={66}
+              ry={26}
+              fill="none"
+              stroke="#F6F8FC"
+              strokeWidth={5}
+              opacity={archRing}
+            />
+          ) : null}
+          {lungArtRing > 0.02 ? (
+            <rect
+              x={920}
+              y={184}
+              width={110}
+              height={48}
+              rx={22}
+              fill="none"
+              stroke="#F6F8FC"
+              strokeWidth={5}
+              opacity={lungArtRing}
+            />
+          ) : null}
+
+          {/* Minimal high/low pressure bar indicators in s08 (NO text labels needed!) */}
+          {pdaPressureBars > 0.02 ? (
+            <g opacity={pdaPressureBars}>
+              {/* High pressure bar next to aorta */}
+              <rect x={896} y={40} width={22} height={92} rx={6} fill="rgba(15,16,21,0.88)" stroke="#F6F8FC" strokeWidth={3} />
+              <rect x={900} y={48} width={14} height={80} rx={3} fill={COLORS_HEART.red} />
+              {/* Low pressure bar next to lung artery */}
+              <rect x={946} y={240} width={22} height={92} rx={6} fill="rgba(15,16,21,0.88)" stroke="#F6F8FC" strokeWidth={3} />
+              <rect x={950} y={302} width={14} height={26} rx={3} fill={COLORS_HEART.blue} />
+            </g>
+          ) : null}
+
+          {/* Bold downward arrow through open ductus in s08 (aorta -> lung artery) */}
+          {pdaArrow > 0.02 ? (
+            <g opacity={pdaArrow}>
+              <line
+                x1={822}
+                y1={120}
+                x2={822}
+                y2={lerp(126, 200, pdaArrow)}
+                stroke={COLORS_HEART.ink}
+                strokeWidth={18}
+                strokeLinecap="round"
+              />
+              <line
+                x1={822}
+                y1={120}
+                x2={822}
+                y2={lerp(126, 200, pdaArrow)}
+                stroke="#F6F8FC"
+                strokeWidth={10}
+                strokeLinecap="round"
+              />
+              {pdaArrow > 0.45 ? (
+                <path
+                  d="M 800 182 L 822 214 L 844 182 Z"
+                  fill="#F6F8FC"
+                  stroke={COLORS_HEART.ink}
+                  strokeWidth={4}
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Recirculation loop trace in s08 (blood goes through lungs TWICE!) */}
+          {pdaLoop && pdaLoop.opacity > 0.02 ? (
+            <g opacity={pdaLoop.opacity}>
+              <path
+                d={PDA_LOOP_D}
+                fill="none"
+                stroke={COLORS_HEART.ink}
+                strokeWidth={14}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={`${pdaLoop.draw} 1`}
+                opacity={0.7}
+              />
+              <path
+                d={PDA_LOOP_D}
+                fill="none"
+                stroke="#FFD166"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={`${pdaLoop.draw} 1`}
+              />
+              {pdaLoop.draw > 0.9 ? (
+                <path
+                  d="M 802 180 L 822 206 L 842 180"
+                  fill="none"
+                  stroke="#FFD166"
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </g>
+          ) : null}
+        </g>
+      </g>
+    </svg>
+  );
+};
+
+// ===== SharedUI.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { FONT, FRAME } from "../../engine/src";
+import { COLORS_HEART } from "./heartGeo";
+
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.036)",
+  gridMajor: "rgba(148, 163, 184, 0.072)",
+  ink: "#F6F8FC",
+  inkMuted: "#C2CCE0",
+  panelBg: "rgba(15, 16, 21, 0.88)",
+  panelBorder: "rgba(194, 204, 224, 0.32)",
+  red: COLORS_HEART.red,
+  purple: COLORS_HEART.purple,
+  blue: COLORS_HEART.blue,
+  gold: "#FFD166",
+} as const;
+
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="fetalGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="fetalGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#fetalGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.3" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#fetalGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// On-screen label drawn OUTSIDE camera transform (>= 46 px, quiet backing, crisp leader line & dot)
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  targetX?: number;
+  targetY?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  leaderColor?: string;
+  maxWidth?: number;
+  bgPad?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 48,
+  opacity = 1,
+  align = "left",
+  targetX,
+  targetY,
+  leaderStartX,
+  leaderStartY,
+  leaderColor,
+  maxWidth,
+  bgPad = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.65;
+  const lc = leaderColor ?? color;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={11}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={9} fill={lc} stroke={PAL.bg} strokeWidth={3.2} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1.12,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.01em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          backgroundColor: bgPad ? PAL.panelBg : undefined,
+          padding: bgPad ? "8px 18px" : undefined,
+          borderRadius: bgPad ? 12 : undefined,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// Compact color key (one color, one meaning)
+export const ColorKey: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  showMiddle?: boolean;
+  fontSize?: number;
+  layout?: "row" | "column";
+  gap?: number;
+}> = ({
+  x,
+  y,
+  opacity = 1,
+  showMiddle = true,
+  fontSize = 46,
+  layout = "column",
+  gap = 20,
+}) => {
+  if (opacity <= 0.01) return null;
+  const items: { color: string; label: string }[] = [
+    { color: PAL.red, label: "Oxygen-rich blood" },
+    ...(showMiddle ? [{ color: PAL.purple, label: "In between" }] : []),
+    { color: PAL.blue, label: "Oxygen-poor blood" },
+  ];
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        display: "flex",
+        flexDirection: layout,
+        gap,
+        backgroundColor: "rgba(15, 16, 21, 0.86)",
+        padding: "16px 24px",
+        borderRadius: 16,
+        border: `2px solid rgba(194, 204, 224, 0.22)`,
+        pointerEvents: "none",
+      }}
+    >
+      {items.map((it) => (
+        <div
+          key={it.label}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 16,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-block",
+              width: 26,
+              height: 26,
+              borderRadius: "50%",
+              backgroundColor: it.color,
+              flexShrink: 0,
+            }}
+          />
+          <span
+            style={{
+              fontFamily: FONT.family,
+              fontSize,
+              fontWeight: 700,
+              color: PAL.ink,
+              lineHeight: 1.1,
+            }}
+          >
+            {it.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// Choice pill for silent holds (no hints, no color bias)
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  opacity?: number;
+  fontSize?: number;
+  centered?: boolean;
+}> = ({ text, x, y, width, opacity = 1, fontSize = 48, centered = true }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translate(-50%, -50%)" : undefined,
+        width,
+        padding: "20px 34px",
+        borderRadius: 22,
+        backgroundColor: "rgba(22, 25, 36, 0.94)",
+        border: `4px solid rgba(226, 232, 240, 0.65)`,
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        color: PAL.ink,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Clean "?" badge over an unknown region
+export const QuestionMark: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  opacity?: number;
+}> = ({ cx, cy, size = 96, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: "rgba(15, 16, 21, 0.90)",
+        border: `5px solid ${PAL.ink}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: FONT.family,
+        fontSize: Math.round(size * 0.66),
+        fontWeight: 800,
+        color: PAL.ink,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      ?
+    </div>
+  );
+};
+
+// ===== heartGeo.ts =====
+// Exact geometry copied from heart_code/heart3.py and heart_code/geo.json.
+// Coordinate system: 1600 x 900. Film frame is 1920 x 1080 (scale by 1.2).
+
+export const HW = 1600;
+export const HH = 900;
+export const SCALE_TO_FRAME = 1.2;
+
+export const TOP = 230;
+
+export const COLORS_HEART = {
+  ink: "#0f1015",
+  wall: "#B8685F",
+  body: "#8f4a43",
+  tube: "#0b0c10",
+  flap: "#F1E6CF",
+  hinge: "#D8C9A8",
+
+  // Blood dot colors (one color, one meaning for the whole film)
+  red: "#E5534B",    // oxygen-rich
+  purple: "#A06BC9", // in between / mixed
+  blue: "#4C8DDB",   // oxygen-poor
+
+  // Dark vessel interior tints
+  tintRed: "#4a2023",
+  tintPurple: "#35294d",
+  tintBlue: "#1f3250",
+  tintEmpty: "#181a24",
+
+  // Room tints (before vs after birth, exact from heart3.py)
+  roomsBefore: {
+    RA: "#4b3a6e",
+    LA: "#5e3550",
+    RV: "#3b4379",
+    LV: "#6b2f36",
+  },
+  roomsAfter: {
+    RA: "#2e4d80",
+    LA: "#6b2f36",
+    RV: "#2e4d80",
+    LV: "#6b2f36",
+  },
+} as const;
+
+export type RoomId = "RA" | "LA" | "RV" | "LV";
+export type Pt = readonly [number, number];
+
+export const ROOMS: Record<RoomId, readonly [number, number, number, number]> = {
+  RA: [360, 230, 280, 240], // viewer's left = baby's right upper room
+  LA: [680, 230, 280, 240], // viewer's right = baby's left upper room
+  RV: [360, 510, 280, 250], // lower left
+  LV: [680, 510, 280, 250], // lower right
+};
+
+// Outer heart body rectangle
+export const HEART_BODY = { x: 340, y: 212, w: 640, h: 568, rx: 60 } as const;
+
+// Foramen ovale hinge (top end of flap, exact from heart3.py)
+export const FLAP_HINGE: Pt = [684, 352];
+export const FLAP_LENGTH = 78; // ~hypot(58, 50) = 76.6 before, 80 after
+
+// Visible vessels: [width, points in direction of flow]
+export const VESSELS = {
+  placenta_vein: {
+    w: 34,
+    pts: [[262, 725], [300, 725], [300, 400], [430, 400]] as readonly Pt[],
+  },
+  body_vein: {
+    w: 34,
+    pts: [[110, 300], [430, 300]] as readonly Pt[],
+  },
+  lung_artery: {
+    w: 34,
+    pts: [[700, TOP + 2], [700, 210], [760, 205], [1000, 208], [1135, 246]] as readonly Pt[],
+  },
+  aorta_up: {
+    w: 34,
+    pts: [
+      [640, TOP + 2],
+      [640, 170],
+      [668, 122],
+      [735, 100],
+      [800, 108],
+      [850, 145],
+      [870, 190],
+      [870, TOP + 2],
+    ] as readonly Pt[],
+  },
+  br1: { w: 20, pts: [[695, 108], [690, 38]] as readonly Pt[] },
+  br2: { w: 20, pts: [[740, 101], [742, 34]] as readonly Pt[] },
+  br3: { w: 20, pts: [[785, 106], [795, 36]] as readonly Pt[] },
+  ductus: { w: 40, pts: [[822, 208], [822, 122]] as readonly Pt[] },
+  aorta_down: { w: 34, pts: [[870, 760], [870, 850]] as readonly Pt[] },
+  lung_vein: { w: 28, pts: [[1135, 430], [1000, 430], [920, 430]] as readonly Pt[] },
+} as const;
+
+export type VesselId = keyof typeof VESSELS;
+
+export const VESSEL_ORDER: readonly VesselId[] = [
+  "placenta_vein",
+  "body_vein",
+  "lung_vein",
+  "lung_artery",
+  "aorta_up",
+  "br1",
+  "br2",
+  "br3",
+  "ductus",
+  "aorta_down",
+];
+
+// Hidden roots (dots fade out behind upper rooms / heart, reappear at edges)
+export const HIDDEN_PATHS = {
+  aorta_root: [[780, 600], [740, 420], [660, 300], [640, TOP + 2]] as readonly Pt[],
+  trunk_root: [[560, 600], [640, 380], [700, 300], [700, TOP + 2]] as readonly Pt[],
+  aorta_behind: [[870, TOP + 2], [870, 500], [870, 760]] as readonly Pt[],
+} as const;
+
+export type HiddenId = keyof typeof HIDDEN_PATHS;
+
+// Native media asset dimensions (pixelWidth x pixelHeight)
+export const MEDIA_DIM = {
+  baby: { file: "baby.png", w: 1157, h: 1500 },
+  placenta: { file: "placenta.png", w: 1500, h: 1486 },
+  villi: { file: "villi.png", w: 1400, h: 1255 },
+  lungs_pair: { file: "lungs_pair.png", w: 1290, h: 1076 },
+} as const;
+
+// Exact quadratic-corner smoothing function from heart3.py
+export function smoothPts(pts: readonly Pt[], n = 14): Pt[] {
+  if (pts.length < 3) return [...pts];
+  const out: Pt[] = [pts[0]];
+  const mids: Pt[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    mids.push([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]);
+  }
+  out.push(mids[0]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = mids[i - 1];
+    const c = pts[i];
+    const b = mids[i];
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const omt = 1 - t;
+      out.push([
+        omt * omt * a[0] + 2 * omt * t * c[0] + t * t * b[0],
+        omt * omt * a[1] + 2 * omt * t * c[1] + t * t * b[1],
+      ]);
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+export function ptsToPath(pts: readonly Pt[]): string {
+  const s = smoothPts(pts);
+  return "M" + s.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L");
+}
+
+export interface SampledPath {
+  pts: Pt[];
+  cumLen: number[];
+  totalLen: number;
+}
+
+export function buildSampledPath(rawPts: readonly Pt[]): SampledPath {
+  const pts = smoothPts(rawPts);
+  const cumLen: number[] = [0];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    cumLen.push(acc);
+  }
+  return { pts, cumLen, totalLen: acc };
+}
+
+export function evalSampledPath(
+  sp: SampledPath,
+  dist: number
+): { x: number; y: number; nx: number; ny: number; tx: number; ty: number } {
+  const d = Math.max(0, Math.min(sp.totalLen, dist));
+  let lo = 0;
+  let hi = sp.cumLen.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (sp.cumLen[mid] <= d) lo = mid;
+    else hi = mid;
+  }
+  const a = sp.pts[lo];
+  const b = sp.pts[hi];
+  const segLen = Math.max(1e-6, sp.cumLen[hi] - sp.cumLen[lo]);
+  const t = (d - sp.cumLen[lo]) / segLen;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.max(1e-6, Math.hypot(dx, dy));
+  const tx = dx / len;
+  const ty = dy / len;
+  return {
+    x: a[0] + dx * t,
+    y: a[1] + dy * t,
+    tx,
+    ty,
+    nx: -ty,
+    ny: tx,
+  };
+}
+
+// Precompute sampled paths once
+export const SAMPLED_VESSELS: Record<VesselId, SampledPath> = Object.fromEntries(
+  (Object.keys(VESSELS) as VesselId[]).map((k) => [k, buildSampledPath(VESSELS[k].pts)])
+) as Record<VesselId, SampledPath>;
+
+export const SAMPLED_HIDDEN: Record<HiddenId, SampledPath> = Object.fromEntries(
+  (Object.keys(HIDDEN_PATHS) as HiddenId[]).map((k) => [k, buildSampledPath(HIDDEN_PATHS[k])])
+) as Record<HiddenId, SampledPath>;
+
+export const VESSEL_PATH_D: Record<VesselId, string> = Object.fromEntries(
+  (Object.keys(VESSELS) as VesselId[]).map((k) => [k, ptsToPath(VESSELS[k].pts)])
+) as Record<VesselId, string>;
+
+// Path for the open-ductus recirculation loop in s08 (ductus reversed -> lung_artery -> lungs -> lung_vein -> LA -> LV -> aorta_root -> aorta_up -> ductus top)
+export const PDA_LOOP_PTS: readonly Pt[] = [
+  [822, 122],
+  [822, 208],
+  [1000, 208],
+  [1160, 246],
+  [1245, 338],
+  [1160, 430],
+  [1000, 430],
+  [860, 430],
+  [815, 580],
+  [765, 620],
+  [735, 430],
+  [660, 300],
+  [640, 170],
+  [672, 120],
+  [735, 100],
+  [800, 108],
+  [822, 122],
+];
+
+// Deterministic PRNG (no Math.random anywhere)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// Hex color interpolation
+export function lerpColor(hexA: string, hexB: string, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const pa = parseInt(hexA.slice(1), 16);
+  const pb = parseInt(hexB.slice(1), 16);
+  const ra = (pa >> 16) & 255;
+  const ga = (pa >> 8) & 255;
+  const ba = pa & 255;
+  const rb = (pb >> 16) & 255;
+  const gb = (pb >> 8) & 255;
+  const bb = pb & 255;
+  const r = Math.round(ra + (rb - ra) * c);
+  const g = Math.round(ga + (gb - ga) * c);
+  const b = Math.round(ba + (bb - ba) * c);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+
+// Assert exact room geometry matches heart3.py checks
+export function assertHeartGeometry(): void {
+  const inRoom = (p: Pt, r: RoomId) => {
+    const [x, y, w, h] = ROOMS[r];
+    return p[0] >= x + 8 && p[0] <= x + w - 8 && p[1] >= y + 8 && p[1] <= y + h - 8;
+  };
+  if (!inRoom(VESSELS.placenta_vein.pts[3], "RA")) throw new Error("placenta_vein must end in RA");
+  if (!inRoom(VESSELS.body_vein.pts[1], "RA")) throw new Error("body_vein must end in RA");
+  if (!inRoom(VESSELS.lung_vein.pts[2], "LA")) throw new Error("lung_vein must end in LA");
+  if (!inRoom(HIDDEN_PATHS.trunk_root[0], "RV")) throw new Error("trunk_root must start in RV");
+  if (!inRoom(HIDDEN_PATHS.aorta_root[0], "LV")) throw new Error("aorta_root must start in LV");
+}
+assertHeartGeometry();
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;

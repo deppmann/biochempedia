@@ -548,13 +548,15 @@ class S02G7Analogy(SpokenScene):
         sheet_lbl.next_to(sheet_box, DOWN, buff=0.18)
 
         self.at("glowing tag")
-        # GOLD tags drift in: 3 stick to TEAL beads and emit WHITE light; 2 hit GRAY and slide off
+        # GOLD tags drift in oriented arms-down (rotated 180°, stem pointing up away from target):
+        # 3 bind TEAL beads by the tips of their two Fab arms and emit WHITE light;
+        # 2 near GRAY beads also face arms toward the beads, fail to bind, and slide off.
         tags = VGroup()
         stick_anims = []
         glow_halos = VGroup()
         for tb in teal_on_sheet:
-            tg = y_antibody(scale=0.85, color=C_AB, stroke=3.5)
-            tg.move_to(tb.get_center() + LEFT * 2.4 + UP * 0.3)
+            tg = y_antibody(scale=0.85, color=C_AB, stroke=3.5).rotate(PI)
+            tg.move_to(tb.get_center() + LEFT * 2.4 + UP * 0.30)
             tags.add(tg)
             dest = tb.get_center() + UP * 0.30
             halo = Circle(radius=0.38, stroke_width=0, fill_color=C_LIGHT, fill_opacity=0.68).move_to(tb.get_center())
@@ -563,14 +565,15 @@ class S02G7Analogy(SpokenScene):
 
         bounce_tags = VGroup()
         for gb in gray_on_sheet[:2]:
-            tg = y_antibody(scale=0.85, color=C_AB, stroke=3.5)
-            tg.move_to(gb.get_center() + LEFT * 2.4)
+            tg = y_antibody(scale=0.85, color=C_AB, stroke=3.5).rotate(PI)
+            tg.move_to(gb.get_center() + LEFT * 2.4 + UP * (gb.height / 2 + 0.14))
             bounce_tags.add(tg)
 
         self.play(FadeIn(tags), FadeIn(bounce_tags), run_time=0.3)
         self.play(
             *stick_anims,
-            *[bt.animate.move_to(gb.get_center() + RIGHT * 0.15) for bt, gb in zip(bounce_tags, gray_on_sheet[:2])],
+            *[bt.animate.move_to(gb.get_center() + RIGHT * 0.15 + UP * (gb.height / 2 + 0.14))
+              for bt, gb in zip(bounce_tags, gray_on_sheet[:2])],
             run_time=0.8,
         )
         self.play(
@@ -589,29 +592,45 @@ class S03HsSort(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Gel slab fills center
-        gel_w, gel_h = 4.6, 5.1
-        gel_c = np.array([0.4, -0.15, 0.0])
+        # Gel slab positioned right of center so sample tube sits cleanly beside it
+        gel_w, gel_h = 4.2, 5.0
+        gel_c = np.array([1.55, -0.12, 0.0])
         gel = RoundedRectangle(corner_radius=0.14, width=gel_w, height=gel_h,
                                stroke_color=TEXT, stroke_width=3,
                                fill_color="#1A242D", fill_opacity=0.90).move_to(gel_c)
-        well = Rectangle(width=2.9, height=0.66, stroke_color=TEXT, stroke_width=2,
+        well = Rectangle(width=3.2, height=1.34, stroke_color=TEXT, stroke_width=2,
                          fill_color="#0E151B", fill_opacity=0.95)
-        well.move_to([gel_c[0], gel_c[1] + gel_h / 2 - 0.45, 0])
-        gel_lbl = T("gel", 28, TEXT).next_to(gel, RIGHT, buff=0.25).align_to(gel, UP).shift(DOWN * 0.3)
+        well.move_to([gel_c[0], gel_c[1] + gel_h / 2 - 0.77, 0])
+        gel_lbl = T("gel", 28, TEXT).next_to(gel, RIGHT, buff=0.25).align_to(gel, UP).shift(DOWN * 0.35)
 
-        elec_top = Line([gel_c[0] - 2.6, gel_c[1] + gel_h / 2 + 0.22, 0],
-                        [gel_c[0] + 2.6, gel_c[1] + gel_h / 2 + 0.22, 0],
+        elec_top = Line([gel_c[0] - 2.35, gel_c[1] + gel_h / 2 + 0.22, 0],
+                        [gel_c[0] + 2.35, gel_c[1] + gel_h / 2 + 0.22, 0],
                         color=GREY, stroke_width=6)
-        elec_bot = Line([gel_c[0] - 2.6, gel_c[1] - gel_h / 2 - 0.22, 0],
-                        [gel_c[0] + 2.6, gel_c[1] - gel_h / 2 - 0.22, 0],
+        elec_bot = Line([gel_c[0] - 2.35, gel_c[1] - gel_h / 2 - 0.22, 0],
+                        [gel_c[0] + 2.35, gel_c[1] - gel_h / 2 - 0.22, 0],
                         color=GREY, stroke_width=6)
-        minus_lbl = M("−", 36, TEXT).next_to(elec_top, LEFT, buff=0.22)
-        plus_lbl = M("+", 36, TEXT).next_to(elec_bot, LEFT, buff=0.22)
-        self.add(gel, well, gel_lbl, elec_top, elec_bot, minus_lbl, plus_lbl)
+        minus_lbl = M("−", 36, TEXT).next_to(elec_top, RIGHT, buff=0.22)
+        plus_lbl = M("+", 36, TEXT).next_to(elec_bot, RIGHT, buff=0.22)
 
-        # Three folded ribbons inside the well (short GRAY, medium TEAL, long GRAY)
-        def folded_chain(col, size_factor, center):
+        # Separate sample tube beside the gel (below top-left LevelBadge)
+        tube_c = np.array([-3.70, -0.58, 0.0])
+        tube_w, tube_h = 2.75, 2.95
+        tube_body = RoundedRectangle(corner_radius=0.28, width=tube_w, height=tube_h,
+                                     stroke_color=TEXT, stroke_width=3,
+                                     fill_color="#1D262E", fill_opacity=0.80).move_to(tube_c)
+        tube_cap = Rectangle(width=tube_w + 0.22, height=0.18, stroke_color=TEXT, stroke_width=2.5,
+                             fill_color="#2A3640", fill_opacity=0.92).next_to(tube_body, UP, buff=0)
+        tube_liq = RoundedRectangle(corner_radius=0.20, width=tube_w - 0.16, height=tube_h * 0.78,
+                                    stroke_width=0, fill_color="#263542", fill_opacity=0.72)
+        tube_liq.move_to(tube_body.get_bottom() + UP * (tube_liq.height / 2 + 0.08))
+        tube_lbl = T("sample tube", 24, TEXT).next_to(tube_body, DOWN, buff=0.36)
+        sample_tube = VGroup(tube_liq, tube_body, tube_cap)
+
+        self.add(gel, well, gel_lbl, elec_top, elec_bot, minus_lbl, plus_lbl, sample_tube, tube_lbl)
+
+        # Three folded ribbons inside the sample tube (long GRAY, medium TEAL, short GRAY)
+        # with mixed '+' and '−' native charges shown on each ribbon
+        def folded_chain(col, size_factor, center, charges):
             pts = [
                 center + np.array([-0.26, 0.03, 0]) * size_factor,
                 center + np.array([-0.12, 0.10, 0]) * size_factor,
@@ -620,63 +639,106 @@ class S03HsSort(SpokenScene):
                 center + np.array([0.26, -0.02, 0]) * size_factor,
             ]
             line = VMobject(stroke_color=col, stroke_width=5).set_points_smoothly(pts)
-            return line
+            marks = VGroup()
+            xs = np.linspace(-0.22 * size_factor, 0.22 * size_factor, len(charges))
+            for idx, (xx, ch) in enumerate(zip(xs, charges)):
+                yy = 0.20 if idx % 2 == 0 else -0.20
+                sg = M(ch, 22, TEXT).move_to(center + np.array([xx, yy, 0]))
+                sg.layout_ok = True
+                marks.add(sg)
+            return VGroup(line, marks)
 
         def sds_chain(col, length, n_minus, center):
             line = Line(center + LEFT * (length / 2), center + RIGHT * (length / 2),
                         color=col, stroke_width=6)
             line.set_cap_style(CapStyleType.ROUND)
-            coats = VGroup()
-            xs = np.linspace(-length / 2 + 0.12, length / 2 - 0.12, n_minus)
+            dots = VGroup()
+            signs = VGroup()
+            xs = np.linspace(-length / 2 + 0.11, length / 2 - 0.11, n_minus)
             for xx in xs:
-                dot = Dot(center + np.array([xx, 0.17, 0]), radius=0.075, color=C_SDS)
-                sgn = M("−", 22, C_SDS).move_to(center + np.array([xx, -0.19, 0]))
-                coats.add(dot, sgn)
-            return VGroup(line, coats)
+                dot = Dot(center + np.array([xx, 0.13, 0]), radius=0.062, color=C_SDS)
+                sgn = M("−", 22, C_SDS).move_to(center + np.array([xx, -0.14, 0]))
+                dots.add(dot)
+                signs.add(sgn)
+            g = VGroup(line, dots, signs)
+            g.dots = dots
+            g.signs = signs
+            g.line = line
+            return g
 
-        y_w = well.get_center()[1]
+        t_align_x = tube_c[0] - 1.02
+        y_t_long = tube_c[1] + 0.56
+        y_t_med = tube_c[1] - 0.16
+        y_t_short = tube_c[1] - 0.88
+
         folded = VGroup(
-            folded_chain(C_OTHER, 0.72, np.array([gel_c[0] - 0.95, y_w, 0])),
-            folded_chain(C_TARGET, 0.90, np.array([gel_c[0], y_w, 0])),
-            folded_chain(C_OTHER, 1.08, np.array([gel_c[0] + 0.98, y_w, 0])),
+            folded_chain(C_OTHER, 1.02, np.array([tube_c[0], y_t_long, 0]), ["+", "−", "+"]),
+            folded_chain(C_TARGET, 0.86, np.array([tube_c[0], y_t_med, 0]), ["−", "+", "−"]),
+            folded_chain(C_OTHER, 0.68, np.array([tube_c[0], y_t_short, 0]), ["+", "−"]),
         )
         self.add(folded)
 
         self.at("heat and the")
         badge.hop_to(self, 1, run_time=0.6)
 
-        # Warm heat glow fits cleanly inside gel + SDS unfolds chains proportional to length
-        heat_glow = RoundedRectangle(corner_radius=0.14, width=gel_w - 0.25, height=0.92,
-                                     stroke_width=0, fill_color=C_SDS, fill_opacity=0.22).move_to(well)
-        sds_lbl = T("SDS", 30, C_SDS, weight=BOLD).next_to(gel, LEFT, buff=0.35).align_to(well, UP).shift(DOWN * 0.1)
-        # Unfolded lengths: short=0.80 (3 signs), medium TEAL=1.35 (5 signs), long=2.15 (8 signs)
-        # Keep vertical order long (top), med (mid), short (bottom) from the start so they NEVER swap!
-        unfolded_long = sds_chain(C_OTHER, 2.15, 8, np.array([gel_c[0], y_w - 0.85, 0]))
-        unfolded_med = sds_chain(C_TARGET, 1.35, 5, np.array([gel_c[0], y_w - 1.50, 0]))
-        unfolded_short = sds_chain(C_OTHER, 0.80, 3, np.array([gel_c[0], y_w - 2.15, 0]))
+        # Warm orange heat glow AROUND the sample tube (not inside the gel well)
+        heat_glow = RoundedRectangle(corner_radius=0.36, width=tube_w + 0.50, height=tube_h + 0.42,
+                                     stroke_color=C_SDS, stroke_width=2.5,
+                                     fill_color=C_SDS, fill_opacity=0.20).move_to(tube_c)
+        sds_lbl = T("SDS", 28, C_SDS, weight=BOLD).next_to(tube_cap, RIGHT, buff=0.18).shift(UP * 0.05)
 
-        self.play(FadeIn(heat_glow), FadeIn(sds_lbl), run_time=0.5)
+        # Unfolded lengths inside the sample tube: long=2.04 (8 signs), med=1.28 (5 signs), short=0.76 (3 signs)
+        unfolded_long = sds_chain(C_OTHER, 2.04, 8, np.array([t_align_x + 2.04 / 2, y_t_long, 0]))
+        unfolded_med = sds_chain(C_TARGET, 1.28, 5, np.array([t_align_x + 1.28 / 2, y_t_med, 0]))
+        unfolded_short = sds_chain(C_OTHER, 0.76, 3, np.array([t_align_x + 0.76 / 2, y_t_short, 0]))
+
+        # Fade out native mixed charges cleanly as heat & SDS unfold the ribbons inside the tube
+        self.play(FadeIn(heat_glow), FadeIn(sds_lbl), run_time=0.45)
         self.play(
-            ReplacementTransform(folded[0], unfolded_short),
-            ReplacementTransform(folded[1], unfolded_med),
-            ReplacementTransform(folded[2], unfolded_long),
-            run_time=1.8,
+            ReplacementTransform(folded[0][0], unfolded_long.line),
+            ReplacementTransform(folded[1][0], unfolded_med.line),
+            ReplacementTransform(folded[2][0], unfolded_short.line),
+            FadeOut(folded[0][1]), FadeOut(folded[1][1]), FadeOut(folded[2][1]),
+            run_time=1.35,
         )
-        self.play(FadeOut(heat_glow), run_time=0.4)
+        # Coat every unfolded chain sequentially with ORANGE SDS dots and '−' signs
+        self.play(
+            LaggedStart(
+                *[FadeIn(VGroup(d, s), scale=1.2)
+                  for ch in (unfolded_long, unfolded_med, unfolded_short)
+                  for d, s in zip(ch.dots, ch.signs)],
+                lag_ratio=0.13,
+            ),
+            run_time=2.5,
+        )
+        self.play(FadeOut(heat_glow), run_time=0.45)
+
+        # Highlight proportional length -> proportional negative charge during "roughly matching its length"
+        coat_bars = VGroup(*[
+            SurroundingRectangle(ch.dots, color=C_SDS, buff=0.06, stroke_width=2.0, corner_radius=0.08)
+            for ch in (unfolded_long, unfolded_med, unfolded_short)
+        ])
+        self.play(
+            LaggedStart(*[Create(b) for b in coat_bars], lag_ratio=0.25),
+            run_time=1.2,
+        )
+        self.play(FadeOut(coat_bars), run_time=0.4)
 
         self.at("size the main difference")
-        # Align all three cleanly at their left edges to clearly show equal spacing of ORANGE '-' signs
-        align_x = gel_c[0] - 1.05
+        # Load all three unfolded, SDS-coated chains from the sample tube into the top well
+        # and HOLD them inside the well while electrodes remain OFF.
+        w_align_x = gel_c[0] - 1.02
+        y_w = well.get_center()[1]
         self.play(
-            unfolded_long.animate.move_to([align_x + 2.15 / 2, y_w - 0.75, 0]),
-            unfolded_med.animate.move_to([align_x + 1.35 / 2, y_w - 1.40, 0]),
-            unfolded_short.animate.move_to([align_x + 0.80 / 2, y_w - 2.05, 0]),
-            run_time=0.9,
+            unfolded_long.animate.move_to([w_align_x + 2.04 / 2, y_w + 0.42, 0]),
+            unfolded_med.animate.move_to([w_align_x + 1.28 / 2, y_w, 0]),
+            unfolded_short.animate.move_to([w_align_x + 0.76 / 2, y_w - 0.42, 0]),
+            run_time=1.05,
+            rate_func=smooth,
         )
 
         self.at("in an electric field")
-        # Electrodes light up; all three chains smoothly migrate downward through the FULL gel height
-        # at distinct steady speeds (short fastest, medium TEAL middle, long slowest), NO swapping or jumping!
+        # Electrodes turn on; ONLY NOW do the loaded chains move down from the well into the gel slab
         self.play(
             elec_top.animate.set_color(C_SDS).set_stroke(width=8),
             elec_bot.animate.set_color(C_TARGET).set_stroke(width=8),
@@ -684,12 +746,11 @@ class S03HsSort(SpokenScene):
             plus_lbl.animate.set_color(C_TARGET),
             run_time=0.35,
         )
-        # Target final y positions spread cleanly across the gel (well bottom is 1.62, gel bottom is -2.70)
         migrate_dur = max(2.2, self.duration - self.elapsed() - 0.65)
         self.play(
-            unfolded_long.animate.move_to([gel_c[0], 0.55, 0]),
-            unfolded_med.animate.move_to([gel_c[0], -0.78, 0]),
-            unfolded_short.animate.move_to([gel_c[0], -2.12, 0]),
+            unfolded_long.animate.move_to([gel_c[0], 0.15, 0]),
+            unfolded_med.animate.move_to([gel_c[0], -1.00, 0]),
+            unfolded_short.animate.move_to([gel_c[0], -2.15, 0]),
             run_time=migrate_dur,
             rate_func=linear,
         )
@@ -705,6 +766,207 @@ class S03HsSort(SpokenScene):
         self.finish()
 
 
+# ------------------------------------------------------------------ Realistic Blot Renderer
+def _hex_rgb(hex_color):
+    s = hex_color.lstrip("#")
+    return np.array([int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)], dtype=np.float32)
+
+
+def _blot_panel_image(
+    width_u,
+    height_u,
+    lanes,
+    px_per_u=115,
+    seed=7,
+    bg_rgb=(19, 24, 30),
+    dividers=True,
+    mottle_amp=9.0,
+    grain_amp=5.0,
+    speck_count=26,
+):
+    """Render a realistic charcoal grainy western blot membrane as an ImageMobject.
+
+    Each item in `lanes` is a dict:
+      - x0, x1: normalized horizontal bounds in [0, 1]
+      - smear: optional float (0..1) subtle vertical protein smear strength
+      - bands: list of dicts with:
+          y: normalized vertical position in [0, 1] (0 = top, 1 = bottom)
+          h: band vertical sigma in normalized units (e.g. 0.022)
+          w_frac: band width fraction inside lane (default 0.72)
+          color: hex string (e.g. C_TARGET, C_LADDER, C_CTRL, C_OTHER)
+          intensity: float brightness multiplier (0..1.5+)
+          glow: float WHITE chemiluminescent halo strength (0..1.5)
+          fuzzy: float extra edge softness / smudge (0..1)
+    """
+    from PIL import Image
+
+    W = max(32, int(round(width_u * px_per_u)))
+    H = max(32, int(round(height_u * px_per_u)))
+    rng = np.random.default_rng(seed)
+
+    # Low-frequency mottled membrane texture (bicubic upsampled noise)
+    gh, gw = max(4, H // 26), max(4, W // 26)
+    coarse = rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32)
+    mottle = np.asarray(
+        Image.fromarray(((coarse * 0.25 + 0.5).clip(0, 1) * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC),
+        dtype=np.float32,
+    ) / 255.0 - 0.5
+
+    # Fine grain
+    grain = rng.normal(0.0, 1.0, (H, W)).astype(np.float32)
+
+    img = np.zeros((H, W, 3), dtype=np.float32)
+    img[:, :, 0] = bg_rgb[0]
+    img[:, :, 1] = bg_rgb[1]
+    img[:, :, 2] = bg_rgb[2]
+    img += (mottle * mottle_amp + grain * grain_amp)[:, :, None]
+
+    # Subtle overall vignette inside the membrane
+    yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
+    vig = 1.0 - 0.14 * ((xx - 0.5) ** 2 + (yy - 0.5) ** 2) * 3.2
+    img *= vig[:, :, None]
+
+    # Tiny sparse film specks (dark and bright dust motes)
+    for _ in range(speck_count):
+        sx = int(rng.integers(2, W - 2))
+        sy = int(rng.integers(2, H - 2))
+        sr = int(rng.integers(1, 2))
+        delta = float(rng.uniform(12.0, 32.0)) if rng.random() > 0.38 else float(rng.uniform(-16.0, -7.0))
+        img[max(0, sy - sr):sy + sr + 1, max(0, sx - sr):sx + sr + 1, :] += delta
+
+    # Subtle vertical lane dividers
+    if dividers and len(lanes) > 1:
+        for i in range(len(lanes) - 1):
+            bx = int(round(0.5 * (lanes[i]["x1"] + lanes[i + 1]["x0"]) * W))
+            if 1 <= bx < W - 1:
+                img[:, bx:bx + 1, :] += 11.0
+
+    # Draw lanes (smear + feathered bands), clipped to each lane's horizontal bounds
+    for ln in lanes:
+        lx0, lx1 = float(ln["x0"]), float(ln["x1"])
+        lcx = 0.5 * (lx0 + lx1)
+        lw = lx1 - lx0
+        lane_img = img.copy()
+
+        smear = float(ln.get("smear", 0.0))
+        if smear > 0.0:
+            sx_env = np.exp(-0.5 * ((xx - lcx) / max(0.01, lw * 0.34)) ** 4)
+            sy_env = np.exp(-0.5 * ((yy - 0.48) / 0.34) ** 2)
+            streak = rng.normal(0.0, 1.0, (1, W)).astype(np.float32)
+            streak_s = np.asarray(
+                Image.fromarray(((streak * 0.25 + 0.5).clip(0, 1) * 255).astype(np.uint8)).resize((W, 1), Image.BICUBIC),
+                dtype=np.float32,
+            ) / 255.0
+            sm_val = smear * (18.0 + 14.0 * streak_s) * sx_env * sy_env
+            lane_img += sm_val[:, :, None]
+
+        for bd in ln.get("bands", []):
+            by = float(bd["y"])
+            bh = float(bd.get("h", 0.022))
+            bw = lw * float(bd.get("w_frac", 0.72))
+            col = _hex_rgb(bd.get("color", C_TARGET))
+            inten = float(bd.get("intensity", 0.9))
+            glow = float(bd.get("glow", 0.0))
+            fuzzy = float(bd.get("fuzzy", 0.0))
+
+            # Gentle organic smile / wobble across band width
+            phase = float(rng.uniform(0.0, TAU))
+            wobble = 0.003 * np.sin((xx - lcx) / max(0.02, bw) * PI * 1.4 + phase)
+            dx = np.abs(xx - lcx) / max(0.01, bw * 0.5)
+            # Soft rounded horizontal profile (flat middle, feathered edges)
+            x_env = np.exp(-np.power(np.clip(dx, 0.0, 6.0), 4.2 - 1.4 * fuzzy) * 0.95)
+            # Subtle vertical feathered core
+            sigma_y = bh * (1.0 + 0.85 * fuzzy)
+            y_env = np.exp(-0.5 * ((yy - (by + wobble)) / max(0.004, sigma_y)) ** 2)
+            # Micro-texture inside the band so it feels photographic
+            core_prof = x_env * y_env * (0.94 + 0.12 * (mottle + 0.5))
+
+            # Optional bright WHITE chemiluminescent halation
+            if glow > 0.01:
+                gx_env = np.exp(-0.5 * (dx / (1.0 + 0.45 * glow)) ** 2)
+                gy_env = np.exp(-0.5 * ((yy - by) / max(0.01, bh * (2.5 + 1.8 * glow))) ** 2)
+                halo = gx_env * gy_env * np.clip(glow * 0.58, 0.0, 0.92)
+                lane_img += halo[:, :, None] * 255.0
+
+            # Add colored band core (blend strongly toward white at high intensity/glow)
+            white_mix = float(np.clip(glow * 0.55, 0.0, 0.80))
+            band_rgb = col * (1.0 - white_mix) + np.array([255.0, 255.0, 255.0], dtype=np.float32) * white_mix
+            alpha = np.clip(core_prof * inten, 0.0, 1.0)[:, :, None]
+            lane_img = lane_img * (1.0 - alpha) + band_rgb[None, None, :] * alpha
+
+            # Hot bright center filament for strong glowing bands
+            if glow >= 0.45:
+                hot_y = np.exp(-0.5 * ((yy - (by + wobble)) / max(0.003, bh * 0.52)) ** 2)
+                hot = x_env * hot_y * np.clip((glow - 0.30) * 0.85, 0.0, 0.92)
+                lane_img = lane_img + hot[:, :, None] * 210.0
+
+        # Apply clipped lane pixels cleanly so glow never bleeds across lanes
+        ix0 = max(0, int(np.floor(lx0 * W)))
+        ix1 = min(W, int(np.ceil(lx1 * W)))
+        img[:, ix0:ix1, :] = lane_img[:, ix0:ix1, :]
+
+    arr = np.clip(img, 0, 255).astype(np.uint8)
+    mob = ImageMobject(arr)
+    mob.width = width_u
+    mob.height = height_u
+    return mob
+
+
+def _ladder_bands(intensity=0.95):
+    """7 unequally spaced PURPLE marker bands (closer near top, wider near bottom; 2 brighter reference rungs)."""
+    # y positions in normalized [0..1] (top=0, bottom=1)
+    ys = [0.13, 0.21, 0.30, 0.42, 0.57, 0.74, 0.90]
+    hs = [0.017, 0.016, 0.025, 0.016, 0.024, 0.016, 0.017]
+    its = [0.80, 0.76, 1.02, 0.78, 1.00, 0.76, 0.72]
+    gl = [0.08, 0.06, 0.28, 0.08, 0.24, 0.06, 0.05]
+    return [
+        {"y": y, "h": h, "w_frac": 0.66, "color": C_LADDER, "intensity": it * intensity, "glow": g, "fuzzy": 0.12}
+        for y, h, it, g in zip(ys, hs, its, gl)
+    ]
+
+
+def _sample_lane(x0, x1, target_y=0.49, target_glow=0.28, target_int=0.92, smear=0.14):
+    """Realistic sample lane with TEAL target band + faint fuzzy GRAY non-specific bands."""
+    return {
+        "x0": x0,
+        "x1": x1,
+        "smear": smear,
+        "bands": [
+            # faint fuzzy non-specific GRAY background bands
+            {"y": 0.23, "h": 0.019, "w_frac": 0.68, "color": C_OTHER, "intensity": 0.18, "glow": 0.0, "fuzzy": 0.55},
+            {"y": 0.35, "h": 0.015, "w_frac": 0.62, "color": C_OTHER, "intensity": 0.14, "glow": 0.0, "fuzzy": 0.60},
+            {"y": 0.77, "h": 0.021, "w_frac": 0.70, "color": C_OTHER, "intensity": 0.16, "glow": 0.0, "fuzzy": 0.55},
+            # main TEAL target band
+            {"y": target_y, "h": 0.026, "w_frac": 0.72, "color": C_TARGET, "intensity": target_int, "glow": target_glow, "fuzzy": 0.18},
+        ],
+    }
+
+
+def _ctrl_lane(x0, x1, band_y=0.52, glow=0.24, inten=0.88, smear=0.10):
+    """Realistic loading-control lane with feathered GREEN band."""
+    return {
+        "x0": x0,
+        "x1": x1,
+        "smear": smear,
+        "bands": [
+            {"y": band_y, "h": 0.068, "w_frac": 0.72, "color": C_CTRL, "intensity": inten, "glow": glow, "fuzzy": 0.16},
+        ],
+    }
+
+
+def _size_scale_ticks(left_x, top_y, bot_y, count=7):
+    """Subtle vertical tick scale along left edge of ladder with 'large' and 'small' (no numbers)."""
+    rail = Line([left_x, top_y, 0], [left_x, bot_y, 0], color=GREY, stroke_width=2)
+    ticks = VGroup(*[
+        Line([left_x - 0.11, y, 0], [left_x, y, 0], color=GREY, stroke_width=2)
+        for y in np.linspace(top_y, bot_y, count)
+    ])
+    lbl_lg = T("large", 22, TEXT, weight=BOLD).next_to([left_x - 0.14, top_y, 0], LEFT, buff=0.08)
+    lbl_sm = T("small", 22, TEXT, weight=BOLD).next_to([left_x - 0.14, bot_y, 0], LEFT, buff=0.08)
+    return VGroup(rail, ticks, lbl_lg, lbl_sm)
+
+
 # =================================================================== s04_hs_transfer
 class S04HsTransfer(SpokenScene):
     def construct(self):
@@ -712,108 +974,106 @@ class S04HsTransfer(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Face-on gel with the three sorted bands from s03
-        gel_w, gel_h = 3.8, 4.7
-        gel_c = np.array([0.0, -0.2, 0.0])
+        # Face-on vertical gel slab from s03 holding its three sorted bands
+        gel_w, gel_h = 3.9, 4.7
+        gel_c = np.array([0.0, -0.22, 0.0])
         gel = RoundedRectangle(corner_radius=0.14, width=gel_w, height=gel_h,
                                stroke_color=TEXT, stroke_width=3,
-                               fill_color="#1A242D", fill_opacity=0.90).move_to(gel_c)
-        gel_lbl = T("gel", 28, TEXT).next_to(gel, UP, buff=0.18)
-        b_long = band_rect(2.4, 0.24, C_OTHER).move_to([0.0, 0.95, 0])
-        b_med = band_rect(2.4, 0.24, C_TARGET).move_to([0.0, -0.20, 0])
-        b_short = band_rect(2.4, 0.24, C_OTHER).move_to([0.0, -1.35, 0])
+                               fill_color="#1A242D", fill_opacity=0.92).move_to(gel_c)
+        # Subtle mesh lines inside gel
+        mesh = VGroup()
+        for xx in np.linspace(-1.6, 1.6, 7):
+            mesh.add(Line([xx, gel_c[1] - gel_h / 2 + 0.16, 0], [xx, gel_c[1] + gel_h / 2 - 0.16, 0],
+                          color="#2B3A46", stroke_width=1.0))
+        for yy in np.linspace(gel_c[1] - 2.0, gel_c[1] + 2.0, 9):
+            mesh.add(Line([-gel_w / 2 + 0.16, yy, 0], [gel_w / 2 - 0.16, yy, 0],
+                          color="#2B3A46", stroke_width=1.0))
+        gel_lbl = T("gel", 28, TEXT, weight=BOLD).next_to(gel, UP, buff=0.18)
+        b_long = band_rect(2.5, 0.26, C_OTHER).move_to([0.0, 0.92, 0])
+        b_med = band_rect(2.5, 0.26, C_TARGET).move_to([0.0, -0.22, 0])
+        b_short = band_rect(2.5, 0.26, C_OTHER).move_to([0.0, -1.36, 0])
         bands = VGroup(b_long, b_med, b_short)
-        self.add(gel, gel_lbl, bands)
+        self.add(gel, mesh, gel_lbl, bands)
 
-        # GOLD antibody bumps into gel face and bounces away
-        self.at("The tags are antibodies")
-        ab = y_antibody(scale=1.25, color=C_AB, stroke=4.5).move_to([3.5, -0.2, 0])
+        # Single large phone-readable GOLD Y-shaped antibody drifts from right and bounces off
+        self.at("Those tags are antibodies")
+        ab = y_antibody(scale=1.55, color=C_AB, stroke=5.0).move_to([4.15, -0.22, 0])
         ab_lbl = T("antibody", 28, C_AB, weight=BOLD).next_to(ab, RIGHT, buff=0.22)
-        self.play(FadeIn(ab), FadeIn(ab_lbl), run_time=0.35)
+        self.play(FadeIn(ab), FadeIn(ab_lbl), run_time=0.4)
         self.play(
-            ab.animate.move_to([2.35, -0.2, 0]),
-            ab_lbl.animate.move_to([3.45, -0.2, 0]),
-            run_time=0.85,
+            ab.animate.move_to([2.35, -0.22, 0]),
+            ab_lbl.animate.move_to([3.55, -0.22, 0]),
+            run_time=1.2,
+            rate_func=smooth,
         )
-        # Bump & bounce back
+        # Gentle bounce off the gel mesh without entering
         self.play(
-            ab.animate.move_to([3.25, 0.35, 0]),
-            ab_lbl.animate.move_to([4.35, 0.35, 0]),
-            run_time=0.65,
+            ab.animate.move_to([3.40, 0.30, 0]),
+            ab_lbl.animate.move_to([4.60, 0.30, 0]),
+            run_time=1.0,
+            rate_func=smooth,
         )
-        self.play(FadeOut(ab), FadeOut(ab_lbl), run_time=0.35)
-
-        # Exploded side view: '-' electrode | gel | membrane | '+' electrode
-        self.at("electricity moves")
-        side_gel = Rectangle(width=0.62, height=4.4, stroke_color=TEXT, stroke_width=2.5,
-                             fill_color="#1A242D", fill_opacity=0.92).move_to([-1.25, -0.2, 0])
-        side_mem = Rectangle(width=0.22, height=4.4, stroke_color=TEXT, stroke_width=2.5,
-                             fill_color="#2A3945", fill_opacity=0.95).move_to([1.35, -0.2, 0])
-        s_gel_lbl = T("gel", 28, TEXT).next_to(side_gel, UP, buff=0.2)
-        s_mem_lbl = T("membrane", 28, TEXT).next_to(side_mem, UP, buff=0.2)
-        e_left = Line([-2.8, -2.2, 0], [-2.8, 1.8, 0], color=C_SDS, stroke_width=7)
-        e_right = Line([2.9, -2.2, 0], [2.9, 1.8, 0], color=C_TARGET, stroke_width=7)
-        m_sign = M("−", 38, C_SDS).next_to(e_left, LEFT, buff=0.22)
-        p_sign = M("+", 38, C_TARGET).next_to(e_right, RIGHT, buff=0.22)
-
-        # Side-view protein bars in gel
-        s_bars_move = VGroup(
-            Rectangle(width=0.40, height=0.22, stroke_width=0, fill_color=C_OTHER, fill_opacity=0.92).move_to([-1.25, 0.95, 0]),
-            Rectangle(width=0.40, height=0.22, stroke_width=0, fill_color=C_TARGET, fill_opacity=0.92).move_to([-1.25, -0.20, 0]),
-            Rectangle(width=0.40, height=0.22, stroke_width=0, fill_color=C_OTHER, fill_opacity=0.92).move_to([-1.25, -1.35, 0]),
-        )
-        # Faint traces left behind in gel (transfer is not complete)
-        s_traces = s_bars_move.copy().set_opacity(0.24)
-
         self.play(
-            FadeOut(gel), FadeOut(gel_lbl), FadeOut(bands),
-            FadeIn(side_gel), FadeIn(side_mem), FadeIn(s_gel_lbl), FadeIn(s_mem_lbl),
-            FadeIn(e_left), FadeIn(e_right), FadeIn(m_sign), FadeIn(p_sign),
-            FadeIn(s_traces), FadeIn(s_bars_move),
-            run_time=0.7,
-        )
-        # Transfer strictly horizontally (perpendicular to gel face)
-        self.play(
-            s_bars_move.animate.shift(RIGHT * 2.6),
-            run_time=1.8,
+            ab.animate.move_to([3.15, -0.10, 0]),
+            ab_lbl.animate.move_to([4.35, -0.10, 0]),
+            run_time=0.9,
             rate_func=smooth,
         )
 
-        # Rotate back to face-on membrane view
-        self.at("spare protein coats")
+        # Side view: '-' electrode | gel (touching) membrane | '+' electrode (no gap between gel and membrane)
+        self.at("electricity moves")
+        side_gel = Rectangle(width=1.00, height=4.4, stroke_color=TEXT, stroke_width=2.5,
+                             fill_color="#1A242D", fill_opacity=0.94).move_to([-0.50, -0.22, 0])
+        side_mem = Rectangle(width=0.34, height=4.4, stroke_color=TEXT, stroke_width=2.5,
+                             fill_color="#2A3945", fill_opacity=0.96).move_to([0.17, -0.22, 0])
+        s_gel_lbl = T("gel", 28, TEXT, weight=BOLD).next_to(side_gel, UP, buff=0.20).align_to(side_gel, RIGHT).shift(LEFT * 0.25)
+        s_mem_lbl = T("membrane", 28, TEXT, weight=BOLD).next_to(side_mem, UP, buff=0.20).align_to(side_mem, LEFT).shift(RIGHT * 0.08)
+        e_left = Line([-1.95, -2.25, 0], [-1.95, 1.82, 0], color=C_SDS, stroke_width=6)
+        e_right = Line([1.45, -2.25, 0], [1.45, 1.82, 0], color=C_TARGET, stroke_width=6)
+        m_sign = M("−", 40, C_SDS).next_to(e_left, LEFT, buff=0.24)
+        p_sign = M("+", 40, C_TARGET).next_to(e_right, RIGHT, buff=0.24)
+
+        # Side-view protein bars inside the gel
+        s_bars_move = VGroup(
+            Rectangle(width=0.26, height=0.24, stroke_width=0, fill_color=C_OTHER, fill_opacity=0.94).move_to([-0.50, 0.92, 0]),
+            Rectangle(width=0.26, height=0.24, stroke_width=0, fill_color=C_TARGET, fill_opacity=0.94).move_to([-0.50, -0.22, 0]),
+            Rectangle(width=0.26, height=0.24, stroke_width=0, fill_color=C_OTHER, fill_opacity=0.94).move_to([-0.50, -1.36, 0]),
+        )
+        # Faint traces remain inside the gel (incomplete transfer)
+        s_traces = s_bars_move.copy().set_opacity(0.24)
+
+        self.play(
+            FadeOut(ab), FadeOut(ab_lbl),
+            FadeOut(gel), FadeOut(mesh), FadeOut(gel_lbl), FadeOut(bands),
+            FadeIn(side_gel), FadeIn(side_mem), FadeIn(s_gel_lbl), FadeIn(s_mem_lbl),
+            FadeIn(e_left), FadeIn(e_right), FadeIn(m_sign), FadeIn(p_sign),
+            FadeIn(s_traces), FadeIn(s_bars_move),
+            run_time=0.65,
+        )
+        # Bands travel straight across the touching interface into the membrane at matching heights
+        self.play(
+            s_bars_move.animate.shift(RIGHT * 0.67),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+
+        # Rotate smoothly to a crisp face-on view of the flat membrane at center
         mem_face = RoundedRectangle(corner_radius=0.14, width=gel_w, height=gel_h,
                                     stroke_color=TEXT, stroke_width=3,
-                                    fill_color="#23303B", fill_opacity=0.94).move_to(gel_c)
-        mem_lbl = T("membrane", 28, TEXT).next_to(mem_face, UP, buff=0.18)
-        m_long = band_rect(2.4, 0.24, C_OTHER).move_to([0.0, 0.95, 0])
-        m_med = band_rect(2.4, 0.24, C_TARGET).move_to([0.0, -0.20, 0])
-        m_short = band_rect(2.4, 0.24, C_OTHER).move_to([0.0, -1.35, 0])
+                                    fill_color="#23303B", fill_opacity=0.95).move_to(gel_c)
+        mem_lbl = T("membrane", 28, TEXT, weight=BOLD).next_to(mem_face, UP, buff=0.18)
+        m_long = band_rect(2.5, 0.26, C_OTHER).move_to([0.0, 0.92, 0])
+        m_med = band_rect(2.5, 0.26, C_TARGET).move_to([0.0, -0.22, 0])
+        m_short = band_rect(2.5, 0.26, C_OTHER).move_to([0.0, -1.36, 0])
         m_bands = VGroup(m_long, m_med, m_short)
 
         self.play(
-            FadeOut(side_gel), FadeOut(side_mem), FadeOut(s_gel_lbl), FadeOut(s_mem_lbl),
+            FadeOut(side_gel), FadeOut(s_gel_lbl), FadeOut(s_traces),
             FadeOut(e_left), FadeOut(e_right), FadeOut(m_sign), FadeOut(p_sign),
-            FadeOut(s_traces), FadeOut(s_bars_move),
+            FadeOut(side_mem), FadeOut(s_mem_lbl), FadeOut(s_bars_move),
             FadeIn(mem_face), FadeIn(mem_lbl), FadeIn(m_bands),
-            run_time=0.6,
+            run_time=0.75,
         )
-        # Pale GRAY blocking dots fill empty spots between bands
-        rng = np.random.default_rng(44)
-        dots = VGroup()
-        for _ in range(52):
-            xx = rng.uniform(-1.6, 1.6)
-            yy = rng.uniform(-2.25, 1.85)
-            # Keep clear of the 3 bands
-            if any(abs(yy - by) < 0.30 for by in (0.95, -0.20, -1.35)):
-                continue
-            dots.add(Dot([xx, yy, 0], radius=0.055, color="#B2BCC6").set_opacity(0.65))
-        self.play(LaggedStart(*[FadeIn(d, scale=0.6) for d in dots], lag_ratio=0.03), run_time=1.0)
-
-        # GOLD antibody drifts toward a bare spot and bounces off
-        ab2 = y_antibody(scale=1.1, color=C_AB, stroke=4.0).move_to([3.3, 0.38, 0])
-        self.play(FadeIn(ab2), run_time=0.25)
-        self.play(ab2.animate.move_to([1.2, 0.38, 0]), run_time=0.7)
-        self.play(ab2.animate.move_to([3.0, 0.85, 0]), run_time=0.65)
         self.finish()
 
 
@@ -824,249 +1084,245 @@ class S04bHsDetect(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Zoomed view of the TEAL band on the membrane
-        mem_bg = RoundedRectangle(corner_radius=0.18, width=8.6, height=4.4,
-                                  stroke_color=TEXT, stroke_width=2.5,
-                                  fill_color="#1D2832", fill_opacity=0.92).move_to([0.4, -0.35, 0])
-        teal_band = RoundedRectangle(corner_radius=0.12, width=7.2, height=0.62,
-                                     stroke_color=C_TARGET, stroke_width=2.5,
-                                     fill_color=C_TARGET, fill_opacity=0.35).move_to([0.4, -1.55, 0])
-        band_lbl = T("target band", 26, C_TARGET, weight=BOLD).next_to(mem_bg, UP, buff=0.16).shift(RIGHT * 0.2)
-        self.add(mem_bg, teal_band, band_lbl)
+        # Bold chunky Y-shaped antibody prong with a SIDE-mounted diamond enzyme tag
+        # (reads unmistakably as a biochemical Y-antibody, never a stick-figure person)
+        def y_ab_prong(scale=1.0, color=C_AB, enzyme=True):
+            pts_stem = [[-0.06, 0.34, 0], [0.06, 0.34, 0], [0.06, 0.04, 0],
+                        [0.24, -0.22, 0], [0.13, -0.27, 0], [0.0, -0.06, 0],
+                        [-0.13, -0.27, 0], [-0.24, -0.22, 0], [-0.06, 0.04, 0]]
+            body = Polygon(*pts_stem, color=color, stroke_width=2.0,
+                           fill_color=color, fill_opacity=0.95)
+            body.round_corners(radius=0.025)
+            g = VGroup(body)
+            if enzyme:
+                linker = Line([0.06, 0.20, 0], [0.16, 0.20, 0], color=color, stroke_width=3.5)
+                enz = Square(side_length=0.17, color=color, stroke_width=2.0,
+                             fill_color="#6E6340", fill_opacity=0.95).rotate(PI / 4)
+                enz.move_to([0.23, 0.20, 0])
+                enz.layout_ok = True
+                g.add(linker, enz)
+                g.enzyme = enz
+            g.scale(scale)
+            return g
 
-        # Three TEAL target protein sites along the band
-        xs_t = [-1.6, 0.4, 2.4]
-        targets = VGroup(*[
-            protein_blob(radius=0.22, color=C_TARGET, aspect=1.2).move_to([xx, -1.55, 0])
-            for xx in xs_t
-        ])
-        self.add(targets)
+        # Gently zoom in on face-on membrane shifted slightly left so 'antibody' sits cleanly outside right border
+        mem_w, mem_h = 6.3, 4.7
+        mem_c = np.array([0.45, -0.35, 0.0])
+        mem_bg = RoundedRectangle(corner_radius=0.16, width=mem_w, height=mem_h,
+                                  stroke_color=TEXT, stroke_width=2.8,
+                                  fill_color="#1B252E", fill_opacity=0.95).move_to(mem_c)
 
-        # Primary GOLD antibodies dock onto TEAL targets (arms down, Fc stem pointing UP)
-        self.at("An antibody binds")
-        prim_bound = VGroup()
-        for xx in xs_t:
-            ab = y_antibody(scale=1.55, color=C_AB, stroke=4.5).rotate(PI).move_to([xx, -0.84, 0])
-            prim_bound.add(ab)
-        prim_start = [ab.get_center() + UP * 1.9 + RIGHT * (0.4 if i % 2 == 0 else -0.4) for i, ab in enumerate(prim_bound)]
-        prim_loose = VGroup(
-            y_antibody(scale=1.25, color=C_AB, stroke=4.0).move_to([-0.6, 0.8, 0]).rotate(0.4),
-            y_antibody(scale=1.25, color=C_AB, stroke=4.0).move_to([1.5, 0.9, 0]).rotate(-0.5),
-            y_antibody(scale=1.25, color=C_AB, stroke=4.0).move_to([3.3, 0.2, 0]).rotate(0.8),
-        )
-        for ab, p0 in zip(prim_bound, prim_start):
-            ab.move_to(p0)
-        self.play(FadeIn(prim_bound), FadeIn(prim_loose), run_time=0.45)
-        self.play(*[ab.animate.move_to([xx, -0.84, 0]) for ab, xx in zip(prim_bound, xs_t)], run_time=1.2)
+        y_top_b, y_mid_b, y_bot_b = 1.28, -0.35, -1.80
+        b_top = band_rect(4.4, 0.30, C_OTHER, glow=0.0, stroke=2.0).move_to([mem_c[0], y_top_b, 0])
+        b_mid = band_rect(4.4, 0.38, C_TARGET, glow=0.0, stroke=2.4).move_to([mem_c[0], y_mid_b, 0])
+        b_bot = band_rect(4.4, 0.30, C_OTHER, glow=0.0, stroke=2.0).move_to([mem_c[0], y_bot_b, 0])
+        mem_grp = VGroup(mem_bg, b_top, b_mid, b_bot)
+        mem_grp.save_state()
+        mem_grp.scale(0.84)
+        self.add(mem_grp)
+        self.play(mem_grp.animate.restore(), run_time=0.65, rate_func=smooth)
 
-        # First wash wave sweeps unbound primary antibodies away
-        self.at("washing clears the rest")
-        wave1 = Rectangle(width=1.4, height=4.4, stroke_width=0, fill_color=C_WASH, fill_opacity=0.28).move_to([-4.6, -0.35, 0])
-        self.play(FadeIn(wave1), run_time=0.15)
+        # Step 1: 3 bold chunky GOLD Y-shaped antibodies tilted slightly as they grip the TEAL band
+        self.at("antibody sticks")
+        dock_xs = [mem_c[0] - 1.35, mem_c[0], mem_c[0] + 1.35]
+        docked = VGroup()
+        dests = []
+        for xx in dock_xs:
+            ab = y_ab_prong(scale=1.18, color=C_AB, enzyme=True)
+            ab.rotate(-0.30)  # tilted prong gripping down onto band with side-mounted enzyme
+            dest = np.array([xx, y_mid_b + 0.45, 0.0])
+            start = np.array([xx + 4.2, y_mid_b + 0.45, 0.0])
+            ab.move_to(start)
+            docked.add(ab)
+            dests.append(dest)
+        self.play(FadeIn(docked), run_time=0.25)
         self.play(
-            wave1.animate.move_to([5.4, -0.35, 0]),
-            prim_loose.animate.shift(RIGHT * 4.5).set_opacity(0.0),
-            run_time=1.35,
-            rate_func=linear,
-        )
-        self.remove(wave1, prim_loose)
-
-        # Enzyme-carrying secondary antibodies: 3 per bound primary, gripping the Fc stem!
-        # With primary scaled 1.55 rotated PI at y=-0.84, its Fc stem runs vertically from ~-0.88 to -0.50.
-        self.at("Enzyme-carrying antibodies")
-        sec_bound = VGroup()
-        sec_dests = []
-        # (dx, dy, rotation_angle, start_offset)
-        # rot=PI/2 points Fab arms RIGHT (left side of stem); rot=PI points DOWN (top of stem);
-        # rot=-PI/2 points Fab arms LEFT (right side of stem).
-        stem_docks = [
-            (-0.20, 0.16, PI / 2, np.array([-0.9, 1.15, 0])),
-            (0.0, 0.56, PI, np.array([0.0, 1.45, 0])),
-            (0.20, 0.16, -PI / 2, np.array([0.9, 1.15, 0])),
-        ]
-        for xx in xs_t:
-            stem_base = np.array([xx, -0.84, 0.0])
-            for dx, dy, rot, s_off in stem_docks:
-                s_ab = y_antibody(scale=0.80, color=C_AB, stroke=3.2, enzyme=True)
-                s_ab.rotate(rot)
-                dest = stem_base + np.array([dx, dy, 0.0])
-                s_ab.move_to(dest + s_off)
-                sec_bound.add(s_ab)
-                sec_dests.append(dest)
-        sec_loose = VGroup(
-            y_antibody(scale=0.80, color=C_AB, stroke=3.2, enzyme=True).move_to([-2.8, 0.9, 0]).rotate(0.6),
-            y_antibody(scale=0.80, color=C_AB, stroke=3.2, enzyme=True).move_to([3.3, 1.0, 0]).rotate(-0.4),
-        )
-        self.play(FadeIn(sec_bound), FadeIn(sec_loose), run_time=0.4)
-        self.play(
-            *[s.animate.move_to(d) for s, d in zip(sec_bound, sec_dests)],
-            run_time=2.6,
+            *[ab.animate.move_to(d) for ab, d in zip(docked, dests)],
+            run_time=1.15,
             rate_func=smooth,
         )
+        # Label placed cleanly OUTSIDE the right white border of mem_bg
+        ab_lbl = T("antibody", 26, C_AB, weight=BOLD).next_to(mem_bg, RIGHT, buff=0.30).set_y(y_mid_b + 0.45)
+        ab_ptr = Line([mem_bg.get_right()[0] + 0.06, y_mid_b + 0.45, 0],
+                      [ab_lbl.get_left()[0] - 0.06, y_mid_b + 0.45, 0],
+                      color=C_AB, stroke_width=2.2)
+        self.play(FadeIn(ab_lbl), Create(ab_ptr), run_time=0.3)
 
-        # Second wash wave clears loose secondary antibodies
-        self.at("After another wash")
-        wave2 = Rectangle(width=1.4, height=4.4, stroke_width=0, fill_color=C_WASH, fill_opacity=0.28).move_to([-4.6, -0.35, 0])
-        self.play(FadeIn(wave2), run_time=0.15)
+        # 2 extra unbound Y-antibodies oriented sideways brush past top & bottom GRAY bands,
+        # fail to stick, and fade cleanly before reaching the top-left 'High school' badge
+        self.at("leaving other bands alone")
+        pass_top = y_ab_prong(scale=0.95, color=C_AB, enzyme=True).rotate(PI / 2 - 0.25).move_to([3.2, y_top_b + 0.22, 0])
+        pass_bot = y_ab_prong(scale=0.95, color=C_AB, enzyme=True).rotate(PI / 2 + 0.25).move_to([3.2, y_bot_b + 0.22, 0])
+        self.play(FadeIn(pass_top), FadeIn(pass_bot), run_time=0.2)
         self.play(
-            wave2.animate.move_to([5.4, -0.35, 0]),
-            sec_loose.animate.shift(RIGHT * 4.5).set_opacity(0.0),
-            run_time=1.3,
+            pass_top.animate.move_to([-1.6, y_top_b + 0.22, 0]),
+            pass_bot.animate.move_to([-1.6, y_bot_b + 0.22, 0]),
+            run_time=1.05,
             rate_func=linear,
         )
-        self.remove(wave2, sec_loose)
+        self.play(
+            FadeOut(pass_top, shift=LEFT * 0.8),
+            FadeOut(pass_bot, shift=LEFT * 0.8),
+            run_time=0.45,
+        )
 
-        # Chemical tint flows across; soft feathered WHITE glow radiates from the TEAL band
-        # plus crisp pinpoint glow cores on each enzyme dot (no hard overlapping circles!)
-        self.at("added chemical into light")
-        chem = RoundedRectangle(corner_radius=0.18, width=8.6, height=4.4,
-                                stroke_width=0, fill_color="#DCEBF5", fill_opacity=0.09).move_to([0.4, -0.35, 0])
+        # Step 2: Enzyme diamond sparks bright and entire TEAL band emits soft WHITE glow
+        self.at("An enzyme on it")
+        enz_target = docked[1].enzyme
+        enz_lbl = T("enzyme", 26, TEXT, weight=BOLD).move_to([mem_c[0] + 0.28, y_mid_b + 1.24, 0])
+        enz_ptr = Arrow(enz_lbl.get_bottom() + DOWN * 0.03, enz_target.get_top() + UP * 0.04,
+                        color=TEXT, stroke_width=2.5, buff=0, max_tip_length_to_length_ratio=0.30)
+
+        # Subtle pale chemical tint sweeping across the membrane
+        tint = RoundedRectangle(corner_radius=0.16, width=mem_w, height=mem_h,
+                                stroke_width=0, fill_color="#DCEBF5", fill_opacity=0.09).move_to(mem_c)
+        self.play(FadeIn(enz_lbl), Create(enz_ptr), FadeIn(tint, shift=RIGHT * 0.35), run_time=0.65)
+
         soft_glow = VGroup(*[
             RoundedRectangle(
-                corner_radius=0.22 + 0.08 * i,
-                width=7.2 + 0.28 * i,
-                height=0.62 + 0.28 * i,
+                corner_radius=0.20 + 0.08 * i,
+                width=4.4 + 0.32 * i,
+                height=0.38 + 0.26 * i,
                 stroke_width=0, fill_color=C_LIGHT, fill_opacity=op,
-            ).move_to(teal_band)
-            for i, op in enumerate([0.34, 0.20, 0.12, 0.07, 0.04])
+            ).move_to([mem_c[0], y_mid_b, 0])
+            for i, op in enumerate([0.38, 0.24, 0.14, 0.08, 0.04])
         ])
         pinpoints = VGroup()
-        for s_ab in sec_bound:
-            pos = s_ab.enzyme.get_center()
+        for ab in docked:
+            p = ab.enzyme.get_center()
             pinpoints.add(
-                Circle(radius=0.13, stroke_width=0, fill_color=C_LIGHT, fill_opacity=0.28).move_to(pos),
-                Circle(radius=0.075, stroke_width=0, fill_color=C_LIGHT, fill_opacity=0.88).move_to(pos),
+                Circle(radius=0.20, stroke_width=0, fill_color=C_LIGHT, fill_opacity=0.32).move_to(p),
+                Circle(radius=0.11, stroke_width=0, fill_color=C_LIGHT, fill_opacity=0.92).move_to(p),
             )
-        self.play(FadeIn(chem), run_time=0.45)
+        light_lbl = T("light", 28, C_LIGHT, weight=BOLD).next_to(mem_bg, LEFT, buff=0.26).set_y(y_mid_b)
+
         self.play(
-            *[s_ab.enzyme.animate.set_fill(C_LIGHT).set_stroke(C_LIGHT) for s_ab in sec_bound],
-            teal_band.animate.set_fill(interpolate_color(ManimColor(C_TARGET), ManimColor(C_LIGHT), 0.58), opacity=0.88),
+            *[ab.enzyme.animate.set_fill(C_LIGHT).set_stroke(C_LIGHT) for ab in docked],
+            b_mid.core.animate.set_fill(
+                interpolate_color(ManimColor(C_TARGET), ManimColor(C_LIGHT), 0.62), opacity=0.94
+            ),
             FadeIn(soft_glow),
             FadeIn(pinpoints),
-            run_time=1.1,
+            FadeIn(light_lbl),
+            run_time=1.05,
         )
-        self.finish()
-
-
-# =================================================================== s05_hs_uses
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Glowing blot starts centered-ish and shrinks to left center
-        mini_mem = RoundedRectangle(corner_radius=0.12, width=2.4, height=3.1,
-                                    stroke_color=TEXT, stroke_width=2.5,
-                                    fill_color="#1D2832", fill_opacity=0.92).move_to([-2.9, -0.25, 0])
-        mb1 = band_rect(1.5, 0.16, C_OTHER).move_to([-2.9, 0.55, 0])
-        mb2 = band_rect(1.5, 0.18, C_TARGET, glow=0.85).move_to([-2.9, -0.25, 0])
-        mb3 = band_rect(1.5, 0.16, C_OTHER).move_to([-2.9, -1.05, 0])
-        blot_icon = VGroup(mini_mem, mb1, mb2, mb3)
-        self.play(FadeIn(blot_icon, scale=1.25), run_time=0.6)
-
-        icon_c = np.array([2.2, -0.15, 0.0])
-
-        # 1) Lab technician: diagnostic blot strip with WHITE-lit bands
-        self.at("lab technicians")
-        strip = RoundedRectangle(corner_radius=0.1, width=1.15, height=3.4,
-                                 stroke_color=TEXT, stroke_width=2.5,
-                                 fill_color="#1A242D", fill_opacity=0.95).move_to(icon_c)
-        s_bands = VGroup(
-            band_rect(0.76, 0.16, C_LIGHT, glow=0.65).move_to(icon_c + UP * 1.0),
-            band_rect(0.76, 0.16, C_LIGHT, glow=0.55).move_to(icon_c + UP * 0.25),
-            band_rect(0.76, 0.16, C_LIGHT, glow=0.65).move_to(icon_c + DOWN * 0.7),
-        )
-        lbl1 = T("lab technician", 30, TEXT, weight=BOLD).next_to(strip, DOWN, buff=0.30)
-        g1 = VGroup(strip, s_bands, lbl1)
-        self.play(FadeIn(g1, shift=UP * 0.2), run_time=0.5)
-
-        # 2) Cell biologist: pair of lanes with strong vs weaker TEAL band
-        self.at("cell biologists")
-        self.play(FadeOut(g1), run_time=0.35)
-        frame2 = RoundedRectangle(corner_radius=0.12, width=3.2, height=3.1,
-                                  stroke_color=TEXT, stroke_width=2.5,
-                                  fill_color="#1A242D", fill_opacity=0.95).move_to(icon_c)
-        b_strong = band_rect(1.0, 0.24, C_TARGET, glow=0.82).move_to(icon_c + LEFT * 0.72)
-        b_weak = band_rect(1.0, 0.24, C_TARGET, glow=0.12).move_to(icon_c + RIGHT * 0.72)
-        b_weak.core.set_opacity(0.45)
-        lbl2 = T("cell biologist", 30, TEXT, weight=BOLD).next_to(frame2, DOWN, buff=0.30)
-        g2 = VGroup(frame2, b_strong, b_weak, lbl2)
-        self.play(FadeIn(g2, shift=UP * 0.2), run_time=0.5)
-
-        # 3) Biochemists: purification column beside purified blot lane
-        self.at("biochemists")
-        self.play(FadeOut(g2), run_time=0.35)
-        col_rect = RoundedRectangle(corner_radius=0.12, width=1.1, height=2.5,
-                                    stroke_color=TEXT, stroke_width=2.5,
-                                    fill_color="#253442", fill_opacity=0.92).move_to(icon_c + LEFT * 1.15 + UP * 0.25)
-        nozzle = Polygon(col_rect.get_bottom() + LEFT * 0.3, col_rect.get_bottom() + RIGHT * 0.3,
-                         col_rect.get_bottom() + DOWN * 0.45,
-                         stroke_color=TEXT, stroke_width=2, fill_color="#253442", fill_opacity=0.92)
-        lane3 = RoundedRectangle(corner_radius=0.1, width=1.35, height=3.0,
-                                 stroke_color=TEXT, stroke_width=2.5,
-                                 fill_color="#1A242D", fill_opacity=0.95).move_to(icon_c + RIGHT * 1.05)
-        b_pure = band_rect(0.95, 0.24, C_TARGET, glow=0.88).move_to(lane3.get_center())
-        arr = Arrow(col_rect.get_right() + RIGHT * 0.08, lane3.get_left() + LEFT * 0.08,
-                    color=C_TARGET, stroke_width=3.5, buff=0)
-        lbl3 = T("biochemist", 30, TEXT, weight=BOLD).next_to(VGroup(col_rect, lane3), DOWN, buff=0.52)
-        g3 = VGroup(col_rect, nozzle, lane3, b_pure, arr, lbl3)
-        self.play(FadeIn(g3, shift=UP * 0.2), run_time=0.5)
         self.finish()
 
 
 # =================================================================== s06_col_readout
 class S06ColReadout(SpokenScene):
     def construct(self):
-        badge = level_badge(1)  # starts on High school, hops on "back to our"
+        badge = level_badge(1)  # starts on High school, hops to College on first words
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Two dishes at left feeding Sample A and Sample B
-        # Shift blot right so purple 'size ladder' stays cleanly clear of the 'High school' badge label
-        blot = build_ab_blot(show_ladder=True, x_center=0.75, y_top=2.05, y_bot=-1.55,
-                             a_target_glow=0.0, b_target_glow=0.0,
-                             a_ctrl_glow=0.25, b_ctrl_glow=0.68, show_ctrl=False)
-        dish_a = build_cell_dish(center=[-4.65, 0.20, 0], radius=0.68, seed=1)
-        dish_b = build_cell_dish(center=[-4.65, -1.55, 0], radius=0.68, seed=2)
-        da_lbl = T("A", 26, TEXT, weight=BOLD).next_to(dish_a.rim, LEFT, buff=0.14)
-        db_lbl = T("B", 26, TEXT, weight=BOLD).next_to(dish_b.rim, LEFT, buff=0.14)
+        # Realistic multi-lane western blot centered slightly right of corner badge
+        blot_w = 6.9
+        main_h = 2.95
+        ctrl_h = 1.05
+        bx_c = 0.65
+        main_cy = 0.35
+        main_top = main_cy + main_h / 2  # 1.825
+        main_bot = main_cy - main_h / 2  # -1.125
+        ctrl_cy = -2.02
 
-        self.add(blot, dish_a, dish_b, da_lbl, db_lbl)
+        # Normalized lane boundaries (3 lanes inside [0, 1])
+        # Keep Sample B glow rich TEAL-WHITE and well inside lane bounds (no hard vertical clipping or blown-out white)
+        lanes_main = [
+            {"x0": 0.04, "x1": 0.30, "smear": 0.04, "bands": _ladder_bands()},
+            _sample_lane(0.36, 0.64, target_y=0.48, target_glow=0.14, target_int=0.80, smear=0.12),
+            _sample_lane(0.70, 0.96, target_y=0.48, target_glow=0.52, target_int=0.98, smear=0.14),
+        ]
+        main_img = _blot_panel_image(blot_w, main_h, lanes_main, px_per_u=115, seed=19)
+        main_img.move_to([bx_c, main_cy, 0])
+        main_border = Rectangle(width=blot_w, height=main_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(main_img)
 
-        self.at("back to our")
+        # Aligned narrow loading control strip beneath Sample A and Sample B
+        def lane_to_x(norm_x):
+            return bx_c - blot_w / 2 + norm_x * blot_w
+
+        x_lad = lane_to_x(0.17)
+        x_a = lane_to_x(0.50)
+        x_b = lane_to_x(0.83)
+        y_targ = main_top - 0.48 * main_h
+
+        ctrl_left = lane_to_x(0.32)
+        ctrl_right = blot_w / 2 + bx_c
+        ctrl_w = ctrl_right - ctrl_left
+        ctrl_cx = 0.5 * (ctrl_left + ctrl_right)
+        # Re-normalize Sample A & B inside ctrl strip so they align column-for-column
+        a0_c = (lane_to_x(0.36) - ctrl_left) / ctrl_w
+        a1_c = (lane_to_x(0.64) - ctrl_left) / ctrl_w
+        b0_c = (lane_to_x(0.70) - ctrl_left) / ctrl_w
+        b1_c = (lane_to_x(0.96) - ctrl_left) / ctrl_w
+        lanes_ctrl = [
+            _ctrl_lane(a0_c, a1_c, band_y=0.50, glow=0.14, inten=0.78, smear=0.08),
+            _ctrl_lane(b0_c, b1_c, band_y=0.50, glow=0.44, inten=0.95, smear=0.10),
+        ]
+        ctrl_img = _blot_panel_image(ctrl_w, ctrl_h, lanes_ctrl, px_per_u=115, seed=23, speck_count=12)
+        ctrl_img.move_to([ctrl_cx, ctrl_cy, 0])
+        ctrl_border = Rectangle(width=ctrl_w, height=ctrl_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(ctrl_img)
+
+        # Headers & scale ticks (NO numbers, NO kDa)
+        lbl_lad = T("Ladder", 25, C_LADDER, weight=BOLD).next_to([x_lad, main_top, 0], UP, buff=0.16)
+        lbl_a = T("Sample A", 25, TEXT, weight=BOLD).next_to([x_a, main_top, 0], UP, buff=0.16)
+        lbl_b = T("Sample B", 25, TEXT, weight=BOLD).next_to([x_b, main_top, 0], UP, buff=0.16)
+        scale_ticks = _size_scale_ticks(bx_c - blot_w / 2 - 0.14, main_top - 0.28, main_bot + 0.28, count=7)
+        lc_lbl = T("loading control", 24, C_CTRL, weight=BOLD).next_to(ctrl_img, LEFT, buff=0.26)
+
+        self.add(main_img, main_border, ctrl_img, ctrl_border, lbl_lad, lbl_a, lbl_b, scale_ticks, lc_lbl)
+
+        # Hex hops to rung 3 ('College') on first spoken words
+        self.at("Now compare")
         badge.hop_to(self, 2, run_time=0.6)
 
-        self.at("lets band height")
-        # Dashed horizontal guide slides from TEAL target band across to PURPLE ladder
-        guide = DashedLine([blot.x_b + 0.55, blot.y_targ, 0],
-                           [blot.x_lad - 0.65, blot.y_targ, 0],
-                           color=C_LADDER, stroke_width=3.5, dash_length=0.14)
-        est_lbl = T("estimated size", 26, C_LADDER, weight=BOLD).next_to(blot.mem, RIGHT, buff=0.22).shift(UP * 0.4)
-        self.play(Create(guide), FadeIn(est_lbl), run_time=2.2)
+        # Brief schematic cell dishes A & B above second and third lanes sending arrows down
+        self.at("dishes A and B")
+        dish_a = build_cell_dish(center=[x_a, 3.00, 0], radius=0.68, seed=1).scale(0.50)
+        dish_b = build_cell_dish(center=[x_b, 3.00, 0], radius=0.68, seed=2).scale(0.50)
+        da_lbl = T("A", 24, TEXT, weight=BOLD).next_to(dish_a.rim, LEFT, buff=0.10)
+        db_lbl = T("B", 24, TEXT, weight=BOLD).next_to(dish_b.rim, RIGHT, buff=0.10)
+        arr_a = Arrow([x_a, 2.63, 0], [x_a, 2.34, 0], color=TEXT, stroke_width=2.5, buff=0, max_tip_length_to_length_ratio=0.38)
+        arr_b = Arrow([x_b, 2.63, 0], [x_b, 2.34, 0], color=TEXT, stroke_width=2.5, buff=0, max_tip_length_to_length_ratio=0.38)
+        dishes_grp = VGroup(dish_a, dish_b, da_lbl, db_lbl, arr_a, arr_b)
+        self.play(FadeIn(dishes_grp, shift=DOWN * 0.14), run_time=0.55)
+        self.wait(1.1)
+        self.play(FadeOut(dishes_grp), run_time=0.45)
 
-        self.at("brightness tracks amount")
-        # Show fixed WHITE-lit bands (B brighter than A) + 'within limits' tag
-        lit_a = band_rect(1.18, 0.22, C_TARGET, glow=0.25, stroke=2.0).move_to([blot.x_a, blot.y_targ, 0])
-        lit_b = band_rect(1.18, 0.22, C_TARGET, glow=0.92, stroke=2.0).move_to([blot.x_b, blot.y_targ, 0])
-        lim_lbl = T("within limits", 24, TEXT).next_to(est_lbl, DOWN, buff=0.25).align_to(est_lbl, LEFT)
-        self.play(
-            ReplacementTransform(blot.b_a, lit_a),
-            ReplacementTransform(blot.b_b, lit_b),
-            FadeIn(lim_lbl),
-            run_time=1.0,
+        # Dashed horizontal guide ONLY between Sample A left edge and PURPLE ladder rungs
+        # (never slices through Sample A or Sample B band cores!)
+        self.at("Read size by the ladder")
+        guide_l = DashedLine([lane_to_x(0.36), y_targ, 0], [lane_to_x(0.06), y_targ, 0],
+                             color=C_LADDER, stroke_width=2.6, dash_length=0.12)
+        guide_tick = Line([bx_c + blot_w / 2 + 0.04, y_targ, 0],
+                          [bx_c + blot_w / 2 + 0.20, y_targ, 0],
+                          color=C_LADDER, stroke_width=2.6)
+        est_lbl = T("estimated size", 24, C_LADDER, weight=BOLD).next_to(
+            guide_tick, RIGHT, buff=0.10
         )
+        self.play(Create(guide_l), Create(guide_tick), FadeIn(est_lbl), run_time=1.2)
 
-        self.at("loading control")
-        # Second strip slides in below with GREEN bands (B brighter than A)
-        sep = DashedLine([blot.mem.get_left()[0] + 0.15, blot.y_ctrl + 0.48, 0],
-                         [blot.mem.get_right()[0] - 0.15, blot.y_ctrl + 0.48, 0],
-                         color=GREY, stroke_width=2, dash_length=0.12)
-        c_a = band_rect(1.18, 0.20, C_CTRL, glow=0.22, stroke=2.0).move_to([blot.x_a, blot.y_ctrl, 0])
-        c_b = band_rect(1.18, 0.20, C_CTRL, glow=0.68, stroke=2.0).move_to([blot.x_b, blot.y_ctrl, 0])
-        lc_lbl = T("loading control", 25, C_CTRL, weight=BOLD).next_to(blot.mem, RIGHT, buff=0.22).shift(DOWN * 1.05)
-        ctrl_all = VGroup(sep, c_a, c_b, lc_lbl)
-        self.play(FadeIn(ctrl_all, shift=UP * 0.45), run_time=1.5)
+        # Frame both TEAL bands cleanly with generous padding so stroke never crosses either halo
+        self.at("Within limits")
+        frame_ab = RoundedRectangle(
+            corner_radius=0.12,
+            width=lane_to_x(0.96) - lane_to_x(0.36) + 0.24,
+            height=0.92,
+            stroke_color=TEXT, stroke_width=1.8, stroke_opacity=0.72, fill_opacity=0,
+        ).move_to([0.5 * (x_a + x_b), y_targ, 0])
+        lim_lbl = T("within limits", 24, TEXT, weight=BOLD).next_to(est_lbl, DOWN, buff=0.28).align_to(est_lbl, LEFT)
+        self.play(Create(frame_ab), FadeIn(lim_lbl), run_time=0.8)
+
+        # Gently highlight the GREEN loading-control strip beneath both lanes
+        self.at("Below, a loading control")
+        ctrl_hi = Rectangle(width=ctrl_w + 0.08, height=ctrl_h + 0.08,
+                            stroke_color=C_CTRL, stroke_width=3.5, fill_opacity=0).move_to(ctrl_img)
+        self.play(
+            FadeOut(VGroup(guide_l, guide_tick, est_lbl, frame_ab, lim_lbl)),
+            Create(ctrl_hi),
+            lc_lbl.animate.scale(1.06),
+            run_time=0.75,
+        )
         self.finish()
 
 
@@ -1163,15 +1419,20 @@ class S09ColAnswer(SpokenScene):
         val_ba = T("1", 24, C_TARGET, weight=BOLD).next_to(bar_a, UP, buff=0.08)
         val_bb = T("2", 24, C_TARGET, weight=BOLD).next_to(bar_b, UP, buff=0.08)
         bar_lbl = T("corrected target amount", 26, C_TARGET, weight=BOLD).move_to([4.10, -2.35, 0])
+        # Clear formula and equations cleanly first so bars grow without torn morph slices or overlaps
+        self.play(FadeOut(formula), FadeOut(eq_a), FadeOut(eq_b), run_time=0.28)
         self.play(
-            FadeOut(formula),
             Create(axis_ln),
-            ReplacementTransform(eq_a, bar_a),
-            ReplacementTransform(eq_b, bar_b),
+            GrowFromEdge(bar_a, DOWN),
+            GrowFromEdge(bar_b, DOWN),
+            run_time=0.52,
+            rate_func=smooth,
+        )
+        self.play(
             FadeIn(lbl_ba), FadeIn(lbl_bb),
             FadeIn(val_ba), FadeIn(val_bb),
             FadeIn(bar_lbl),
-            run_time=0.75,
+            run_time=0.32,
         )
         self.finish()
 
@@ -1179,77 +1440,134 @@ class S09ColAnswer(SpokenScene):
 # =================================================================== s10_grad_controls
 class S10GradControls(SpokenScene):
     def construct(self):
-        badge = level_badge(2)  # starts on College, hops on "what could still"
+        badge = level_badge(2)  # starts on College, hops to Graduate on first words
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Compact A/B blot on the left
-        mem_l = RoundedRectangle(corner_radius=0.12, width=4.6, height=3.8,
-                                 stroke_color=TEXT, stroke_width=2.5,
-                                 fill_color="#182028", fill_opacity=0.92).move_to([-3.65, -0.45, 0])
-        xa, xb, xm = -4.95, -3.65, -2.35
-        y_t = -0.35
-        lbl_a = T("A", 26, TEXT, weight=BOLD).next_to([xa, mem_l.get_top()[1], 0], UP, buff=0.14)
-        lbl_b = T("B", 26, TEXT, weight=BOLD).next_to([xb, mem_l.get_top()[1], 0], UP, buff=0.14)
-        b_a = band_rect(0.95, 0.20, C_TARGET, glow=0.22).move_to([xa, y_t, 0])
-        b_b = band_rect(0.95, 0.20, C_TARGET, glow=0.86).move_to([xb, y_t, 0])
-        self.add(mem_l, lbl_a, lbl_b, b_a, b_b)
+        # Realistic 5-lane charcoal grainy target blot (no loading-control row below)
+        # Starts showing lanes 1-3 (Ladder, Sample A, Sample B), then extends to lanes 4-5
+        blot_h = 3.55
+        blot_cy = -0.60
+        top_y = blot_cy + blot_h / 2   # 1.175
+        bot_y = blot_cy - blot_h / 2   # -2.375
+        left_edge = -4.25
+        lane_w = 1.88
+        total_3_w = 3 * lane_w         # 5.64
+        total_5_w = 5 * lane_w         # 9.40
 
-        self.at("what could still")
+        lanes_3 = [
+            {"x0": 0.03, "x1": 0.31, "smear": 0.04, "bands": _ladder_bands()},
+            _sample_lane(0.35, 0.65, target_y=0.49, target_glow=0.14, target_int=0.80, smear=0.12),
+            _sample_lane(0.69, 0.97, target_y=0.49, target_glow=0.52, target_int=0.98, smear=0.14),
+        ]
+        img_3 = _blot_panel_image(total_3_w, blot_h, lanes_3, px_per_u=115, seed=31)
+        img_3.move_to([left_edge + total_3_w / 2, blot_cy, 0])
+        brd_3 = Rectangle(width=total_3_w, height=blot_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(img_3)
+
+        def lane_cx(i):
+            return left_edge + (i + 0.5) * lane_w
+
+        y_targ = top_y - 0.49 * blot_h
+        lbl_lad = T("Ladder", 24, C_LADDER, weight=BOLD).next_to([lane_cx(0), top_y, 0], UP, buff=0.16)
+        lbl_a = T("Sample A", 24, TEXT, weight=BOLD).next_to([lane_cx(1), top_y, 0], UP, buff=0.16)
+        lbl_b = T("Sample B", 24, TEXT, weight=BOLD).next_to([lane_cx(2), top_y, 0], UP, buff=0.16)
+        scale_ticks = _size_scale_ticks(left_edge - 0.14, top_y - 0.30, bot_y + 0.30, count=7)
+        # Keep dashed ladder guide strictly between Ladder and Sample A edge (never slicing through band cores)
+        lad_guide = DashedLine([lane_cx(0) + 0.58, y_targ, 0], [left_edge + lane_w + 0.16, y_targ, 0],
+                               color=C_LADDER, stroke_width=2.4, dash_length=0.11).set_opacity(0.75)
+
+        self.add(img_3, brd_3, lbl_lad, lbl_a, lbl_b, scale_ticks, lad_guide)
+
+        # Hop to Graduate on first words
+        self.at("Right size alone")
         badge.hop_to(self, 3, run_time=0.6)
 
-        self.at("Right size alone")
-        # Neighboring GRAY band at exact same height with '?'
-        mystery = band_rect(0.95, 0.20, C_OTHER, glow=0.0).move_to([xm, y_t, 0])
-        q_m = T("?", 34, GOLD, weight=BOLD).next_to(mystery, UP, buff=0.16)
-        self.play(FadeIn(mystery), FadeIn(q_m, scale=0.8), run_time=0.55)
+        # Briefly overlay a small GRAY ghost band cleanly inside Sample A at target height with '?' above
+        # (never straddling the divider between Ladder and Sample A)
+        ghost = band_rect(1.30, 0.24, C_OTHER, glow=0.0, stroke=1.8).set_opacity(0.86).move_to([lane_cx(1), y_targ, 0])
+        q_m = T("?", 34, GOLD, weight=BOLD).next_to(ghost, UP, buff=0.14)
+        self.play(FadeIn(ghost), FadeIn(q_m, scale=0.8), run_time=0.5)
+        self.wait(1.0)
+        self.play(FadeOut(ghost), FadeOut(q_m), run_time=0.45)
 
-        # Control lanes beside the blot
-        self.at("A sample with the target")
-        lane_kt = RoundedRectangle(corner_radius=0.12, width=2.2, height=3.8,
-                                   stroke_color=TEXT, stroke_width=2.5,
-                                   fill_color="#182028", fill_opacity=0.92).move_to([0.95, -0.45, 0])
-        lbl_kt = T("Known target", 26, TEXT, weight=BOLD).next_to(lane_kt, UP, buff=0.14)
-        kt_band = band_rect(1.35, 0.22, C_TARGET, glow=0.85).move_to([0.95, y_t, 0])
-        self.play(FadeIn(lane_kt), FadeIn(lbl_kt), FadeIn(kt_band), run_time=0.6)
+        # Smoothly extend grainy membrane rightward to show Positive and Negative lanes
+        self.at("On that same blot")
+        ext_w = 2 * lane_w  # 3.76
+        ext_cx = left_edge + total_3_w + ext_w / 2
 
-        self.at("if not, the test failed")
-        fail_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.08, width=1.45, height=0.38,
-                             stroke_color=C_FAIL, stroke_width=3.5), num_dashes=14
-        ).move_to([0.95, y_t, 0])
-        fail_lbl = T("test failed", 24, C_FAIL, weight=BOLD).next_to(fail_box, DOWN, buff=0.22)
-        self.play(FadeOut(kt_band), Create(fail_box), FadeIn(fail_lbl), run_time=0.55)
+        pos_good_lane = {
+            "x0": 0.04, "x1": 0.47, "smear": 0.14,
+            "bands": [
+                {"y": 0.49, "h": 0.026, "w_frac": 0.72, "color": C_TARGET, "intensity": 0.98, "glow": 0.56, "fuzzy": 0.18},
+            ],
+        }
+        neg_clean_lane = {
+            "x0": 0.53, "x1": 0.96, "smear": 0.06,
+            "bands": [],
+        }
+        img_ext_ok = _blot_panel_image(ext_w, blot_h, [pos_good_lane, neg_clean_lane], px_per_u=115, seed=37, speck_count=16)
+        img_ext_ok.move_to([ext_cx, blot_cy, 0])
+        brd_ext = Rectangle(width=total_5_w, height=blot_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(
+            [left_edge + total_5_w / 2, blot_cy, 0]
+        )
+        lbl_pos = T("Positive", 24, TEXT, weight=BOLD).next_to([lane_cx(3), top_y, 0], UP, buff=0.16)
+        lbl_neg = T("Negative", 24, TEXT, weight=BOLD).next_to([lane_cx(4), top_y, 0], UP, buff=0.16)
 
-        self.at("One lacking it")
-        lane_nt = RoundedRectangle(corner_radius=0.12, width=2.2, height=3.8,
-                                   stroke_color=TEXT, stroke_width=2.5,
-                                   fill_color="#182028", fill_opacity=0.92).move_to([3.95, -0.45, 0])
-        lbl_nt = T("No target", 26, TEXT, weight=BOLD).next_to(lane_nt, UP, buff=0.14)
-        self.play(FadeIn(lane_nt), FadeIn(lbl_nt), run_time=0.5)
-
-        self.at("a band warns of stray signal")
-        stray = DashedVMobject(
-            RoundedRectangle(corner_radius=0.08, width=1.45, height=0.26,
-                             stroke_color=C_FAIL, stroke_width=3.5), num_dashes=14
-        ).move_to([3.95, y_t, 0])
-        stray_lbl = T("stray signal", 24, C_FAIL, weight=BOLD).next_to(stray, DOWN, buff=0.22)
-        self.play(Create(stray), FadeIn(stray_lbl), run_time=0.55)
-
-        self.at("no band may mean")
-        # Return to Sample A: faint TEAL proteins inside, too dim to see
-        faint_dots = VGroup(*[
-            Dot([xa + dx, y_t + dy, 0], radius=0.06, color=C_TARGET).set_opacity(0.45)
-            for dx, dy in [(-0.22, 0.03), (0.0, -0.02), (0.20, 0.02)]
-        ])
-        hi_a = SurroundingRectangle(faint_dots, color=C_TARGET, stroke_width=2.5, buff=0.18)
-        hi_a.layout_ok = True
-        too_faint = T("too faint to see", 24, C_TARGET, weight=BOLD).move_to([-3.65, -2.75, 0])
-        ptr = Arrow(too_faint.get_top() + LEFT * 0.45 + UP * 0.06, hi_a.get_bottom() + DOWN * 0.06,
-                    color=C_TARGET, stroke_width=2.5, buff=0, max_tip_length_to_length_ratio=0.18)
         self.play(
-            FadeOut(b_a), FadeIn(faint_dots), Create(hi_a), Create(ptr), FadeIn(too_faint),
+            FadeIn(img_ext_ok, shift=RIGHT * 0.25),
+            ReplacementTransform(brd_3, brd_ext),
+            FadeIn(lbl_pos), FadeIn(lbl_neg),
             run_time=0.7,
+        )
+
+        # Single-lane realistic overlays for failed Positive & stray Negative (NO dashed boxes!)
+        pos_fail_img = _blot_panel_image(
+            lane_w - 0.08, blot_h - 0.08,
+            [{"x0": 0.08, "x1": 0.92, "smear": 0.11, "bands": []}],
+            px_per_u=115, seed=41, dividers=False, speck_count=10,
+        ).move_to([lane_cx(3), blot_cy, 0])
+
+        neg_stray_img = _blot_panel_image(
+            lane_w - 0.08, blot_h - 0.08,
+            [{"x0": 0.08, "x1": 0.92, "smear": 0.13, "bands": [
+                {"y": 0.49, "h": 0.032, "w_frac": 0.72, "color": C_FAIL, "intensity": 0.95, "glow": 0.22, "fuzzy": 0.58},
+                {"y": 0.45, "h": 0.048, "w_frac": 0.55, "color": C_OTHER, "intensity": 0.24, "glow": 0.18, "fuzzy": 0.75},
+            ]}],
+            px_per_u=115, seed=43, dividers=False, speck_count=10,
+        ).move_to([lane_cx(4), blot_cy, 0])
+
+        # Crossfade ONLY the Positive lane into a realistic blank failed blot lane
+        self.at("if blank")
+        fail_lbl = T("test failed", 26, C_FAIL, weight=BOLD).move_to([lane_cx(3), top_y + 1.28, 0])
+        fail_sub = T("if blank", 22, C_FAIL).next_to(fail_lbl, DOWN, buff=0.08)
+        self.play(
+            FadeIn(pos_fail_img),
+            FadeIn(fail_lbl),
+            FadeIn(fail_sub),
+            run_time=0.6,
+        )
+
+        # Restore glowing TEAL band in Positive; shift emphasis to clean dark Negative lane
+        self.at("A negative control lacks it")
+        neg_focus = Rectangle(width=lane_w - 0.04, height=blot_h + 0.04,
+                              stroke_color=TEXT, stroke_width=2.8, fill_opacity=0).move_to([lane_cx(4), blot_cy, 0])
+        self.play(
+            FadeOut(pos_fail_img),
+            FadeOut(fail_lbl),
+            FadeOut(fail_sub),
+            Create(neg_focus),
+            run_time=0.6,
+        )
+
+        # Crossfade a realistic feathered glowing stray band into Negative lane
+        self.at("a band there warns of stray signal")
+        stray_lbl = T("stray signal", 26, C_FAIL, weight=BOLD).move_to([lane_cx(4), top_y + 1.28, 0])
+        stray_sub = T("if a band appears", 22, C_FAIL).next_to(stray_lbl, DOWN, buff=0.08)
+        self.play(
+            FadeIn(neg_stray_img),
+            FadeIn(stray_lbl),
+            FadeIn(stray_sub),
+            run_time=0.65,
         )
         self.finish()
 
@@ -1261,164 +1579,97 @@ class S11GradLinear(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Computed soft-knee saturation curve: nearly exact linear up to ~0.48, flattens to 1.0
+        # Computed tight-knee saturation curve: strictly linear up to ~0.38, flattens along RED ceiling
         y_max = 1.0
-        lin_end = 0.50
+        lin_end = 0.38
+
         def sat_fn(x):
             x = max(0.0, float(x))
-            s = x / 0.52  # linear slope through 0..0.5
-            p = 5.5
+            s = x / 0.52
+            p = 10.0
             return y_max * s / ((1.0 + s ** p) ** (1.0 / p))
 
-        P = Plot(box=(-4.6, 1.5, -2.15, 1.75), xr=(0, 1.5), yr=(0, 1.22),
+        # Spacious graph filling left and center thirds (no inset blot overlapping it)
+        P = Plot(box=(-4.85, 1.85, -2.15, 1.55), xr=(0, 1.5), yr=(0, 1.24),
                  xticks=(), yticks=(), xlabel="target amount", ylabel="brightness",
                  color=TEXT, size=24, label_size=26)
-        # Neutral dashed outline marking the linear range
+
+        # Neutral dashed outline marking strictly the straight linear segment (never a color fill)
         p_bl = P.pt(0.0, 0.0)
-        p_tr = P.pt(lin_end, sat_fn(lin_end) + 0.04)
+        p_tr = P.pt(lin_end, sat_fn(lin_end) + 0.05)
         lin_rect = DashedVMobject(
             Rectangle(width=p_tr[0] - p_bl[0], height=p_tr[1] - p_bl[1],
                       stroke_color=GREY, stroke_width=2.5).move_to((p_bl + p_tr) / 2),
-            num_dashes=26,
+            num_dashes=24,
         )
-        lin_lbl = T("linear range", 24, TEXT).move_to([lin_rect.get_center()[0], P.pt(0, 1.08)[1], 0])
+        lin_lbl = T("linear range", 24, TEXT, weight=BOLD).next_to(lin_rect, UP, buff=0.18).align_to(lin_rect, LEFT).shift(RIGHT * 0.16)
         lin_lbl.layout_ok = True
 
-        # RED ceiling labeled 'maxed out'
+        # Horizontal RED ceiling labeled 'maxed out'
         ceil_ln = DashedLine(P.pt(0, y_max), P.pt(1.5, y_max), color=C_FAIL, stroke_width=3, dash_length=0.14)
-        ceil_lbl = T("maxed out", 26, C_FAIL, weight=BOLD).next_to(P.pt(1.5, y_max), UP, buff=0.24).align_to(P.pt(1.5, y_max), RIGHT)
+        ceil_lbl = T("maxed out", 26, C_FAIL, weight=BOLD).next_to(P.pt(1.5, y_max), UP, buff=0.18).align_to(P.pt(1.5, y_max), RIGHT)
 
         curve = P.curve(sat_fn, x0=0.0, x1=1.5, color=TEXT, width=5, n=180)
         self.add(P, lin_rect, lin_lbl, ceil_ln, ceil_lbl, curve)
 
-        # Two ValueTrackers for Sample A and Sample B amounts (always B = 2 * A)
-        # Both dots use C_TARGET (teal = target protein) to obey the color key; labeled 'A' and 'B'
-        x_a = ValueTracker(0.18)
-        dot_a = P.dot(lambda: x_a.get_value(), lambda: sat_fn(x_a.get_value()), color=C_TARGET, ring=TEXT, radius=0.12)
-        dot_b = P.dot(lambda: 2.0 * x_a.get_value(), lambda: sat_fn(2.0 * x_a.get_value()), color=C_TARGET, ring=TEXT, radius=0.12)
-        dot_lbl_a = T("A", 22, TEXT, weight=BOLD)
-        dot_lbl_b = T("B", 22, TEXT, weight=BOLD)
-        dot_lbl_a.layout_ok = True
-        dot_lbl_b.layout_ok = True
-        dot_lbl_a.add_updater(lambda m: m.next_to(dot_a, DR, buff=0.06))
-        dot_lbl_b.add_updater(lambda m: m.next_to(dot_b, DR, buff=0.06))
+        # Two TEAL dots driven by ValueTrackers — both cleanly inside the straight linear box
+        x1 = ValueTracker(0.16)
+        x2 = ValueTracker(0.32)  # exact 2x amount and ~2.00x height on the linear slope!
 
-        # Live band icons beside plot driven directly from sat_fn()
-        bx_a, bx_b = 3.4, 5.2
-        lbl_ba = T("A", 28, TEXT, weight=BOLD).move_to([bx_a, 0.85, 0])
-        lbl_bb = T("B", 28, TEXT, weight=BOLD).move_to([bx_b, 0.85, 0])
-        band_frame_a = RoundedRectangle(corner_radius=0.12, width=1.45, height=1.8,
-                                        stroke_color=TEXT, stroke_width=2.5,
-                                        fill_color="#182028", fill_opacity=0.92).move_to([bx_a, -0.3, 0])
-        band_frame_b = RoundedRectangle(corner_radius=0.12, width=1.45, height=1.8,
-                                        stroke_color=TEXT, stroke_width=2.5,
-                                        fill_color="#182028", fill_opacity=0.92).move_to([bx_b, -0.3, 0])
+        dot1 = P.dot(lambda: x1.get_value(), lambda: sat_fn(x1.get_value()), color=C_TARGET, ring=TEXT, radius=0.12)
+        dot2 = P.dot(lambda: x2.get_value(), lambda: sat_fn(x2.get_value()), color=C_TARGET, ring=TEXT, radius=0.12)
 
-        def live_band(cx, xf):
-            def mk():
-                g_val = float(np.clip(sat_fn(xf()), 0.05, 1.0))
-                return band_rect(1.0, 0.24, C_TARGET, glow=g_val, stroke=2.0).move_to([cx, -0.3, 0])
-            return always_redraw(mk)
+        def make_guides(xt):
+            return always_redraw(lambda: VGroup(
+                DashedLine(P.pt(xt.get_value(), 0), P.pt(xt.get_value(), sat_fn(xt.get_value())),
+                           color=GREY, stroke_width=1.8, dash_length=0.09),
+                DashedLine(P.pt(0, sat_fn(xt.get_value())), P.pt(xt.get_value(), sat_fn(xt.get_value())),
+                           color=GREY, stroke_width=1.8, dash_length=0.09),
+            ))
 
-        lb_a = live_band(bx_a, lambda: x_a.get_value())
-        lb_b = live_band(bx_b, lambda: 2.0 * x_a.get_value())
+        guides = VGroup(make_guides(x1), make_guides(x2))
 
-        self.at("double the protein")
+        self.at("where double the protein")
+        self.play(FadeIn(guides), FadeIn(dot1), FadeIn(dot2), run_time=0.65)
+
+        # Both TEAL dots slide smoothly right along the curve onto the flat RED ceiling
+        self.at("Too much sample maxes out")
         self.play(
-            FadeIn(dot_a), FadeIn(dot_b),
-            FadeIn(dot_lbl_a), FadeIn(dot_lbl_b),
-            FadeIn(band_frame_a), FadeIn(band_frame_b),
-            FadeIn(lbl_ba), FadeIn(lbl_bb),
-            FadeIn(lb_a), FadeIn(lb_b),
-            run_time=0.5,
+            x1.animate.set_value(0.92),
+            x2.animate.set_value(1.36),
+            run_time=1.8,
+            rate_func=smooth,
         )
 
-        self.at("Overloaded bands")
-        # Both overloaded on the RED ceiling: A = 0.72, B = 1.44 -> both ~1.0 (equal bright bands)
-        self.play(x_a.animate.set_value(0.72), run_time=3.0, rate_func=smooth)
+        # Two realistic feathered TEAL blot band icons appear side-by-side in right third
+        self.at("making different amounts look equally bright")
+        icon_w, icon_h = 1.48, 1.85
+        less_img = _blot_panel_image(
+            icon_w, icon_h,
+            [{"x0": 0.08, "x1": 0.92, "smear": 0.12, "bands": [
+                {"y": 0.50, "h": 0.068, "w_frac": 0.74, "color": C_TARGET, "intensity": 1.00, "glow": 1.05, "fuzzy": 0.18},
+            ]}],
+            px_per_u=115, seed=53, dividers=False, speck_count=10,
+        ).move_to([3.30, -0.25, 0])
+        more_img = _blot_panel_image(
+            icon_w, icon_h,
+            [{"x0": 0.08, "x1": 0.92, "smear": 0.12, "bands": [
+                {"y": 0.50, "h": 0.068, "w_frac": 0.74, "color": C_TARGET, "intensity": 1.00, "glow": 1.05, "fuzzy": 0.18},
+            ]}],
+            px_per_u=115, seed=59, dividers=False, speck_count=10,
+        ).move_to([5.10, -0.25, 0])
+        less_brd = Rectangle(width=icon_w, height=icon_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(less_img)
+        more_brd = Rectangle(width=icon_w, height=icon_h, stroke_color="#6E7C88", stroke_width=2.0, fill_opacity=0).move_to(more_img)
+        lbl_less = T("less", 26, TEXT, weight=BOLD).next_to(less_img, UP, buff=0.16)
+        lbl_more = T("more", 26, TEXT, weight=BOLD).next_to(more_img, UP, buff=0.16)
+        eq_tag = T("looks equal", 26, C_FAIL, weight=BOLD).move_to([4.20, -1.62, 0])
 
-        self.at("dilute samples")
-        # Dilute by factor 3 -> A = 0.24, B = 0.48 (inside linear range, B ≈ 2× A)
-        self.play(x_a.animate.set_value(0.24), run_time=2.2, rate_func=smooth)
-
-        self.at("having the protein")
-        # Halve once more -> A = 0.12, B = 0.24 (both halve brightness!)
-        self.play(x_a.animate.set_value(0.12), run_time=1.8, rate_func=smooth)
-        self.finish()
-
-
-# =================================================================== s12_grad_enabled
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        ic = np.array([0.8, -0.2, 0.0])
-
-        # 1) Duchenne muscular dystrophy: frame shown immediately so scene never starts blank
-        f1 = RoundedRectangle(corner_radius=0.14, width=5.6, height=3.8,
-                              stroke_color=TEXT, stroke_width=2.5,
-                              fill_color="#182028", fill_opacity=0.92).move_to(ic)
-        l_ctrl = T("Control", 26, TEXT, weight=BOLD).move_to(ic + np.array([-1.4, 2.25, 0]))
-        l_dmd = T("Duchenne", 26, TEXT, weight=BOLD).move_to(ic + np.array([1.4, 2.25, 0]))
-        b_ctrl = band_rect(1.4, 0.24, C_TARGET, glow=0.85).move_to(ic + LEFT * 1.4)
-        missing_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.08, width=1.4, height=0.28,
-                             stroke_color=C_FAIL, stroke_width=3.0), num_dashes=14
-        ).move_to(ic + RIGHT * 1.4)
-        miss_lbl = T("undetectable", 22, C_FAIL, weight=BOLD).next_to(missing_box, DOWN, buff=0.20)
-        sub1 = T("muscular dystrophy", 30, TEXT, weight=BOLD).next_to(f1, DOWN, buff=0.30)
-        g1 = VGroup(f1, l_ctrl, l_dmd, b_ctrl, missing_box, miss_lbl, sub1)
-        self.add(f1, l_ctrl, l_dmd)
-        self.at("muscle protein")
-        self.play(FadeIn(b_ctrl, scale=0.9), FadeIn(sub1, shift=UP * 0.15), run_time=0.6)
-        self.at("undetectable")
-        self.play(Create(missing_box), FadeIn(miss_lbl), run_time=0.85)
-
-        # 2) All-or-none cell switches (MAP kinase lower inactive vs higher active — SAME brightness!)
-        self.at("all or none")
-        f2 = RoundedRectangle(corner_radius=0.14, width=5.6, height=3.8,
-                              stroke_color=TEXT, stroke_width=2.5,
-                              fill_color="#182028", fill_opacity=0.92).move_to(ic)
-        xs = np.linspace(-2.0, 2.0, 5)
-        states = [0, 0, 1, 0, 1]  # pure height/position shift, equal TEAL brightness
-        g_hi = DashedLine([ic[0] - 2.55, ic[1] + 0.55, 0], [ic[0] + 2.55, ic[1] + 0.55, 0],
-                          color=GREY, stroke_width=1.8, dash_length=0.12)
-        g_lo = DashedLine([ic[0] - 2.55, ic[1] - 0.55, 0], [ic[0] + 2.55, ic[1] - 0.55, 0],
-                          color=GREY, stroke_width=1.8, dash_length=0.12)
-        lbl_hi = T("active", 22, TEXT, weight=BOLD).next_to(f2.get_right(), RIGHT, buff=0.22).set_y(ic[1] + 0.55)
-        lbl_lo = T("inactive", 22, TEXT, weight=BOLD).next_to(f2.get_right(), RIGHT, buff=0.22).set_y(ic[1] - 0.55)
-        lane_nums = VGroup(*[
-            T(str(i + 1), 22, TEXT, weight=BOLD).move_to(ic + np.array([xx, 2.18, 0]))
-            for i, xx in enumerate(xs)
-        ])
-        sw_bands = VGroup(*[
-            band_rect(0.68, 0.22, C_TARGET, glow=0.0, stroke=2.0).move_to(
-                ic + np.array([xx, 0.55 if st else -0.55, 0])
-            )
-            for xx, st in zip(xs, states)
-        ])
-        sub2 = T("cell switches", 30, TEXT, weight=BOLD).next_to(f2, DOWN, buff=0.30)
-        g2 = VGroup(f2, g_hi, g_lo, lbl_hi, lbl_lo, lane_nums, sw_bands, sub2)
-        self.play(FadeOut(g1), run_time=0.15)
-        self.play(FadeIn(g2), run_time=0.35)
-
-        # 3) Protein partners: bead carrying TEAL+GRAY pair -> blot detecting GRAY partner
-        self.at("protein partners")
-        bead = Circle(radius=0.95, stroke_color=TEXT, stroke_width=3,
-                      fill_color="#253442", fill_opacity=0.92).move_to(ic + LEFT * 1.9)
-        p_t = protein_blob(0.28, C_TARGET, aspect=1.15).move_to(bead.get_right() + LEFT * 0.05)
-        p_g = protein_blob(0.28, C_OTHER, aspect=1.15).next_to(p_t, RIGHT, buff=0.04)
-        arr = Arrow(p_g.get_right() + RIGHT * 0.16, ic + RIGHT * 1.15, color=TEXT, stroke_width=3.5, buff=0)
-        lane_p = RoundedRectangle(corner_radius=0.12, width=1.65, height=3.2,
-                                  stroke_color=TEXT, stroke_width=2.5,
-                                  fill_color="#182028", fill_opacity=0.92).move_to(ic + RIGHT * 2.15)
-        b_part = band_rect(1.1, 0.22, C_OTHER, glow=0.65).move_to(lane_p.get_center())
-        sub3 = T("protein partners", 30, TEXT, weight=BOLD).next_to(VGroup(bead, lane_p), DOWN, buff=0.36)
-        g3 = VGroup(bead, p_t, p_g, arr, lane_p, b_part, sub3)
-        self.play(FadeOut(g2), run_time=0.15)
-        self.play(FadeIn(g3), run_time=0.35)
+        self.play(
+            FadeIn(less_img), FadeIn(less_brd), FadeIn(lbl_less),
+            FadeIn(more_img), FadeIn(more_brd), FadeIn(lbl_more),
+            FadeIn(eq_tag),
+            run_time=0.75,
+        )
         self.finish()
 
 
@@ -1453,8 +1704,14 @@ class S13Close(SpokenScene):
         b_top = band_rect(1.12, 0.18, C_OTHER).move_to(gel_c + UP * 0.9)
         b_mid = band_rect(1.12, 0.20, C_TARGET).move_to(gel_c)
         b_bot = band_rect(1.12, 0.18, C_OTHER).move_to(gel_c + DOWN * 0.9)
-        m_mid = band_rect(1.12, 0.22, C_TARGET, glow=0.88).move_to(mem_c)
-        m_ab = y_antibody(scale=0.82, color=C_AB, stroke=3.5).move_to(mem_c + UP * 0.45)
+        # All three bands copied onto membrane with NO white glow yet
+        m_top = band_rect(1.12, 0.18, C_OTHER).move_to(mem_c + UP * 0.9)
+        m_mid = band_rect(1.12, 0.20, C_TARGET, glow=0.0).move_to(mem_c)
+        m_bot = band_rect(1.12, 0.18, C_OTHER).move_to(mem_c + DOWN * 0.9)
+        m_mid_lit = band_rect(1.12, 0.22, C_TARGET, glow=0.88).move_to(mem_c)
+        # Inverted GOLD Y-shaped antibody: stem points up, two Fab arm tips touch the top edge of m_mid
+        m_ab = y_antibody(scale=0.82, color=C_AB, stroke=3.5).rotate(PI).move_to(mem_c + UP * 0.28)
+        m_ab.set_z_index(10)
 
         self.add(r_gel, r_mem, gl_lbl, mb_lbl, arr)
 
@@ -1475,15 +1732,20 @@ class S13Close(SpokenScene):
         self.at("proteins")
         self.play(
             FadeIn(lad.fill(2, "Estimate size; compare corrected brightness")),
-            FadeIn(m_mid),
+            FadeIn(VGroup(m_top, m_mid, m_bot)),
             run_time=0.55,
         )
 
         self.at("size")
         self.play(
             FadeIn(lad.fill(3, "Controls test identity and signal limits")),
-            FadeIn(m_ab),
-            run_time=0.6,
+            FadeIn(m_ab, shift=DOWN * 0.35),
+            run_time=0.55,
+        )
+        # Only after the inverted antibody binds the TEAL band does it emit WHITE glow
+        self.play(
+            ReplacementTransform(m_mid, m_mid_lit),
+            run_time=0.55,
         )
         self.finish()
 
