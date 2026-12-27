@@ -1,70 +1,66 @@
 """
-Membrane Protein Extraction and Topology Assays (ladder film)
+Protease Protection: Mapping Membrane Topology (ladder film)
 =============================================================
 
 COLOUR MAP (one colour per concept, kept across every scene):
 - SLATE       #6D829E   lipid bilayer membrane / box wall / sac wall
 - LUMEN_TEAL  #25897E   inner fluid / lumen (lower face of flat patch, interior of box & sac)
 - VIOLET      #A87DF5   embedded target protein (cord threaded through the box wall)
-- AMBER       #E08E26   surface protein (sticker resting on the outer box wall)
 - GOLD_TAG    #F2D150   outer protein end / gold tag
 - CYAN        #3CE6FA   inner protein end / cyan tag (distinct from LUMEN_TEAL and SLATE)
-- ICE         #BCEBFF   ice-blue wash stream / alkaline extraction wave (high salt or high pH)
 - CORAL       #F46B6B   protease / outside scissors
 - MAGENTA     #E04DA0   soap-like detergent / detergent-lipid particles
 - CTRL_GREEN  #7AD06C   known cuttable lumen protein control
-- TAIL_ORANGE #F26F21   greasy lipid tail anchor (alternative tethered protein)
-- PALE        #DCE3EC   unmarked proteins / unmarked ends / separate pale SRP factor
+- PALE        #DCE3EC   unmarked proteins / unmarked ends
 - WARN_RED    #FC6255   warning outline on failed control cases
 - GOLD        #D4A843   active ladder rung and level name (matches bp_ladder.py)
+- GEL_BG      #E8EDF4   pale antibody detection strip background (high-contrast dark bands)
+- BAND_DARK   #141821   solid dark antibody band on pale gel strips
 
 CARRIED WORLD:
 A cross-section SLATE-BLUE lipid bilayer membrane patch with LUMEN_TEAL fluid on its inner
 face and dark fluid on its outer face. It starts as a zoomed-in flat patch from a culture
-dish (s00), morphs to a sealed box analogy (s02), returns as a flat membrane patch and spins
-in a tube (s03), reseals into a closed sac with a LUMEN_TEAL interior (s04), and stays as
-that carried sac through the assay readout, predict pause, controls, limits, enabled
-discoveries, and close (s05–s13).
+dish (s00), morphs to a sealed box analogy (s02), reseals from broken arcs into a closed sac
+with a LUMEN_TEAL interior (s04), and stays as that carried sac through the receptor use
+case, assay readout, predict pause, answer, controls, and close (s05–s13).
 
 SCENE-BY-SCENE MOTION (what changes and what drives it):
-- s00_hook:          Culture dish zooms smoothly into the flat SLATE bilayer revealing two
-                     unmarked PALE proteins; '?' chips pulse gently on both ends of the
-                     embedded protein as the question is asked.
+- s00_hook:          Culture dish zooms smoothly into flat SLATE bilayer patch (centre+right)
+                     with two unmarked PALE proteins; '?' chips pulse on embedded protein
+                     ends; 'protease protection' chip fades in above.
 - s01_title:         Standard TitleCard (silent, 2 s).
-- s02_g7_analogy:    Flat patch morphs into a closed box with AMBER sticker & VIOLET cord;
-                     ICE droplets sweep outside and wash the sticker away; CORAL scissors
-                     bounce off the wall and snip the outer GOLD_TAG end.
-- s03_hs_extraction: Hex hops to High school; box morphs back to flat patch; ICE wave breaks
-                     surface contact ticks; membrane fragments + VIOLET protein spin down to
-                     a pellet in a tube while the AMBER protein stays in the liquid; oily core
-                     glows once around the VIOLET protein.
-- s04_hs_topology:   Fresh-portion tube opens onto broken SLATE arcs that curve and reseal
-                     around LUMEN_TEAL lumen with VIOLET protein fixed; CORAL protease bounces
-                     off the wall and clips the exposed outer end.
-- s05_hs_uses:       Carried sac shifts left while three small labeled schematic objects pop
-                     in one per clause (drug developer, virologist, cell biologist) and clear.
-- s06_col_readout:   Hex hops to College; GOLD_TAG and CYAN tags appear on the untouched
-                     protein ends; two schematic gel strips build; small vs large pieces run
-                     by size; one band darkens as more tagged piece is loaded.
-- s07_col_predict:   '?' cover hides the sac; wash bands fill pellet (dark) and liquid (empty);
-                     protease bands show gold disappearing and cyan remaining; question card
-                     appears.
-- s08_pause:         PredictPause holds the covered sac, gel lanes, and question card for 4.5 s.
-- s09_col_answer:    '?' cover lifts to reveal the spanning VIOLET protein (GOLD_TAG out, CYAN
-                     in); pellet bands pulse; CORAL protease clips GOLD_TAG; intact membrane
-                     highlights around CYAN and its surviving band.
-- s10_grad_controls: Hex hops to Graduate; MAGENTA detergent breaks the bilayer into particles;
-                     CORAL protease erases both bands (expected), vs red-framed surviving CYAN
-                     (cutting unconfirmed); fresh sac with CTRL_GREEN lumen protein survives
-                     protease (expected), vs gapped sac losing CTRL_GREEN (seal suspect).
-- s11_grad_limits:   Pale protein with TAIL_ORANGE lipid tail dips into outer leaflet and spins
-                     down into the pellet with membranes; clears so original VIOLET target
-                     returns with 'supported if controls pass'.
-- s12_grad_enabled:  Carried sac shifts left while three small schematic objects pop in per
-                     clause (sorting signals, signal recognition particle, protein orientation)
-                     and clear before the close.
-- s13_close:         Corner badge grows into full HopLadder (here=3); carried sac drifts gently
-                     at right; four rung lines fill on the narrated cues.
+- s02_g7_analogy:    Flat patch morphs into closed SLATE box (TEAL interior) with VIOLET cord
+                     threaded through top-right wall (GOLD outside, CYAN inside); CORAL
+                     scissors drift in, bounce off wall, snip GOLD end; TEAL glow traces
+                     inside wall around untouched CYAN end.
+- s04_hs_topology:   Hex hops to High school; broken SLATE arcs reseal into closed sac around
+                     TEAL lumen with VIOLET protein fixed; 'topology' fades in above with
+                     pointers to 'outside' and 'lumen'; CORAL protease bounces off wall and
+                     clips only the outer pale end.
+- s05_hs_uses:       Carried sac shifts left-centre with exposed receptor; vial icon fades in
+                     at right labeled 'drug developer', then clears before College.
+- s06_col_readout:   Hex hops to College; lone horizontal VIOLET protein at left receives GOLD
+                     and CYAN tag dots; right two-thirds shows pale 'GOLD TAG' and 'CYAN TAG'
+                     strips with size arrow, temporary demo bars, Y-shaped antibodies, and
+                     one crisp dark untouched band per strip.
+- s07_col_predict:   Left '?' card hides carried sac; right shows pale 'GOLD TAG'/'CYAN TAG'
+                     strips with extra-large '- prot' and '+ prot' headers; '- prot' bands
+                     appear, then '+ prot' shows empty gold and lower clipped cyan band with
+                     dashed uncut line; top banner asks 'Which side does each tag face?'.
+- s08_pause:         PredictPause holds exact s07_col_predict frame for 4.5 s.
+- s09_col_answer:    '?' cover lifts to reveal spanning VIOLET protein (GOLD out, CYAN in);
+                     CORAL scissors snip GOLD tag while empty gold slot pulses; TEAL glow
+                     traces wall around CYAN while lower surviving cyan band pulses.
+- s10_grad_controls: Hex hops to Graduate; Control 1 two-panel layout: EXPECTED (left, TEAL)
+                     dissolves sac into MAGENTA particles and cuts both bands empty; CUTTING
+                     UNCONFIRMED (right, RED) keeps surviving CYAN band with highlight ring.
+- s11_grad_limits:   Control 2 two-panel mirror layout: EXPECTED (left, TEAL) keeps GREEN
+                     lumen protein protected inside sealed sac with dark band; SEAL SUSPECT
+                     (right, RED) shows gapped sac letting protease cut GREEN protein empty.
+- s12_grad_enabled:  Carried sac floats calmly in centre; three check-chips ('sealed sacs',
+                     'two tags', 'both controls') fade in one per spoken clause.
+- s13_close:         Corner badge grows into full HopLadder (here=3); carried sac drifts
+                     gently at right; four rung lines fill on spoken cues.
 - s14_end:           Standard EndCard (silent, 3.5 s).
 """
 import numpy as np
@@ -75,16 +71,16 @@ from bp_ladder import HopLadder
 SLATE       = "#6D829E"
 LUMEN_TEAL  = "#25897E"
 VIOLET      = "#A87DF5"
-AMBER       = "#E08E26"
 GOLD_TAG    = "#F2D150"
 CYAN        = "#3CE6FA"
-ICE         = "#BCEBFF"
 CORAL       = "#F46B6B"
 MAGENTA     = "#E04DA0"
 CTRL_GREEN  = "#7AD06C"
-TAIL_ORANGE = "#F26F21"
 PALE        = "#DCE3EC"
 WARN_RED    = "#FC6255"
+GEL_BG      = "#E8EDF4"
+BAND_DARK   = "#141821"
+ICE         = "#BCEBFF"
 
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
@@ -142,28 +138,29 @@ def hop_badge(scene, badge, new_level):
     scene.play(
         badge.hex.animate(path_arc=-1.05).move_to([badge.bx, new_y + badge.hex.height / 2 + 0.03, 0]),
         badge.gold.animate.move_to([badge.bx, new_y, 0]),
-        Succession(FadeOut(old_label, run_time=0.20), Wait(0.06), FadeIn(new_label, run_time=0.32)),
-        run_time=0.58,
+        FadeOut(old_label),
+        run_time=0.32,
         rate_func=smooth,
     )
-    scene.play(badge.animate.scale(1.16), rate_func=there_and_back, run_time=0.22)
+    scene.remove(old_label)
+    scene.play(FadeIn(new_label), run_time=0.26)
+    scene.play(badge.animate.scale(1.14), rate_func=there_and_back, run_time=0.22)
     badge.submobjects = [badge.rails, badge.rungs, badge.gold, badge.hex, new_label]
 
 
 # ------------------------------------------------------------------ shared drawing helpers
-def make_scissors(scale=0.55, color=CORAL):
+def make_scissors(scale=0.58, color=CORAL):
     """Simple schematic protease scissor icon (two blades + two handle rings)."""
     b1 = Line([-0.55, -0.18, 0], [0.55, 0.28, 0], color=color, stroke_width=5)
     b2 = Line([-0.55, 0.18, 0], [0.55, -0.28, 0], color=color, stroke_width=5)
     r1 = Circle(radius=0.14, color=color, stroke_width=3.5).move_to([-0.68, -0.24, 0])
     r2 = Circle(radius=0.14, color=color, stroke_width=3.5).move_to([-0.68, 0.24, 0])
     pivot = Dot([0.02, 0, 0], radius=0.05, color=TEXT)
-    g = VGroup(b1, b2, r1, r2, pivot).scale(scale)
-    return g
+    return VGroup(b1, b2, r1, r2, pivot).scale(scale)
 
 
 def make_snip_anim(sc, times=2):
-    """Quick snip animation rotating scissor handles slightly around pivot."""
+    """Quick snip animation rotating scissor blades slightly around pivot."""
     p = sc[4].get_center()
     return Succession(*[
         AnimationGroup(
@@ -178,26 +175,39 @@ def make_snip_anim(sc, times=2):
     ])
 
 
-def make_bilayer_patch(width=9.2, y_center=0.0, thickness=0.68, n_lipids=20, with_fluid=True):
+def make_antibody_y(color=GOLD_TAG, scale=0.65):
+    """Simple Y-shaped schematic antibody icon."""
+    stem = Line([0, -0.45, 0], [0, 0.05, 0], color=TEXT, stroke_width=4.0)
+    arm_l = Line([0, 0.05, 0], [-0.36, 0.42, 0], color=TEXT, stroke_width=4.0)
+    arm_r = Line([0, 0.05, 0], [0.36, 0.42, 0], color=TEXT, stroke_width=4.0)
+    tip_l = Dot([-0.36, 0.42, 0], radius=0.09, color=color)
+    tip_r = Dot([0.36, 0.42, 0], radius=0.09, color=color)
+    return VGroup(stem, arm_l, arm_r, tip_l, tip_r).scale(scale)
+
+
+def make_bilayer_patch(width=7.4, x_center=0.0, y_center=0.0, thickness=0.82,
+                       n_lipids=18, with_fluid=True, fluid_h=2.0):
     """Flat SLATE-BLUE lipid bilayer patch with optional LUMEN_TEAL lower fluid."""
     g = VGroup()
     if with_fluid:
         fluid_bot = Rectangle(
-            width=width, height=2.2, fill_color=LUMEN_TEAL, fill_opacity=0.22,
+            width=width, height=fluid_h, fill_color=LUMEN_TEAL, fill_opacity=0.26,
             stroke_width=0,
-        ).move_to([0, y_center - thickness / 2 - 1.1, 0])
+        ).move_to([x_center, y_center - thickness / 2 - fluid_h / 2, 0])
         g.add(fluid_bot)
     core = Rectangle(
-        width=width, height=thickness, fill_color=SLATE, fill_opacity=0.28,
-        stroke_color=SLATE, stroke_width=2.5,
-    ).move_to([0, y_center, 0])
+        width=width, height=thickness, fill_color=SLATE, fill_opacity=0.30,
+        stroke_color=SLATE, stroke_width=2.6,
+    ).move_to([x_center, y_center, 0])
     heads_top = VGroup()
     heads_bot = VGroup()
-    xs = np.linspace(-width / 2 + 0.22, width / 2 - 0.22, n_lipids)
+    xs = np.linspace(x_center - width / 2 + 0.22, x_center + width / 2 - 0.22, n_lipids)
     r = min(0.115, (width / n_lipids) * 0.27)
     for x in xs:
-        heads_top.add(Circle(radius=r, fill_color=SLATE, fill_opacity=0.95, stroke_color=SLATE, stroke_width=1.2).move_to([x, y_center + thickness / 2, 0]))
-        heads_bot.add(Circle(radius=r, fill_color=SLATE, fill_opacity=0.95, stroke_color=SLATE, stroke_width=1.2).move_to([x, y_center - thickness / 2, 0]))
+        heads_top.add(Circle(radius=r, fill_color=SLATE, fill_opacity=0.95,
+                             stroke_color=SLATE, stroke_width=1.2).move_to([x, y_center + thickness / 2, 0]))
+        heads_bot.add(Circle(radius=r, fill_color=SLATE, fill_opacity=0.95,
+                             stroke_color=SLATE, stroke_width=1.2).move_to([x, y_center - thickness / 2, 0]))
     g.add(core, heads_top, heads_bot)
     g.core = core
     return g
@@ -207,17 +217,17 @@ def make_spanning_protein(x=0.0, y_center=0.0, body_h=1.28, body_w=0.58,
                           body_color=VIOLET, top_color=PALE, bot_color=PALE):
     """Schematic embedded protein spanning a bilayer with an end on each face."""
     body = RoundedRectangle(
-        corner_radius=0.24, width=body_w, height=body_h,
-        fill_color=body_color, fill_opacity=0.88, stroke_color=TEXT, stroke_width=2.0,
+        corner_radius=0.22, width=body_w, height=body_h,
+        fill_color=body_color, fill_opacity=0.90, stroke_color=TEXT, stroke_width=2.0,
     ).move_to([x, y_center, 0])
     top_end = RoundedRectangle(
-        corner_radius=0.16, width=body_w * 0.86, height=0.42,
-        fill_color=top_color, fill_opacity=0.95, stroke_color=top_color, stroke_width=2.0,
-    ).move_to([x, y_center + body_h / 2 + 0.26, 0])
+        corner_radius=0.14, width=body_w * 0.88, height=0.40,
+        fill_color=top_color, fill_opacity=0.96, stroke_color=top_color, stroke_width=2.0,
+    ).move_to([x, y_center + body_h / 2 + 0.24, 0])
     bot_end = RoundedRectangle(
-        corner_radius=0.16, width=body_w * 0.86, height=0.42,
-        fill_color=bot_color, fill_opacity=0.95, stroke_color=bot_color, stroke_width=2.0,
-    ).move_to([x, y_center - body_h / 2 - 0.26, 0])
+        corner_radius=0.14, width=body_w * 0.88, height=0.40,
+        fill_color=bot_color, fill_opacity=0.96, stroke_color=bot_color, stroke_width=2.0,
+    ).move_to([x, y_center - body_h / 2 - 0.24, 0])
     g = VGroup(body, top_end, bot_end)
     g.body = body
     g.top_end = top_end
@@ -227,33 +237,33 @@ def make_spanning_protein(x=0.0, y_center=0.0, body_h=1.28, body_w=0.58,
 
 def make_surface_protein(x=-2.2, y_top=0.34, color=PALE):
     """Schematic surface protein resting on the upper face of a membrane."""
-    body = RoundedRectangle(
-        corner_radius=0.26, width=1.18, height=0.56,
-        fill_color=color, fill_opacity=0.90, stroke_color=TEXT, stroke_width=2.0,
-    ).move_to([x, y_top + 0.48, 0])
-    return body
+    return RoundedRectangle(
+        corner_radius=0.24, width=1.16, height=0.54,
+        fill_color=color, fill_opacity=0.92, stroke_color=TEXT, stroke_width=2.0,
+    ).move_to([x, y_top + 0.36, 0])
 
 
 def make_sac(center=np.array([-2.2, -0.35, 0.0]), radius=1.55, wall_w=0.30,
              body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN,
              with_protein=True, protein_angle=0.0, lumen_color=LUMEN_TEAL,
-             gap_angle=None):
-    """Closed SLATE-BLUE sac enclosing LUMEN_TEAL lumen with an embedded protein spanning the wall."""
+             gap_center=None, gap_angle=0.0):
+    """Closed (or gapped) SLATE-BLUE sac enclosing LUMEN_TEAL lumen."""
     c = np.array(center, dtype=float)
-    lumen = Circle(radius=radius - wall_w / 2, fill_color=lumen_color, fill_opacity=0.30, stroke_width=0).move_to(c)
-    if gap_angle is None:
+    lumen = Circle(radius=radius - wall_w / 2, fill_color=lumen_color,
+                   fill_opacity=0.30, stroke_width=0).move_to(c)
+    if gap_center is None or gap_angle <= 0:
         outer = Circle(radius=radius + wall_w / 2, stroke_color=SLATE, stroke_width=4.0, fill_opacity=0).move_to(c)
         inner = Circle(radius=radius - wall_w / 2, stroke_color=SLATE, stroke_width=4.0, fill_opacity=0).move_to(c)
         ring = Annulus(inner_radius=radius - wall_w / 2, outer_radius=radius + wall_w / 2,
-                       fill_color=SLATE, fill_opacity=0.26, stroke_width=0).move_to(c)
+                       fill_color=SLATE, fill_opacity=0.28, stroke_width=0).move_to(c)
         wall = VGroup(ring, outer, inner)
     else:
         span = 2 * np.pi - gap_angle
-        start = np.pi / 2 + gap_angle / 2
+        start = gap_center + gap_angle / 2
         outer = Arc(radius=radius + wall_w / 2, start_angle=start, angle=span,
-                    color=SLATE, stroke_width=4.5, arc_center=c)
+                    color=SLATE, stroke_width=4.2, arc_center=c)
         inner = Arc(radius=radius - wall_w / 2, start_angle=start, angle=span,
-                    color=SLATE, stroke_width=4.5, arc_center=c)
+                    color=SLATE, stroke_width=4.2, arc_center=c)
         ring = AnnularSector(inner_radius=radius - wall_w / 2, outer_radius=radius + wall_w / 2,
                              start_angle=start, angle=span, fill_color=SLATE, fill_opacity=0.28,
                              stroke_width=0, arc_center=c)
@@ -264,7 +274,6 @@ def make_sac(center=np.array([-2.2, -0.35, 0.0]), radius=1.55, wall_w=0.30,
     g.sac_center = c
     g.sac_radius = radius
     if with_protein:
-        # protein spanning top of sac (at angle pi/2 + protein_angle)
         ang = np.pi / 2 + protein_angle
         p_pos = c + np.array([np.cos(ang), np.sin(ang), 0.0]) * radius
         prot = make_spanning_protein(x=0, y_center=0, body_h=wall_w + 0.50, body_w=0.40,
@@ -278,215 +287,215 @@ def make_sac(center=np.array([-2.2, -0.35, 0.0]), radius=1.55, wall_w=0.30,
     return g
 
 
-def make_tube(center=(0, -0.3, 0), w=2.2, h=3.4):
-    """Simple schematic centrifuge tube outline."""
-    c = np.array(center, dtype=float)
-    left = c[0] - w / 2
-    right = c[0] + w / 2
-    top = c[1] + h / 2
-    bot = c[1] - h / 2
-    r_bot = w / 2
-    body_pts = [
-        [left, top, 0],
-        [left, bot + r_bot, 0],
-    ]
-    arc = Arc(radius=r_bot, start_angle=np.pi, angle=np.pi, arc_center=[c[0], bot + r_bot, 0],
-              color=TEXT, stroke_width=3.5)
-    l_line = Line([left, top, 0], [left, bot + r_bot, 0], color=TEXT, stroke_width=3.5)
-    r_line = Line([right, bot + r_bot, 0], [right, top, 0], color=TEXT, stroke_width=3.5)
-    rim = Line([left - 0.14, top, 0], [right + 0.14, top, 0], color=TEXT, stroke_width=4.5)
-    liquid = VGroup(
-        Sector(radius=r_bot - 0.05, start_angle=np.pi, angle=np.pi,
-               arc_center=[c[0], bot + r_bot, 0], fill_color=ICE, fill_opacity=0.14, stroke_width=0),
-        Rectangle(width=w - 0.10, height=h - r_bot - 0.35,
-                  fill_color=ICE, fill_opacity=0.14, stroke_width=0).move_to(
-            [c[0], (top - 0.35 + bot + r_bot) / 2, 0]
-        ),
-    )
-    pellet = Sector(radius=r_bot - 0.06, start_angle=np.pi + 0.25, angle=np.pi - 0.50,
-                    arc_center=[c[0], bot + r_bot, 0], fill_color=SLATE, fill_opacity=0.65, stroke_width=0)
-    g = VGroup(liquid, pellet, arc, l_line, r_line, rim)
-    g.liquid = liquid
-    g.pellet = pellet
-    g.top_y = top
-    g.bot_y = bot
-    g.tc = c
-    return g
-
-
-def make_gel_strips(origin=(2.8, -0.3, 0), lane_names=("untouched",), strip_w=None,
-                    strip_h=2.3, gap=0.55, title_tag=True):
-    """Two aligned schematic antibody detection strips: 'gold tag' and 'cyan tag'.
-    Returns group with .band(strip_idx, lane_idx, y_frac, opacity, color) helper."""
-    n = len(lane_names)
-    if strip_w is None:
-        strip_w = max(1.6, n * 0.92 + 0.25)
-    ox, oy, _ = origin
-    total_w = 2 * strip_w + gap
-    x_left = ox - total_w / 2 + strip_w / 2
-    x_right = ox + total_w / 2 - strip_w / 2
-    centers = [x_left, x_right]
-    titles = [("gold tag", GOLD_TAG), ("cyan tag", CYAN)]
-    g = VGroup()
-    frames = []
-    lane_xs = [[], []]
-    for s_idx, (cx, (ttl, col)) in enumerate(zip(centers, titles)):
-        box = RoundedRectangle(
-            corner_radius=0.1, width=strip_w, height=strip_h,
-            fill_color="#171B26", fill_opacity=0.95, stroke_color=col, stroke_width=2.6,
-        ).move_to([cx, oy, 0])
-        head = T(ttl, size=24, color=col, weight=BOLD).next_to(box, UP, buff=0.16)
-        g.add(box, head)
-        frames.append(box)
-        if n == 1:
-            xs = [cx]
-        else:
-            xs = np.linspace(cx - strip_w / 2 + 0.44, cx + strip_w / 2 - 0.44, n)
-        for li, lx in enumerate(xs):
-            lane_xs[s_idx].append(lx)
-            if n > 1 and li > 0:
-                div_x = (xs[li - 1] + lx) / 2
-                g.add(Line([div_x, oy + strip_h / 2 - 0.08, 0], [div_x, oy - strip_h / 2 + 0.08, 0],
-                           color=GREY, stroke_width=1.2).set_opacity(0.35))
-            lbl_text = lane_names[li]
-            lbl = T(lbl_text, size=22, color=TEXT, line_spacing=0.85)
-            max_lw = strip_w / n - 0.10
-            if lbl.width > max_lw:
-                # only scale if genuinely wider than lane slot; callers should pass short/wrapped names
-                lbl.scale(max_lw / lbl.width)
-            lbl.move_to([lx, oy - strip_h / 2 - 0.14 - lbl.height / 2, 0])
-            g.add(lbl)
-    g.frames = frames
-    g.lane_xs = lane_xs
-    g.oy = oy
-    g.strip_h = strip_h
-    g.strip_w = strip_w
-    g.lane_w = min(0.72, (strip_w / max(n, 1)) * 0.72)
-
-    def make_band(s_idx, l_idx, y_frac=0.42, opacity=0.92, color=None):
-        c = (GOLD_TAG if s_idx == 0 else CYAN) if color is None else color
-        y = oy + strip_h / 2 - y_frac * strip_h
-        b = RoundedRectangle(
-            corner_radius=0.04, width=g.lane_w, height=0.16,
-            fill_color=c, fill_opacity=opacity, stroke_width=0,
-        ).move_to([lane_xs[s_idx][l_idx], y, 0])
-        return b
-
-    g.make_band = make_band
-    if title_tag:
-        st = T("schematic", size=22, color=GREY).next_to(
-            VGroup(*frames), DOWN, buff=0.92
-        )
-        g.add(st)
-    return g
-
-
-def make_single_strip(center=(2.8, -0.3, 0), title="cyan tag", color=CYAN,
-                      lane_names=("+ det", "+ prot"), strip_w=2.4, strip_h=2.2):
-    """Single schematic antibody detection strip (for graduate controls)."""
+def make_pale_strip(center, title, border_color, lane_names=("- prot", "+ prot"),
+                    strip_w=2.65, strip_h=2.75, header_size=26, lane_size=28,
+                    with_ticks=True, show_divider=True):
+    """High-contrast pale gel detection strip with tick marks (no kDa numbers) and bold headers."""
     cx, cy, _ = center
     box = RoundedRectangle(
-        corner_radius=0.1, width=strip_w, height=strip_h,
-        fill_color="#171B26", fill_opacity=0.95, stroke_color=color, stroke_width=2.6,
+        corner_radius=0.08, width=strip_w, height=strip_h,
+        fill_color=GEL_BG, fill_opacity=0.98, stroke_color=border_color, stroke_width=3.6,
     ).move_to([cx, cy, 0])
-    head = T(title, size=24, color=color, weight=BOLD).next_to(box, UP, buff=0.16)
-    g = VGroup(box, head)
-    n = len(lane_names)
-    xs = [cx] if n == 1 else np.linspace(cx - strip_w / 2 + 0.56, cx + strip_w / 2 - 0.56, n)
-    for li, lx in enumerate(xs):
-        if li > 0:
-            dx = (xs[li - 1] + lx) / 2
-            g.add(Line([dx, cy + strip_h / 2 - 0.08, 0], [dx, cy - strip_h / 2 + 0.08, 0],
-                       color=GREY, stroke_width=1.2).set_opacity(0.35))
-        lb = T(lane_names[li], size=22, color=TEXT).move_to([lx, cy - strip_h / 2 - 0.34, 0])
-        g.add(lb)
+    g = VGroup(box)
+
+    if title:
+        head = T(title, size=header_size, color=border_color, weight=BOLD)
+        if lane_names:
+            head.move_to([cx, cy + strip_h / 2 + 0.80, 0])
+        else:
+            head.move_to([cx, cy + strip_h / 2 + 0.34, 0])
+        g.add(head)
+
+    if with_ticks:
+        for yf in (0.18, 0.36, 0.54, 0.72, 0.88):
+            ty = cy + strip_h / 2 - yf * strip_h
+            tick = Line([cx - strip_w / 2, ty, 0], [cx - strip_w / 2 + 0.14, ty, 0],
+                        color="#4A5568", stroke_width=2.2)
+            tick.layout_ok = True
+            g.add(tick)
+
+    n = len(lane_names) if lane_names else 1
+    if n == 1:
+        xs = [cx]
+    else:
+        xs = list(np.linspace(cx - strip_w / 2 + strip_w / (2 * n),
+                              cx + strip_w / 2 - strip_w / (2 * n), n))
+
+    if lane_names:
+        for li, (lx, lname) in enumerate(zip(xs, lane_names)):
+            if show_divider and li > 0:
+                dx = (xs[li - 1] + lx) / 2
+                div = Line([dx, cy + strip_h / 2 - 0.08, 0], [dx, cy - strip_h / 2 + 0.08, 0],
+                           color="#8A96A8", stroke_width=1.4)
+                div.layout_ok = True
+                g.add(div)
+            if lname:
+                lb = T(lname, size=lane_size, color=TEXT, weight=BOLD)
+                lb.move_to([lx, cy + strip_h / 2 + 0.30, 0])
+                g.add(lb)
+
+    lane_w = min(0.92, (strip_w / n) * 0.68)
+
+    def make_band(l_idx, y_frac=0.36, height=0.18, width_scale=1.0, opacity=1.0, color=BAND_DARK):
+        y = cy + strip_h / 2 - y_frac * strip_h
+        b = RoundedRectangle(
+            corner_radius=0.04, width=lane_w * width_scale, height=height,
+            fill_color=color, fill_opacity=opacity, stroke_width=0,
+        ).move_to([xs[l_idx], y, 0])
+        b.layout_ok = True
+        return b
+
+    def make_margin_tick(l_idx, y_frac=0.36, color="#7A8699"):
+        y = cy + strip_h / 2 - y_frac * strip_h
+        t = Line([xs[l_idx] - lane_w / 2, y, 0], [xs[l_idx] - lane_w / 2 + 0.16, y, 0],
+                 color=color, stroke_width=2.0)
+        t.layout_ok = True
+        return t
+
+    def make_dashed_ref(l_idx, y_frac=0.36, color="#6B778C"):
+        y = cy + strip_h / 2 - y_frac * strip_h
+        d = DashedLine([xs[l_idx] - lane_w / 2, y, 0], [xs[l_idx] + lane_w / 2, y, 0],
+                       color=color, stroke_width=2.0, dash_length=0.08)
+        d.layout_ok = True
+        return d
+
+    def lane_col(l_idx, color=GOLD_TAG):
+        r = Rectangle(width=strip_w / n - 0.10, height=strip_h - 0.10,
+                      stroke_color=color, stroke_width=3.5,
+                      fill_color=color, fill_opacity=0.14).move_to([xs[l_idx], cy, 0])
+        r.layout_ok = True
+        return r
+
     g.box = box
     g.lane_xs = xs
-    g.lane_w = min(0.84, (strip_w / max(n, 1)) * 0.72)
-
-    def make_band(l_idx, y_frac=0.42, opacity=0.95, bcolor=None):
-        y = cy + strip_h / 2 - y_frac * strip_h
-        return RoundedRectangle(
-            corner_radius=0.04, width=g.lane_w, height=0.17,
-            fill_color=color if bcolor is None else bcolor, fill_opacity=opacity, stroke_width=0,
-        ).move_to([xs[l_idx], y, 0])
-
+    g.lane_w = lane_w
+    g.cy = cy
+    g.strip_h = strip_h
+    g.strip_w = strip_w
     g.make_band = make_band
+    g.make_margin_tick = make_margin_tick
+    g.make_dashed_ref = make_dashed_ref
+    g.lane_col = lane_col
+    return g
+
+
+def make_size_arrow(x, cy, height=2.55):
+    """Shared vertical size ladder arrow labeled 'large' at top and 'small' at bottom."""
+    top = [x, cy + height / 2, 0]
+    bot = [x, cy - height / 2, 0]
+    arr = Arrow(top, bot, color=TEXT, stroke_width=3.2, buff=0.0,
+                max_tip_length_to_length_ratio=0.14)
+    lg = T("large", size=22, color=TEXT, weight=BOLD).next_to(arr, UP, buff=0.12)
+    sm = T("small", size=22, color=TEXT, weight=BOLD).next_to(arr, DOWN, buff=0.12)
+    return VGroup(arr, lg, sm)
+
+
+def make_assay_gels(origin=(2.45, -0.45, 0), lane_names=("- prot", "+ prot"),
+                    strip_w=2.65, strip_h=2.75, gap=0.72, header_size=26, lane_size=28):
+    """Side-by-side pale 'GOLD TAG' and 'CYAN TAG' detection strips with shared size arrow."""
+    ox, oy, _ = origin
+    total_w = 2 * strip_w + gap
+    x_gold = ox - total_w / 2 + strip_w / 2
+    x_cyan = ox + total_w / 2 - strip_w / 2
+    gold_strip = make_pale_strip((x_gold, oy, 0), "GOLD TAG", GOLD_TAG,
+                                 lane_names=lane_names, strip_w=strip_w, strip_h=strip_h,
+                                 header_size=header_size, lane_size=lane_size)
+    cyan_strip = make_pale_strip((x_cyan, oy, 0), "CYAN TAG", CYAN,
+                                 lane_names=lane_names, strip_w=strip_w, strip_h=strip_h,
+                                 header_size=header_size, lane_size=lane_size)
+    arrow_x = x_gold - strip_w / 2 - 0.56
+    size_arrow = make_size_arrow(arrow_x, oy, height=strip_h - 0.25)
+    g = VGroup(gold_strip, cyan_strip, size_arrow)
+    g.gold = gold_strip
+    g.cyan = cyan_strip
+    g.size_arrow = size_arrow
     return g
 
 
 # ------------------------------------------------------------------ s00_hook
 class S00Hook(SpokenScene):
     def construct(self):
-        # Start with a small culture dish at left
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+
+        # Left third: small culture dish
+        dish_c = np.array([-4.45, -0.45, 0.0])
         dish_outer = Ellipse(width=2.1, height=0.95, stroke_color=TEXT, stroke_width=3.2,
-                             fill_color=LUMEN_TEAL, fill_opacity=0.22).move_to([-4.2, 0.2, 0])
+                             fill_color=LUMEN_TEAL, fill_opacity=0.22).move_to(dish_c)
         dish_rim = Ellipse(width=2.1, height=0.95, stroke_color=TEXT, stroke_width=2.0,
-                           fill_opacity=0).move_to([-4.2, 0.45, 0])
+                           fill_opacity=0).move_to(dish_c + UP * 0.24)
         rng = np.random.default_rng(7)
         cells = VGroup(*[
             Ellipse(width=rng.uniform(0.20, 0.30), height=rng.uniform(0.11, 0.16),
-                    fill_color=SLATE, fill_opacity=0.85, stroke_color=TEXT, stroke_width=0.9)
-            .move_to([-4.2 + rng.uniform(-0.72, 0.72), 0.22 + rng.uniform(-0.22, 0.22), 0])
+                    fill_color=SLATE, fill_opacity=0.88, stroke_color=TEXT, stroke_width=0.9)
+            .move_to(dish_c + np.array([rng.uniform(-0.70, 0.70), rng.uniform(-0.20, 0.20), 0]))
             for _ in range(11)
         ])
         dish_lbl = T("culture dish", size=24, color=TEXT).next_to(dish_outer, DOWN, buff=0.22)
         dish = VGroup(dish_outer, cells, dish_rim, dish_lbl)
 
-        # Target flat SLATE bilayer patch filling the frame
-        patch = make_bilayer_patch(width=10.6, y_center=-0.1, thickness=0.92, n_lipids=22, with_fluid=True)
-        surf_prot = make_surface_protein(x=-2.5, y_top=0.36, color=PALE)
-        emb_prot = make_spanning_protein(x=2.0, y_center=-0.1, body_h=1.52, body_w=0.68,
+        # Centre and right thirds: flat SLATE-BLUE bilayer patch with TEAL lower fluid
+        patch = make_bilayer_patch(width=7.2, x_center=2.2, y_center=-0.25,
+                                   thickness=0.92, n_lipids=17, with_fluid=True, fluid_h=2.0)
+        surf_prot = make_surface_protein(x=0.35, y_top=0.21, color=PALE)
+        emb_prot = make_spanning_protein(x=3.55, y_center=-0.25, body_h=1.52, body_w=0.68,
                                          body_color=PALE, top_color=PALE, bot_color=PALE)
-        mem_lbl = T("lipid bilayer", size=26, color=SLATE, weight=BOLD).move_to([-0.2, 1.38, 0])
-        fluid_top_lbl = T("outer fluid", size=24, color=TEXT).move_to([4.5, 2.0, 0])
-        fluid_bot_lbl = T("inner fluid", size=24, color=LUMEN_TEAL).move_to([4.5, -2.05, 0])
-        tag = scope_tag("schematic")
+        fluid_top_lbl = T("outer fluid", size=24, color=TEXT).move_to([2.2, 1.35, 0])
+        fluid_bot_lbl = T("inner fluid", size=24, color=LUMEN_TEAL, weight=BOLD).move_to([2.2, -2.15, 0])
+        mem_lbl = T("lipid bilayer", size=24, color=SLATE, weight=BOLD).move_to([0.35, -1.15, 0])
 
-        # Question chips on both ends of the embedded protein
-        q_top = boxed_label("?", GOLD_TAG, size=34, box=(0.64, 0.64), fill_opacity=0.22).move_to(
-            emb_prot.top_end.get_right() + RIGHT * 0.62
+        # Zoom connectors from culture dish to flat patch
+        zoom_ring = Circle(radius=0.36, stroke_color=GOLD, stroke_width=3.2).move_to(dish_c)
+        z_top = DashedLine(zoom_ring.get_top() + RIGHT * 0.22,
+                           patch.core.get_corner(UL), color=GOLD, stroke_width=2.0, dash_length=0.10)
+        z_bot = DashedLine(zoom_ring.get_bottom() + RIGHT * 0.22,
+                           patch.core.get_corner(DL), color=GOLD, stroke_width=2.0, dash_length=0.10)
+        z_top.layout_ok = True
+        z_bot.layout_ok = True
+
+        # High-contrast '?' chips on both ends of the embedded protein
+        q_top = boxed_label("?", GOLD, size=38, box=(0.68, 0.68), fill_opacity=0.25).move_to(
+            emb_prot.top_end.get_right() + RIGHT * 0.60
         )
-        q_bot = boxed_label("?", CYAN, size=34, box=(0.64, 0.64), fill_opacity=0.22).move_to(
-            emb_prot.bot_end.get_right() + RIGHT * 0.62
+        q_bot = boxed_label("?", GOLD, size=38, box=(0.68, 0.68), fill_opacity=0.25).move_to(
+            emb_prot.bot_end.get_right() + RIGHT * 0.60
         )
-        q_prompt = T("How deep? Which way?", size=34, color=GOLD, weight=BOLD).move_to([0, 2.85, 0])
+
+        # Method label chip in upper centre-right third
+        pp_chip = boxed_label("protease protection", CYAN, size=30, pad=0.24,
+                              fill_opacity=0.18, stroke=3.0).move_to([1.6, 2.38, 0])
 
         self.add(tag)
-        self.play(FadeIn(dish, shift=RIGHT * 0.2), run_time=0.55)
-        self.at("holds membranes")
-        # Smooth zoom from dish into bilayer patch with proteins already in place
-        zoom_ring = Circle(radius=0.38, stroke_color=GOLD, stroke_width=3.5).move_to(dish_outer.get_center())
-        self.play(Create(zoom_ring), run_time=0.32)
+        self.play(FadeIn(badge), FadeIn(dish, shift=RIGHT * 0.15), run_time=0.65)
+        self.play(Create(zoom_ring), Create(z_top), Create(z_bot), run_time=0.55)
         self.play(
-            FadeOut(dish, shift=LEFT * 0.4),
-            FadeOut(zoom_ring),
-            FadeIn(patch, scale=0.45),
-            FadeIn(surf_prot, scale=0.5),
-            FadeIn(emb_prot, scale=0.5),
+            FadeIn(patch, scale=0.65),
+            FadeIn(surf_prot, scale=0.7),
+            FadeIn(emb_prot, scale=0.7),
             run_time=1.05,
         )
-        self.play(FadeIn(mem_lbl), FadeIn(fluid_top_lbl), FadeIn(fluid_bot_lbl), run_time=0.45)
+        self.play(FadeIn(fluid_top_lbl), FadeIn(fluid_bot_lbl), FadeIn(mem_lbl), run_time=0.45)
 
-        self.at("how can scientists")
-        self.play(FadeIn(q_top, scale=0.7), FadeIn(q_bot, scale=0.7), FadeIn(q_prompt, shift=DOWN * 0.15), run_time=0.55)
-
-        # Gentle emphasis pulse on the question chips while the question is spoken
+        self.at("which way does one face")
+        self.play(FadeIn(q_top, scale=0.65), FadeIn(q_bot, scale=0.65), run_time=0.45)
         self.play(
-            q_top.animate.scale(1.18), q_bot.animate.scale(1.18),
-            rate_func=there_and_back, run_time=0.85,
+            q_top.animate.scale(1.20), q_bot.animate.scale(1.20),
+            rate_func=there_and_back, run_time=0.75,
         )
         self.play(
-            q_top.animate.scale(1.14), q_bot.animate.scale(1.14),
-            rate_func=there_and_back, run_time=0.85,
+            q_top.animate.scale(1.16), q_bot.animate.scale(1.16),
+            rate_func=there_and_back, run_time=0.75,
         )
+
+        self.at("protease protection")
+        self.play(FadeIn(pp_chip, shift=DOWN * 0.12), run_time=0.55)
         self.finish()
 
 
 # ------------------------------------------------------------------ s01_title
 class S01Title(TitleCard):
     LESSON = "Methods Library"
-    TITLE = "Membrane Protein Extraction and Topology Assays"
+    TITLE = "Protease Protection: Mapping Membrane Topology"
 
 
 # ------------------------------------------------------------------ s02_g7_analogy
@@ -496,13 +505,13 @@ class S02G7Analogy(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Start from the carried flat patch, morph into a closed box cross-section
-        patch = make_bilayer_patch(width=9.2, y_center=-0.25, thickness=0.72, n_lipids=18, with_fluid=True)
-        self.play(FadeIn(patch), run_time=0.5)
+        # Start from carried flat SLATE-BLUE patch, morph smoothly into closed box
+        patch = make_bilayer_patch(width=7.4, x_center=0.0, y_center=-0.35,
+                                   thickness=0.72, n_lipids=16, with_fluid=True, fluid_h=1.5)
+        self.play(FadeIn(patch), run_time=0.45)
 
-        # Closed box: SLATE wall, LUMEN_TEAL interior
-        box_w, box_h = 5.6, 3.3
-        box_c = np.array([0.35, -0.35, 0.0])
+        box_w, box_h = 5.4, 3.2
+        box_c = np.array([0.0, -0.45, 0.0])
         box_outer = RoundedRectangle(corner_radius=0.22, width=box_w, height=box_h,
                                      stroke_color=SLATE, stroke_width=14,
                                      fill_color=LUMEN_TEAL, fill_opacity=0.26).move_to(box_c)
@@ -511,353 +520,219 @@ class S02G7Analogy(SpokenScene):
         sealed_box = VGroup(box_outer, box_inner)
         wall_lbl = T("sealed box", size=28, color=SLATE, weight=BOLD).next_to(box_outer, DOWN, buff=0.22)
 
-        # AMBER sticker on outer left/top wall
-        sticker = RoundedRectangle(corner_radius=0.14, width=1.18, height=0.52,
-                                   fill_color=AMBER, fill_opacity=0.95, stroke_color=TEXT, stroke_width=2.0)
-        sticker.move_to([box_c[0] - 1.35, box_c[1] + box_h / 2 + 0.36, 0])
-        sticker_lbl = T("sticker", size=24, color=AMBER).next_to(sticker, UP, buff=0.14)
-
-        # VIOLET cord threaded snugly through the top wall: GOLD_TAG outside, CYAN inside
-        cord_x = box_c[0] + 1.05
+        # VIOLET cord threaded snugly through the sealed top-right wall
+        cord_x = box_c[0] + 1.25
         wall_top_y = box_c[1] + box_h / 2
-        cord_body = RoundedRectangle(corner_radius=0.16, width=0.40, height=1.22,
-                                     fill_color=VIOLET, fill_opacity=0.92, stroke_color=TEXT, stroke_width=2.0).move_to(
-            [cord_x, wall_top_y - 0.04, 0]
-        )
-        end_gold = Circle(radius=0.22, fill_color=GOLD_TAG, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.0).move_to(
-            [cord_x, wall_top_y + 0.78, 0]
-        )
-        end_cyan = Circle(radius=0.22, fill_color=CYAN, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.0).move_to(
-            [cord_x, wall_top_y - 0.86, 0]
-        )
+        cord_body = RoundedRectangle(corner_radius=0.16, width=0.42, height=1.24,
+                                     fill_color=VIOLET, fill_opacity=0.92,
+                                     stroke_color=TEXT, stroke_width=2.0).move_to([cord_x, wall_top_y - 0.04, 0])
+        end_gold = Circle(radius=0.25, fill_color=GOLD_TAG, fill_opacity=0.98,
+                          stroke_color=TEXT, stroke_width=2.0).move_to([cord_x, wall_top_y + 0.80, 0])
+        end_cyan = Circle(radius=0.25, fill_color=CYAN, fill_opacity=0.98,
+                          stroke_color=TEXT, stroke_width=2.0).move_to([cord_x, wall_top_y - 0.88, 0])
         cord = VGroup(cord_body, end_gold, end_cyan)
-        cord_lbl = T("cord", size=24, color=VIOLET).next_to(cord_body, LEFT, buff=0.22).shift(DOWN * 0.42)
-        out_lbl = T("outer end", size=24, color=GOLD_TAG).next_to(end_gold, RIGHT, buff=0.20)
-        in_lbl = T("inner end", size=24, color=CYAN).next_to(end_cyan, LEFT, buff=0.22)
 
-        title = T("Wash-and-trim test", size=34, color=TEXT, weight=BOLD).move_to([0.5, 2.98, 0])
-
-        self.at("wash and trim")
-        self.play(FadeIn(title, shift=DOWN * 0.12), run_time=0.45)
+        cord_lbl = T("cord", size=26, color=VIOLET, weight=BOLD).move_to(
+            [cord_x + 0.78, wall_top_y - 0.52, 0]
+        )
+        out_lbl = T("outer end", size=26, color=GOLD_TAG, weight=BOLD).next_to(end_gold, LEFT, buff=0.28)
+        in_lbl = T("inner end", size=26, color=CYAN, weight=BOLD).next_to(end_cyan, LEFT, buff=0.28)
 
         self.at("picture a sealed box")
-        self.play(ReplacementTransform(patch, sealed_box), FadeIn(wall_lbl), run_time=1.0)
-
-        self.at("with stickers outside")
-        self.play(FadeIn(sticker, shift=DOWN * 0.2), FadeIn(sticker_lbl), run_time=0.55)
-
-        self.at("and cords threaded")
-        self.play(FadeIn(cord), FadeIn(cord_lbl), FadeIn(out_lbl), FadeIn(in_lbl), run_time=0.7)
-
-        # Rinsing: smooth translucent ICE stream sweeps across sticker height, clear of gold dot & outer end label
-        self.at("rinsing")
-        stream_y = wall_top_y + 0.32
-        stream_band = RoundedRectangle(
-            corner_radius=0.22, width=2.8, height=0.46,
-            fill_color=ICE, fill_opacity=0.18, stroke_width=0,
-        ).move_to([box_c[0] - 3.3, stream_y, 0])
-        wave_lines = VGroup()
-        for dy, phase in [(-0.12, 0.0), (0.0, 1.3), (0.12, 2.5)]:
-            xs = np.linspace(-1.25, 1.25, 24)
-            pts = np.array([
-                [box_c[0] - 3.3 + x, stream_y + dy + 0.035 * np.sin(x * 3.8 + phase), 0]
-                for x in xs
-            ])
-            wl = VMobject(color=ICE, stroke_width=2.6, stroke_opacity=0.75)
-            wl.set_points_smoothly(pts)
-            wl.set_cap_style(CapStyleType.ROUND)
-            wave_lines.add(wl)
-        drops = VGroup(
-            Ellipse(width=0.22, height=0.09, fill_color=ICE, fill_opacity=0.75, stroke_width=0).move_to([box_c[0] - 2.6, stream_y + 0.07, 0]),
-            Ellipse(width=0.18, height=0.08, fill_color=ICE, fill_opacity=0.65, stroke_width=0).move_to([box_c[0] - 3.85, stream_y - 0.06, 0]),
-        )
-        stream = VGroup(stream_band, wave_lines, drops)
-        stream.set_z_index(-1)
-        cord.set_z_index(2)
-        out_lbl.set_z_index(2)
-        rinse_lbl = T("rinse", size=26, color=ICE, weight=BOLD).move_to([box_c[0] - 2.6, wall_top_y + 1.18, 0])
-        self.play(FadeIn(stream), FadeIn(rinse_lbl), FadeOut(sticker_lbl, run_time=0.25), run_time=0.35)
         self.play(
-            stream.animate.shift(RIGHT * 7.2),
-            sticker.animate.shift(RIGHT * 4.9 + UP * 0.2).set_opacity(0.0),
-            run_time=2.1,
-            rate_func=linear,
+            ReplacementTransform(patch.core, box_outer),
+            FadeOut(patch[0]),
+            FadeOut(patch[2]),
+            FadeOut(patch[3]),
+            FadeIn(box_inner),
+            FadeIn(wall_lbl),
+            run_time=1.05,
         )
-        self.play(FadeOut(stream), FadeOut(rinse_lbl), run_time=0.25)
 
-        # Outside scissors: CORAL scissors drift in, bounce off closed wall, snip exposed GOLD_TAG end
+        self.at("cord threaded")
+        self.play(FadeIn(cord), FadeIn(cord_lbl), FadeIn(out_lbl), FadeIn(in_lbl), run_time=0.75)
+
+        # Outside scissors drift in from outer right third, bounce off wall, snip GOLD outer end
         self.at("outside scissors")
-        sc = make_scissors(scale=0.62, color=CORAL).move_to([cord_x - 2.8, wall_top_y + 0.85, 0])
-        self.play(FadeIn(sc), run_time=0.35)
-        # First try hitting the sealed wall and bouncing back
-        self.play(sc.animate.move_to([box_c[0] - 0.8, wall_top_y + 0.25, 0]), run_time=0.55)
-        self.play(sc.animate.move_to([box_c[0] - 0.9, wall_top_y + 0.78, 0]), run_time=0.35)
-        # Now move to exposed outer GOLD_TAG end and snip
-        self.play(sc.animate.move_to([cord_x - 0.46, wall_top_y + 0.78, 0]), run_time=0.45)
+        sc = make_scissors(scale=0.68, color=CORAL).move_to([5.15, wall_top_y + 0.85, 0])
+        sc_lbl = T("scissors", size=26, color=CORAL, weight=BOLD).next_to(sc, UP, buff=0.22)
+        self.play(FadeIn(sc), FadeIn(sc_lbl), run_time=0.35)
+
+        # Bounce lightly off the intact SLATE-BLUE right wall
+        hit_pt = np.array([box_c[0] + box_w / 2 + 0.50, wall_top_y - 0.45, 0])
+        rebound_pt = np.array([box_c[0] + box_w / 2 + 1.25, wall_top_y + 0.15, 0])
+        bump_line = Line([box_c[0] + box_w / 2 + 0.08, wall_top_y - 0.90, 0],
+                         [box_c[0] + box_w / 2 + 0.08, wall_top_y - 0.20, 0],
+                         color=CORAL, stroke_width=5.0)
+        self.play(
+            sc.animate.move_to(hit_pt),
+            sc_lbl.animate.next_to(sc.copy().move_to(hit_pt), RIGHT, buff=0.20),
+            run_time=0.55,
+        )
+        self.play(
+            Create(bump_line, run_time=0.14),
+            sc.animate.move_to(rebound_pt),
+            sc_lbl.animate.next_to(sc.copy().move_to(rebound_pt), UP, buff=0.22),
+            run_time=0.38,
+        )
+        self.play(FadeOut(bump_line), run_time=0.14)
+
+        # Move to exposed GOLD outer end and snip it off
+        cut_pt = np.array([cord_x + 0.58, wall_top_y + 0.80, 0])
+        self.play(
+            sc.animate.move_to(cut_pt),
+            FadeOut(sc_lbl),
+            run_time=0.45,
+        )
         self.play(make_snip_anim(sc, times=2))
         self.play(
-            end_gold.animate.shift(RIGHT * 1.4 + UP * 0.65).set_opacity(0.0),
+            end_gold.animate.shift(RIGHT * 1.3 + UP * 0.55).set_opacity(0.0),
             FadeOut(out_lbl),
             FadeOut(cord_lbl),
-            run_time=0.75,
-        )
-        shield_ring = Circle(radius=0.36, stroke_color=CYAN, stroke_width=3.5).move_to(end_cyan.get_center())
-        self.play(Create(shield_ring), run_time=0.4)
-        self.finish()
-
-
-# ------------------------------------------------------------------ s03_hs_extraction
-class S03HsExtraction(SpokenScene):
-    def construct(self):
-        badge = level_badge(0)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Brief starting sealed box that morphs back into the carried flat patch
-        box_c = np.array([0.3, -0.35, 0.0])
-        box_start = RoundedRectangle(corner_radius=0.22, width=5.6, height=3.3,
-                                     stroke_color=SLATE, stroke_width=14,
-                                     fill_color=LUMEN_TEAL, fill_opacity=0.26).move_to(box_c)
-        self.add(box_start)
-
-        patch = make_bilayer_patch(width=8.6, y_center=-0.25, thickness=0.78, n_lipids=18, with_fluid=True)
-        surf = make_surface_protein(x=-2.1, y_top=0.14, color=AMBER)
-        ticks = VGroup(*[
-            Line([-2.1 + dx, 0.14, 0], [-2.1 + dx, 0.34, 0], color=AMBER, stroke_width=3.2)
-            for dx in (-0.36, 0.0, 0.36)
-        ])
-        emb = make_spanning_protein(x=2.0, y_center=-0.25, body_h=1.34, body_w=0.60,
-                                    body_color=VIOLET, top_color=PALE, bot_color=PALE)
-        surf_lbl = T("surface protein", size=26, color=AMBER, weight=BOLD).next_to(surf, UP, buff=0.24)
-        emb_lbl = T("embedded protein", size=26, color=VIOLET, weight=BOLD).next_to(emb.bot_end, DOWN, buff=0.22)
-
-        # Hex hops from Grade 7 -> High school on "first wash membranes"
-        self.at("first wash membranes")
-        hop_badge(self, badge, 1)
-
-        self.play(
-            ReplacementTransform(box_start, patch),
-            FadeIn(surf), FadeIn(ticks), FadeIn(emb),
-            FadeIn(surf_lbl), FadeIn(emb_lbl),
-            run_time=0.9,
+            run_time=0.70,
         )
 
-        # Smooth translucent ICE liquid wave labeled "high salt or high pH" -> settles to "alkaline extraction"
-        w_ys = np.linspace(-0.85, 0.85, 22)
-        wave_pts = [[1.1 + 0.16 * np.sin(y * 4.2), y, 0] for y in w_ys]
-        wave_pts += [[-1.1 + 0.14 * np.sin(y * 4.2 + 1.2), y, 0] for y in reversed(w_ys)]
-        wave_fill = Polygon(*wave_pts, fill_color=ICE, fill_opacity=0.24, stroke_width=0)
-        wave_crests = VGroup()
-        for dx, ph in [(-0.45, 0.6), (0.15, 1.4), (0.72, 0.0)]:
-            wl = VMobject(color=ICE, stroke_width=2.8, stroke_opacity=0.72)
-            wl.set_points_smoothly([[dx + 0.14 * np.sin(y * 4.2 + ph), y, 0] for y in np.linspace(-0.72, 0.72, 18)])
-            wl.set_cap_style(CapStyleType.ROUND)
-            wave_crests.add(wl)
-        wave = VGroup(wave_fill, wave_crests).move_to([-4.2, -0.05, 0])
-        wave.set_z_index(-1)
-        wave_lbl = T("high salt or high pH", size=28, color=ICE, weight=BOLD).move_to([0.4, 2.55, 0])
-        alk_lbl = T("alkaline extraction", size=28, color=ICE, weight=BOLD).move_to([0.4, 2.55, 0])
-
-        self.at("high salt")
-        self.play(FadeIn(wave_lbl), FadeIn(wave), run_time=0.35)
-        self.play(wave.animate.move_to([4.5, -0.05, 0]), run_time=1.8, rate_func=linear)
-        self.play(FadeOut(wave), run_time=0.25)
-
-        self.at("alkaline extraction")
-        self.play(swap(wave_lbl, alk_lbl, run_time=0.75))
-
-        # Break surface contact ticks & wash AMBER surface protein off (RIGHT & slightly UP, clear of badge!)
-        self.at("loosens")
-        self.play(
-            *[t.animate.shift(DOWN * 0.14).set_opacity(0.0) for t in ticks],
-            surf.animate.shift(UP * 0.42 + RIGHT * 0.75),
-            surf_lbl.animate.shift(UP * 0.42 + RIGHT * 0.75),
-            run_time=1.35,
-        )
-        self.at("wash off")
-        self.play(
-            surf.animate.shift(RIGHT * 1.65 + UP * 0.10),
-            surf_lbl.animate.shift(RIGHT * 1.65 + UP * 0.10),
-            run_time=1.1,
-        )
-
-        # Zoom out into centrifuge tube: pellet (membranes + VIOLET) vs liquid (released AMBER)
-        self.at("spinning")
-        tube = make_tube(center=(0.6, -0.45, 0), w=2.5, h=3.8)
-        pellet_lbl = T("pellet", size=28, color=SLATE, weight=BOLD).move_to([3.3, -1.75, 0])
-        liq_lbl = T("liquid", size=28, color=ICE, weight=BOLD).move_to([3.3, 0.45, 0])
-        p_arrow = Arrow([2.55, -1.75, 0], [1.75, -1.75, 0], color=SLATE, stroke_width=3, buff=0.05)
-        l_arrow = Arrow([2.55, 0.45, 0], [1.9, 0.45, 0], color=ICE, stroke_width=3, buff=0.05)
-
-        frag = VGroup(
-            RoundedRectangle(corner_radius=0.06, width=1.4, height=0.22,
-                             fill_color=SLATE, fill_opacity=0.88, stroke_color=SLATE, stroke_width=1.5),
-            RoundedRectangle(corner_radius=0.08, width=0.26, height=0.58,
-                             fill_color=VIOLET, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.2),
-        ).move_to([0.6, -0.1, 0])
-        free_amber = RoundedRectangle(corner_radius=0.14, width=0.72, height=0.34,
-                                      fill_color=AMBER, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.5).move_to([0.45, 0.55, 0])
-        pellet_note = T("embedded stays", size=24, color=VIOLET).next_to(pellet_lbl, DOWN, buff=0.18)
-        liq_note = T("surface released", size=24, color=AMBER).next_to(liq_lbl, UP, buff=0.18)
-
-        self.play(
-            FadeOut(patch), FadeOut(emb), FadeOut(emb_lbl),
-            FadeOut(surf), FadeOut(surf_lbl), FadeOut(alk_lbl),
-            FadeIn(tube), FadeIn(frag), FadeIn(free_amber),
-            run_time=0.75,
-        )
-        # Spin animation: fragment carrying VIOLET protein descends into pellet
-        self.play(
-            frag.animate.move_to([0.6, -1.72, 0]),
-            free_amber.animate.move_to([0.6, 0.45, 0]),
-            run_time=1.35,
-            rate_func=smooth,
-        )
-        self.play(FadeIn(pellet_lbl), FadeIn(p_arrow), FadeIn(liq_lbl), FadeIn(l_arrow),
-                  FadeIn(liq_note), run_time=0.55)
-
-        # Glow oily core once around embedded VIOLET protein
-        self.at("oily")
-        core_glow = RoundedRectangle(corner_radius=0.12, width=1.62, height=0.42,
-                                     stroke_color=GOLD_TAG, stroke_width=4.0,
-                                     fill_color=GOLD_TAG, fill_opacity=0.22).move_to([0.6, -1.72, 0])
-        oily_lbl = T("oily core", size=24, color=GOLD_TAG, weight=BOLD).move_to([-2.2, -1.72, 0])
-        o_arrow = Arrow([-1.35, -1.72, 0], [-0.28, -1.72, 0], color=GOLD_TAG, stroke_width=3, buff=0.05)
-        self.play(FadeIn(core_glow), FadeIn(oily_lbl), FadeIn(o_arrow), FadeIn(pellet_note), run_time=0.55)
-        self.play(core_glow.animate.scale(1.12), rate_func=there_and_back, run_time=0.7)
+        # Soft TEAL glow traces the inside wall around the untouched CYAN end
+        self.at("shields the inside")
+        inner_glow = RoundedRectangle(corner_radius=0.14, width=box_w - 0.34, height=box_h - 0.34,
+                                      stroke_color=CYAN, stroke_width=6.0, fill_opacity=0).move_to(box_c)
+        inner_glow.set_stroke(opacity=0.80)
+        shield_ring = Circle(radius=0.40, stroke_color=LUMEN_TEAL, stroke_width=4.5).move_to(end_cyan.get_center())
+        self.play(Create(inner_glow), Create(shield_ring), run_time=0.85)
+        self.play(shield_ring.animate.scale(1.12), rate_func=there_and_back, run_time=0.45)
         self.finish()
 
 
 # ------------------------------------------------------------------ s04_hs_topology
 class S04HsTopology(SpokenScene):
     def construct(self):
-        badge = level_badge(1)
+        badge = level_badge(0)
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        heading = T("topology", size=34, color=GOLD, weight=BOLD).move_to([0.4, 3.05, 0])
-        tube = make_tube(center=(-3.8, -0.5, 0), w=1.7, h=2.7)
-        fresh_lbl = T("fresh portion", size=24, color=TEXT).next_to(tube, DOWN, buff=0.18)
-
-        # Broken arc of SLATE membrane emerging from the tube
-        arc_c = np.array([0.55, -0.45, 0.0])
+        arc_c = np.array([0.15, -0.55, 0.0])
         r = 1.62
-        broken_arc = Arc(radius=r, start_angle=0.35 * np.pi, angle=1.35 * np.pi,
-                         arc_center=arc_c, color=SLATE, stroke_width=14)
-        prot_start = make_spanning_protein(x=arc_c[0], y_center=arc_c[1] + r,
-                                           body_h=0.84, body_w=0.44,
-                                           body_color=VIOLET, top_color=PALE, bot_color=PALE)
+        # Broken arcs of SLATE-BLUE membrane with visible gap at bottom
+        start_span = 1.42 * np.pi
+        span_t = ValueTracker(start_span)
 
-        self.play(FadeIn(heading), FadeIn(tube), FadeIn(fresh_lbl), run_time=0.6)
-
-        # Broken membrane curves and reseals into a closed sac
-        self.at("broken membranes")
-        self.play(Create(broken_arc), FadeIn(prot_start), run_time=0.85)
-
-        sac = make_sac(center=arc_c, radius=r, wall_w=0.30,
-                       body_color=VIOLET, top_color=PALE, bot_color=PALE)
-        lumen_lbl = T("lumen", size=28, color=LUMEN_TEAL, weight=BOLD).move_to(arc_c + DOWN * 0.25)
-        out_ptr = Arrow([3.25, 1.05, 0], [arc_c[0] + 1.55, arc_c[1] + 1.25, 0],
-                        color=TEXT, stroke_width=3.0, buff=0.06)
-        out_lbl = T("outside", size=26, color=TEXT).move_to([4.15, 1.08, 0])
-        lum_ptr = Arrow([3.25, -0.7, 0], [arc_c[0] + 0.85, arc_c[1] - 0.25, 0],
-                        color=LUMEN_TEAL, stroke_width=3.0, buff=0.06)
-
-        self.at("reseal")
-        span_t = ValueTracker(1.35 * np.pi)
-        def _closing_wall():
+        def _make_wall():
             ang = float(span_t.get_value())
             start = -np.pi / 2 + (2 * np.pi - ang) / 2
             wall_r = AnnularSector(
                 inner_radius=r - 0.15, outer_radius=r + 0.15,
                 start_angle=start, angle=ang,
-                fill_color=SLATE, fill_opacity=0.26, stroke_width=0, arc_center=arc_c,
+                fill_color=SLATE, fill_opacity=0.28, stroke_width=0, arc_center=arc_c,
             )
             o_arc = Arc(radius=r + 0.15, start_angle=start, angle=ang,
-                        color=SLATE, stroke_width=4.0, arc_center=arc_c)
+                        color=SLATE, stroke_width=4.2, arc_center=arc_c)
             i_arc = Arc(radius=r - 0.15, start_angle=start, angle=ang,
-                        color=SLATE, stroke_width=4.0, arc_center=arc_c)
+                        color=SLATE, stroke_width=4.2, arc_center=arc_c)
             return VGroup(wall_r, o_arc, i_arc)
-        closing_wall = always_redraw(_closing_wall)
-        self.remove(broken_arc)
-        self.add(closing_wall)
-        self.play(
-            FadeOut(tube), FadeOut(fresh_lbl),
-            span_t.animate.set_value(2.0 * np.pi),
-            FadeIn(sac.lumen, scale=0.8),
-            ReplacementTransform(prot_start, sac.protein),
-            run_time=1.9,
-        )
-        self.remove(closing_wall)
-        self.add(sac.wall)
-        self.bring_to_front(sac.protein)
-        self.at("the lumen")
-        self.play(FadeIn(lumen_lbl), FadeIn(out_lbl), Create(out_ptr), Create(lum_ptr), run_time=0.95)
 
-        # Add protease outside and drift down toward the sealed sac
-        self.at("add a protease")
-        sc = make_scissors(scale=0.60, color=CORAL).move_to([4.55, 2.35, 0])
-        prot_lbl = T("protease", size=26, color=CORAL, weight=BOLD).next_to(sc, UP, buff=0.28)
-        self.play(FadeIn(sc), FadeIn(prot_lbl), run_time=0.55)
-        approach_pt = arc_c + np.array([2.55, 2.05, 0])
-        self.play(
-            sc.animate.move_to(approach_pt),
-            prot_lbl.animate.next_to(sc.copy().move_to(approach_pt), UP, buff=0.30),
-            run_time=1.55,
-            rate_func=smooth,
-        )
+        closing_wall = always_redraw(_make_wall)
+        prot_fixed = make_spanning_protein(x=arc_c[0], y_center=arc_c[1] + r,
+                                           body_h=0.86, body_w=0.44,
+                                           body_color=VIOLET, top_color=PALE, bot_color=PALE)
+        self.add(closing_wall, prot_fixed)
 
-        # Actively bounces off the intact sealed membrane (no frozen hold!)
-        self.at("cannot cross")
-        hit1 = arc_c + np.array([np.cos(0.24 * np.pi), np.sin(0.24 * np.pi), 0]) * (r + 0.42)
-        rebound1 = arc_c + np.array([np.cos(0.24 * np.pi), np.sin(0.24 * np.pi), 0]) * (r + 1.05)
-        bump_arc1 = Arc(radius=r + 0.19, start_angle=0.14 * np.pi, angle=0.22 * np.pi,
-                        arc_center=arc_c, color=CORAL, stroke_width=5.0)
+        # Hex hops Grade 7 -> High school on "protease protection"
+        self.at("protease protection")
+        hop_badge(self, badge, 1)
+
+        # Show which side each end faces directly on the embedded protein (no freeze)
+        self.at("which side")
+        outer_ring = Circle(radius=0.34, stroke_color=GOLD_TAG, stroke_width=4.0).move_to(
+            prot_fixed.top_end.get_center()
+        )
+        outer_arr = Arrow(prot_fixed.top_end.get_top() + UP * 0.06,
+                          prot_fixed.top_end.get_top() + UP * 0.62,
+                          color=GOLD_TAG, stroke_width=3.6, buff=0.05)
+        inner_ring = Circle(radius=0.34, stroke_color=CYAN, stroke_width=4.0).move_to(
+            prot_fixed.bot_end.get_center()
+        )
+        inner_arr = Arrow(prot_fixed.bot_end.get_bottom() + DOWN * 0.06,
+                          prot_fixed.bot_end.get_bottom() + DOWN * 0.62,
+                          color=CYAN, stroke_width=3.6, buff=0.05)
+        self.play(Create(outer_ring), Create(outer_arr), run_time=0.55)
+        self.play(Create(inner_ring), Create(inner_arr), run_time=0.55)
         self.play(
-            sc.animate.move_to(hit1),
-            prot_lbl.animate.next_to(sc.copy().move_to(hit1), UP, buff=0.32),
+            outer_ring.animate.scale(1.14),
+            inner_ring.animate.scale(1.14),
+            rate_func=there_and_back,
             run_time=0.55,
         )
+
+        # Broken arcs reseal smoothly into closed sac around TEAL lumen
+        lumen_fill = Circle(radius=r - 0.15, fill_color=LUMEN_TEAL,
+                            fill_opacity=0.30, stroke_width=0).move_to(arc_c)
+        self.at("reseal into sacs")
         self.play(
-            Create(bump_arc1, run_time=0.18),
+            FadeOut(outer_ring), FadeOut(outer_arr),
+            FadeOut(inner_ring), FadeOut(inner_arr),
+            span_t.animate.set_value(2.0 * np.pi),
+            FadeIn(lumen_fill, scale=0.75),
+            run_time=1.85,
+            rate_func=smooth,
+        )
+        # Swap to static closed wall so arrows/labels remain crisp
+        sac = make_sac(center=arc_c, radius=r, wall_w=0.30,
+                       body_color=VIOLET, top_color=PALE, bot_color=PALE)
+        self.remove(closing_wall, lumen_fill, prot_fixed)
+        self.add(sac)
+
+        # Only after the sac seals: 'lumen', then 'topology' with clear non-colliding pointers
+        self.at("the lumen")
+        lumen_lbl = T("lumen", size=30, color=LUMEN_TEAL, weight=BOLD).move_to(arc_c + DOWN * 0.36)
+        topo_lbl = T("topology", size=36, color=GOLD, weight=BOLD).move_to([arc_c[0], 2.80, 0])
+        out_lbl = T("outside", size=28, color=TEXT, weight=BOLD).move_to([-2.15, 1.72, 0])
+        ptr_out = Arrow(out_lbl.get_right(),
+                        sac.protein.top_end.get_left(),
+                        color=TEXT, stroke_width=3.2, buff=0.14)
+        ptr_lum = Arrow(lumen_lbl.get_top(),
+                        sac.protein.bot_end.get_bottom(),
+                        color=LUMEN_TEAL, stroke_width=3.2, buff=0.14)
+        self.play(FadeIn(lumen_lbl), run_time=0.45)
+        self.play(FadeIn(topo_lbl, shift=DOWN * 0.12), FadeIn(out_lbl),
+                  Create(ptr_out), Create(ptr_lum), run_time=0.80)
+
+        # CORAL scissors labeled 'protease' drift in from right, bounce off wall
+        self.at("cannot cross")
+        sc = make_scissors(scale=0.66, color=CORAL).move_to([4.75, 0.35, 0])
+        p_lbl = T("protease", size=28, color=CORAL, weight=BOLD).next_to(sc, UP, buff=0.22)
+        self.play(FadeIn(sc), FadeIn(p_lbl), run_time=0.45)
+
+        hit1 = arc_c + np.array([r + 0.62, 0.55, 0])
+        rebound1 = arc_c + np.array([r + 1.25, 0.85, 0])
+        bump_arc = Arc(radius=r + 0.20, start_angle=0.05 * np.pi, angle=0.22 * np.pi,
+                       arc_center=arc_c, color=CORAL, stroke_width=5.0)
+        self.play(
+            sc.animate.move_to(hit1),
+            p_lbl.animate.next_to(sc.copy().move_to(hit1), RIGHT, buff=0.22),
+            run_time=0.60,
+        )
+        self.play(
+            Create(bump_arc, run_time=0.16),
             sc.animate.move_to(rebound1),
-            prot_lbl.animate.next_to(sc.copy().move_to(rebound1), UP, buff=0.30),
-            run_time=0.45,
+            p_lbl.animate.next_to(sc.copy().move_to(rebound1), UP, buff=0.24),
+            run_time=0.42,
         )
-        self.play(FadeOut(bump_arc1), run_time=0.18)
+        self.play(FadeOut(bump_arc), run_time=0.15)
 
-        # Smoothly arcs around top to probe and bounce off the left wall, then lands at outer end
-        hit2 = arc_c + np.array([np.cos(0.76 * np.pi), np.sin(0.76 * np.pi), 0]) * (r + 0.44)
-        rebound2 = arc_c + np.array([np.cos(0.76 * np.pi), np.sin(0.76 * np.pi), 0]) * (r + 1.02)
-        bump_arc2 = Arc(radius=r + 0.19, start_angle=0.66 * np.pi, angle=0.22 * np.pi,
-                        arc_center=arc_c, color=CORAL, stroke_width=5.0)
-        self.play(
-            sc.animate(path_arc=0.55).move_to(hit2),
-            prot_lbl.animate(path_arc=0.55).next_to(sc.copy().move_to(hit2), LEFT, buff=0.28).shift(UP * 0.28),
-            run_time=0.75,
-        )
-        self.play(
-            Create(bump_arc2, run_time=0.18),
-            sc.animate.move_to(rebound2),
-            prot_lbl.animate.next_to(sc.copy().move_to(rebound2), LEFT, buff=0.28).shift(UP * 0.22),
-            run_time=0.38,
-        )
-        self.play(FadeOut(bump_arc2), run_time=0.15)
-
-        # Moves to exposed outer end and clips it while inner lumen end survives
+        # Move to exposed outer pale end and clip only the outer end
         self.at("exposed ends")
-        cut_pos = sac.protein.top_end.get_left() + LEFT * 0.46
+        cut_pos = sac.protein.top_end.get_right() + RIGHT * 0.55
         self.play(
             sc.animate.move_to(cut_pos),
-            prot_lbl.animate.next_to(sc.copy().move_to(cut_pos), UP, buff=0.30),
-            run_time=0.75,
+            p_lbl.animate.next_to(sc.copy().move_to(cut_pos), RIGHT, buff=0.20),
+            run_time=0.70,
         )
         self.play(make_snip_anim(sc, times=2))
         self.play(
-            sac.protein.top_end.animate.shift(UP * 0.8 + LEFT * 0.9).set_opacity(0.0),
-            run_time=0.85,
+            sac.protein.top_end.animate.shift(UP * 0.7 + RIGHT * 0.8).set_opacity(0.0),
+            run_time=0.75,
         )
-        surv_ring = Circle(radius=0.34, stroke_color=LUMEN_TEAL, stroke_width=3.5).move_to(
+        surv_ring = Circle(radius=0.38, stroke_color=LUMEN_TEAL, stroke_width=4.0).move_to(
             sac.protein.bot_end.get_center()
         )
         self.play(Create(surv_ring), run_time=0.45)
@@ -871,53 +746,36 @@ class S05HsUses(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Carried sac shifts left
-        sac = make_sac(center=(-3.2, -0.45, 0), radius=1.32, wall_w=0.26,
-                       body_color=VIOLET, top_color=PALE, bot_color=PALE)
+        # Carried sac shifts into left-centre third with an exposed receptor silhouette
+        sac = make_sac(center=(-2.15, -0.45, 0), radius=1.42, wall_w=0.28,
+                       body_color=VIOLET, top_color=PALE, bot_color=PALE,
+                       protein_angle=-np.pi / 2)
+        # Receptor cup extending from outer right wall
+        rec_cup = Arc(radius=0.30, start_angle=-np.pi / 2, angle=np.pi,
+                      color=VIOLET, stroke_width=6.0).move_to(
+            sac.protein.top_end.get_right() + RIGHT * 0.16
+        )
+        sac.add(rec_cup)
         self.add(sac)
 
-        # Three small labeled objects (objects only, no people, no big cards)
-        # 1. Drug developer: vial beside a receptor silhouette
-        vial_body = RoundedRectangle(corner_radius=0.06, width=0.44, height=0.72,
-                                     fill_color=ICE, fill_opacity=0.25, stroke_color=TEXT, stroke_width=2.5)
-        vial_cap = Rectangle(width=0.30, height=0.14, fill_color=GOLD_TAG, fill_opacity=0.9, stroke_width=0).next_to(vial_body, UP, buff=0)
-        rec_stem = RoundedRectangle(corner_radius=0.06, width=0.18, height=0.56,
-                                    fill_color=VIOLET, fill_opacity=0.9, stroke_width=0).shift(RIGHT * 0.56 + DOWN * 0.08)
-        rec_cup = Arc(radius=0.22, start_angle=np.pi, angle=np.pi, color=VIOLET, stroke_width=6).move_to([0.56, 0.28, 0])
-        drug_icon = VGroup(vial_body, vial_cap, rec_stem, rec_cup)
-        drug_lbl = T("drug developer", size=24, color=TEXT).next_to(drug_icon, RIGHT, buff=0.34)
-        drug_row = VGroup(drug_icon, drug_lbl).move_to([2.4, 1.45, 0])
-
-        # 2. Virologist: small spiked virus circle
-        v_core = Circle(radius=0.34, fill_color=CORAL, fill_opacity=0.35, stroke_color=CORAL, stroke_width=3.0)
-        spikes = VGroup(*[
-            Line(v_core.point_at_angle(a), v_core.point_at_angle(a) * 1.45, color=CORAL, stroke_width=3.0)
-            for a in np.linspace(0, 2 * np.pi, 8, endpoint=False)
-        ])
-        vir_icon = VGroup(spikes, v_core)
-        vir_lbl = T("virologist", size=24, color=TEXT).next_to(vir_icon, RIGHT, buff=0.38)
-        vir_row = VGroup(vir_icon, vir_lbl).move_to([2.4, -0.35, 0]).align_to(drug_row, LEFT)
-
-        # 3. Cell biologist: small culture dish with a tagged protein
-        cd_outer = Ellipse(width=0.92, height=0.44, fill_color=LUMEN_TEAL, fill_opacity=0.28,
-                           stroke_color=TEXT, stroke_width=2.5)
-        cd_prot = RoundedRectangle(corner_radius=0.06, width=0.18, height=0.42,
-                                   fill_color=VIOLET, fill_opacity=0.95, stroke_width=0).move_to([0, 0.14, 0])
-        cd_tag = Dot([0, 0.40, 0], radius=0.08, color=GOLD_TAG)
-        cell_icon = VGroup(cd_outer, cd_prot, cd_tag)
-        cell_lbl = T("cell biologist", size=24, color=TEXT).next_to(cell_icon, RIGHT, buff=0.34)
-        cell_row = VGroup(cell_icon, cell_lbl).move_to([2.4, -2.05, 0]).align_to(drug_row, LEFT)
+        # Single clean vial icon on right third beside exposed receptor, labeled 'drug developer'
+        vial_body = RoundedRectangle(corner_radius=0.08, width=0.86, height=1.35,
+                                     fill_color=ICE, fill_opacity=0.26,
+                                     stroke_color=TEXT, stroke_width=3.2)
+        vial_cap = RoundedRectangle(corner_radius=0.05, width=0.62, height=0.26,
+                                    fill_color=GOLD_TAG, fill_opacity=0.95,
+                                    stroke_color=TEXT, stroke_width=2.0).next_to(vial_body, UP, buff=0.0)
+        vial_liquid = Rectangle(width=0.72, height=0.62, fill_color=CYAN, fill_opacity=0.45,
+                                stroke_width=0).move_to(vial_body.get_bottom() + UP * 0.36)
+        vial_icon = VGroup(vial_liquid, vial_body, vial_cap).move_to([2.95, 0.05, 0])
+        drug_lbl = T("drug developer", size=30, color=TEXT, weight=BOLD).next_to(vial_icon, DOWN, buff=0.30)
+        drug_group = VGroup(vial_icon, drug_lbl)
 
         self.at("drug developers")
-        self.play(FadeIn(drug_row, shift=LEFT * 0.25), run_time=0.55)
-        self.at("virologists")
-        self.play(FadeIn(vir_row, shift=LEFT * 0.25), run_time=0.55)
-        self.at("cell biologists")
-        self.play(FadeIn(cell_row, shift=LEFT * 0.25), run_time=0.55)
-        self.at("insert")
-        self.wait(0.65)
-        # Clear all three cleanly at the end of the scene
-        self.play(FadeOut(drug_row), FadeOut(vir_row), FadeOut(cell_row), run_time=0.55)
+        self.play(FadeIn(drug_group, shift=LEFT * 0.25), run_time=0.65)
+        self.wait(2.8)
+        # Clean out smoothly before College
+        self.play(FadeOut(drug_group), run_time=0.55)
         self.finish()
 
 
@@ -925,115 +783,111 @@ class S05HsUses(SpokenScene):
 class S06ColReadout(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        sac = make_sac(center=(-3.25, -0.45, 0), radius=1.35, wall_w=0.26,
-                       body_color=VIOLET, top_color=PALE, bot_color=PALE)
-        self.add(sac)
+        # Left third: lone horizontal VIOLET protein (no membrane or sac)
+        prot_c = np.array([-4.05, -0.35, 0.0])
+        prot_body = RoundedRectangle(corner_radius=0.24, width=2.35, height=0.56,
+                                     fill_color=VIOLET, fill_opacity=0.92,
+                                     stroke_color=TEXT, stroke_width=2.2).move_to(prot_c)
+        end_l = Circle(radius=0.24, fill_color=PALE, fill_opacity=0.96,
+                       stroke_color=TEXT, stroke_width=2.0).move_to(prot_c + LEFT * 1.38)
+        end_r = Circle(radius=0.24, fill_color=PALE, fill_opacity=0.96,
+                       stroke_color=TEXT, stroke_width=2.0).move_to(prot_c + RIGHT * 1.38)
+        lone_prot = VGroup(prot_body, end_l, end_r)
+        prot_lbl = T("protein", size=26, color=VIOLET, weight=BOLD).next_to(prot_body, UP, buff=0.35)
+        self.add(lone_prot, prot_lbl)
 
-        # Hex hops High school -> College on "to read the"
-        self.at("to read the")
+        # Hex hops High school -> College on "to read a test"
+        self.at("to read a test")
         hop_badge(self, badge, 2)
 
-        # Untouched protein gets GOLD_TAG and CYAN tags on each end
-        gold_tag_lbl = T("gold tag", size=24, color=GOLD_TAG, weight=BOLD).next_to(sac.protein.top_end, RIGHT, buff=0.22)
-        cyan_tag_lbl = T("cyan tag", size=24, color=CYAN, weight=BOLD).next_to(sac.protein.bot_end, DOWN, buff=0.22)
+        # Lock GOLD tag dot onto left end, CYAN tag dot onto right end
+        gold_lbl = T("gold tag", size=26, color=GOLD_TAG, weight=BOLD).next_to(end_l, DOWN, buff=0.28)
+        cyan_lbl = T("cyan tag", size=26, color=CYAN, weight=BOLD).next_to(end_r, DOWN, buff=0.28)
 
-        self.at("gold")
+        self.at("gold tag")
         self.play(
-            sac.protein.top_end.animate.set_fill(GOLD_TAG, opacity=0.95).set_stroke(GOLD_TAG),
-            FadeIn(gold_tag_lbl),
-            run_time=0.5,
+            end_l.animate.set_fill(GOLD_TAG, opacity=1.0).set_stroke(GOLD_TAG).scale(1.18),
+            FadeIn(gold_lbl),
+            run_time=0.55,
         )
-        self.at("cyan")
+        self.at("cyan tag")
         self.play(
-            sac.protein.bot_end.animate.set_fill(CYAN, opacity=0.95).set_stroke(CYAN),
-            FadeIn(cyan_tag_lbl),
-            run_time=0.5,
+            end_r.animate.set_fill(CYAN, opacity=1.0).set_stroke(CYAN).scale(1.18),
+            FadeIn(cyan_lbl),
+            run_time=0.55,
         )
 
-        # Schematic gel panel at right: two aligned detection strips (no duplicate schematic tag)
-        gel = make_gel_strips(origin=(2.75, -0.35, 0), lane_names=("untouched",), strip_w=1.95, strip_h=2.55, gap=0.65, title_tag=False)
-        self.at("a gel")
-        self.play(FadeIn(gel), run_time=0.55)
+        # Right two-thirds: temporary size-sorting demo lane first (separate from tag strips)
+        schem_top = T("schematic", size=22, color=TEXT).move_to([2.45, 2.38, 0])
+        schem_top.set_opacity(0.75)
+        demo_strip = make_pale_strip((2.45, -0.55, 0), "SIZE DEMO", TEXT,
+                                     lane_names=("",), strip_w=2.40, strip_h=2.85, header_size=26)
+        demo_arrow = make_size_arrow(2.45 - 1.20 - 0.56, -0.55, height=2.60)
+        demo_large = demo_strip.make_band(0, y_frac=0.14, height=0.24, width_scale=1.15)
+        demo_small = demo_strip.make_band(0, y_frac=0.14, height=0.14, width_scale=0.68)
 
-        # Demo sorting by size: small piece runs farther down than large piece
-        self.at("by size")
-        large_bar = RoundedRectangle(corner_radius=0.05, width=0.86, height=0.22,
-                                     fill_color=PALE, fill_opacity=0.9, stroke_width=0).move_to(
-            [gel.lane_xs[0][0], gel.oy + gel.strip_h / 2 - 0.25, 0]
-        )
-        small_bar = RoundedRectangle(corner_radius=0.05, width=0.52, height=0.14,
-                                     fill_color=PALE, fill_opacity=0.9, stroke_width=0).move_to(
-            [gel.lane_xs[0][0], gel.oy + gel.strip_h / 2 - 0.25, 0]
-        )
-        self.play(FadeIn(large_bar), FadeIn(small_bar), run_time=0.25)
+        self.at("sorts pieces by size")
+        self.play(FadeIn(demo_strip), FadeIn(demo_arrow), FadeIn(schem_top), run_time=0.45)
+        self.play(FadeIn(demo_large), FadeIn(demo_small), run_time=0.22)
         self.play(
-            large_bar.animate.move_to([gel.lane_xs[0][0], gel.oy + 0.35, 0]),
-            small_bar.animate.move_to([gel.lane_xs[0][0], gel.oy - 0.72, 0]),
+            demo_large.animate.move_to([demo_strip.lane_xs[0], demo_strip.cy + 0.72, 0]),
+            demo_small.animate.move_to([demo_strip.lane_xs[0], demo_strip.cy - 0.85, 0]),
             run_time=1.85,
             rate_func=smooth,
         )
-        lg_lbl = T("large", size=22, color=PALE).next_to(large_bar, UP, buff=0.08)
-        sm_lbl = T("small", size=22, color=PALE).next_to(small_bar, UP, buff=0.08)
-        self.play(FadeIn(lg_lbl), FadeIn(sm_lbl), run_time=0.35)
+        # Clear the temporary demo lane before showing the two antibody tag strips
+        self.wait(0.85)
+        self.play(FadeOut(demo_strip), FadeOut(demo_arrow),
+                  FadeOut(demo_large), FadeOut(demo_small), run_time=0.40)
 
-        # Clear sizing demo, reveal antibody bands running down separately
-        self.at("antibodies")
-        b_gold = gel.make_band(0, 0, y_frac=0.40, opacity=0.35, color=GOLD_TAG)
-        b_cyan = gel.make_band(1, 0, y_frac=0.40, opacity=0.92, color=CYAN)
-        self.play(
-            FadeOut(large_bar), FadeOut(small_bar), FadeOut(lg_lbl), FadeOut(sm_lbl),
-            FadeIn(b_gold, shift=DOWN * 0.55), FadeIn(b_cyan, shift=DOWN * 0.55),
-            run_time=1.15,
-        )
+        # Side-by-side pale detection strips and Y-shaped antibodies touching each header
+        gels = make_assay_gels(origin=(2.45, -0.55, 0), lane_names=("",),
+                               strip_w=2.40, strip_h=2.85, gap=0.72, header_size=26)
+        ab_gold = make_antibody_y(GOLD_TAG, scale=0.62).next_to(gels.gold[1], UP, buff=0.06)
+        ab_cyan = make_antibody_y(CYAN, scale=0.62).next_to(gels.cyan[1], UP, buff=0.06)
 
-        # Within ONE strip only (gold tag): light blot background so band visibly DARKENS as more is loaded;
-        # dim the cyan strip so strips are never compared side-by-side.
-        self.at("more of a tagged")
-        load_t = ValueTracker(0.16)
-        more_lbl = T("more loaded", size=22, color=GOLD_TAG).move_to([gel.lane_xs[0][0], gel.oy + gel.strip_h / 2 + 0.88, 0])
-        dark_band = always_redraw(lambda: RoundedRectangle(
-            corner_radius=0.04, width=gel.lane_w, height=0.18,
-            fill_color="#1A1506", fill_opacity=float(load_t.get_value()), stroke_width=0,
-        ).move_to([gel.lane_xs[0][0], gel.oy + gel.strip_h / 2 - 0.40 * gel.strip_h, 0]))
-        self.play(
-            FadeOut(b_cyan, run_time=0.3),
-            gel.frames[1].animate.set_fill(opacity=0.22).set_stroke(opacity=0.22),
-            gel.frames[0].animate.set_fill("#E6ECF2", opacity=0.96),
-            FadeOut(b_gold, run_time=0.25),
-            FadeIn(more_lbl),
-            run_time=0.38,
-        )
-        self.add(dark_band)
-        self.play(load_t.animate.set_value(1.0), run_time=2.5, rate_func=linear)
+        self.at("separate antibodies")
+        self.play(FadeIn(gels), FadeIn(ab_gold, shift=DOWN * 0.2),
+                  FadeIn(ab_cyan, shift=DOWN * 0.2), run_time=0.65)
+
+        # Show one crisp solid dark untouched band per strip
+        self.at("dark band")
+        band_g = gels.gold.make_band(0, y_frac=0.38, height=0.20, width_scale=0.95)
+        band_c = gels.cyan.make_band(0, y_frac=0.38, height=0.20, width_scale=0.95)
+        self.play(FadeIn(band_g), FadeIn(band_c), run_time=0.60)
         self.finish()
 
 
 # ------------------------------------------------------------------ s07_col_predict & s08_pause
+def _build_predict_world():
+    """Shared layout for s07_col_predict, s08_pause, and s09_col_answer."""
+    sac_c = np.array([-4.05, -0.55, 0.0])
+    sac = make_sac(center=sac_c, radius=1.28, wall_w=0.26,
+                   body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
+    cover = RoundedRectangle(corner_radius=0.22, width=3.35, height=4.15,
+                             fill_color="#1A202E", fill_opacity=0.99,
+                             stroke_color=GOLD, stroke_width=3.6).move_to(sac_c + UP * 0.16)
+    qmark = T("?", size=78, color=GOLD, weight=BOLD).move_to(cover.get_center())
+    gels = make_assay_gels(origin=(2.45, -0.60, 0), lane_names=("- prot", "+ prot"),
+                           strip_w=2.75, strip_h=2.75, gap=0.68,
+                           header_size=26, lane_size=28)
+    schem_top = T("schematic", size=22, color=TEXT).move_to([2.45, 1.98, 0])
+    schem_top.set_opacity(0.75)
+    return sac, cover, qmark, gels, schem_top
+
+
 def _build_predict_backdrop():
-    """Exact shared backdrop for s07_col_predict (end state) and s08_pause."""
-    sac = make_sac(center=(-3.35, -0.05, 0), radius=1.28, wall_w=0.24,
-                   with_protein=False)
-    cover = RoundedRectangle(corner_radius=0.22, width=3.15, height=3.15,
-                             fill_color="#1A202E", fill_opacity=0.98,
-                             stroke_color=GOLD, stroke_width=3.5).move_to([-3.35, -0.05, 0])
-    qmark = T("?", size=72, color=GOLD, weight=BOLD).move_to(cover.get_center())
-    gel = make_gel_strips(origin=(2.45, 0.08, 0),
-                          lane_names=("pel", "liq", "no\nprot", "+\nprot"),
-                          strip_w=3.55, strip_h=2.25, gap=0.45, title_tag=True)
-    # Wash header and sac header above lane pairs
-    g_x0 = gel.lane_xs[0]
-    g_x1 = gel.lane_xs[1]
-    bands = VGroup(
-        gel.make_band(0, 0, y_frac=0.38, opacity=0.95),  # gold pellet
-        gel.make_band(1, 0, y_frac=0.38, opacity=0.95),  # cyan pellet
-        gel.make_band(0, 2, y_frac=0.38, opacity=0.95),  # gold no prot
-        gel.make_band(1, 2, y_frac=0.38, opacity=0.95),  # cyan no prot
-        gel.make_band(1, 3, y_frac=0.38, opacity=0.95),  # cyan + prot
-    )
-    return VGroup(sac, cover, qmark, gel, bands)
+    """Exact end state of s07_col_predict held during s08_pause."""
+    sac, cover, qmark, gels, schem_top = _build_predict_world()
+    b_g_minus = gels.gold.make_band(0, y_frac=0.36, height=0.20)
+    b_c_minus = gels.cyan.make_band(0, y_frac=0.36, height=0.20)
+    gold_tick = gels.gold.make_margin_tick(1, y_frac=0.36)
+    cyan_dash = gels.cyan.make_dashed_ref(1, y_frac=0.36)
+    b_c_plus = gels.cyan.make_band(1, y_frac=0.56, height=0.20)
+    return VGroup(sac, cover, qmark, gels, schem_top,
+                  b_g_minus, b_c_minus, gold_tick, cyan_dash, b_c_plus)
 
 
 class S07ColPredict(SpokenScene):
@@ -1041,42 +895,45 @@ class S07ColPredict(SpokenScene):
         badge = level_badge(2)
         self.add(badge)
 
-        sac = make_sac(center=(-3.35, -0.05, 0), radius=1.28, wall_w=0.24, with_protein=False)
-        cover = RoundedRectangle(corner_radius=0.22, width=3.15, height=3.15,
-                                 fill_color="#1A202E", fill_opacity=0.98,
-                                 stroke_color=GOLD, stroke_width=3.5).move_to([-3.35, -0.05, 0])
-        qmark = T("?", size=72, color=GOLD, weight=BOLD).move_to(cover.get_center())
+        sac, cover, qmark, gels, schem_top = _build_predict_world()
+        self.play(FadeIn(sac), FadeIn(cover), FadeIn(qmark),
+                  FadeIn(gels), FadeIn(schem_top), run_time=0.65)
 
-        gel = make_gel_strips(origin=(2.45, 0.08, 0),
-                              lane_names=("pel", "liq", "no\nprot", "+\nprot"),
-                              strip_w=3.55, strip_h=2.25, gap=0.45, title_tag=True)
+        # On 'no protease': both '- prot' columns pulse and solid dark bands appear
+        self.at("no protease")
+        hl_g0 = gels.gold.lane_col(0, GOLD_TAG)
+        hl_c0 = gels.cyan.lane_col(0, CYAN)
+        b_g_minus = gels.gold.make_band(0, y_frac=0.36, height=0.20)
+        b_c_minus = gels.cyan.make_band(0, y_frac=0.36, height=0.20)
+        self.play(FadeIn(hl_g0), FadeIn(hl_c0), run_time=0.30)
+        self.play(FadeIn(b_g_minus, shift=DOWN * 0.10),
+                  FadeIn(b_c_minus, shift=DOWN * 0.10), run_time=0.55)
+        self.play(FadeOut(hl_g0), FadeOut(hl_c0), run_time=0.35)
 
-        self.play(FadeIn(sac), FadeIn(cover), FadeIn(qmark), FadeIn(gel), run_time=0.65)
-
-        b_gp = gel.make_band(0, 0, y_frac=0.38, opacity=0.95)
-        b_cp = gel.make_band(1, 0, y_frac=0.38, opacity=0.95)
-        self.at("pellet")
-        self.play(FadeIn(b_gp, shift=DOWN * 0.15), FadeIn(b_cp, shift=DOWN * 0.15), run_time=0.6)
-
-        b_gnp = gel.make_band(0, 2, y_frac=0.38, opacity=0.95)
-        b_cnp = gel.make_band(1, 2, y_frac=0.38, opacity=0.95)
-        b_gpp = gel.make_band(0, 3, y_frac=0.38, opacity=0.95)
-        b_cpp = gel.make_band(1, 3, y_frac=0.38, opacity=0.95)
+        # On 'With protease': both '+ prot' columns pulse; gold empty (margin tick only),
+        # cyan band sits clearly lower (y_frac=0.56) with dashed line at uncut height (y_frac=0.36)
         self.at("with protease")
-        self.play(FadeIn(b_gnp), FadeIn(b_cnp), FadeIn(b_gpp), FadeIn(b_cpp), run_time=0.55)
+        hl_g1 = gels.gold.lane_col(1, GOLD_TAG)
+        hl_c1 = gels.cyan.lane_col(1, CYAN)
+        gold_tick = gels.gold.make_margin_tick(1, y_frac=0.36)
+        cyan_dash = gels.cyan.make_dashed_ref(1, y_frac=0.36)
+        b_c_plus = gels.cyan.make_band(1, y_frac=0.56, height=0.20)
+        self.play(FadeIn(hl_g1), FadeIn(hl_c1), run_time=0.30)
+        self.play(FadeIn(gold_tick), FadeIn(cyan_dash),
+                  FadeIn(b_c_plus, shift=DOWN * 0.12), run_time=0.60)
+        self.play(FadeOut(hl_g1), FadeOut(hl_c1), run_time=0.35)
 
-        self.at("gold disappears")
-        self.play(FadeOut(b_gpp), run_time=0.75)
-
-        self.at("how might this")
-        q = question_card("How might this protein sit?", y=-3.05, color=GOLD, size=32)
-        self.play(FadeIn(q, shift=UP * 0.15), run_time=0.55)
+        # Top centre question banner
+        self.at("which side does each tag face")
+        q = question_card("Which side does each tag face?",
+                          y=2.92, size=32, left=-2.45, color=GOLD)
+        self.play(FadeIn(q, shift=DOWN * 0.12), run_time=0.55)
         self.finish()
 
 
 class S08Pause(PredictPause):
-    QUESTION = "How might this protein sit?"
-    CARD = {"y": -3.05, "size": 32}
+    QUESTION = "Which side does each tag face?"
+    CARD = {"y": 2.92, "size": 32, "left": -2.45}
     SECONDS = 4.5
 
     def backdrop(self):
@@ -1089,201 +946,205 @@ class S09ColAnswer(SpokenScene):
         badge = level_badge(2)
         self.add(badge)
 
-        sac = make_sac(center=(-3.35, -0.05, 0), radius=1.28, wall_w=0.24,
-                       body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
-        cover = RoundedRectangle(corner_radius=0.22, width=3.15, height=3.15,
-                                 fill_color="#1A202E", fill_opacity=0.98,
-                                 stroke_color=GOLD, stroke_width=3.5).move_to([-3.35, -0.05, 0])
-        qmark = T("?", size=72, color=GOLD, weight=BOLD).move_to(cover.get_center())
-        gel = make_gel_strips(origin=(2.45, 0.08, 0),
-                              lane_names=("pel", "liq", "no\nprot", "+\nprot"),
-                              strip_w=3.55, strip_h=2.25, gap=0.45, title_tag=True)
-        b_gp = gel.make_band(0, 0, y_frac=0.38, opacity=0.95)
-        b_cp = gel.make_band(1, 0, y_frac=0.38, opacity=0.95)
-        b_gnp = gel.make_band(0, 2, y_frac=0.38, opacity=0.95)
-        b_cnp = gel.make_band(1, 2, y_frac=0.38, opacity=0.95)
-        b_cpp = gel.make_band(1, 3, y_frac=0.38, opacity=0.95)
-        self.add(sac, cover, qmark, gel, b_gp, b_cp, b_gnp, b_cnp, b_cpp)
+        sac, cover, qmark, gels, schem_top = _build_predict_world()
+        b_g_minus = gels.gold.make_band(0, y_frac=0.36, height=0.20)
+        b_c_minus = gels.cyan.make_band(0, y_frac=0.36, height=0.20)
+        gold_tick = gels.gold.make_margin_tick(1, y_frac=0.36)
+        cyan_dash = gels.cyan.make_dashed_ref(1, y_frac=0.36)
+        b_c_plus = gels.cyan.make_band(1, y_frac=0.56, height=0.20)
+        self.add(sac, cover, qmark, gels, schem_top,
+                 b_g_minus, b_c_minus, gold_tick, cyan_dash, b_c_plus)
 
-        # Lift '?' cover to reveal spanning protein
-        fits_lbl = T("fits the results", size=26, color=CTRL_GREEN, weight=BOLD).move_to([-3.35, -2.25, 0])
+        # Lift '?' cover smoothly off carried sac
+        fits_lbl = T("fits the results", size=26, color=CTRL_GREEN, weight=BOLD).next_to(sac, DOWN, buff=0.30)
         self.play(
             FadeOut(qmark),
-            cover.animate.shift(UP * 1.4).set_opacity(0.0),
-            sac.animate.scale(1.08),
+            cover.animate.shift(UP * 1.35).set_opacity(0.0),
             FadeIn(fits_lbl),
-            run_time=1.4,
-        )
-        self.play(sac.animate.scale(1 / 1.08), run_time=0.6)
-
-        # Pulse pellet bands on "stayed with membranes"
-        self.at("stayed with membranes")
-        r_gp = SurroundingRectangle(b_gp, color=GOLD_TAG, stroke_width=3.5, buff=0.08)
-        r_cp = SurroundingRectangle(b_cp, color=CYAN, stroke_width=3.5, buff=0.08)
-        self.play(
-            Create(r_gp), Create(r_cp),
-            b_gp.animate.scale(1.25), b_cp.animate.scale(1.25),
-            run_time=0.75,
-        )
-        self.play(
-            FadeOut(r_gp), FadeOut(r_cp),
-            b_gp.animate.scale(0.8), b_cp.animate.scale(0.8),
-            run_time=0.75,
+            run_time=1.35,
         )
 
-        # Protease clips outer GOLD_TAG; empty '+ prot' gold lane pulses
-        self.at("protease reached gold")
-        sc = make_scissors(scale=0.56, color=CORAL).move_to(sac.protein.top_end.get_left() + LEFT * 0.45)
-        empty_gold = RoundedRectangle(corner_radius=0.04, width=gel.lane_w, height=0.22,
-                                      stroke_color=CORAL, stroke_width=3.0, fill_opacity=0).move_to(
-            [gel.lane_xs[0][3], gel.oy + gel.strip_h / 2 - 0.38 * gel.strip_h, 0]
-        )
-        self.play(FadeIn(sc), run_time=0.4)
+        # On 'reached and clipped gold': scissors snip outer GOLD tag; empty slot pulses in GOLD outline
+        self.at("reached and clipped gold")
+        sc = make_scissors(scale=0.58, color=CORAL).move_to(sac.protein.top_end.get_right() + RIGHT * 0.48)
+        empty_gold_outline = RoundedRectangle(
+            corner_radius=0.05, width=gels.gold.lane_w, height=0.24,
+            stroke_color=GOLD_TAG, stroke_width=3.5, fill_opacity=0,
+        ).move_to([gels.gold.lane_xs[1], gels.gold.cy + gels.gold.strip_h / 2 - 0.36 * gels.gold.strip_h, 0])
+        self.play(FadeIn(sc), run_time=0.32)
         self.play(make_snip_anim(sc, times=2))
         self.play(
-            sac.protein.top_end.animate.shift(UP * 0.5 + LEFT * 0.7).set_opacity(0.0),
-            Create(empty_gold),
-            run_time=0.95,
+            sac.protein.top_end.animate.shift(UP * 0.55 + RIGHT * 0.7).set_opacity(0.0),
+            Create(empty_gold_outline),
+            run_time=0.70,
         )
+        self.play(empty_gold_outline.animate.scale(1.14), rate_func=there_and_back, run_time=0.45)
 
-        # Highlight intact membrane around CYAN tag and its surviving band
-        self.at("shielding cyan")
-        shield_arc = Arc(radius=1.28, start_angle=0.15 * np.pi, angle=0.7 * np.pi,
-                         arc_center=sac.sac_center, color=CYAN, stroke_width=5.0)
-        surv_box = SurroundingRectangle(b_cpp, color=CYAN, stroke_width=3.5, buff=0.08)
-        self.play(Create(shield_arc), Create(surv_box), FadeOut(sc), run_time=1.3)
+        # On 'may have shielded cyan': TEAL glow traces wall around CYAN; surviving cyan band pulses once
+        self.at("may have shielded cyan")
+        shield_arc = Arc(radius=1.28, start_angle=0.15 * np.pi, angle=0.70 * np.pi,
+                         arc_center=sac.sac_center, color=LUMEN_TEAL, stroke_width=6.0)
+        surv_box = SurroundingRectangle(b_c_plus, color=CYAN, stroke_width=3.8, buff=0.08)
+        self.play(Create(shield_arc), Create(surv_box), FadeOut(sc), run_time=0.60)
+        self.play(b_c_plus.animate.scale(1.16), rate_func=there_and_back, run_time=0.50)
         self.finish()
 
 
 # ------------------------------------------------------------------ s10_grad_controls
+def _make_ctrl_particles(center, radius=0.92, seed=23):
+    rng = np.random.default_rng(seed)
+    c = np.array(center, dtype=float)
+    particles = VGroup()
+    for ang in np.linspace(0, 2 * np.pi, 12, endpoint=False):
+        rr = radius * rng.uniform(0.95, 1.18)
+        p = c + np.array([np.cos(ang), np.sin(ang), 0]) * rr
+        d1 = Dot(p, radius=0.11, color=SLATE)
+        d2 = Dot(p + np.array([rng.uniform(-0.10, 0.10), rng.uniform(-0.10, 0.10), 0]),
+                 radius=0.075, color=MAGENTA)
+        particles.add(VGroup(d1, d2))
+    return particles
+
+
+def _make_ctrl1_pair(center, strip_h=1.28, strip_w=1.32, gap=0.48):
+    """Side-by-side single-lane pale strips ('GOLD' and 'CYAN') beneath shared '+ det, + prot' header."""
+    cx, cy, _ = center
+    xg = cx - (strip_w + gap) / 2
+    xc = cx + (strip_w + gap) / 2
+    gs = make_pale_strip((xg, cy, 0), "GOLD", GOLD_TAG, lane_names=None,
+                         strip_w=strip_w, strip_h=strip_h, header_size=22)
+    cs = make_pale_strip((xc, cy, 0), "CYAN", CYAN, lane_names=None,
+                         strip_w=strip_w, strip_h=strip_h, header_size=22)
+    shared = T("+ det, + prot", size=24, color=TEXT, weight=BOLD).move_to(
+        [cx, cy + strip_h / 2 + 0.80, 0]
+    )
+    g = VGroup(gs, cs, shared)
+    g.gold = gs
+    g.cyan = cs
+    return g
+
+
 class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
         # Hex hops College -> Graduate on "what could fool"
         self.at("what could fool")
         hop_badge(self, badge, 3)
 
-        # --- Control 1: Detergent + protease ---
-        sac1 = make_sac(center=(-2.7, -0.35, 0), radius=1.28, wall_w=0.26,
-                        body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
-        ctrl_title = T("Control 1: detergent + protease", size=28, color=TEXT, weight=BOLD).move_to([1.2, 2.75, 0])
-        strip1 = make_single_strip(center=(2.75, -0.35, 0), title="both tags", color=TEXT,
-                                   lane_names=("+ det", "+ prot"), strip_w=2.7, strip_h=2.3)
-        bg0 = strip1.make_band(0, y_frac=0.30, bcolor=GOLD_TAG)
-        bc0 = strip1.make_band(0, y_frac=0.56, bcolor=CYAN)
-        bg1 = strip1.make_band(1, y_frac=0.30, bcolor=GOLD_TAG)
-        bc1 = strip1.make_band(1, y_frac=0.56, bcolor=CYAN)
+        header = T("CONTROL 1: CAN CYAN BE CUT?", size=28, color=TEXT, weight=BOLD).move_to([0.95, 2.75, 0])
+        self.play(FadeIn(header, shift=DOWN * 0.12), run_time=0.45)
 
-        self.play(FadeIn(sac1), FadeIn(ctrl_title), FadeIn(strip1), FadeIn(bg0), FadeIn(bc0), run_time=0.7)
+        # Two generous side-by-side panels clear of top-left badge
+        pw, ph, py = 5.45, 4.55, -0.92
+        lx, rx = -2.95, 2.95
+        l_frame = RoundedRectangle(corner_radius=0.18, width=pw, height=ph,
+                                   stroke_color=LUMEN_TEAL, stroke_width=3.2,
+                                   fill_color="#111622", fill_opacity=0.65).move_to([lx, py, 0])
+        l_lbl = T("EXPECTED", size=26, color=LUMEN_TEAL, weight=BOLD).move_to([lx, py + ph / 2 + 0.30, 0])
+        r_frame = RoundedRectangle(corner_radius=0.18, width=pw, height=ph,
+                                   stroke_color=WARN_RED, stroke_width=3.2,
+                                   fill_color="#111622", fill_opacity=0.65).move_to([rx, py, 0])
+        r_lbl = T("CUTTING UNCONFIRMED", size=26, color=WARN_RED, weight=BOLD).move_to([rx, py + ph / 2 + 0.30, 0])
 
-        # MAGENTA detergent breaks SLATE bilayer into detergent-lipid particles
-        self.at("detergent")
-        rng = np.random.default_rng(23)
-        particles = VGroup()
-        for ang in np.linspace(0, 2 * np.pi, 14, endpoint=False):
-            p = sac1.sac_center + np.array([np.cos(ang), np.sin(ang), 0]) * 1.28
-            d1 = Dot(p, radius=0.14, color=SLATE)
-            d2 = Dot(p + np.array([rng.uniform(-0.14, 0.14), rng.uniform(-0.14, 0.14), 0]), radius=0.09, color=MAGENTA)
-            particles.add(VGroup(d1, d2))
-        det_lbl = T("detergent", size=24, color=MAGENTA, weight=BOLD).move_to([-2.7, -2.72, 0])
+        # Left panel contents
+        l_sac_c = np.array([lx, py + 0.86, 0.0])
+        l_sac = make_sac(center=l_sac_c, radius=0.62, wall_w=0.14,
+                         body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
+        l_gels = _make_ctrl1_pair((lx, py - 1.48, 0), strip_h=1.18)
+        l_hdr_det = T("+ det", size=24, color=TEXT, weight=BOLD).move_to(l_gels[2].get_center())
+        l_hdr_both = l_gels[2]
+        l_bg = l_gels.gold.make_band(0, y_frac=0.42, height=0.15)
+        l_bc = l_gels.cyan.make_band(0, y_frac=0.42, height=0.15)
+        l_gold_tick = l_gels.gold.make_margin_tick(0, y_frac=0.42)
+        l_cyan_tick = l_gels.cyan.make_margin_tick(0, y_frac=0.42)
+        l_parts = _make_ctrl_particles(l_sac_c, radius=0.64, seed=23)
+
+        # Show intact sac and panel right away so frame isn't empty before "add soap"
+        self.play(FadeIn(l_frame), FadeIn(l_lbl), FadeIn(l_sac), run_time=0.55)
+
+        self.at("add soap")
         self.play(
-            FadeOut(sac1.lumen),
-            FadeOut(sac1.wall),
-            FadeIn(particles, scale=0.95),
-            FadeIn(det_lbl),
-            run_time=1.0,
+            FadeIn(l_gels.gold), FadeIn(l_gels.cyan), FadeIn(l_hdr_det),
+            FadeIn(l_bg), FadeIn(l_bc),
+            run_time=0.55,
         )
-        # Scatter particles slightly so both ends of VIOLET protein are visibly exposed
         self.play(
-            *[pt.animate.shift(
-                (pt.get_center() - sac1.sac_center) * 0.42
-            ) for pt in particles],
-            run_time=1.15,
+            FadeOut(l_sac.lumen), FadeOut(l_sac.wall),
+            FadeIn(l_parts, scale=0.95),
+            run_time=0.85,
         )
-
-        # Protease erases both tags -> expected
-        self.at("protease should then")
-        sc1 = make_scissors(scale=0.58, color=CORAL).move_to(sac1.protein.get_left() + LEFT * 0.55)
-        self.play(FadeIn(sc1), FadeIn(bg1), FadeIn(bc1), run_time=0.35)
-        self.play(make_snip_anim(sc1, times=2))
-        exp1 = T("expected", size=26, color=CTRL_GREEN, weight=BOLD).move_to([2.75, -2.42, 0])
-        exp1_box = SurroundingRectangle(strip1.box, color=CTRL_GREEN, stroke_width=3.5, buff=0.06)
+        # Expose protein vertically inside dispersed particles
         self.play(
-            FadeOut(sac1.protein.top_end),
-            FadeOut(sac1.protein.bot_end),
-            FadeOut(bg1),
-            FadeOut(bc1),
-            Create(exp1_box),
-            FadeIn(exp1),
+            *[pt.animate.shift((pt.get_center() - l_sac_c) * 0.16) for pt in l_parts],
+            l_sac.protein.animate.move_to(l_sac_c),
             run_time=0.85,
         )
 
-        # Failure case: CYAN survives inside red warning outline labeled "cutting unconfirmed"
+        # On 'protease': swap header to '+ det, + prot' and snip GOLD then CYAN sequentially
+        self.at("protease")
+        l_sc = make_scissors(scale=0.50, color=CORAL).move_to(
+            l_sac.protein.top_end.get_right() + RIGHT * 0.45
+        )
+        self.play(
+            FadeOut(l_hdr_det),
+            FadeIn(l_hdr_both),
+            FadeIn(l_sc, shift=LEFT * 0.25),
+            run_time=0.38,
+        )
+        # First snip the top GOLD tag and erase the GOLD band
+        self.play(make_snip_anim(l_sc, times=1))
+        self.play(
+            l_sac.protein.top_end.animate.shift(UP * 0.35 + RIGHT * 0.45).set_opacity(0.0),
+            FadeOut(l_bg),
+            FadeIn(l_gold_tick),
+            run_time=0.45,
+        )
+        # Then move down to the bottom CYAN tag, snip it, and erase the CYAN band
+        self.play(
+            l_sc.animate.move_to(l_sac.protein.bot_end.get_right() + RIGHT * 0.45),
+            run_time=0.38,
+        )
+        self.play(make_snip_anim(l_sc, times=1))
+        self.play(
+            l_sac.protein.bot_end.animate.shift(DOWN * 0.35 + RIGHT * 0.45).set_opacity(0.0),
+            FadeOut(l_bc),
+            FadeIn(l_cyan_tick),
+            run_time=0.45,
+        )
+
+        # Right panel contents: CUTTING UNCONFIRMED
+        r_sac_c = np.array([rx, py + 0.96, 0.0])
+        r_parts = _make_ctrl_particles(r_sac_c, radius=0.78, seed=31)
+        r_prot = make_spanning_protein(x=r_sac_c[0], y_center=r_sac_c[1],
+                                       body_h=0.54, body_w=0.34,
+                                       body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
+        r_sc = make_scissors(scale=0.50, color=CORAL).move_to(r_prot.top_end.get_right() + RIGHT * 0.45)
+        r_gels = _make_ctrl1_pair((rx, py - 1.48, 0), strip_h=1.18)
+        r_bg = r_gels.gold.make_band(0, y_frac=0.42, height=0.15)
+        r_bc = r_gels.cyan.make_band(0, y_frac=0.42, height=0.15)
+        r_ring = SurroundingRectangle(r_bc, color=CYAN, stroke_width=3.6, buff=0.08)
+        r_gold_tick = r_gels.gold.make_margin_tick(0, y_frac=0.42)
+
         self.at("if cyan survives")
-        warn_box = SurroundingRectangle(strip1.box, color=WARN_RED, stroke_width=4.0, buff=0.06)
-        warn_lbl = T("cutting unconfirmed", size=26, color=WARN_RED, weight=BOLD).move_to([2.75, -2.42, 0])
-        surv_warn = Circle(radius=0.30, stroke_color=WARN_RED, stroke_width=3.2).move_to(
-            sac1.protein.bot_end.get_center()
-        )
         self.play(
-            Succession(FadeOut(exp1_box, run_time=0.22), FadeIn(warn_box, run_time=0.26)),
-            swap(exp1, warn_lbl, run_time=0.55),
-            FadeIn(bc1),
-            FadeIn(sac1.protein.bot_end),
-            Create(surv_warn),
-            run_time=0.75,
-        )
-
-        # --- Control 2: Known cuttable lumen protein ---
-        self.at("a known")
-        ctrl2_title = T("Control 2: known lumen protein", size=28, color=TEXT, weight=BOLD).move_to([1.2, 2.75, 0])
-        sac2 = make_sac(center=(-2.7, -0.35, 0), radius=1.28, wall_w=0.26, with_protein=False)
-        green_prot = RoundedRectangle(corner_radius=0.18, width=0.58, height=0.86,
-                                      fill_color=CTRL_GREEN, fill_opacity=0.92,
-                                      stroke_color=TEXT, stroke_width=2.0).move_to(sac2.sac_center)
-        strip2 = make_single_strip(center=(2.75, -0.35, 0), title="lumen control", color=CTRL_GREEN,
-                                   lane_names=("no prot", "+ prot"), strip_w=2.7, strip_h=2.3)
-        g_b0 = strip2.make_band(0, y_frac=0.42, bcolor=CTRL_GREEN)
-        g_b1 = strip2.make_band(1, y_frac=0.42, bcolor=CTRL_GREEN)
-        sc2 = make_scissors(scale=0.56, color=CORAL).move_to([-0.85, 0.55, 0])
-        exp2_box = SurroundingRectangle(strip2.box, color=CTRL_GREEN, stroke_width=3.5, buff=0.06)
-        exp2_lbl = T("expected", size=26, color=CTRL_GREEN, weight=BOLD).move_to([2.75, -2.42, 0])
-
-        # Clean two-step clear then bring in Control 2 (no crossfade collisions!)
-        self.play(
-            FadeOut(particles), FadeOut(sac1.protein), FadeOut(sc1), FadeOut(det_lbl),
-            FadeOut(strip1), FadeOut(bg0), FadeOut(bc0), FadeOut(bc1),
-            FadeOut(warn_box), FadeOut(warn_lbl), FadeOut(surv_warn), FadeOut(ctrl_title),
-            run_time=0.35,
-        )
-        self.play(
-            FadeIn(ctrl2_title),
-            FadeIn(sac2), FadeIn(green_prot), FadeIn(strip2),
-            FadeIn(g_b0), FadeIn(g_b1), FadeIn(sc2),
-            run_time=0.48,
-        )
-        self.play(Create(exp2_box), FadeIn(exp2_lbl), run_time=0.42)
-
-        # Failure case: leaky sac with gap at 12 o'clock lets protease enter through the gap
-        self.at("losing it")
-        sac_gap = make_sac(center=(-2.7, -0.35, 0), radius=1.28, wall_w=0.26, with_protein=False, gap_angle=0.85)
-        seal_box = SurroundingRectangle(strip2.box, color=WARN_RED, stroke_width=4.0, buff=0.06)
-        seal_lbl = T("seal suspect", size=26, color=WARN_RED, weight=BOLD).move_to([2.75, -2.42, 0])
-        gap_top = sac2.sac_center + UP * 1.88 + RIGHT * 0.08
-        lumen_in = sac2.sac_center + UP * 0.25
-        self.play(
-            Succession(FadeOut(sac2.wall, run_time=0.18), FadeIn(sac_gap.wall, run_time=0.22)),
-            Succession(FadeOut(exp2_box, run_time=0.18), FadeIn(seal_box, run_time=0.22)),
-            swap(exp2_lbl, seal_lbl, run_time=0.5),
-            sc2.animate.move_to(gap_top),
+            FadeIn(r_frame), FadeIn(r_lbl),
+            FadeIn(r_parts), FadeIn(r_prot), FadeIn(r_sc),
+            FadeIn(r_gels), FadeIn(r_bg), FadeIn(r_bc),
             run_time=0.65,
         )
-        self.play(sc2.animate.move_to(lumen_in), run_time=0.48, rate_func=smooth)
-        self.play(make_snip_anim(sc2, times=1))
-        self.play(FadeOut(green_prot), FadeOut(g_b1), run_time=0.6)
+        self.play(
+            make_snip_anim(r_sc, times=1),
+            r_prot.top_end.animate.shift(UP * 0.35 + RIGHT * 0.45).set_opacity(0.0),
+            run_time=0.65,
+        )
+        self.play(
+            FadeOut(r_bg),
+            FadeIn(r_gold_tick),
+            Create(r_ring),
+            run_time=0.45,
+        )
+        self.play(r_ring.animate.scale(1.12), rate_func=there_and_back, run_time=0.50)
         self.finish()
 
 
@@ -1291,62 +1152,78 @@ class S10GradControls(SpokenScene):
 class S11GradLimits(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Carried sac on left + separate pale protein with ORANGE lipid tail on right
-        sac = make_sac(center=(-3.2, -0.45, 0), radius=1.22, wall_w=0.24,
-                       body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
-        self.add(sac)
+        header = T("CONTROL 2: WERE THE SACS SEALED?", size=28, color=TEXT, weight=BOLD).move_to([0.95, 2.86, 0])
+        sub = T("no detergent", size=22, color=GOLD).next_to(header, DOWN, buff=0.08)
+        self.play(FadeIn(header), FadeIn(sub), run_time=0.45)
 
-        patch = make_bilayer_patch(width=5.2, y_center=-0.75, thickness=0.66, n_lipids=11, with_fluid=True)
-        patch.shift(RIGHT * 2.55)
-        # Pale protein resting outside upper face, anchored only by ORANGE lipid tail
-        alt_prot = RoundedRectangle(corner_radius=0.22, width=1.1, height=0.58,
-                                    fill_color=PALE, fill_opacity=0.92, stroke_color=TEXT, stroke_width=2.0).move_to(
-            [2.55, 0.38, 0]
-        )
-        tail = VMobject(color=TAIL_ORANGE, stroke_width=6.0)
-        tail.set_points_as_corners([
-            [2.55, 0.09, 0],
-            [2.43, -0.18, 0],
-            [2.67, -0.42, 0],
-            [2.55, -0.68, 0],
-        ])
-        alt_lbl = T("lipid-tethered", size=26, color=TAIL_ORANGE, weight=BOLD).next_to(alt_prot, UP, buff=0.24)
-        alt_group = VGroup(patch, tail, alt_prot, alt_lbl)
+        # Exact mirror layout of s10_grad_controls
+        pw, ph, py = 5.45, 4.55, -0.92
+        lx, rx = -2.95, 2.95
+        l_frame = RoundedRectangle(corner_radius=0.18, width=pw, height=ph,
+                                   stroke_color=LUMEN_TEAL, stroke_width=3.2,
+                                   fill_color="#111622", fill_opacity=0.65).move_to([lx, py, 0])
+        l_lbl = T("EXPECTED", size=26, color=LUMEN_TEAL, weight=BOLD).move_to([lx, py + ph / 2 + 0.30, 0])
+        r_frame = RoundedRectangle(corner_radius=0.18, width=pw, height=ph,
+                                   stroke_color=WARN_RED, stroke_width=3.2,
+                                   fill_color="#111622", fill_opacity=0.65).move_to([rx, py, 0])
+        r_lbl = T("SEAL SUSPECT", size=26, color=WARN_RED, weight=BOLD).move_to([rx, py + ph / 2 + 0.30, 0])
 
-        self.at("a greasy lipid tail")
-        self.play(FadeIn(patch), FadeIn(alt_prot), Create(tail), FadeIn(alt_lbl), run_time=0.85)
+        # Left panel: intact sac holding GREEN known lumen protein
+        l_sac_c = np.array([lx, py + 1.24, 0.0])
+        l_sac = make_sac(center=l_sac_c, radius=0.76, wall_w=0.17, with_protein=False)
+        l_green = RoundedRectangle(corner_radius=0.14, width=0.44, height=0.64,
+                                   fill_color=CTRL_GREEN, fill_opacity=0.94,
+                                   stroke_color=TEXT, stroke_width=2.0).move_to(l_sac_c)
+        l_sc = make_scissors(scale=0.52, color=CORAL).move_to(l_sac_c + RIGHT * 1.85 + UP * 0.40)
+        l_strip = make_pale_strip((lx, py - 1.48, 0), "LUMEN PROTEIN", CTRL_GREEN,
+                                  lane_names=("+ prot",), strip_w=2.40, strip_h=1.22,
+                                  header_size=22, lane_size=24)
+        l_band = l_strip.make_band(0, y_frac=0.45, height=0.18)
 
-        # Wash & spin repeat in small tube; tethered protein goes down with pellet
-        self.at("keeping it")
-        tube = make_tube(center=(2.55, -0.45, 0), w=2.0, h=3.1)
-        mini_mem = VGroup(
-            RoundedRectangle(corner_radius=0.05, width=1.15, height=0.20,
-                             fill_color=SLATE, fill_opacity=0.9, stroke_width=0),
-            Line([0, 0.1, 0], [0, 0.38, 0], color=TAIL_ORANGE, stroke_width=5),
-            RoundedRectangle(corner_radius=0.08, width=0.46, height=0.24,
-                             fill_color=PALE, fill_opacity=0.95, stroke_width=0).move_to([0, 0.50, 0]),
-        ).move_to([2.55, 0.05, 0])
-        pel_lbl = T("pellet", size=26, color=SLATE, weight=BOLD).move_to([4.55, -1.55, 0])
-        self.play(FadeOut(alt_group), FadeIn(tube), FadeIn(mini_mem), run_time=0.55)
-        self.play(mini_mem.animate.move_to([2.55, -1.48, 0]), FadeIn(pel_lbl), run_time=1.05)
+        # Show panel & intact sac right away so frame isn't empty before "known cuttable"
+        self.play(FadeIn(l_frame), FadeIn(l_lbl), FadeIn(l_sac), FadeIn(l_green), run_time=0.60)
 
-        # Clear alternative and highlight original VIOLET spanning target
-        self.at("if our controls pass")
-        self.play(
-            FadeOut(tube), FadeOut(mini_mem), FadeOut(pel_lbl),
-            sac.animate.move_to([0.2, 0.25, 0]).scale(1.18),
-            run_time=0.9,
-        )
-        hl = Circle(radius=sac.sac_radius * 1.18 + 0.26, stroke_color=CTRL_GREEN, stroke_width=4.0).move_to(
-            sac.lumen.get_center()
-        )
-        sup_lbl = T("supported if controls pass", size=28, color=CTRL_GREEN, weight=BOLD).next_to(
-            hl, DOWN, buff=0.28
-        )
-        self.play(Create(hl), FadeIn(sup_lbl), run_time=0.6)
+        self.at("known cuttable lumen protein")
+        self.play(FadeIn(l_sc), FadeIn(l_strip), FadeIn(l_band), run_time=0.65)
+
+        # Protease drifts in outside and bounces off sealed wall (twice during the intact explanation)
+        hit_pt = l_sac_c + RIGHT * 1.12 + UP * 0.25
+        reb_pt = l_sac_c + RIGHT * 1.68 + UP * 0.45
+        self.play(l_sc.animate.move_to(hit_pt), run_time=0.60)
+        self.play(l_sc.animate.move_to(reb_pt), run_time=0.45)
+
+        self.wait(1.8)
+        self.play(l_sc.animate.move_to(hit_pt + DOWN * 0.35), run_time=0.65)
+        self.play(l_sc.animate.move_to(reb_pt + DOWN * 0.20), run_time=0.50)
+        self.play(l_band.animate.scale(1.14), rate_func=there_and_back, run_time=0.55)
+
+        # Right panel: gapped sac lets protease stream inside and clip GREEN lumen protein
+        r_sac_c = np.array([rx, py + 1.24, 0.0])
+        r_sac = make_sac(center=r_sac_c, radius=0.76, wall_w=0.17, with_protein=False,
+                         gap_center=np.pi / 4, gap_angle=0.88)
+        r_green = RoundedRectangle(corner_radius=0.14, width=0.44, height=0.64,
+                                   fill_color=CTRL_GREEN, fill_opacity=0.94,
+                                   stroke_color=TEXT, stroke_width=2.0).move_to(r_sac_c)
+        r_sc = make_scissors(scale=0.52, color=CORAL).move_to(r_sac_c + np.array([1.22, 0.90, 0]))
+        r_strip = make_pale_strip((rx, py - 1.48, 0), "LUMEN PROTEIN", CTRL_GREEN,
+                                  lane_names=("+ prot",), strip_w=2.40, strip_h=1.22,
+                                  header_size=22, lane_size=24)
+        r_tick = r_strip.make_margin_tick(0, y_frac=0.45)
+        r_route_lbl = VGroup(
+            T("one", size=22, color=TEXT, weight=BOLD),
+            T("possible", size=22, color=TEXT, weight=BOLD),
+            T("route", size=22, color=TEXT, weight=BOLD),
+        ).arrange(DOWN, buff=0.06).move_to([rx - 1.78, py + 1.24, 0])
+
+        self.at("if that band disappears")
+        self.play(FadeIn(r_frame), FadeIn(r_lbl), FadeIn(r_sac), FadeIn(r_green),
+                  FadeIn(r_sc), FadeIn(r_strip), FadeIn(r_tick), FadeIn(r_route_lbl), run_time=0.70)
+        # Protease enters straight through upper-right gap and clips GREEN protein
+        self.play(r_sc.animate.move_to(r_sac_c + RIGHT * 0.28 + UP * 0.12), run_time=0.75)
+        self.play(make_snip_anim(r_sc, times=2))
+        self.play(r_green.animate.scale(0.35).set_opacity(0.0), run_time=0.55)
         self.finish()
 
 
@@ -1357,53 +1234,33 @@ class S12GradEnabled(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        sac = make_sac(center=(-3.25, -0.45, 0), radius=1.28, wall_w=0.26,
+        # Intact carried SLATE-BLUE sac floats calmly in centre
+        sac = make_sac(center=(0.0, 0.35, 0), radius=1.50, wall_w=0.28,
                        body_color=VIOLET, top_color=GOLD_TAG, bot_color=CYAN)
+        bob(sac, amp=0.06, speed=1.3)
         self.add(sac)
 
-        # 1. Protein-sorting signals: strand with tiny address tag
-        strand1 = Arc(radius=0.55, start_angle=-0.4, angle=2.2, color=VIOLET, stroke_width=6)
-        addr_tag = RoundedRectangle(corner_radius=0.05, width=0.28, height=0.18,
-                                    fill_color=GOLD_TAG, fill_opacity=0.95, stroke_width=0).move_to(
-            strand1.get_end() + UP * 0.08
-        )
-        i1 = VGroup(strand1, addr_tag)
-        l1 = T("sorting signals", size=24, color=TEXT).next_to(i1, RIGHT, buff=0.38)
-        row1 = VGroup(i1, l1).move_to([2.4, 1.45, 0])
+        # Three clean high-contrast check-chips along bottom third
+        c1 = boxed_label("sealed sacs", LUMEN_TEAL, size=30, pad=0.24,
+                         fill_opacity=0.22, stroke=3.2).move_to([-3.45, -2.35, 0])
+        c1.label.set_color(TEXT)
+        c2 = boxed_label("two tags", GOLD_TAG, size=30, pad=0.24,
+                         fill_opacity=0.20, stroke=3.2).move_to([0.0, -2.35, 0])
+        c3 = boxed_label("both controls", CTRL_GREEN, size=30, pad=0.24,
+                         fill_opacity=0.20, stroke=3.2).move_to([3.45, -2.35, 0])
 
-        # 2. Signal recognition particle: ribosome icon docking at bilayer + separate pale factor
-        ribo = RoundedRectangle(corner_radius=0.22, width=0.68, height=0.46,
-                                fill_color=SLATE, fill_opacity=0.85, stroke_color=TEXT, stroke_width=2.0)
-        bil = Line([-0.45, -0.28, 0], [0.45, -0.28, 0], color=SLATE, stroke_width=6)
-        srp_factor = Circle(radius=0.14, fill_color=PALE, fill_opacity=0.95, stroke_width=0).move_to([0.52, 0.14, 0])
-        i2 = VGroup(ribo, bil, srp_factor)
-        l2 = T("signal recognition particle", size=24, color=TEXT).next_to(i2, RIGHT, buff=0.28)
-        row2 = VGroup(i2, l2).move_to([2.65, -0.35, 0]).align_to(row1, LEFT)
-
-        # 3. Protein orientation: turning strand inside a membrane channel
-        ch_l = Line([-0.24, -0.36, 0], [-0.24, 0.36, 0], color=SLATE, stroke_width=6)
-        ch_r = Line([0.24, -0.36, 0], [0.24, 0.36, 0], color=SLATE, stroke_width=6)
-        rot_strand = Line([0, -0.34, 0], [0, 0.34, 0], color=VIOLET, stroke_width=6)
-        turn_arr = Arc(radius=0.46, start_angle=0.2, angle=1.9, color=CYAN, stroke_width=3.0).add_tip(tip_length=0.14)
-        i3 = VGroup(ch_l, ch_r, rot_strand, turn_arr)
-        l3 = T("protein orientation", size=24, color=TEXT).next_to(i3, RIGHT, buff=0.34)
-        row3 = VGroup(i3, l3).move_to([2.4, -2.05, 0]).align_to(row1, LEFT)
-
-        self.at("sorting signals")
-        self.play(FadeIn(row1, shift=LEFT * 0.25), run_time=0.55)
-        self.at("signal recognition")
-        self.play(FadeIn(row2, shift=LEFT * 0.25), run_time=0.55)
-        self.at("orient")
-        self.play(FadeIn(row3, shift=LEFT * 0.25), Rotate(rot_strand, angle=np.pi / 4), run_time=0.65)
-        self.wait(0.45)
-        self.play(FadeOut(row1), FadeOut(row2), FadeOut(row3), run_time=0.5)
+        self.at("sealed membrane sacs")
+        self.play(FadeIn(c1, shift=UP * 0.18), run_time=0.55)
+        self.at("distinct tags")
+        self.play(FadeIn(c2, shift=UP * 0.18), run_time=0.55)
+        self.at("both controls")
+        self.play(FadeIn(c3, shift=UP * 0.18), run_time=0.55)
         self.finish()
 
 
 # ------------------------------------------------------------------ s13_close
 class S13Close(SpokenScene):
     def construct(self):
-        # Corner badge grows into the full HopLadder at frame left
         badge = level_badge(3)
         self.add(badge)
 
@@ -1425,26 +1282,25 @@ class S13Close(SpokenScene):
             ReplacementTransform(badge, lad),
             FadeIn(sac),
             FadeIn(tag),
-            run_time=0.75,
+            run_time=0.70,
         )
 
-        # Fill rung titles on exact cues specified in TASK.md
-        r0 = lad.fill(0, "Wash loose proteins, trim exposed ends")
-        r1 = lad.fill(1, "Alkaline washes and protease protection")
-        r2 = lad.fill(2, "Gel bands suggest attachment and sides")
-        r3 = lad.fill(3, "Controls check seals and wash limits")
+        r0 = lad.fill(0, "Sealed wall shields inner ends")
+        r1 = lad.fill(1, "Protease cuts only outside the sac")
+        r2 = lad.fill(2, "Gel bands read cut vs intact tags")
+        r3 = lad.fill(3, "Controls check cutting and seals")
 
-        self.at("washes")
-        self.play(FadeIn(r0, shift=RIGHT * 0.15), run_time=0.4)
-        self.at("membrane")
-        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.4)
-        self.at("and")
-        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.4)
-        self.at("cuts")
-        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.4)
+        self.at("protease protection")
+        self.play(FadeIn(r0, shift=RIGHT * 0.15), run_time=0.40)
+        self.at("maps which way")
+        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.40)
+        self.at("membrane protein")
+        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.40)
+        self.at("controls confirm")
+        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.40)
         self.finish()
 
 
 # ------------------------------------------------------------------ s14_end
 class S14End(EndCard):
-    LINE = "Washes test membrane attachment,\nand controlled cuts help map which way proteins face."
+    LINE = "Protease protection maps which way a membrane protein faces\nwhen controls confirm cutting and sealed sacs."

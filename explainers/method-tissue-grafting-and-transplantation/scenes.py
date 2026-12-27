@@ -84,7 +84,7 @@ RUNG_TITLES = [
     "Move a patch to test fate",
     "Mark donor cells before moving",
     "Count marked cells to spot induction",
-    "Controls catch wounds and artifacts",
+    "Control grafts catch wound effects",
 ]
 
 
@@ -419,73 +419,283 @@ def predict_backdrop():
     return g
 
 
+def make_color_key(items, size=24, swatch_size=0.28, buff=0.65, center=(0, -3.02, 0)):
+    """Horizontal color swatch key (list of (color, label[, with_dot]))."""
+    entries = VGroup()
+    for item in items:
+        col, text = item[0], item[1]
+        with_dot = item[2] if len(item) > 2 else False
+        sw = RoundedRectangle(width=swatch_size, height=swatch_size, corner_radius=0.06,
+                              fill_color=col, fill_opacity=0.92, stroke_color=TEXT, stroke_width=1.6)
+        sw.layout_ok = True
+        if with_dot:
+            dot = make_marker_dot(radius=swatch_size * 0.28, ring_stroke=1.8).move_to(sw)
+            sw_grp = VGroup(sw, dot)
+        else:
+            sw_grp = VGroup(sw)
+        lbl = T(text, size=size, color=TEXT, weight=BOLD)
+        entry = VGroup(sw_grp, lbl).arrange(RIGHT, buff=0.14)
+        entries.add(entry)
+    entries.arrange(RIGHT, buff=buff).move_to(center)
+    return entries
+
+
+def make_stained_slice_plate():
+    """Shared stained-slice microscopy readout for s07_col_predict, s08_pause, s09_col_answer.
+    Uses media/plate_slice_bg.png as soft out-of-focus background haze.
+    Left 55%: rounded 'close-up' frame with 30 organic polygonal stained cells
+      (EXACTLY 3 marked donor cells at arch base + 27 unmarked host cells above).
+    Right 45%: '120 marked' / '1,200 total' chips + plain 10%/90% proportion bar.
+    """
+    from PIL import Image as _PILImage
+    im = np.array(_PILImage.open("media/plate_slice_bg.png").convert("RGB"))
+    bg = ImageMobject(im)
+    bg.set_width(config.frame_width + 0.08)
+    if bg.height < config.frame_height + 0.08:
+        bg.set_height(config.frame_height + 0.08)
+    bg.move_to(ORIGIN)
+    bg.set_z_index(-10)
+    bg.layout_ok = True
+
+    # Left 55% close-up frame — sits cleanly below the top-left College badge (y <= 1.65)
+    frame_cx, frame_cy = -2.62, -0.70
+    frame_w, frame_h = 7.15, 4.70
+    frame_bg = RoundedRectangle(width=frame_w, height=frame_h, corner_radius=0.34,
+                                fill_color="#0D151D", fill_opacity=0.62,
+                                stroke_color="#53687C", stroke_width=2.6).move_to([frame_cx, frame_cy, 0])
+    frame_bg.layout_ok = True
+    closeup_lbl = T("close-up", size=24, color=TEXT, weight=BOLD).move_to(
+        [frame_bg.get_center()[0], frame_bg.get_top()[1] - 0.30, 0]
+    )
+    slice_tag = T("schematic", size=22, color="#B8C4D0").move_to(
+        [frame_bg.get_right()[0] - 0.88, frame_bg.get_bottom()[1] + 0.26, 0]
+    )
+    slice_tag.layout_ok = True
+
+    # Organic polygonal arch of EXACTLY 30 cells: 9 + 8 + 6 + 4 + 3 = 30
+    # 3 donor cells clustered at center of row 0 (arch base)
+    rng = np.random.default_rng(7)
+    row_specs = [
+        (0, 9, {3, 4, 5}),  # 3 marked donor + 6 host base layer
+        (1, 8, set()),
+        (2, 6, set()),
+        (3, 4, set()),
+        (4, 3, set()),
+    ]
+    cw, ch = 0.56, 0.54
+    dx, dy = 0.70, 0.68
+    base_y = frame_cy - 1.44
+
+    def organic_cell_poly(cx, cy, w, h, seed_idx):
+        n_pts = 8
+        pts = []
+        for k in range(n_pts):
+            ang = k * TAU / n_pts + 0.2
+            rx = (w * 0.49) * (1.0 + rng.uniform(-0.05, 0.05))
+            ry = (h * 0.49) * (1.0 + rng.uniform(-0.05, 0.05))
+            # Slightly flatten base row bottom for tissue base layer look
+            py = cy + ry * np.sin(ang)
+            if seed_idx < 9 and np.sin(ang) < -0.5:
+                py = cy - h * 0.46 + rng.uniform(-0.01, 0.01)
+            px = cx + rx * np.cos(ang)
+            pts.append([px, py, 0.0])
+        poly = Polygon(*pts)
+        poly.round_corners(radius=0.09)
+        return poly
+
+    cells_grp = VGroup()
+    grain_grp = VGroup()
+    nuclei_host = VGroup()
+    nuclei_donor = VGroup()
+    donor_pts = []
+    idx = 0
+    for r, count, d_cols in row_specs:
+        for col in range(count):
+            t_col = col - (count - 1) / 2.0
+            cx = frame_cx + t_col * dx + rng.uniform(-0.015, 0.015)
+            cy = base_y + r * dy + rng.uniform(-0.012, 0.012)
+            is_donor = col in d_cols
+
+            poly = organic_cell_poly(cx, cy, cw, ch, idx)
+            if is_donor:
+                poly.set_fill(DONOR_C, opacity=0.52)
+                poly.set_stroke("#7FE8EE", width=2.2, opacity=0.90)
+            else:
+                # Slight organic shade variation in translucent amber cytoplasm
+                op = rng.uniform(0.42, 0.56)
+                poly.set_fill(HOST_C, opacity=op)
+                poly.set_stroke("#E6A06B", width=1.9, opacity=0.82)
+            poly.layout_ok = True
+            cells_grp.add(poly)
+
+            # Subtle histological grain speckles inside cytoplasm
+            for _ in range(2):
+                gx = cx + rng.uniform(-0.14, 0.14)
+                gy = cy + rng.uniform(-0.14, 0.14)
+                gd = Dot([gx, gy, 0], radius=0.022, color="#EED8C0" if not is_donor else "#B8F5F8")
+                gd.set_opacity(rng.uniform(0.16, 0.26))
+                gd.layout_ok = True
+                grain_grp.add(gd)
+
+            # Delicate inner membrane highlight arc
+            hl = Arc(radius=0.18, start_angle=PI * 0.65, angle=PI * 0.55,
+                     arc_center=[cx, cy, 0],
+                     color="#C8F7FA" if is_donor else "#FAD0A8",
+                     stroke_width=1.4).set_opacity(0.35)
+            hl.layout_ok = True
+            grain_grp.add(hl)
+
+            # Oval stained nucleus
+            angle = rng.uniform(-0.24, 0.24)
+            if is_donor:
+                nuc = Ellipse(width=0.26, height=0.19,
+                              fill_color=MARKER_C, fill_opacity=1.0,
+                              stroke_color=DARK_RING, stroke_width=3.0)
+                nuc.rotate(angle).move_to([cx, cy, 0])
+                nuc.layout_ok = True
+                nuclei_donor.add(nuc)
+                donor_pts.append(np.array([cx, cy, 0.0]))
+            else:
+                nuc = Ellipse(width=0.24, height=0.17,
+                              fill_color="#1D2631", fill_opacity=0.88,
+                              stroke_color="#4B5D70", stroke_width=1.5)
+                nuc.rotate(angle).move_to([cx, cy, 0])
+                nuc.layout_ok = True
+                nuclei_host.add(nuc)
+            idx += 1
+
+    # Highlight rings (soft white pointer rings around the 3 donor nuclei)
+    donor_rings = VGroup(*[
+        Circle(radius=0.22, fill_opacity=0.0, stroke_color=MARKER_C, stroke_width=2.8)
+        .move_to(pt)
+        for pt in donor_pts
+    ])
+    for rn in donor_rings:
+        rn.layout_ok = True
+
+    slice_grp = VGroup(frame_bg, cells_grp, grain_grp, nuclei_host, nuclei_donor, closeup_lbl, slice_tag)
+    slice_grp.frame_bg = frame_bg
+    slice_grp.donor_nuclei = nuclei_donor
+    slice_grp.donor_pts = donor_pts
+    slice_grp.donor_rings = donor_rings
+    slice_grp.arch_right = np.array([frame_cx + 2.45, base_y + 2.05, 0.0])
+
+    # Right 45%: chips (top), proportion bar (middle)
+    rx = 3.85
+    c_marked = boxed_label("120 marked", color=DONOR_C, size=30, box=(3.4, 0.78), pad=0.16, fill_opacity=0.22)
+    c_total = boxed_label("1,200 total", color=TEXT, size=30, box=(3.4, 0.78), pad=0.16, fill_opacity=0.12)
+    c_marked.move_to([rx, 2.02, 0])
+    c_total.move_to([rx, 1.04, 0])
+    bar = make_proportion_bar(center=(rx, 0.02, 0), width=4.65, height=0.52, frac_donor=120 / 1200)
+
+    out = VGroup(slice_grp, c_marked, c_total, bar)
+    out.bg = bg
+    out.slice = slice_grp
+    out.c_marked = c_marked
+    out.c_total = c_total
+    out.bar = bar
+    out.rx = rx
+    return out
+
+
 # ------------------------------------------------------------------------------
-# S00: Hook (with opening Grade 7 badge fading in per fix list)
+# S00: Hook (banner + Grade 7 badge + color key + inner plans / outside signals)
 # ------------------------------------------------------------------------------
 class S00Hook(SpokenScene):
     def construct(self):
+        # Plain dark ground; banner fades in top center within first 0.5 s
+        banner = T("Tissue Grafting and Transplantation", size=34, color=TEXT, weight=BOLD)
+        banner.move_to([0.92, 2.75, 0])
         badge = level_badge(0)
+
+        # Center schematic cross-section (~55-60% frame height)
         patch = [(1, 2), (1, 3), (1, 4), (2, 2), (2, 3), (2, 4), (3, 2), (3, 3), (3, 4)]
-        sheet = make_tissue_sheet(rows=5, cols=7, cell_w=0.92, cell_h=0.78, gap=0.075,
+        sheet = make_tissue_sheet(rows=5, cols=7, cell_w=0.90, cell_h=0.76, gap=0.075,
                                   patch_cells=patch, marked_patch=False, corner=0.16)
-        sheet.move_to([0.25, -0.35, 0])
+        sheet.move_to([0.0, -0.35, 0])
         tag = scope_tag("schematic")
 
-        # Fade in the opening Grade 7 badge and show tissue sheet with gentle growth pulsing
-        sheet.scale(0.90)
-        self.add(sheet, tag)
+        # Two-swatch horizontal color key centered just below the sheet from frame 1
+        key = make_color_key([(DONOR_C, "donor patch"), (HOST_C, "host neighbors")],
+                             size=26, swatch_size=0.30, buff=0.75, center=(0.0, -3.02, 0))
+
+        self.add(sheet, key, tag)
         self.play(
-            FadeIn(badge, run_time=0.55),
-            sheet.animate.scale(1.0 / 0.90),
-            run_time=1.8,
+            FadeIn(banner, run_time=0.45),
+            FadeIn(badge, run_time=0.45),
+            sheet.donor.animate.scale(1.06),
+            sheet.host.animate.scale(1.018),
+            run_time=1.35,
             rate_func=smooth,
         )
+        # Gentle ambient growth pulsing until "inner plans"
+        self.play(
+            sheet.donor.animate.scale(1.0 / 1.06),
+            sheet.host.animate.scale(1.0 / 1.018),
+            run_time=1.6,
+            rate_func=smooth,
+        )
+        self.play(
+            sheet.donor.animate.scale(1.055),
+            sheet.host.animate.scale(1.015),
+            run_time=1.55,
+            rate_func=there_and_back,
+        )
+        self.play(
+            sheet.donor.animate.scale(1.045),
+            sheet.host.animate.scale(1.012),
+            run_time=1.45,
+            rate_func=there_and_back,
+        )
 
-        # Gentle ambient growth pulsing across 0-5 s while narrator sets up the scene
-        self.play(sheet.donor.animate.scale(1.08), sheet.host.animate.scale(1.02),
-                  run_time=1.25, rate_func=there_and_back)
-        self.play(sheet.donor.animate.scale(1.07), sheet.host.animate.scale(1.018),
-                  run_time=1.25, rate_func=there_and_back)
-        self.play(sheet.donor.animate.scale(1.06), sheet.host.animate.scale(1.015),
-                  run_time=1.15, rate_func=there_and_back)
-
-        # Cue: "inner plans"
+        # Cue: "inner plans" — small looping arrow wholly inside TEAL patch + label just above patch
         self.at("inner plans")
-        q_in = boxed_label("?", color=DONOR_C, size=32, box=(0.58, 0.58), pad=0.08, fill_opacity=0.92)
-        q_in.box.set_fill(BG, opacity=0.94)
-        q_in.move_to(sheet.donor.get_center() + UP * 0.42)
-        loop_arc = Arc(radius=0.28, start_angle=-0.4, angle=TAU * 0.80,
-                       arc_center=sheet.donor.get_center() + DOWN * 0.36,
-                       color=MARKER_C, stroke_width=4.0)
-        loop_arc.add_tip(tip_length=0.15, tip_width=0.13)
-        loop_arc.layout_ok = True
-        self.play(FadeIn(q_in, scale=0.8), Create(loop_arc), run_time=0.75)
-
-        # Cue: "outside signals" — unmistakable high-opacity inward GOLD signal waves & arrows
-        self.at("outside signals")
-        q_out = boxed_label("?", color=SIGNAL_C, size=32, box=(0.62, 0.62), pad=0.10, fill_opacity=0.92)
-        q_out.box.set_fill(BG, opacity=0.95)
-        q_out.move_to(sheet.donor.get_right() + RIGHT * 1.38 + UP * 0.62)
-
         dc = sheet.donor.get_center()
+        loop_arc = Arc(radius=0.42, start_angle=-0.3, angle=TAU * 0.80,
+                       arc_center=dc, color=MARKER_C, stroke_width=4.6)
+        loop_arc.add_tip(tip_length=0.18, tip_width=0.15)
+        loop_arc.layout_ok = True
+        in_txt = T("inner plans", size=28, color=DONOR_C, weight=BOLD)
+        in_box = RoundedRectangle(width=in_txt.width + 0.44, height=in_txt.height + 0.30,
+                                  corner_radius=0.14, fill_color=BG, fill_opacity=0.95,
+                                  stroke_color=DONOR_C, stroke_width=2.5).move_to(
+            [dc[0], sheet.donor.get_top()[1] + 0.46, 0]
+        )
+        in_box.layout_ok = True
+        in_txt.move_to(in_box)
+        in_lbl = VGroup(in_box, in_txt)
+        self.play(Create(loop_arc), FadeIn(in_lbl), run_time=0.55)
+        self.play(Rotate(loop_arc, angle=PI / 3, about_point=dc), run_time=0.55, rate_func=smooth)
+
+        # Cue: "outside signals" — clear inner loop, GOLD waves drift INWARD from AMBER host cells
+        self.at("outside signals")
+        self.play(FadeOut(loop_arc), FadeOut(in_lbl), run_time=0.20)
+        out_txt = T("outside signals", size=28, color=SIGNAL_C, weight=BOLD)
+        out_box = RoundedRectangle(width=out_txt.width + 0.44, height=out_txt.height + 0.30,
+                                   corner_radius=0.14, fill_color=BG, fill_opacity=0.95,
+                                   stroke_color=SIGNAL_C, stroke_width=2.5).move_to(
+            [dc[0], sheet.donor.get_top()[1] + 0.46, 0]
+        )
+        out_box.layout_ok = True
+        out_txt.move_to(out_box)
+        out_lbl = VGroup(out_box, out_txt)
         in_arcs = wave_arc_burst(dc, direction="in", color=SIGNAL_C, n_dirs=4,
-                                 r_start=2.12, stroke=6.0)
-        in_arrs = make_signal_arrows(dc, direction="in", color=SIGNAL_C,
-                                     r_outer=2.28, r_inner=1.32, stroke=5.5, tip_len=0.24)
+                                 r_start=2.35, stroke=6.0)
         in_arcs.set_opacity(1.0)
-        in_arrs.set_opacity(1.0)
-        self.play(FadeIn(q_out, scale=0.8), FadeIn(in_arrs), FadeIn(in_arcs), run_time=0.45)
-        # Keep waves crisp and bright (opacity >= 0.72) as they pulse inward from amber neighbors
+        self.play(FadeIn(out_lbl), FadeIn(in_arcs), run_time=0.35)
         self.play(
-            in_arcs.animate.scale(0.68, about_point=dc).set_opacity(0.75),
-            in_arrs.animate.shift(ORIGIN).set_opacity(1.0),
-            run_time=0.75,
-            rate_func=smooth,
+            in_arcs.animate.scale(0.62, about_point=dc).set_opacity(0.75),
+            run_time=0.80,
+            rate_func=linear,
         )
         self.play(
-            in_arcs.animate.scale(1.0 / 0.68, about_point=dc).set_opacity(0.95),
+            in_arcs.animate.scale(1.0 / 0.62, about_point=dc).set_opacity(0.95),
+            run_time=0.01,
+        )
+        self.play(
+            in_arcs.animate.scale(0.62, about_point=dc).set_opacity(0.75),
             run_time=0.55,
-            rate_func=smooth,
+            rate_func=linear,
         )
         self.finish()
 
@@ -499,125 +709,132 @@ class S01Title(TitleCard):
 
 
 # ------------------------------------------------------------------------------
-# S02: Grade 7 Analogy
+# S02: Grade 7 Analogy (pure tissue world, 3 outcomes leading spoken lines by 0.5 s)
 # ------------------------------------------------------------------------------
 class S02G7Analogy(SpokenScene):
     def construct(self):
         badge = level_badge(0)
         tag = scope_tag("schematic")
-        self.add(badge, tag)
+        key = make_color_key([(DONOR_C, "TEAL = donor"), (HOST_C, "AMBER = host")],
+                             size=24, swatch_size=0.26, buff=0.65, center=(0.0, -3.05, 0))
+        self.add(badge, tag, key)
 
-        # Left soil box + right soil box
-        soil_l = RoundedRectangle(width=3.6, height=1.8, corner_radius=0.18,
-                                  fill_color=SOIL_OLD, fill_opacity=0.92,
-                                  stroke_color=GREY, stroke_width=2.5).move_to([-3.2, -1.25, 0])
-        soil_r = RoundedRectangle(width=3.6, height=1.8, corner_radius=0.18,
-                                  fill_color=SOIL_NEW, fill_opacity=0.92,
-                                  stroke_color=TEXT, stroke_width=2.5).move_to([3.2, -1.25, 0])
-        soil_l.layout_ok = True
-        soil_r.layout_ok = True
-
-        # Geometric TEAL seedling
-        stem = Line([0, 0, 0], [0, 1.35, 0], color=DONOR_C, stroke_width=7)
-        leaf_l = Polygon([0, 0.95, 0], [-0.65, 1.45, 0], [-0.15, 1.55, 0],
-                         fill_color=DONOR_C, fill_opacity=0.95, stroke_color="#7FE8EE", stroke_width=2)
-        leaf_r = Polygon([0, 0.95, 0], [0.65, 1.45, 0], [0.15, 1.55, 0],
-                         fill_color=DONOR_C, fill_opacity=0.95, stroke_color="#7FE8EE", stroke_width=2)
-        root = VGroup(
-            Line([0, 0, 0], [-0.28, -0.45, 0], color=DONOR_C, stroke_width=4),
-            Line([0, 0, 0], [0.28, -0.45, 0], color=DONOR_C, stroke_width=4),
-            Line([0, 0, 0], [0.0, -0.58, 0], color=DONOR_C, stroke_width=4),
-        )
-        seedling = VGroup(stem, leaf_l, leaf_r, root).move_to([-3.2, 0.15, 0])
-        for m in seedling.family_members_with_points():
-            m.layout_ok = True
-
-        self.play(FadeIn(soil_l), FadeIn(soil_r), FadeIn(seedling), run_time=0.8)
-
-        # Cue: "tissue grafting"
-        self.at("tissue grafting")
-        self.play(seedling.animate(path_arc=-0.65).move_to([3.2, 0.15, 0]), run_time=1.8, rate_func=smooth)
-
-        # Cue: "cell patch" — morph soil boxes into carried tissue world
-        self.at("cell patch")
+        # Carried schematic tissue world: AMBER host sheet across center with open 2x2 niche
         patch_cells = [(1, 2), (1, 3), (2, 2), (2, 3)]
-        sheet = make_tissue_sheet(rows=4, cols=6, cell_w=0.98, cell_h=0.84, gap=0.08,
+        sheet = make_tissue_sheet(rows=4, cols=6, cell_w=0.96, cell_h=0.80, gap=0.08,
                                   patch_cells=patch_cells, marked_patch=False, corner=0.16)
-        sheet.move_to([0.2, -0.35, 0])
-        self.play(
-            FadeOut(soil_l),
-            FadeOut(soil_r),
-            FadeOut(seedling),
-            FadeIn(sheet.host),
-            FadeIn(sheet.donor.copy().shift(LEFT * 2.5 + UP * 1.1)),
-            run_time=0.01,
-        )
-        self.remove(self.mobjects[-1])
-        # Start patch below-left, completely clear of the top-left Grade 7 badge
-        patch_start = sheet.donor.copy().move_to([-3.2, -0.35, 0])
-        self.add(patch_start)
-        self.play(patch_start.animate(path_arc=0.25).move_to(sheet.donor.get_center()), run_time=1.4, rate_func=smooth)
-        self.remove(patch_start)
-        self.add(sheet.donor)
+        sheet.move_to([0.35, -0.42, 0])
+        niche_pos = sheet.donor.get_center().copy()
+        niche_outline = DashedVMobject(
+            RoundedRectangle(width=sheet.donor.width + 0.08, height=sheet.donor.height + 0.08,
+                             corner_radius=0.14, stroke_color=GREY, stroke_width=2.4),
+            num_dashes=18,
+        ).move_to(niche_pos)
+        niche_outline.layout_ok = True
 
-        # Outcome 1: "keeps its fate"
-        self.at("keeps its fate")
-        lbl1 = T("keeps its fate", size=30, color=DONOR_C, weight=BOLD).move_to([1.2, 2.35, 0])
-        orig_donor = sheet.donor.copy()
+        # Start compact TEAL patch off to the left (below Grade 7 badge)
+        moving_patch = sheet.donor.copy().move_to([-4.55, -0.42, 0])
+        self.add(sheet.host, niche_outline, moving_patch)
+
+        # Lift cleanly from left and set down into open niche during opening line
         self.play(
-            FadeIn(lbl1),
-            sheet.donor.animate.stretch(1.12, dim=1).shift(UP * 0.05),
-            run_time=1.2,
+            moving_patch.animate(path_arc=-0.45).move_to(niche_pos),
+            run_time=1.85,
             rate_func=smooth,
         )
-        self.wait(0.8)
+        self.play(FadeOut(niche_outline), run_time=0.25)
+        self.remove(moving_patch)
+        self.add(sheet.donor)
+        orig_donor = sheet.donor.copy()
+        orig_host = sheet.host.copy()
+        dc = sheet.donor.get_center().copy()
 
-        # Outcome 2: "changes" — clear outcome 1, persistent INWARD GOLD arrows, clear shape change
-        self.at("changes")
+        # Outcome 1 (begins 0.5 s before "If it stays the same")
+        self.at("if it stays the same", lead=0.5)
+        lbl1 = T("plan set inside", size=32, color=DONOR_C, weight=BOLD).move_to([0.85, 2.05, 0])
+        self.play(
+            FadeIn(lbl1),
+            sheet.donor.animate.stretch(1.16, dim=1).shift(UP * 0.08),
+            run_time=1.1,
+            rate_func=smooth,
+        )
+        self.wait(1.6)
         self.play(
             FadeOut(lbl1),
             Transform(sheet.donor, orig_donor.copy()),
-            run_time=0.45,
+            run_time=0.35,
         )
-        lbl2 = T("neighbors signal in", size=30, color=SIGNAL_C, weight=BOLD).move_to([1.2, 2.35, 0])
-        dc = sheet.donor.get_center()
-        in_arrs = make_signal_arrows(dc, direction="in", color=SIGNAL_C,
-                                     r_outer=2.05, r_inner=1.02, stroke=5.5, tip_len=0.24)
-        self.play(FadeIn(lbl2), FadeIn(in_arrs), run_time=0.45)
 
-        # Clearly reshape TEAL cells from crisp squares into soft rounded host-like shapes
-        anims = []
+        # Outcome 2 (begins 0.5 s before "If its fate changes")
+        self.at("if its fate changes", lead=0.5)
+        lbl2 = T("signaling in", size=32, color=SIGNAL_C, weight=BOLD).move_to([0.85, 2.05, 0])
+        in_arcs = wave_arc_burst(dc, direction="in", color=SIGNAL_C, n_dirs=4, r_start=2.25, stroke=5.5)
+        in_arrs = make_signal_arrows(dc, direction="in", color=SIGNAL_C,
+                                     r_outer=2.20, r_inner=1.08, stroke=5.0, tip_len=0.22)
+        self.play(FadeIn(lbl2), FadeIn(in_arrs), FadeIn(in_arcs), run_time=0.35)
+        reshape_anims = []
         for c in sheet.donor:
             new_body = RoundedRectangle(width=c.body.width * 0.86, height=c.body.height * 0.86,
-                                        corner_radius=0.34, fill_color=HOST_C, fill_opacity=0.80,
-                                        stroke_color="#F0A56B", stroke_width=2.8)
+                                        corner_radius=0.36, fill_color=c.body.get_fill_color(),
+                                        fill_opacity=c.body.get_fill_opacity(),
+                                        stroke_color=c.body.get_stroke_color(), stroke_width=2.8)
             new_body.move_to(c.body.get_center())
             new_body.layout_ok = True
-            anims.append(Transform(c.body, new_body))
-        self.play(*anims, in_arrs.animate.scale(0.92, about_point=dc), run_time=1.0, rate_func=smooth)
-        self.play(in_arrs.animate.scale(1.0 / 0.92, about_point=dc), run_time=0.65, rate_func=there_and_back)
-
-        # Outcome 3: "redirects them" — clear outcome 2 & inward arrows, reset patch, persistent OUTWARD GOLD arrows
-        self.at("redirects them")
+            reshape_anims.append(Transform(c.body, new_body))
         self.play(
-            FadeOut(lbl2),
-            FadeOut(in_arrs),
-            Transform(sheet.donor, orig_donor.copy()),
-            run_time=0.4,
+            *reshape_anims,
+            in_arcs.animate.scale(0.60, about_point=dc).set_opacity(0.65),
+            run_time=1.1,
+            rate_func=smooth,
         )
-        lbl3 = T("signals out to neighbors", size=30, color=SIGNAL_C, weight=BOLD).move_to([1.2, 2.35, 0])
+        self.play(
+            in_arcs.animate.scale(1.0 / 0.60, about_point=dc).set_opacity(0.95),
+            run_time=0.01,
+        )
+        self.play(
+            in_arcs.animate.scale(0.60, about_point=dc).set_opacity(0.65),
+            run_time=0.95,
+            rate_func=linear,
+        )
+        self.play(
+            FadeOut(lbl2), FadeOut(in_arrs), FadeOut(in_arcs),
+            Transform(sheet.donor, orig_donor.copy()),
+            run_time=0.35,
+        )
+
+        # Outcome 3 (begins 0.5 s before "If the neighbors change instead")
+        self.at("if the neighbors change instead", lead=0.5)
+        lbl3 = T("signaling out", size=32, color=SIGNAL_C, weight=BOLD).move_to([0.85, 2.05, 0])
         out_arrs = make_signal_arrows(dc, direction="out", color=SIGNAL_C,
-                                      r_outer=2.12, r_inner=1.02, stroke=5.5, tip_len=0.24)
-        self.play(FadeIn(lbl3), FadeIn(out_arrs), run_time=0.45)
-        # Adjacent host cells lift clearly into a raised new layer
-        adj_keys = [(0, 2), (0, 3), (1, 1), (1, 4), (2, 1), (2, 4)]
-        raise_anims = [sheet.cells[k].animate.shift(UP * 0.30).set_opacity(1.0) for k in adj_keys]
-        self.play(*raise_anims, out_arrs.animate.scale(1.06, about_point=dc), run_time=0.85)
+                                      r_outer=2.22, r_inner=1.08, stroke=5.0, tip_len=0.22)
+        out_arcs = wave_arc_burst(dc, direction="out", color=SIGNAL_C, n_dirs=4, r_start=1.15, stroke=5.5)
+        self.play(FadeIn(lbl3), FadeIn(out_arrs), FadeIn(out_arcs), run_time=0.35)
+        # Adjacent host cells reshape and rise into a stacked new layer above the sheet
+        adj_keys = [(0, 2), (0, 3), (0, 1), (0, 4)]
+        rise_anims = [
+            sheet.cells[k].animate.shift(UP * 0.42).set_fill("#E68A3E", opacity=0.96).set_stroke(SIGNAL_C, width=3.2)
+            for k in adj_keys
+        ]
+        self.play(
+            *rise_anims,
+            out_arcs.animate.scale(1.85, about_point=dc).set_opacity(0.60),
+            run_time=1.2,
+            rate_func=smooth,
+        )
+        self.play(
+            out_arcs.animate.scale(1.0 / 1.85, about_point=dc).set_opacity(0.95),
+            run_time=0.01,
+        )
+        self.play(
+            out_arcs.animate.scale(1.85, about_point=dc).set_opacity(0.65),
+            run_time=1.1,
+            rate_func=linear,
+        )
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S03: High school — Donor & Host
+# S03: High school — Donor & Host (no host-age slider)
 # ------------------------------------------------------------------------------
 class S03HsDonorHost(SpokenScene):
     def construct(self):
@@ -626,41 +843,44 @@ class S03HsDonorHost(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Left donor sheet (TEAL)
+        # Left third: TEAL donor sheet
         donor_sheet = make_tissue_sheet(rows=3, cols=3, cell_w=0.82, cell_h=0.76, gap=0.07,
                                         patch_cells=[(r, c) for r in range(3) for c in range(3)],
                                         marked_patch=False)
-        donor_sheet.move_to([-4.2, -0.35, 0])
-        donor_lbl = T("donor", size=30, color=DONOR_C, weight=BOLD).next_to(donor_sheet, UP, buff=0.22)
+        donor_sheet.move_to([-4.35, -0.35, 0])
+        donor_lbl = T("donor", size=30, color=DONOR_C, weight=BOLD).next_to(donor_sheet, UP, buff=0.26)
 
-        # Right host sheet (AMBER) with two open niches
+        # Right two-thirds: wider AMBER host sheet with two open niches
         host_sheet = VGroup()
         host_cells = {}
         niche1 = (1, 1)
         niche2 = (1, 4)
-        hw, hh, hg = 0.78, 0.74, 0.07
+        hw, hh, hg = 0.86, 0.80, 0.08
         for r in range(3):
             for c in range(6):
-                x = 2.0 + (c - 2.5) * (hw + hg)
+                x = 1.95 + (c - 2.5) * (hw + hg)
                 y = -0.35 + (1.0 - r) * (hh + hg)
                 if (r, c) in (niche1, niche2):
-                    slot = RoundedRectangle(width=hw, height=hh, corner_radius=0.14,
-                                            fill_color=BG, fill_opacity=0.6,
-                                            stroke_color=GREY, stroke_width=2.2)
-                    slot = DashedVMobject(slot, num_dashes=12)
-                    slot.move_to([x, y, 0])
+                    slot = DashedVMobject(
+                        RoundedRectangle(width=hw, height=hh, corner_radius=0.14,
+                                         stroke_color=GREY, stroke_width=2.4),
+                        num_dashes=14,
+                    ).move_to([x, y, 0])
                     slot.layout_ok = True
                     host_cells[(r, c)] = slot
                     host_sheet.add(slot)
                 else:
-                    # Distinct shape around niche 2 (octagonal-ish sharper corners)
-                    cr = 0.04 if c >= 3 else 0.24
-                    hc = make_cell(hw, hh, color=HOST_C, corner=cr, stroke=2.4,
-                                   stroke_color="#F0A56B", opacity=0.82)
+                    # Distinct cell shape around right-side niche 2 (crisp octagonal/square vs rounded)
+                    cr = 0.03 if c >= 3 else 0.28
+                    sc = "#FFD09B" if c >= 3 else "#F0A56B"
+                    hc = make_cell(hw, hh, color=HOST_C, corner=cr, stroke=2.6,
+                                   stroke_color=sc, opacity=0.84)
                     hc.move_to([x, y, 0])
                     host_cells[(r, c)] = hc
                     host_sheet.add(hc)
-        host_lbl = T("host", size=30, color=HOST_C, weight=BOLD).next_to(host_sheet, UP, buff=0.22)
+        host_lbl = T("host", size=30, color=HOST_C, weight=BOLD).move_to(
+            [host_cells[(0, 1)].get_center()[0], host_sheet.get_top()[1] + 0.36, 0]
+        )
 
         self.add(donor_sheet, donor_lbl, host_sheet, host_lbl)
 
@@ -668,58 +888,55 @@ class S03HsDonorHost(SpokenScene):
         self.at("how does a")
         badge_hop(self, badge, 1, run_time=0.6)
 
-        # Cue: "move a small patch"
-        self.at("move a small patch")
+        # Cue: "take a small patch" — lift cleanly from donor, set down into niche 1
+        self.at("take a small patch")
         patch_src = donor_sheet.cells[(1, 1)]
-        moving_patch = make_cell(hw, hh, color=DONOR_C, corner=0.07, stroke=2.8,
-                                 stroke_color="#7FE8EE", opacity=0.95)
+        moving_patch = make_cell(hw, hh, color=DONOR_C, corner=0.08, stroke=3.0,
+                                 stroke_color="#7FE8EE", opacity=0.96)
         moving_patch.move_to(patch_src.get_center())
-        # Leave empty hole in donor sheet
-        hole = DashedVMobject(RoundedRectangle(width=0.82, height=0.76, corner_radius=0.08,
-                                               stroke_color=DONOR_C, stroke_width=2.0), num_dashes=12)
-        hole.move_to(patch_src.get_center())
+        hole = DashedVMobject(
+            RoundedRectangle(width=0.82, height=0.76, corner_radius=0.08,
+                             stroke_color=DONOR_C, stroke_width=2.2),
+            num_dashes=12,
+        ).move_to(patch_src.get_center())
         hole.layout_ok = True
         self.play(ReplacementTransform(patch_src, hole), run_time=0.25)
         self.add(moving_patch)
-        self.play(moving_patch.animate(path_arc=-0.55).move_to(host_cells[niche1].get_center()),
-                  run_time=1.3, rate_func=smooth)
+        self.play(moving_patch.animate.shift(UP * 0.85), run_time=0.35, rate_func=smooth)
+        self.play(
+            moving_patch.animate(path_arc=-0.45).move_to(host_cells[niche1].get_center() + UP * 0.85),
+            run_time=1.0,
+            rate_func=smooth,
+        )
+        self.play(moving_patch.animate.move_to(host_cells[niche1].get_center()), run_time=0.35, rate_func=smooth)
 
-        # Cue: "new spot" — lift cleanly and place into niche 2
+        # Cue: "new spot" — lift out of niche 1, set down in niche 2 with GOLD cues & "new neighbors" label
         self.at("new spot")
-        self.play(moving_patch.animate(path_arc=-0.75).move_to(host_cells[niche2].get_center()),
-                  run_time=1.25, rate_func=smooth)
-        animate_waves(self, host_cells[niche2].get_center(), direction="in", n_dirs=4,
-                      r_outer=1.35, r_inner=0.62, color=SIGNAL_C, run_time=0.85)
-        animate_waves(self, host_cells[niche2].get_center(), direction="in", n_dirs=4,
-                      r_outer=1.35, r_inner=0.62, color=SIGNAL_C, run_time=0.85)
-
-        # Cue: "different host age" — stage slider young -> older, host borders thicken
-        self.at("different host age")
-        sl_y = -2.35
-        track = Line([0.2, sl_y, 0], [3.8, sl_y, 0], color=GREY, stroke_width=5)
-        track.set_cap_style(CapStyleType.ROUND)
-        lbl_young = T("young", size=24, color=TEXT).next_to(track, LEFT, buff=0.22)
-        lbl_older = T("older", size=24, color=SIGNAL_C).next_to(track, RIGHT, buff=0.22)
-        age_t = ValueTracker(0.0)
-        knob = always_redraw(lambda: Dot(
-            [0.2 + 3.6 * age_t.get_value(), sl_y, 0], radius=0.14,
-            color=SIGNAL_C, stroke_color=TEXT, stroke_width=2.5,
-        ))
-        self.play(FadeIn(track), FadeIn(lbl_young), FadeIn(lbl_older), FadeIn(knob), run_time=0.55)
-
-        border_anims = [
-            cell.body.animate.set_stroke(width=5.8, color="#FFD09B")
-            for k, cell in host_cells.items()
-            if k not in (niche1, niche2)
-        ]
-        self.play(age_t.animate.set_value(1.0), *border_anims, run_time=2.6, rate_func=smooth)
-        self.play(moving_patch.animate.shift(UP * 0.45), run_time=0.35)
-        self.play(moving_patch.animate.shift(DOWN * 0.45), run_time=0.45)
+        new_lbl = T("new neighbors", size=28, color=SIGNAL_C, weight=BOLD).move_to(
+            [host_cells[niche2].get_center()[0], host_sheet.get_top()[1] + 0.36, 0]
+        )
+        self.play(moving_patch.animate.shift(UP * 0.85), run_time=0.35, rate_func=smooth)
+        self.play(
+            moving_patch.animate(path_arc=-0.45).move_to(host_cells[niche2].get_center() + UP * 0.85),
+            run_time=0.85,
+            rate_func=smooth,
+        )
+        self.play(
+            moving_patch.animate.move_to(host_cells[niche2].get_center()),
+            FadeIn(new_lbl),
+            run_time=0.35,
+            rate_func=smooth,
+        )
+        n2c = host_cells[niche2].get_center()
+        animate_waves(self, n2c, direction="in", n_dirs=4, r_outer=1.55, r_inner=0.68,
+                      color=SIGNAL_C, run_time=0.95)
+        animate_waves(self, n2c, direction="in", n_dirs=4, r_outer=1.55, r_inner=0.68,
+                      color=SIGNAL_C, run_time=0.95)
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S04: High school — Heritable Marker & Thin Slices
+# S04: High school — Heritable Marker & Thin Slices (no pigment inset)
 # ------------------------------------------------------------------------------
 class S04HsMarker(SpokenScene):
     def construct(self):
@@ -727,14 +944,14 @@ class S04HsMarker(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Zoomed host sheet with inserted TEAL patch
+        # Zoomed AMBER host sheet with inserted TEAL patch
         patch_cells = [(1, 2), (1, 3), (2, 2), (2, 3)]
-        sheet = make_tissue_sheet(rows=4, cols=6, cell_w=0.92, cell_h=0.82, gap=0.08,
+        sheet = make_tissue_sheet(rows=4, cols=6, cell_w=0.94, cell_h=0.84, gap=0.08,
                                   patch_cells=patch_cells, marked_patch=False, corner=0.16)
-        sheet.move_to([-0.2, -0.30, 0])
+        sheet.move_to([-0.15, -0.25, 0])
         self.add(sheet)
 
-        # Cue: "soon blend in" — TEAL fades to matching AMBER
+        # Cue: "soon blend in" — TEAL fades to matching AMBER so boundary vanishes
         self.at("soon blend in")
         blend_anims = [
             c.body.animate.set_fill(HOST_C, opacity=0.80).set_stroke("#F0A56B", width=2.4)
@@ -742,200 +959,98 @@ class S04HsMarker(SpokenScene):
         ]
         self.play(*blend_anims, run_time=1.4, rate_func=smooth)
 
-        # Cue: "marker" — WHITE dark-ringed nuclear dots light up in donor cells
+        # Cue: "marker" — WHITE dark-ringed nuclear dots light up, donor regains soft TEAL tint, legend appears
         self.at("marker")
-        dots = VGroup(*[make_marker_dot(radius=0.115).move_to(c.get_center()) for c in sheet.donor])
-        m_lbl = T("marker", size=28, color=MARKER_C, weight=BOLD).next_to(sheet, RIGHT, buff=0.35)
-        m_lbl.shift(UP * 0.8)
+        dots = VGroup(*[make_marker_dot(radius=0.125).move_to(c.get_center()) for c in sheet.donor])
+        m_lbl = T("marker", size=28, color=MARKER_C, weight=BOLD).next_to(sheet, RIGHT, buff=0.45)
+        m_lbl.shift(UP * 0.65)
         lead = Line(m_lbl.get_left() + LEFT * 0.08, dots[1].get_right() + RIGHT * 0.14,
-                    color=MARKER_C, stroke_width=2.5)
+                    color=MARKER_C, stroke_width=2.6)
         lead.layout_ok = True
         restore_anims = [
-            c.body.animate.set_fill(DONOR_C, opacity=0.88).set_stroke("#7FE8EE", width=2.8)
+            c.body.animate.set_fill(DONOR_C, opacity=0.84).set_stroke("#7FE8EE", width=2.6)
             for c in sheet.donor
         ]
-        self.play(FadeIn(dots, scale=0.3), *restore_anims, FadeIn(m_lbl), Create(lead), run_time=0.9)
+        legend = make_color_key(
+            [(DONOR_C, "donor"), (HOST_C, "host"), (DONOR_C, "marker", True)],
+            size=24, swatch_size=0.26, buff=0.55, center=(-0.15, -3.02, 0),
+        )
+        self.play(
+            FadeIn(dots, scale=0.35),
+            *restore_anims,
+            FadeIn(m_lbl),
+            Create(lead),
+            FadeIn(legend),
+            run_time=0.9,
+        )
 
-        # Cue: "passes to every daughter" — 2 marked cells divide into 4 marked daughters
+        # Cue: "passes to every daughter" — 2 marked donor cells divide cleanly into 4 marked daughters
         self.at("passes to every daughter")
-        self.play(FadeOut(m_lbl), FadeOut(lead), run_time=0.3)
+        self.play(FadeOut(m_lbl), FadeOut(lead), run_time=0.25)
         c_top_l, c_top_r = sheet.cells[(1, 2)], sheet.cells[(1, 3)]
         d_top_l, d_top_r = dots[0], dots[1]
-        # Replace top 2 cells with 4 narrower half-cells side by side, each with a dot
         daughters = VGroup()
         for orig_c in (c_top_l, c_top_r):
             cx, cy = orig_c.get_center()[:2]
             for s in (-1, 1):
-                dc = make_cell(0.43, 0.82, color=DONOR_C, corner=0.06, stroke=2.4,
-                               stroke_color="#7FE8EE", opacity=0.92, marked=True, dot_r=0.095)
-                dc.move_to([cx + s * 0.24, cy, 0])
+                dc = make_cell(0.44, 0.84, color=DONOR_C, corner=0.06, stroke=2.4,
+                               stroke_color="#7FE8EE", opacity=0.90, marked=True, dot_r=0.105)
+                dc.move_to([cx + s * 0.25, cy, 0])
                 daughters.add(dc)
         self.play(
             FadeOut(c_top_l), FadeOut(c_top_r), FadeOut(d_top_l), FadeOut(d_top_r),
-            FadeIn(daughters, scale=0.92),
+            FadeIn(daughters, scale=0.90),
             run_time=1.0,
         )
         sheet.donor.remove(c_top_l, c_top_r)
         self.remove(c_top_l, c_top_r, d_top_l, d_top_r)
         tissue_grp = VGroup(sheet, daughters, dots[2], dots[3])
 
-        # Cue: "natural pigment" — side inset showing uneven speckle division
-        self.at("natural pigment")
-        self.play(tissue_grp.animate.scale(0.82).shift(LEFT * 2.15), run_time=0.65)
-        inset_box = RoundedRectangle(width=4.3, height=3.6, corner_radius=0.18,
-                                     fill_color=BG, fill_opacity=0.94,
-                                     stroke_color=GREY, stroke_width=2.5).move_to([4.0, -0.30, 0])
-        inset_title = T("pigment: uneven", size=26, color=TEXT, weight=BOLD).next_to(inset_box.get_top(), DOWN, buff=0.22)
-        rng = np.random.default_rng(7)
-        parent = Circle(radius=0.52, fill_color="#2D3642", fill_opacity=0.95, stroke_color=TEXT, stroke_width=2.4)
-        parent.move_to([4.0, 0.40, 0])
-        p_dots = VGroup(*[
-            Dot(parent.get_center() + np.array([rng.uniform(-0.28, 0.28), rng.uniform(-0.28, 0.28), 0]),
-                radius=0.062, color="#E0A060")
-            for _ in range(9)
-        ])
-        d_left = Circle(radius=0.42, fill_color="#2D3642", fill_opacity=0.95, stroke_color=TEXT, stroke_width=2.2).move_to([3.05, -1.05, 0])
-        d_right = Circle(radius=0.42, fill_color="#2D3642", fill_opacity=0.95, stroke_color=TEXT, stroke_width=2.2).move_to([4.95, -1.05, 0])
-        dl_dots = VGroup(*[p_dots[i].copy() for i in range(7)])
-        dr_dots = VGroup(*[p_dots[i].copy() for i in range(7, 9)])
-        inset_arr_l = Arrow(parent.get_bottom() + LEFT * 0.15, d_left.get_top(), buff=0.08, color=GREY, stroke_width=2.5)
-        inset_arr_r = Arrow(parent.get_bottom() + RIGHT * 0.15, d_right.get_top(), buff=0.08, color=GREY, stroke_width=2.5)
-        for m in (inset_box, parent, d_left, d_right, inset_arr_l, inset_arr_r):
-            m.layout_ok = True
-        self.play(FadeIn(inset_box), FadeIn(inset_title), FadeIn(parent), FadeIn(p_dots), run_time=0.55)
-        self.play(FadeIn(d_left), FadeIn(d_right), Create(inset_arr_l), Create(inset_arr_r), run_time=0.4)
-        self.add(dl_dots, dr_dots)
-        self.play(
-            *[dl_dots[i].animate.move_to(d_left.get_center() + np.array([rng.uniform(-0.22, 0.22), rng.uniform(-0.22, 0.22), 0])) for i in range(7)],
-            *[dr_dots[i].animate.move_to(d_right.get_center() + np.array([rng.uniform(-0.18, 0.18), rng.uniform(-0.18, 0.18), 0])) for i in range(2)],
-            run_time=1.0,
-        )
-
-        # Cue: "after growth" — inset clears, tissue returns center & visibly divides/intermingles
+        # Cue: "after growth" — donor and host cells gently divide/intermingle
         self.at("after growth")
-        inset_all = VGroup(inset_box, inset_title, parent, p_dots, d_left, d_right,
-                           dl_dots, dr_dots, inset_arr_l, inset_arr_r)
-        self.play(
-            FadeOut(inset_all),
-            tissue_grp.animate.shift(RIGHT * 2.15).scale(1 / 0.82),
-            run_time=0.55,
-        )
-        # Visible intermingling in row 2: donor cell (2,3) and host cell (2,4) swap positions
-        # so row 2 becomes [AMBER, AMBER, TEAL*, AMBER, TEAL*, AMBER] — exact match for thin slice!
         c23, d23 = sheet.cells[(2, 3)], dots[3]
         c24 = sheet.cells[(2, 4)]
         pos_23 = c23.get_center().copy()
         pos_24 = c24.get_center().copy()
+        # Also swap (1,1) host slightly inward while daughters spread gently
         self.play(
             c23.animate.move_to(pos_24),
             d23.animate.move_to(pos_24),
             c24.animate.move_to(pos_23),
-            run_time=0.75,
+            daughters[0].animate.shift(LEFT * 0.06 + UP * 0.04),
+            daughters[3].animate.shift(RIGHT * 0.06 + UP * 0.04),
+            run_time=0.85,
             rate_func=smooth,
         )
 
-        # Cue: "thin slices" — crisp white cutting plane slices row 2, extracted slice matches row 2 1-to-1
+        # Cue: "thin slices" — crisp white cutting plane slices row 2, thin cross-section rotates forward
         self.at("thin slices")
         cut_y = pos_23[1]
-        cut_line = Line([-3.4, cut_y, 0], [3.0, cut_y, 0], color=MARKER_C, stroke_width=5.5)
+        cut_line = Line([-3.45, cut_y, 0], [3.15, cut_y, 0], color=MARKER_C, stroke_width=6.0)
         cut_line.layout_ok = True
-        self.play(Create(cut_line), run_time=0.5)
-        # Exact 6-cell sequence matching row 2 after growth: [A, A, T*, A, T*, A]
+        self.play(Create(cut_line), run_time=0.45)
+
         row2_is_donor = [False, False, True, False, True, False]
         slice_bar = VGroup(*[
-            make_cell(0.84, 0.76, color=DONOR_C if is_d else HOST_C,
+            make_cell(0.92, 0.86, color=DONOR_C if is_d else HOST_C,
                       corner=0.08 if is_d else 0.16,
                       stroke=2.6, stroke_color="#7FE8EE" if is_d else "#F0A56B",
-                      opacity=0.92, marked=is_d, dot_r=0.115)
+                      opacity=0.92, marked=is_d, dot_r=0.125)
             for is_d in row2_is_donor
         ]).arrange(RIGHT, buff=0.08).move_to([sheet.get_center()[0], cut_y, 0])
-        slice_lbl = T("thin slice", size=28, color=TEXT, weight=BOLD).next_to(slice_bar, DOWN, buff=0.35)
+        slice_bar.stretch(0.35, dim=1)
+        slice_lbl = T("thin slice", size=28, color=TEXT, weight=BOLD).move_to([sheet.get_center()[0], -1.75, 0])
         self.play(
             FadeOut(tissue_grp), FadeOut(cut_line),
-            FadeIn(slice_bar, shift=DOWN * 0.18), FadeIn(slice_lbl),
-            run_time=0.8,
+            FadeIn(slice_bar),
+            run_time=0.35,
         )
-        self.finish()
-
-
-# ------------------------------------------------------------------------------
-# S05: High school — Common Uses (quick, 3 labeled schematic icons)
-# ------------------------------------------------------------------------------
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Left small carried patch emblem
-        emblem = make_tissue_sheet(rows=3, cols=3, cell_w=0.46, cell_h=0.42, gap=0.05,
-                                   patch_cells=[(1, 1)], marked_patch=True)
-        emblem.move_to([-4.6, -0.35, 0])
-        self.add(emblem)
-
-        # 1. Surgeon: sterile patch + grid + scalpel silhouette
-        g_grid = VGroup(*[
-            Square(side_length=0.34, stroke_color=GREY, stroke_width=1.6, fill_color=HOST_C, fill_opacity=0.35)
-            for _ in range(9)
-        ]).arrange_in_grid(3, 3, buff=0.02)
-        sterile = RoundedRectangle(width=0.68, height=0.68, corner_radius=0.08,
-                                   fill_color=DONOR_C, fill_opacity=0.90,
-                                   stroke_color=MARKER_C, stroke_width=2.2).move_to(g_grid.get_center() + UP * 0.45)
-        scalpel = VGroup(
-            Line([0, -0.45, 0], [0, 0.20, 0], color=TEXT, stroke_width=5),
-            Polygon([-0.06, 0.20, 0], [0.06, 0.20, 0], [0.02, 0.65, 0],
-                    fill_color=TEXT, fill_opacity=0.9, stroke_width=0),
-        ).rotate(-0.45).next_to(g_grid, RIGHT, buff=0.18)
-        icon1 = VGroup(g_grid, sterile, scalpel).move_to([-1.8, -0.15, 0])
-        lbl1 = T("surgeon", size=26, color=TEXT, weight=BOLD).move_to([-1.8, -1.55, 0])
-
-        # 2. Orchard grower: cut plant stem joining rooted stem with wrap band
-        root_stem = Rectangle(width=0.28, height=0.85, fill_color=HOST_C, fill_opacity=0.9,
-                              stroke_color="#F0A56B", stroke_width=2).move_to([0.95, -0.55, 0])
-        roots = VGroup(
-            Line([0.95, -0.97, 0], [0.65, -1.25, 0], color=HOST_C, stroke_width=3.5),
-            Line([0.95, -0.97, 0], [1.25, -1.25, 0], color=HOST_C, stroke_width=3.5),
-            Line([0.95, -0.97, 0], [0.95, -1.30, 0], color=HOST_C, stroke_width=3.5),
+        self.play(
+            slice_bar.animate.stretch(1.0 / 0.35, dim=1).move_to([sheet.get_center()[0], -0.20, 0]),
+            FadeIn(slice_lbl),
+            run_time=0.65,
+            rate_func=smooth,
         )
-        scion = Rectangle(width=0.26, height=0.78, fill_color=DONOR_C, fill_opacity=0.92,
-                          stroke_color="#7FE8EE", stroke_width=2).move_to([0.95, 0.28, 0])
-        leaf = Polygon([1.08, 0.45, 0], [1.55, 0.78, 0], [1.20, 0.85, 0],
-                       fill_color=DONOR_C, fill_opacity=0.92, stroke_color="#7FE8EE", stroke_width=1.8)
-        wrap = RoundedRectangle(width=0.46, height=0.26, corner_radius=0.06,
-                                fill_color=SIGNAL_C, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.5).move_to([0.95, -0.10, 0])
-        icon2 = VGroup(root_stem, roots, scion, leaf, wrap).move_to([1.3, -0.25, 0])
-        lbl2 = T("orchard grower", size=26, color=TEXT, weight=BOLD).move_to([1.3, -1.55, 0])
-
-        # 3. Biologist: glass slide with thin TEAL-and-AMBER slice
-        slide = RoundedRectangle(width=2.1, height=0.78, corner_radius=0.08,
-                                 fill_color="#1D2A38", fill_opacity=0.9,
-                                 stroke_color=TEXT, stroke_width=2.6)
-        mini_slice = VGroup(*[
-            Square(side_length=0.28, fill_color=DONOR_C if i == 2 else HOST_C,
-                   fill_opacity=0.9, stroke_color=MARKER_C if i == 2 else "#F0A56B", stroke_width=1.4)
-            for i in range(5)
-        ]).arrange(RIGHT, buff=0.03).move_to(slide)
-        dot_s = make_marker_dot(radius=0.055, ring_stroke=1.5).move_to(mini_slice[2])
-        icon3 = VGroup(slide, mini_slice, dot_s).move_to([4.5, -0.25, 0])
-        lbl3 = T("biologist", size=26, color=TEXT, weight=BOLD).move_to([4.5, -1.55, 0])
-
-        for m in (icon1, icon2, icon3):
-            for sub in m.family_members_with_points():
-                sub.layout_ok = True
-
-        self.play(emblem.animate.scale(0.88), run_time=0.6)
-
-        self.at("surgeons")
-        self.play(FadeIn(icon1, shift=UP * 0.2), FadeIn(lbl1), run_time=0.55)
-        self.play(sterile.animate.move_to(g_grid.get_center()), run_time=0.75)
-
-        self.at("orchard growers")
-        self.play(FadeIn(icon2, shift=UP * 0.2), FadeIn(lbl2), run_time=0.55)
-        self.play(wrap.animate.scale(1.12), rate_func=there_and_back, run_time=0.55)
-
-        self.at("biologists")
-        self.play(FadeIn(icon3, shift=RIGHT * 0.35), FadeIn(lbl3), run_time=0.65)
-        self.play(icon3.animate.shift(UP * 0.12), rate_func=there_and_back, run_time=0.65)
         self.finish()
 
 
@@ -1030,265 +1145,310 @@ class S06ColReadout(SpokenScene):
 
 
 # ------------------------------------------------------------------------------
-# S07: College — Predict
+# S07: College — Predict (stained-slice plate, 30 cells, 1-2-3 rings, chips, bar, question)
 # ------------------------------------------------------------------------------
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        self.add(badge)
+        bd = make_stained_slice_plate()
+        self.add(bd.bg, bd.slice, badge)
 
-        bd = predict_backdrop()
-        # Reveal slice + bracket + tag immediately; counters and bar animate in on cues
-        self.add(bd.slice, bd.tag)
+        # Sequential white pointer rings + numerals '1', '2', '3' on spoken cues
+        nums = VGroup()
+        cues = [("one", 1, 0.10), ("two", 0, 0.05), ("three", 0, 0.05)]
+        for i, (cue, nth, lead) in enumerate(cues):
+            self.at(cue, lead=lead, nth=nth)
+            pt = bd.slice.donor_pts[i]
+            ring = bd.slice.donor_rings[i]
+            num = T(str(i + 1), size=30, color=MARKER_C, weight=BOLD).move_to(pt + UP * 0.44)
+            num_bg = RoundedRectangle(width=0.38, height=0.40, corner_radius=0.08,
+                                      fill_color=BG, fill_opacity=0.88,
+                                      stroke_color=MARKER_C, stroke_width=1.8).move_to(num)
+            num_bg.layout_ok = True
+            num_grp = VGroup(num_bg, num)
+            nums.add(num_grp)
+            self.play(FadeIn(ring, scale=1.25), FadeIn(num_grp, scale=0.8), run_time=0.18)
 
-        # Cue: "120" — live counter runs 0 -> 120
+        # Fade numerals right after 'three', leaving soft highlight rings
+        self.wait(0.55)
+        self.play(FadeOut(nums), run_time=0.30)
+
+        # Right 45%, top: '120 marked' on "120", '1,200 total' on "1200"
         self.at("120")
-        n_m = ValueTracker(0)
-        live_m_box = RoundedRectangle(width=2.25, height=0.68, corner_radius=0.12,
-                                      fill_color=DONOR_C, fill_opacity=0.18,
-                                      stroke_color=DONOR_C, stroke_width=2.5).move_to(bd.c_marked.get_center())
-        live_m_txt = always_redraw(lambda: T(f"{int(round(n_m.get_value())):,} marked", size=26, color=DONOR_C).move_to(live_m_box))
-        self.add(live_m_box, live_m_txt)
-        self.play(n_m.animate.set_value(120), run_time=0.8, rate_func=smooth)
+        self.play(FadeIn(bd.c_marked, shift=DOWN * 0.12), run_time=0.45)
 
-        # Cue: "1 200" (split as "1" ",200" in words.json)
-        self.at("1 200")
-        n_t = ValueTracker(0)
-        live_t_box = RoundedRectangle(width=2.25, height=0.68, corner_radius=0.12,
-                                      fill_color=TEXT, fill_opacity=0.12,
-                                      stroke_color=TEXT, stroke_width=2.5).move_to(bd.c_total.get_center())
-        live_t_txt = always_redraw(lambda: T(f"{int(round(n_t.get_value())):,} total", size=26, color=TEXT).move_to(live_t_box))
-        self.add(live_t_box, live_t_txt)
-        self.play(n_t.animate.set_value(1200), run_time=0.9, rate_func=smooth)
+        self.at("1200")
+        self.play(FadeIn(bd.c_total, shift=DOWN * 0.12), run_time=0.45)
+        # Plain horizontal proportion bar directly below chips (no % labels yet)
+        self.play(
+            GrowFromEdge(bd.bar.donor_seg, LEFT),
+            GrowFromEdge(bd.bar.host_seg, LEFT),
+            run_time=0.65,
+        )
 
-        # Plain horizontal proportion bar grows in (no % labels yet)
-        self.play(GrowFromEdge(bd.bar.donor_seg, LEFT), GrowFromEdge(bd.bar.host_seg, LEFT), run_time=0.8)
-
-        # Cue: "did the graft" — question card at right
+        # Right 45%, bottom: dark-framed question card
         self.at("did the graft")
         q_txt = fit_text("Did the graft build it,\nor induce its host neighbors?",
-                         max_w=4.8, size=32, color=SIGNAL_C, max_lines=3).move_to([3.35, 0.25, 0])
-        q_box = RoundedRectangle(width=q_txt.width + 0.55, height=q_txt.height + 0.55,
-                                 corner_radius=0.18, fill_color=BG, fill_opacity=0.92,
+                         max_w=4.4, size=29, color=SIGNAL_C, max_lines=3).move_to([bd.rx, -1.72, 0])
+        q_box = RoundedRectangle(width=q_txt.width + 0.50, height=q_txt.height + 0.46,
+                                 corner_radius=0.18, fill_color="#0D151D", fill_opacity=0.92,
                                  stroke_color=SIGNAL_C, stroke_width=2.8).move_to(q_txt)
-        self.play(FadeIn(q_box), FadeIn(q_txt), run_time=0.65)
+        self.play(FadeIn(q_box), FadeIn(q_txt), run_time=0.55)
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S08: Silent 4.5 s PredictPause (exact hold of s07, no level badge)
+# S08: Silent 4.5 s PredictPause (exact hold of s07 stained-slice frame)
 # ------------------------------------------------------------------------------
 class S08Pause(NarratedScene):
     def construct(self):
-        bd = predict_backdrop()
-        self.add(bd)
+        bd = make_stained_slice_plate()
+        self.add(bd.bg, bd.slice, bd.slice.donor_rings, bd.c_marked, bd.c_total, bd.bar)
+
         q_txt = fit_text("Did the graft build it,\nor induce its host neighbors?",
-                         max_w=4.8, size=32, color=SIGNAL_C, max_lines=3).move_to([3.35, 0.25, 0])
-        q_box = RoundedRectangle(width=q_txt.width + 0.55, height=q_txt.height + 0.55,
-                                 corner_radius=0.18, fill_color=BG, fill_opacity=0.92,
+                         max_w=4.4, size=29, color=SIGNAL_C, max_lines=3).move_to([bd.rx, -1.72, 0])
+        q_box = RoundedRectangle(width=q_txt.width + 0.50, height=q_txt.height + 0.46,
+                                 corner_radius=0.18, fill_color="#0D151D", fill_opacity=0.92,
                                  stroke_color=SIGNAL_C, stroke_width=2.8).move_to(q_txt)
         self.add(q_box, q_txt)
-        ring, run = countdown(4.5, center=(3.35, -1.85, 0), radius=0.46, color=SIGNAL_C)
+        ring, run = countdown(4.5, center=(5.75, -2.95, 0), radius=0.40, color=SIGNAL_C)
         self.add(ring)
         self.play(run)
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S09: College — Answer (computed 120 / 1,200 = 10%, 100% - 10% = 90%)
+# S09: College — Answer (stained-slice plate, GOLD arrows, exact math)
 # ------------------------------------------------------------------------------
 class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        self.add(badge)
-
-        bd = predict_backdrop()
-        self.add(bd)
+        bd = make_stained_slice_plate()
+        self.add(bd.bg, bd.slice, bd.slice.donor_rings, bd.c_marked, bd.c_total, bd.bar, badge)
 
         q_txt = fit_text("Did the graft build it,\nor induce its host neighbors?",
-                         max_w=4.8, size=32, color=SIGNAL_C, max_lines=3).move_to([3.35, 0.25, 0])
-        q_box = RoundedRectangle(width=q_txt.width + 0.55, height=q_txt.height + 0.55,
-                                 corner_radius=0.18, fill_color=BG, fill_opacity=0.92,
+                         max_w=4.4, size=29, color=SIGNAL_C, max_lines=3).move_to([bd.rx, -1.72, 0])
+        q_box = RoundedRectangle(width=q_txt.width + 0.50, height=q_txt.height + 0.46,
+                                 corner_radius=0.18, fill_color="#0D151D", fill_opacity=0.92,
                                  stroke_color=SIGNAL_C, stroke_width=2.8).move_to(q_txt)
         self.add(q_box, q_txt)
 
-        # Computed numbers from the lesson
         marked_n, total_n = 120, 1200
-        donor_pct = int(round(100 * marked_n / total_n))   # 10
-        host_pct = 100 - donor_pct                          # 90
+        donor_pct = int(round(100 * marked_n / total_n))  # 10
+        host_pct = 100 - donor_pct                        # 90
 
-        # Cue: "it induced them" — clear question, GOLD arrows outward from the 3 donor cells
+        # Cue: "it induced them" — question fades, GOLD signal arrows outward from 3 donor nuclei
         self.at("it induced them")
-        self.play(FadeOut(q_box), FadeOut(q_txt), run_time=0.4)
-        base_mid = np.mean(bd.slice.donor_pts, axis=0)
+        self.play(FadeOut(q_box), FadeOut(q_txt), run_time=0.35)
         sig_arrows = VGroup(*[
-            Arrow(pt, pt + np.array([dx, 0.95, 0]), buff=0.14, color=SIGNAL_C,
-                  stroke_width=4.0, max_tip_length_to_length_ratio=0.32)
-            for pt, dx in zip(bd.slice.donor_pts, [-0.62, 0.0, 0.62])
+            Arrow(pt, pt + np.array([dx, 1.35, 0]), buff=0.18, color=SIGNAL_C,
+                  stroke_width=4.6, max_tip_length_to_length_ratio=0.30)
+            for pt, dx in zip(bd.slice.donor_pts, [-0.88, 0.0, 0.88])
         ])
         for a in sig_arrows:
             a.layout_ok = True
-        self.play(Create(sig_arrows), run_time=0.9)
+        self.play(Create(sig_arrows), run_time=0.85)
 
         # Cue: "divide marked"
         self.at("divide marked")
-        eq1 = M("marked ÷ total", size=28, color=TEXT).move_to([1.15, 1.35, 0], aligned_edge=LEFT)
-        self.play(FadeIn(eq1, shift=RIGHT * 0.15), run_time=0.55)
+        eq1 = M("marked ÷ total", size=26, color=TEXT).move_to([1.25, -1.05, 0], aligned_edge=LEFT)
+        self.play(FadeIn(eq1, shift=RIGHT * 0.12), run_time=0.50)
 
         # Cue: "120 divided"
         self.at("120 divided")
-        eq2 = M(f"120 ÷ 1,200 = {donor_pct}% donor", size=28, color=DONOR_C).move_to([1.15, 0.55, 0], aligned_edge=LEFT)
-        pct10 = M(f"{donor_pct}%", size=24, color=DONOR_C).move_to([bd.bar.donor_seg.get_center()[0], -3.18, 0])
-        lead10 = Line(pct10.get_top() + UP * 0.04, bd.bar.donor_seg.get_bottom() + DOWN * 0.03,
+        eq2 = M(f"120 ÷ 1,200 = {donor_pct}% donor", size=26, color=DONOR_C).move_to(
+            [1.25, -1.78, 0], aligned_edge=LEFT
+        )
+        pct10 = M(f"{donor_pct}%", size=24, color=DONOR_C).move_to(
+            [bd.bar.donor_seg.get_center()[0] + 0.02, bd.bar.donor_seg.get_top()[1] + 0.42, 0]
+        )
+        lead10 = Line(pct10.get_bottom() + DOWN * 0.03, bd.bar.donor_seg.get_top() + UP * 0.02,
                       color=DONOR_C, stroke_width=2.2)
         lead10.layout_ok = True
-        self.play(FadeIn(eq2, shift=RIGHT * 0.15), FadeIn(pct10), Create(lead10), run_time=0.8)
-        animate_waves(self, base_mid, direction="out", n_dirs=3,
-                      r_outer=1.65, r_inner=0.65, color=SIGNAL_C, run_time=1.0,
-                      angles=[PI * 0.25, PI * 0.50, PI * 0.75])
-        animate_waves(self, base_mid, direction="out", n_dirs=3,
-                      r_outer=1.65, r_inner=0.65, color=SIGNAL_C, run_time=1.0,
-                      angles=[PI * 0.25, PI * 0.50, PI * 0.75])
+        self.play(FadeIn(eq2, shift=RIGHT * 0.12), FadeIn(pct10), Create(lead10), run_time=0.75)
+
+        # Subtle outward GOLD wave pulse during narration
+        base_mid = np.mean(bd.slice.donor_pts, axis=0)
+        animate_waves(self, base_mid, direction="out", n_dirs=3, r_outer=2.05, r_inner=0.78,
+                      color=SIGNAL_C, run_time=1.05, angles=[PI * 0.25, PI * 0.50, PI * 0.75])
+        animate_waves(self, base_mid, direction="out", n_dirs=3, r_outer=2.05, r_inner=0.78,
+                      color=SIGNAL_C, run_time=1.05, angles=[PI * 0.25, PI * 0.50, PI * 0.75])
 
         # Cue: "100"
         self.at("100")
-        eq3 = M(f"100% − {donor_pct}% = {host_pct}% host", size=28, color=HOST_C).move_to([1.15, -0.25, 0], aligned_edge=LEFT)
-        pct90 = M(f"{host_pct}%", size=26, color=TEXT).move_to(bd.bar.host_seg.get_center())
-        pct90.layout_ok = True
-        self.play(FadeIn(eq3, shift=RIGHT * 0.15), run_time=0.6)
+        eq3 = M(f"100% − {donor_pct}% = {host_pct}% host", size=26, color=HOST_C).move_to(
+            [1.25, -2.52, 0], aligned_edge=LEFT
+        )
+        self.play(FadeIn(eq3, shift=RIGHT * 0.12), run_time=0.55)
 
         # Cue: "90"
         self.at("90")
-        self.play(FadeIn(pct90, scale=1.1), run_time=0.5)
+        pct90 = M(f"{host_pct}%", size=26, color=TEXT).move_to(bd.bar.host_seg.get_center())
+        pct90.layout_ok = True
+        self.play(FadeIn(pct90, scale=1.12), run_time=0.45)
 
-        # Cue: "redirected its neighbors"
+        # Cue: "redirected its neighbors" — bold "induction" glows beside AMBER host arch
         self.at("redirected its neighbors")
-        ind_lbl = T("induction", size=34, color=SIGNAL_C, weight=BOLD).move_to([3.35, -1.55, 0])
-        self.play(FadeIn(ind_lbl, scale=1.08), sig_arrows.animate.set_color("#FFE07A"), run_time=0.75)
+        ind_lbl = boxed_label("induction", color=SIGNAL_C, size=30, pad=0.14, fill_opacity=0.90)
+        ind_lbl.box.set_fill("#0D151D", opacity=0.92)
+        ind_lbl.move_to(bd.slice.arch_right + LEFT * 0.72 + UP * 0.65)
+        self.play(
+            FadeIn(ind_lbl, scale=1.08),
+            sig_arrows.animate.set_color("#FFE07A"),
+            run_time=0.65,
+        )
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S10: Graduate — Controls (control graft + marker swap)
+# S10: Graduate — Controls (single spacious control graft panel)
 # ------------------------------------------------------------------------------
 class S10GradControls(SpokenScene):
     def construct(self):
+        # Start on College so Hex hops to Graduate on "what could fool"
         badge = level_badge(2)
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        tp = TwoPanel("control graft", "marker swap", colors=(DONOR_C, SIGNAL_C),
-                      top=1.55, bottom=-3.05, gap=0.45, width=12.6, size=30)
-        self.add(tp)
+        # Single spacious centered schematic panel (~70% frame width)
+        panel = RoundedRectangle(width=9.6, height=4.95, corner_radius=0.22,
+                                 fill_color="#121A24", fill_opacity=0.72,
+                                 stroke_color=DONOR_C, stroke_width=2.6).move_to([0.25, -0.42, 0])
+        panel.layout_ok = True
+        p_title = T("control graft", size=32, color=DONOR_C, weight=BOLD).move_to(
+            [panel.get_center()[0], panel.get_top()[1] - 0.48, 0]
+        )
 
-        # Left panel contents: TEAL sheet cut & replaced
-        lc, _, _ = tp.area("left")
-        cg_sheet = make_tissue_sheet(rows=3, cols=5, cell_w=0.76, cell_h=0.66, gap=0.07,
-                                     patch_cells=[(r, c) for r in range(3) for c in range(5)],
-                                     marked_patch=False)
-        cg_sheet.move_to(lc + UP * 0.45)
-        self.add(cg_sheet)
+        # Continuous flat TEAL donor sheet (no host sheet)
+        sheet = make_tissue_sheet(rows=3, cols=5, cell_w=0.94, cell_h=0.80, gap=0.075,
+                                  patch_cells=[(r, c) for r in range(3) for c in range(5)],
+                                  marked_patch=False)
+        sheet.move_to([panel.get_center()[0] - 0.85, panel.get_center()[1] - 0.25, 0])
 
-        # Right panel contents: donor + host strip with marker dots moving from donor -> host
-        rc, _, _ = tp.area("right")
-        swap_cells = VGroup()
-        swap_dots = VGroup()
-        for i in range(6):
-            is_d = i < 2
-            cell = make_cell(0.72, 0.72, color=DONOR_C if is_d else HOST_C,
-                             corner=0.07 if is_d else 0.14, stroke=2.4,
-                             stroke_color="#7FE8EE" if is_d else "#F0A56B", opacity=0.92)
-            cell.move_to([rc[0] + (i - 2.5) * 0.80, rc[1] + 0.62, 0])
-            swap_cells.add(cell)
-            if is_d:
-                swap_dots.add(make_marker_dot(radius=0.105).move_to(cell.get_center()))
-        self.add(swap_cells, swap_dots)
+        self.add(panel, p_title, sheet)
 
         # Cue: "what could fool" -> Hex hops College -> Graduate
         self.at("what could fool")
         badge_hop(self, badge, 3, run_time=0.6)
 
-        # Cue: "surgery wounds" — clear cut-out hole, bright CORAL wound flash, patch lifts up and returns
+        # Cue: "surgery wounds" — central patch lifts straight up with brief CORAL wound flash
         self.at("surgery wounds")
-        mid = cg_sheet.cells[(1, 2)]
+        mid = sheet.cells[(1, 2)]
         hole_pos = mid.get_center().copy()
         cut_hole = DashedVMobject(
-            RoundedRectangle(width=0.76, height=0.66, corner_radius=0.08,
-                             stroke_color=WOUND_C, stroke_width=3.6),
-            num_dashes=12,
+            RoundedRectangle(width=0.94, height=0.80, corner_radius=0.08,
+                             stroke_color=WOUND_C, stroke_width=3.8),
+            num_dashes=14,
         ).move_to(hole_pos)
         cut_hole.layout_ok = True
-        wound_glow = RoundedRectangle(width=0.88, height=0.78, corner_radius=0.10,
-                                      fill_color=WOUND_C, fill_opacity=0.38,
+        wound_glow = RoundedRectangle(width=1.08, height=0.94, corner_radius=0.10,
+                                      fill_color=WOUND_C, fill_opacity=0.45,
                                       stroke_color=WOUND_C, stroke_width=6.0).move_to(hole_pos)
         wound_glow.layout_ok = True
         mid.set_z_index(10)
         self.add(cut_hole, wound_glow)
         self.bring_to_front(mid)
         self.play(
-            mid.animate.shift(UP * 1.15).scale(1.12),
-            wound_glow.animate.set_fill(opacity=0.52).set_stroke(width=7.5),
-            run_time=0.65,
+            mid.animate.shift(UP * 1.32),
+            wound_glow.animate.set_fill(opacity=0.58).set_stroke(width=7.5),
+            run_time=0.70,
             rate_func=smooth,
         )
-        self.wait(0.35)
+        self.play(wound_glow.animate.set_fill(opacity=0.30).set_stroke(width=4.5), run_time=0.45)
+
+        # Cue: "return a patch" — patch lowers straight back into the exact same hole and closes neatly
+        self.at("return a patch")
         self.play(
-            mid.animate.scale(1.0 / 1.12).move_to(hole_pos),
+            mid.animate.move_to(hole_pos),
             wound_glow.animate.set_opacity(0.0),
             FadeOut(cut_hole),
-            run_time=0.75,
+            run_time=0.85,
             rate_func=smooth,
         )
         self.remove(wound_glow)
 
-        # Cue: "grow normally" — GREEN check + flat normal layer
+        # Cue: "grow normally" — bold GREEN checkmark + "pass: grows normally" at right of sheet
         self.at("grow normally")
-        ok_bar = RoundedRectangle(width=3.6, height=0.38, corner_radius=0.08,
-                                  fill_color=OK_C, fill_opacity=0.82,
-                                  stroke_color=OK_C, stroke_width=2.5).move_to(lc + DOWN * 1.15)
-        ok_lbl = T("normal layer", size=24, color=OK_C, weight=BOLD).next_to(ok_bar, DOWN, buff=0.14)
-        self.play(FadeIn(ok_bar), FadeIn(ok_lbl), run_time=0.65)
+        rx = sheet.get_right()[0] + 1.45
+        ry = sheet.get_center()[1]
+        chk = VMobject(stroke_color=OK_C, stroke_width=6.5).set_points_as_corners([
+            [rx - 0.34, ry + 0.32, 0],
+            [rx - 0.10, ry + 0.08, 0],
+            [rx + 0.36, ry + 0.56, 0],
+        ])
+        chk.set_cap_style(CapStyleType.ROUND)
+        chk.set_joint_type(LineJointType.ROUND)
+        chk.layout_ok = True
+        ok_lbl = T("pass:\ngrows normally", size=26, color=OK_C, weight=BOLD).move_to([rx, ry - 0.48, 0])
+        self.play(Create(chk), FadeIn(ok_lbl), run_time=0.65)
 
-        # Cue: "injury may" — toggle cleanly to CORAL dashed bulge "wound effect"
-        self.at("injury may")
-        self.play(FadeOut(ok_bar), FadeOut(ok_lbl), run_time=0.25)
-        bulge = Arc(radius=1.15, start_angle=0.22 * PI, angle=0.56 * PI,
-                    color=WOUND_C, stroke_width=4.5).move_to(lc + DOWN * 1.05)
-        bulge = DashedVMobject(bulge, num_dashes=14)
-        bulge.layout_ok = True
-        w_lbl = T("wound effect", size=24, color=WOUND_C, weight=BOLD).next_to(bulge, DOWN, buff=0.14)
-        self.play(FadeIn(bulge), FadeIn(w_lbl), run_time=0.45)
+        # Cue: "bulges abnormally" — clear GREEN, keep patch seated cleanly & grow dashed CORAL tissue bulge above cut site
+        self.at("bulges abnormally")
+        self.play(FadeOut(chk), FadeOut(ok_lbl), run_time=0.25)
+        cut_mark = DashedVMobject(
+            RoundedRectangle(width=0.94, height=0.80, corner_radius=0.08,
+                             stroke_color=WOUND_C, stroke_width=3.6),
+            num_dashes=16,
+        ).move_to(hole_pos)
+        cut_mark.layout_ok = True
 
-        # Cue: "swapping which" — WHITE dots move from donor cells onto host cells
-        self.at("swapping which")
-        host_dots = VGroup(*[make_marker_dot(radius=0.105).move_to(swap_cells[i].get_center()) for i in range(2, 6)])
-        self.play(FadeOut(swap_dots), FadeIn(host_dots, scale=0.6), run_time=0.85)
+        # Filled abnormal tissue bulge dome sitting flush on top edge of row 0 directly above the cut patch
+        bx = hole_pos[0]
+        by_top = sheet.get_top()[1]
+        dome_fill = Polygon(
+            [bx - 1.15, by_top - 0.02, 0],
+            [bx - 0.85, by_top + 0.34, 0],
+            [bx - 0.38, by_top + 0.62, 0],
+            [bx,        by_top + 0.70, 0],
+            [bx + 0.38, by_top + 0.62, 0],
+            [bx + 0.85, by_top + 0.34, 0],
+            [bx + 1.15, by_top - 0.02, 0],
+            fill_color=WOUND_C, fill_opacity=0.30, stroke_width=0,
+        )
+        dome_fill.make_smooth()
+        dome_fill.layout_ok = True
+        dome_outline_raw = VMobject(stroke_color=WOUND_C, stroke_width=4.6)
+        dome_outline_raw.set_points_smoothly([
+            [bx - 1.15, by_top, 0],
+            [bx - 0.85, by_top + 0.34, 0],
+            [bx - 0.38, by_top + 0.62, 0],
+            [bx,        by_top + 0.70, 0],
+            [bx + 0.38, by_top + 0.62, 0],
+            [bx + 0.85, by_top + 0.34, 0],
+            [bx + 1.15, by_top, 0],
+        ])
+        dome_outline = DashedVMobject(dome_outline_raw, num_dashes=18)
+        dome_outline.layout_ok = True
 
-        # Cue: "keep the" — GREEN steady 90% host bar
-        self.at("keep the")
-        bar_bg = Rectangle(width=4.0, height=0.38, fill_color=BG, fill_opacity=0.5,
-                           stroke_color=GREY, stroke_width=2.0).move_to(rc + DOWN * 1.05)
-        bar_ok = Rectangle(width=3.6, height=0.38, fill_color=OK_C, fill_opacity=0.88,
-                           stroke_color=OK_C, stroke_width=2.2).align_to(bar_bg, LEFT).move_to(
-                               [bar_bg.get_left()[0] + 1.8, bar_bg.get_center()[1], 0])
-        lbl_90 = T("90% host", size=24, color=OK_C, weight=BOLD).next_to(bar_bg, DOWN, buff=0.14)
-        bar_bg.layout_ok = True
-        bar_ok.layout_ok = True
-        self.play(FadeIn(bar_bg), GrowFromEdge(bar_ok, LEFT), FadeIn(lbl_90), run_time=0.7)
+        # Three small swollen coral-tinted cell blobs inside the bulge dome
+        swollen = VGroup(
+            RoundedRectangle(width=0.52, height=0.30, corner_radius=0.14,
+                             fill_color=WOUND_C, fill_opacity=0.52,
+                             stroke_color=WOUND_C, stroke_width=2.0).move_to([bx - 0.38, by_top + 0.19, 0]),
+            RoundedRectangle(width=0.52, height=0.30, corner_radius=0.14,
+                             fill_color=WOUND_C, fill_opacity=0.52,
+                             stroke_color=WOUND_C, stroke_width=2.0).move_to([bx + 0.38, by_top + 0.19, 0]),
+            RoundedRectangle(width=0.50, height=0.28, corner_radius=0.13,
+                             fill_color=WOUND_C, fill_opacity=0.60,
+                             stroke_color="#FF9C9C", stroke_width=2.0).move_to([bx, by_top + 0.44, 0]),
+        )
+        for sw in swollen:
+            sw.layout_ok = True
 
-        # Cue: "marker itself" — toggle cleanly to shorter dashed CORAL bar "share shifted"
-        self.at("marker itself")
-        self.play(FadeOut(bar_ok), FadeOut(lbl_90), run_time=0.25)
-        bar_bad = DashedVMobject(Rectangle(width=2.2, height=0.38, stroke_color=WOUND_C, stroke_width=3.5), num_dashes=18)
-        bar_bad.move_to([bar_bg.get_left()[0] + 1.1, bar_bg.get_center()[1], 0])
-        bar_bad.layout_ok = True
-        lbl_sh = T("share shifted", size=24, color=WOUND_C, weight=BOLD).next_to(bar_bg, DOWN, buff=0.14)
-        self.play(FadeIn(bar_bad), FadeIn(lbl_sh), run_time=0.45)
+        bulge_grp = VGroup(dome_fill, swollen, dome_outline)
+        fail_lbl = T("fail:\nwound effect", size=26, color=WOUND_C, weight=BOLD).move_to([rx, ry - 0.10, 0])
+        self.play(
+            FadeIn(cut_mark),
+            GrowFromEdge(bulge_grp, DOWN),
+            FadeIn(fail_lbl),
+            run_time=0.60,
+            rate_func=smooth,
+        )
         self.finish()
 
 
 # ------------------------------------------------------------------------------
-# S11: Graduate — Limits
+# S11: Graduate — Limits (3 overlapping GOLD wave patterns + '?' + caption)
 # ------------------------------------------------------------------------------
 class S11GradLimits(SpokenScene):
     def construct(self):
@@ -1296,152 +1456,52 @@ class S11GradLimits(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Comparison pair: grafted slice with cut-edge artifact vs smooth intact host
-        graft_sl = make_tissue_sheet(rows=3, cols=5, cell_w=0.78, cell_h=0.68, gap=0.07,
-                                     patch_cells=[(1, 2)], marked_patch=True)
-        graft_sl.move_to([-3.0, -0.35, 0])
-        # Distort one cut-edge cell slightly
-        graft_sl.cells[(1, 3)].shift(UP * 0.28 + RIGHT * 0.10).rotate(0.18)
-        ring = DashedVMobject(Circle(radius=0.58, color=WOUND_C, stroke_width=4.0), num_dashes=14)
-        ring.move_to(graft_sl.cells[(1, 3)].get_center())
-        ring.layout_ok = True
-        art_lbl = T("artifact", size=26, color=WOUND_C, weight=BOLD).next_to(graft_sl, DOWN, buff=0.30)
+        # Single centered schematic diagram: carried TEAL donor patch with WHITE nuclei in AMBER host sheet
+        patch_cells = [(1, 2), (1, 3), (2, 2), (2, 3)]
+        sheet = make_tissue_sheet(rows=4, cols=6, cell_w=0.92, cell_h=0.78, gap=0.075,
+                                  patch_cells=patch_cells, marked_patch=True, corner=0.16)
+        sheet.move_to([0.0, -0.35, 0])
+        self.add(sheet)
 
-        intact_sl = make_tissue_sheet(rows=3, cols=5, cell_w=0.78, cell_h=0.68, gap=0.07,
-                                      patch_cells=[], marked_patch=False)
-        intact_sl.move_to([3.0, -0.35, 0])
-        int_lbl = T("intact host", size=26, color=HOST_C, weight=BOLD).next_to(intact_sl, DOWN, buff=0.30)
+        dc = sheet.donor.get_center()
 
-        self.add(graft_sl, intact_sl)
-
-        self.at("moving tissue")
-        self.play(Create(ring), FadeIn(art_lbl), FadeIn(int_lbl), run_time=0.85)
-        self.play(ring.animate.rotate(PI / 4), run_time=1.8, rate_func=linear)
-        self.play(ring.animate.rotate(PI / 4), run_time=1.8, rate_func=linear)
-
-        # Cue: "many signals together" — clear comparison, zoom onto patch emitting 3 distinct GOLD waves
-        self.at("many signals together")
-        self.play(FadeOut(graft_sl), FadeOut(ring), FadeOut(art_lbl),
-                  FadeOut(intact_sl), FadeOut(int_lbl), run_time=0.45)
-
-        patch = make_cell(1.55, 1.35, color=DONOR_C, corner=0.14, stroke=3.5,
-                          stroke_color="#7FE8EE", opacity=0.95, marked=True, dot_r=0.18)
-        patch.move_to([0.0, -0.95, 0])
-        arc_solid = Arc(radius=1.55, start_angle=0.22 * PI, angle=0.56 * PI,
-                        arc_center=patch.get_center(), color=SIGNAL_C, stroke_width=5.0)
-        arc_dash = DashedVMobject(Arc(radius=2.15, start_angle=0.20 * PI, angle=0.60 * PI,
-                                      arc_center=patch.get_center(), color=SIGNAL_C, stroke_width=4.5), num_dashes=16)
-        arc_dot = DashedVMobject(Arc(radius=2.75, start_angle=0.18 * PI, angle=0.64 * PI,
-                                     arc_center=patch.get_center(), color=SIGNAL_C, stroke_width=4.0),
-                                 num_dashes=26, dashed_ratio=0.30)
+        # Cue: "sends many signals together" — 3 distinct GOLD wave patterns overlapping outward
+        self.at("sends many signals together")
+        arc_solid = Arc(radius=1.18, start_angle=0.14 * PI, angle=0.72 * PI,
+                        arc_center=dc, color=SIGNAL_C, stroke_width=5.6)
+        arc_dash = DashedVMobject(
+            Arc(radius=1.55, start_angle=0.12 * PI, angle=0.76 * PI,
+                arc_center=dc, color=SIGNAL_C, stroke_width=5.0),
+            num_dashes=16,
+        )
+        arc_dot = DashedVMobject(
+            Arc(radius=1.92, start_angle=0.10 * PI, angle=0.80 * PI,
+                arc_center=dc, color=SIGNAL_C, stroke_width=4.6),
+            num_dashes=26, dashed_ratio=0.30,
+        )
         for a in (arc_solid, arc_dash, arc_dot):
             a.layout_ok = True
+        self.play(
+            Create(arc_solid),
+            Create(arc_dash),
+            Create(arc_dot),
+            run_time=0.95,
+        )
+        self.play(
+            arc_solid.animate.scale(1.42, about_point=dc),
+            arc_dash.animate.scale(1.26, about_point=dc),
+            arc_dot.animate.scale(1.16, about_point=dc),
+            run_time=1.15,
+            rate_func=smooth,
+        )
 
-        self.play(FadeIn(patch, scale=0.85), run_time=0.4)
-        self.play(Create(arc_solid), Create(arc_dash), Create(arc_dot), run_time=1.0)
-
-        # Cue: "cannot name" — '?' chip above waves
-        self.at("cannot name")
-        q_chip = boxed_label("?", color=SIGNAL_C, size=36, box=(0.76, 0.76), pad=0.12, fill_opacity=0.20)
-        q_chip.move_to([0.0, 2.38, 0])
-        self.play(FadeIn(q_chip, scale=0.8), run_time=0.5)
-
-        # Cue: "labeling intact cells" — patch shrinks aside left, build verification icon 1
-        self.at("labeling intact cells")
-        waves_all = VGroup(patch, arc_solid, arc_dash, arc_dot)
-        self.play(FadeOut(q_chip), waves_all.animate.scale(0.50).move_to([-4.2, -0.35, 0]), run_time=0.65)
-
-        v1_sheet = make_tissue_sheet(rows=3, cols=4, cell_w=0.58, cell_h=0.52, gap=0.06,
-                                     patch_cells=[], marked_patch=False).move_to([0.3, -0.15, 0])
-        lit = v1_sheet.cells[(1, 1)]
-        lit_dot = make_marker_dot(radius=0.11).move_to(lit.get_center())
-        v1_lbl = T("label intact cells", size=24, color=TEXT, weight=BOLD).next_to(v1_sheet, DOWN, buff=0.26)
-        self.play(FadeIn(v1_sheet), lit.body.animate.set_fill(DONOR_C, opacity=0.95).set_stroke(MARKER_C, width=3.0),
-                  FadeIn(lit_dot, scale=0.4), FadeIn(v1_lbl), run_time=0.75)
-
-        # Cue: "testing single signals" — icon 2: single drop emitting one solid GOLD arrow
-        self.at("testing single signals")
-        drop = Circle(radius=0.36, fill_color=SIGNAL_C, fill_opacity=0.92,
-                      stroke_color=MARKER_C, stroke_width=2.5).move_to([4.1, -0.15, 0])
-        one_arr = Arrow(drop.get_right() + RIGHT * 0.08, drop.get_right() + RIGHT * 1.15,
-                        buff=0.05, color=SIGNAL_C, stroke_width=5.0)
-        one_arr.layout_ok = True
-        v2_lbl = T("single signal", size=24, color=SIGNAL_C, weight=BOLD).move_to([4.5, -1.25, 0])
-        self.play(FadeIn(drop, scale=0.8), Create(one_arr), FadeIn(v2_lbl), run_time=0.75)
-        self.finish()
-
-
-# ------------------------------------------------------------------------------
-# S12: Graduate — What the Method Enabled
-# ------------------------------------------------------------------------------
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Left small emblem
-        emblem = make_tissue_sheet(rows=3, cols=3, cell_w=0.46, cell_h=0.42, gap=0.05,
-                                   patch_cells=[(1, 1)], marked_patch=True)
-        emblem.move_to([-4.8, -0.35, 0])
-        self.add(emblem)
-
-        # 1. Embryonic organizers: curved tissue sheet + glowing GOLD center + twin arrows
-        curve_sheet = Arc(radius=1.05, start_angle=PI * 0.15, angle=PI * 0.70,
-                          color=HOST_C, stroke_width=14).move_to([-1.8, -0.15, 0])
-        org_dot = Dot(curve_sheet.get_center() + DOWN * 0.02, radius=0.18, color=SIGNAL_C)
-        org_arr_l = Arrow(org_dot.get_center(), org_dot.get_center() + np.array([-0.82, 0.35, 0]),
-                          buff=0.18, color=SIGNAL_C, stroke_width=3.8)
-        org_arr_r = Arrow(org_dot.get_center(), org_dot.get_center() + np.array([0.82, 0.35, 0]),
-                          buff=0.18, color=SIGNAL_C, stroke_width=3.8)
-        icon1 = VGroup(curve_sheet, org_dot, org_arr_l, org_arr_r)
-        lbl1 = fit_text("embryonic\norganizers", max_w=2.4, size=24, color=TEXT, weight=BOLD).move_to([-1.8, -1.60, 0])
-
-        # 2. Cell fate maps: color-coded strip + branching migration arrows
-        strip_cols = [DONOR_C, HOST_C, SIGNAL_C, OK_C]
-        strip = VGroup(*[
-            Square(side_length=0.38, fill_color=sc, fill_opacity=0.92, stroke_color=TEXT, stroke_width=1.6)
-            for sc in strip_cols
-        ]).arrange(RIGHT, buff=0.04).move_to([1.3, -0.95, 0])
-        mig = VGroup(*[
-            Arrow(strip[i].get_top(), strip[i].get_top() + np.array([(i - 1.5) * 0.25, 0.85, 0]),
-                  buff=0.08, color=strip_cols[i], stroke_width=3.2)
-            for i in range(4)
-        ])
-        icon2 = VGroup(strip, mig)
-        lbl2 = fit_text("cell fate\nmaps", max_w=2.2, size=24, color=TEXT, weight=BOLD).move_to([1.3, -1.60, 0])
-
-        # 3. Daily rhythms: plain circular dial with ticks and sine wave (no numbers)
-        dial_c = np.array([4.5, -0.25, 0])
-        dial_ring = Circle(radius=0.88, stroke_color=TEXT, stroke_width=3.0, fill_color=BG, fill_opacity=0.7).move_to(dial_c)
-        ticks = VGroup(*[
-            Line(dial_c + 0.72 * np.array([np.cos(a), np.sin(a), 0]),
-                 dial_c + 0.86 * np.array([np.cos(a), np.sin(a), 0]),
-                 color=GREY, stroke_width=2.5)
-            for a in np.linspace(0, TAU, 12, endpoint=False)
-        ])
-        sine = FunctionGraph(lambda x: 0.26 * np.sin(4.2 * x), x_range=[-0.62, 0.62],
-                             color=SIGNAL_C, stroke_width=3.8).move_to(dial_c)
-        icon3 = VGroup(dial_ring, ticks, sine)
-        lbl3 = fit_text("daily\nrhythms", max_w=2.0, size=24, color=TEXT, weight=BOLD).move_to([4.5, -1.60, 0])
-
-        for m in (icon1, icon2, icon3):
-            for sub in m.family_members_with_points():
-                sub.layout_ok = True
-
-        self.play(emblem.animate.scale(0.9), run_time=0.8)
-        animate_waves(self, emblem.get_center(), direction="out", n_dirs=4,
-                      r_outer=1.35, r_inner=0.65, color=SIGNAL_C, run_time=0.9)
-
-        self.at("embryonic organizers")
-        self.play(FadeIn(icon1, shift=UP * 0.2), FadeIn(lbl1), run_time=0.7)
-
-        self.at("cell fate maps")
-        self.play(FadeIn(icon2, shift=UP * 0.2), FadeIn(lbl2), run_time=0.75)
-
-        self.at("daily rhythms")
-        self.play(FadeIn(icon3, shift=UP * 0.2), FadeIn(lbl3), run_time=0.75)
-        self.play(sine.animate.scale(1.08), rate_func=there_and_back, run_time=0.55)
+        # Cue: "cannot name one molecule" — bold white '?' chip + bottom caption "many signals at once"
+        self.at("cannot name one molecule")
+        q_chip = boxed_label("?", color=MARKER_C, size=40, box=(0.82, 0.82), pad=0.10, fill_opacity=0.90)
+        q_chip.box.set_fill(BG, opacity=0.94)
+        q_chip.move_to([dc[0], 2.48, 0])
+        cap = T("many signals at once", size=32, color=SIGNAL_C, weight=BOLD).move_to([0.0, -3.02, 0])
+        self.play(FadeIn(q_chip, scale=0.8), FadeIn(cap, shift=UP * 0.12), run_time=0.55)
         self.finish()
 
 
@@ -1460,27 +1520,19 @@ class S13Close(SpokenScene):
 
         # Grow badge into full ladder immediately on scene entry
         self.add(sheet, tag)
-        self.play(FadeIn(lad), run_time=0.35)
+        self.play(FadeIn(lad), run_time=0.30)
 
-        # Rung 0: "move"
-        self.at("move")
+        # Four rung lines illuminate evenly bottom-to-top across the closing sentence
         self.play(FadeIn(lad.fill(0, RUNG_TITLES[0]), shift=RIGHT * 0.12), run_time=0.45)
-
-        # Rung 1: "tissue"
-        self.at("tissue")
+        self.wait(0.60)
         self.play(FadeIn(lad.fill(1, RUNG_TITLES[1]), shift=RIGHT * 0.12), run_time=0.45)
-
-        # Rung 2: "new"
-        self.at("new")
+        self.wait(0.60)
         self.play(FadeIn(lad.fill(2, RUNG_TITLES[2]), shift=RIGHT * 0.12), run_time=0.45)
         animate_waves(self, sheet.donor.get_center(), direction="out", n_dirs=4,
-                      r_outer=1.95, r_inner=0.95, color=SIGNAL_C, run_time=0.75)
-
-        # Rung 3: "you"
-        self.at("you")
+                      r_outer=1.95, r_inner=0.95, color=SIGNAL_C, run_time=0.60)
         self.play(FadeIn(lad.fill(3, RUNG_TITLES[3]), shift=RIGHT * 0.12), run_time=0.45)
         animate_waves(self, sheet.donor.get_center(), direction="out", n_dirs=4,
-                      r_outer=1.95, r_inner=0.95, color=SIGNAL_C, run_time=0.75)
+                      r_outer=1.95, r_inner=0.95, color=SIGNAL_C, run_time=0.60)
         self.finish()
 
 

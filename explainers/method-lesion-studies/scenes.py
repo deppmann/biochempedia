@@ -439,6 +439,180 @@ def make_case_panel(center_x, title, lesion_which=1, val_a=LOW_SCORE, val_b=NEAR
     return g
 
 
+# ------------------------------------------------------------------ Publication-style case panel & dot-and-bar chart
+BAND_LO = 0.68
+BAND_HI = 0.94
+BAND_MED = 0.81
+
+
+def _make_bar_and_dot(box_left, box_w, row_y, value, color, bar_h=0.26, dot_r=0.11):
+    """Solid horizontal bar + dark-outlined circular data marker at tip."""
+    v = float(np.clip(value, 0.03, 1.0))
+    tip_x = box_left + box_w * v
+    bar = RoundedRectangle(corner_radius=0.05, width=max(0.08, tip_x - box_left), height=bar_h,
+                           stroke_width=0, fill_color=color, fill_opacity=0.95)
+    bar.move_to([box_left + (tip_x - box_left) / 2, row_y, 0])
+    bar.layout_ok = True
+    dot = Circle(radius=dot_r, stroke_color="#0F172A", stroke_width=2.8, fill_color=color, fill_opacity=1.0)
+    dot.move_to([tip_x, row_y, 0])
+    dot.layout_ok = True
+    g = VGroup(bar, dot)
+    g.bar = bar
+    g.dot = dot
+    g.tip_x = tip_x
+    g.value = v
+    return g
+
+
+def pub_dot_bar_chart(box_left, box_bottom, box_w=3.82, box_h=1.46,
+                      val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+                      show_band=True, show_bars=True, show_q=False,
+                      show_axis_labels=True, seed=7):
+    """Publication-style horizontal dot-and-bar score chart inside a thin bordered plot box."""
+    box_top = box_bottom + box_h
+    box_cx = box_left + box_w / 2
+    box_cy = box_bottom + box_h / 2
+
+    plot_box = Rectangle(width=box_w, height=box_h, stroke_color=REF, stroke_width=2.0,
+                         fill_color="#0B1220", fill_opacity=0.92)
+    plot_box.move_to([box_cx, box_cy, 0])
+    plot_box.layout_ok = True
+
+    grid = VGroup()
+    for frac in (0.2, 0.4, 0.6, 0.8):
+        gx = box_left + box_w * frac
+        ln = Line([gx, box_bottom, 0], [gx, box_top, 0],
+                  color=TISSUE, stroke_width=1.1, stroke_opacity=0.25)
+        ln.layout_ok = True
+        grid.add(ln)
+
+    row_a_y = box_bottom + box_h * 0.72
+    row_b_y = box_bottom + box_h * 0.28
+
+    # Vertical translucent light-gray reference band with ~8 jittered gray dots per row & median ticks
+    band_x0 = box_left + box_w * BAND_LO
+    band_x1 = box_left + box_w * BAND_HI
+    band_rect = Rectangle(width=band_x1 - band_x0, height=box_h - 0.04,
+                          stroke_color=REF, stroke_width=1.0, stroke_opacity=0.35,
+                          fill_color=REF, fill_opacity=0.20)
+    band_rect.move_to([(band_x0 + band_x1) / 2, box_cy, 0])
+    band_rect.layout_ok = True
+
+    rng = np.random.default_rng(seed)
+    dots_a = VGroup()
+    dots_b = VGroup()
+    for ry, dgrp in ((row_a_y, dots_a), (row_b_y, dots_b)):
+        xs = rng.uniform(band_x0 + 0.09, band_x1 - 0.09, size=8)
+        ys = rng.uniform(ry - 0.20, ry + 0.20, size=8)
+        for dx, dy in zip(xs, ys):
+            d = Dot([dx, dy, 0], radius=0.042, color=REF, fill_opacity=0.72)
+            d.layout_ok = True
+            dgrp.add(d)
+
+    med_x = box_left + box_w * BAND_MED
+    med_a = Line([med_x, row_a_y - 0.23, 0], [med_x, row_a_y + 0.23, 0], color=TEXT, stroke_width=2.6)
+    med_b = Line([med_x, row_b_y - 0.23, 0], [med_x, row_b_y + 0.23, 0], color=TEXT, stroke_width=2.6)
+    med_a.layout_ok = True
+    med_b.layout_ok = True
+
+    band_group = VGroup(band_rect, dots_a, dots_b, med_a, med_b)
+
+    band_lab = T("Undamaged range", size=22, color=REF)
+    band_lab.move_to([(band_x0 + band_x1) / 2 - 0.16, box_top + 0.22, 0])
+    if band_lab.get_right()[0] > box_left + box_w + 0.08:
+        band_lab.shift(LEFT * (band_lab.get_right()[0] - (box_left + box_w + 0.08)))
+    if show_axis_labels:
+        band_group.add(band_lab)
+
+    # Row labels
+    lab_a = T("Task A", size=24, color=TASK_A, weight=BOLD).move_to([box_left - 0.16, row_a_y, 0], aligned_edge=RIGHT)
+    lab_b = T("Task B", size=24, color=TASK_B, weight=BOLD).move_to([box_left - 0.16, row_b_y, 0], aligned_edge=RIGHT)
+
+    # Qualitative x-axis labels
+    low_lab = T("low", size=22, color=REF).move_to([box_left + 0.02, box_bottom - 0.24, 0], aligned_edge=LEFT)
+    better_lab = T("better →", size=22, color=REF).move_to([box_left + box_w - 0.02, box_bottom - 0.24, 0], aligned_edge=RIGHT)
+
+    # Bars and dots
+    res_a = _make_bar_and_dot(box_left, box_w, row_a_y, val_a, TASK_A)
+    res_b = _make_bar_and_dot(box_left, box_w, row_b_y, val_b, TASK_B)
+
+    # Question marks when bars are hidden
+    q_a = T("?", size=40, color=GOLD, weight=BOLD).move_to([box_left + box_w * 0.42, row_a_y, 0])
+    q_b = T("?", size=40, color=GOLD, weight=BOLD).move_to([box_left + box_w * 0.42, row_b_y, 0])
+
+    g = VGroup(plot_box, grid, lab_a, lab_b)
+    if show_axis_labels:
+        g.add(low_lab, better_lab)
+    if show_band:
+        g.add(band_group)
+    if show_bars:
+        g.add(res_a, res_b)
+    if show_q:
+        g.add(q_a, q_b)
+
+    g.plot_box = plot_box
+    g.grid = grid
+    g.band_group = band_group
+    g.band_rect = band_rect
+    g.band_lab = band_lab
+    g.med_a = med_a
+    g.med_b = med_b
+    g.lab_a = lab_a
+    g.lab_b = lab_b
+    g.low_lab = low_lab
+    g.better_lab = better_lab
+    g.res_a = res_a
+    g.res_b = res_b
+    g.q_a = q_a
+    g.q_b = q_b
+    g.box_left = box_left
+    g.box_w = box_w
+    g.box_bottom = box_bottom
+    g.box_h = box_h
+    g.row_a_y = row_a_y
+    g.row_b_y = row_b_y
+    g.med_x = med_x
+    return g
+
+
+def make_pub_case_panel(center_x, title, lesion_which=1, val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+                        show_band=True, show_bars=True, show_q=False,
+                        show_axis_labels=True, show_panel_tag=True,
+                        width=5.62, top=1.60, bottom=-2.96, border_color=REF, seed=7,
+                        brain_y=0.28, brain_scale=0.49):
+    """Framed publication-style case profile panel: abstract brain map above dot-and-bar score chart."""
+    h = top - bottom
+    cy = (top + bottom) / 2
+    frame = RoundedRectangle(corner_radius=0.18, width=width, height=h,
+                             stroke_color=border_color, stroke_width=2.5,
+                             fill_color="#0F172A", fill_opacity=0.65)
+    frame.move_to([center_x, cy, 0])
+
+    head = T(title, size=28, color=TEXT, weight=BOLD).move_to([center_x - width / 2 + 0.28, top - 0.30, 0], aligned_edge=LEFT)
+    panel_tag = T("schematic", size=22, color=REF).move_to([center_x + width / 2 - 0.26, top - 0.30, 0], aligned_edge=RIGHT)
+
+    brain = schematic_brain(center=[center_x, brain_y, 0], scale=brain_scale, lesion=lesion_which, show_sulci=False)
+
+    box_w = 3.74
+    box_h = 1.44
+    box_left = center_x - box_w / 2 + 0.62
+    box_bottom = bottom + 0.56
+    chart = pub_dot_bar_chart(box_left, box_bottom, box_w=box_w, box_h=box_h,
+                              val_a=val_a, val_b=val_b,
+                              show_band=show_band, show_bars=show_bars, show_q=show_q,
+                              show_axis_labels=show_axis_labels, seed=seed)
+
+    g = VGroup(frame, head, brain, chart)
+    if show_panel_tag:
+        g.add(panel_tag)
+    g.frame = frame
+    g.head = head
+    g.panel_tag = panel_tag
+    g.brain = brain
+    g.chart = chart
+    return g
+
+
 # ------------------------------------------------------------------ Arc-length polyline walker (for current dots & pulses)
 class PathWalker:
     """Samples points cleanly by arc length along a piecewise-linear path."""
@@ -593,41 +767,50 @@ def _build_circuit(center=ORIGIN):
 
 # ================================================================== SCENES
 class S00G7Hook(SpokenScene):
-    """Hook: isolated schematic brain map + two generic ability indicators; NO level badge."""
+    """Hook: corner ladder on Grade 7, schematic brain map + two generic vertical ability bars."""
 
     def construct(self):
-        brain = schematic_brain(center=[-2.15, 0.20, 0], scale=1.22, lesion=None)
-        patch = make_lesion_patch(1, scale=1.22, center=[-2.15, 0.20, 0])
+        badge = level_badge(0)
+        stag = tag_schematic("schematic")
+
+        brain = schematic_brain(center=[-2.10, -0.08, 0], scale=1.18, lesion=None, show_sulci=False)
+        patch = make_lesion_patch(1, scale=1.18, center=[-2.10, -0.08, 0])
+
+        # Subtle gray ring & bold question mark inside the target region before damage
+        ring_gray = patch.outline.copy().set_fill(opacity=0).set_stroke(color=REF, width=4.0)
+        ring_gray.layout_ok = True
+        patch_center = patch.outline.get_center()
+        q_mark = T("?", size=56, color=TEXT, weight=BOLD).move_to(patch_center)
 
         t_a = ValueTracker(REF_SCORE)
         t_b = ValueTracker(REF_SCORE)
-        ind_a = vertical_ability_bar(t_a, x=2.65, y_bot=-1.45, height=3.45, width=0.88, color=TASK_A, label="Ability 1")
-        ind_b = vertical_ability_bar(t_b, x=4.45, y_bot=-1.45, height=3.45, width=0.88, color=TASK_B, label="Ability 2")
-        ind_head = T("Abilities", size=28, color=REF, weight=BOLD).move_to([3.55, 2.38, 0])
-        stag = tag_schematic("schematic")
+        ind_a = vertical_ability_bar(t_a, x=2.85, y_bot=-1.68, height=3.40, width=0.88, color=TASK_A, label="Ability")
+        ind_b = vertical_ability_bar(t_b, x=4.55, y_bot=-1.68, height=3.40, width=0.88, color=TASK_B, label="Ability")
+        ind_head = T("Abilities", size=28, color=REF, weight=BOLD).move_to([3.70, 2.08, 0])
 
-        # Show world immediately, no black frame
-        self.add(brain, ind_head, ind_a, ind_b, stag)
-        self.play(Create(brain.contour), run_time=0.55)
+        # Start immediately with plain dark ground, badge, brain map, and high ability bars
+        self.add(badge, brain, ind_head, ind_a, ind_b, stag)
 
-        self.at("injuries", lead=0.2)
-        self.play(FadeIn(patch.outline, scale=0.85), Create(patch.hatch), run_time=0.85)
+        # On 'What is a brain region needed for?': highlight one region outline with gray ring + bold '?'
+        self.at("what is a brain", lead=0.05)
+        self.play(Create(ring_gray), FadeIn(q_mark, scale=0.85), run_time=0.8)
 
-        self.at("change what a person", lead=0.15)
-        self.play(t_a.animate.set_value(LOW_SCORE), run_time=1.3, rate_func=smooth)
+        # On 'Lesion studies and patient case studies': display method title cleanly above brain map
+        self.at("lesion studies", lead=0.15)
+        title_txt = T("Lesion studies and\npatient case studies", size=28, color=GOLD, weight=BOLD, line_spacing=0.95)
+        title_txt.move_to([-1.25, 2.48, 0])
+        self.play(FadeIn(title_txt, shift=UP * 0.1), run_time=0.65)
 
-        self.at("How can scientists", lead=0.2)
-        q_text = fit_text("Which parts do these abilities depend on?", max_w=9.8, size=32, color=GOLD, weight=BOLD)
-        q_text.move_to([-0.55, -2.75, 0])
-        self.play(FadeIn(q_text, shift=UP * 0.12), run_time=0.6)
-
-        self.at("which parts", lead=0.15)
-        ring = patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=5.5)
-        ring.layout_ok = True
-        self.play(Create(ring), run_time=0.9)
-
-        self.at("abilities depend on", lead=0.15)
-        self.play(FadeOut(ring), run_time=0.6)
+        # On 'check what stops working after damage': fill patch with magenta hatch & drop teal bar sharply
+        self.at("check what stops", lead=0.15)
+        self.play(
+            FadeOut(q_mark),
+            FadeIn(patch.outline), Create(patch.hatch),
+            t_a.animate.set_value(LOW_SCORE),
+            run_time=1.05,
+            rate_func=smooth,
+        )
+        self.play(title_txt.animate.set_opacity(0.68), run_time=0.4)
         self.finish()
 
 
@@ -637,138 +820,57 @@ class S01Title(TitleCard):
 
 
 class S02G7Fuse(SpokenScene):
-    """Grade 7: define lesion, transform into parallel battery-fuse-lamp analogy, return to brain."""
+    """Grade 7: return directly to brain map + two vertical ability bars (no fuse/circuit analogy)."""
 
     def construct(self):
         badge = level_badge(0)
         stag = tag_schematic("schematic")
 
-        brain = schematic_brain(center=[-2.15, -0.05, 0], scale=1.18, lesion=1)
-        t_a = ValueTracker(LOW_SCORE)
+        brain = schematic_brain(center=[-2.10, -0.08, 0], scale=1.18, lesion=None, show_sulci=False)
+        patch = make_lesion_patch(1, scale=1.18, center=[-2.10, -0.08, 0])
+        target_outline = patch.outline.copy().set_fill(opacity=0).set_stroke(color=REF, width=3.2)
+        target_outline.layout_ok = True
+
+        t_a = ValueTracker(REF_SCORE)
         t_b = ValueTracker(REF_SCORE)
-        ind_a = vertical_ability_bar(t_a, x=2.65, y_bot=-1.72, height=3.35, width=0.86, color=TASK_A, label="Ability 1")
-        ind_b = vertical_ability_bar(t_b, x=4.45, y_bot=-1.72, height=3.35, width=0.86, color=TASK_B, label="Ability 2")
-        ind_head = T("Abilities", size=28, color=REF, weight=BOLD).move_to([3.55, 2.02, 0])
-        brain_group = VGroup(brain, ind_head, ind_a, ind_b)
+        ind_a = vertical_ability_bar(t_a, x=2.85, y_bot=-1.68, height=3.40, width=0.88, color=TASK_A, label="Ability")
+        ind_b = vertical_ability_bar(t_b, x=4.55, y_bot=-1.68, height=3.40, width=0.88, color=TASK_B, label="Ability")
+        ind_head = T("Abilities", size=28, color=REF, weight=BOLD).move_to([3.70, 2.08, 0])
 
-        self.add(badge, brain_group, stag)
+        self.add(badge, brain, target_outline, ind_head, ind_a, ind_b, stag)
 
-        # Beat 1: define lesion
-        self.at("use damage", lead=0.2)
-        dmg_trace = brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=LESION, width=6.0)
-        dmg_trace.layout_ok = True
-        self.play(Create(dmg_trace), run_time=1.1)
-
-        self.at("A lesion is", lead=0.18)
-        les_ring = brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=5.2)
-        les_ring.layout_ok = True
-        les_lab = T("lesion", size=30, color=LESION, weight=BOLD)
-        les_lab.move_to([-2.70, 2.26, 0])
-        self.play(FadeOut(dmg_trace), Create(les_ring), FadeIn(les_lab, shift=UP * 0.1), run_time=0.9)
-
-        # Beat 2: transform to fuse circuit analogy
-        self.at("Think of removing", lead=0.25)
-        ckt = _build_circuit(center=[0.35, -0.15, 0])
-        phase_a = ValueTracker(0.0)
-        phase_b = ValueTracker(0.0)
-        speed_a = ValueTracker(1.65)
-        speed_b = ValueTracker(1.65)
-        op_a = ValueTracker(1.0)
-
-        def _advance_a(mob, dt):
-            mob.increment_value(speed_a.get_value() * dt)
-
-        def _advance_b(mob, dt):
-            mob.increment_value(speed_b.get_value() * dt)
-
-        phase_a.add_updater(_advance_a)
-        phase_b.add_updater(_advance_b)
-        self.add(phase_a, phase_b, op_a)
-
-        dots_a = VGroup()
-        for k in range(5):
-            off = k / 5.0
-            d = always_redraw(lambda o=off: Dot(
-                ckt.seg_a.point_at(((phase_a.get_value() * 0.42 + o) % 1.0) * ckt.seg_a.length),
-                radius=0.09, color=CURRENT, fill_opacity=op_a.get_value(), stroke_width=0,
-            ).set_z_index(2))
-            dots_a.add(d)
-
-        dots_b = VGroup()
-        for k in range(6):
-            off = k / 6.0
-            d = always_redraw(lambda o=off: Dot(
-                ckt.seg_b.point_at(((phase_b.get_value() * 0.42 + o) % 1.0) * ckt.seg_b.length),
-                radius=0.09, color=CURRENT, stroke_width=0,
-            ).set_z_index(2))
-            dots_b.add(d)
-
-        dots_sup = VGroup()
-        for k in range(3):
-            off = k / 3.0
-            d = always_redraw(lambda o=off: Dot(
-                ckt.seg_sup.point_at(((phase_b.get_value() * 0.48 + o) % 1.0) * ckt.seg_sup.length),
-                radius=0.09, color=CURRENT, stroke_width=0,
-            ).set_z_index(2))
-            dots_sup.add(d)
-
-        dots_ret = VGroup()
-        for k in range(5):
-            off = k / 5.0
-            d = always_redraw(lambda o=off: Dot(
-                ckt.seg_ret.point_at(((phase_b.get_value() * 0.36 + o) % 1.0) * ckt.seg_ret.length),
-                radius=0.09, color=CURRENT, stroke_width=0,
-            ).set_z_index(2))
-            dots_ret.add(d)
-
-        all_dots = VGroup(dots_sup, dots_a, dots_b, dots_ret)
-        for m in all_dots.family_members_with_points():
-            m.layout_ok = True
-
+        # On 'A lesion is an area of damaged brain tissue': fill magenta hatch, crisp border, callout 'lesion'
+        self.at("a lesion is", lead=0.05)
+        crisp_border = patch.outline.copy().set_fill(opacity=0).set_stroke(color=LESION, width=4.8)
+        crisp_border.layout_ok = True
+        les_lab = T("lesion", size=32, color=LESION, weight=BOLD).move_to([-2.55, 2.22, 0])
         self.play(
-            FadeOut(brain_group), FadeOut(les_ring), FadeOut(les_lab),
-            FadeIn(ckt),
-            run_time=0.7,
-        )
-        self.add(all_dots)
-
-        # Slide out teal fuse leaving magenta open gap; remove 'fuse' label before 'open gap' enters,
-        # and fade+remove teal-branch dots so zero current dots remain on the dead branch.
-        self.at("removing a fuse", lead=0.1)
-        self.play(
-            ckt.fuse_a.animate.shift(UP * 0.92),
-            FadeOut(ckt.fuse_a_lab, run_time=0.25),
-            Create(ckt.gap_mark),
-            op_a.animate.set_value(0.0),
-            run_time=0.75,
-        )
-        ckt.remove(ckt.fuse_a_lab)
-        self.remove(ckt.fuse_a_lab)
-        for d in dots_a:
-            d.clear_updaters()
-        all_dots.remove(dots_a)
-        self.remove(dots_a)
-        phase_a.clear_updaters()
-        self.play(FadeIn(ckt.gap_label), run_time=0.35)
-
-        # Dim teal lamp when narrator says "lights depending on that link go out"
-        self.at("The lights", lead=0.15)
-        self.play(
-            ckt.lamp_a.bulb.animate.set_fill(color="#1E293B", opacity=0.85).set_stroke(color=TISSUE),
-            ckt.lamp_a.glow.animate.set_fill(opacity=0.0),
-            ckt.lamp_a.cross.animate.set_stroke(color=TISSUE, opacity=0.45),
-            run_time=0.75,
+            FadeOut(target_outline),
+            FadeIn(patch.outline),
+            Create(patch.hatch),
+            Create(crisp_border),
+            FadeIn(les_lab, shift=UP * 0.1),
+            run_time=1.0,
         )
 
-        # Return to original brain map as sentence ends
-        self.at("go out", lead=0.05)
-        phase_a.clear_updaters()
-        phase_b.clear_updaters()
+        # On 'When that patch is lost': dim magenta hatch slightly inside its border
+        self.at("when that patch", lead=0.15)
         self.play(
-            FadeOut(ckt), FadeOut(all_dots), FadeOut(ckt.gap_mark), FadeOut(ckt.gap_label),
-            FadeIn(brain_group),
-            run_time=0.75,
+            patch.hatch.animate.set_stroke(opacity=0.38),
+            patch.outline.animate.set_fill(opacity=0.14),
+            run_time=0.65,
         )
+
+        # On 'abilities that need it drop': immediately drop teal bar cleanly downward with no connector pulse
+        self.at("abilities that need", lead=0.15)
+        self.play(t_a.animate.set_value(LOW_SCORE), run_time=0.85, rate_func=smooth)
+
+        # On 'while others keep working': keep orange bar full and brighten its edge briefly
+        self.at("while others keep", lead=0.15)
+        edge_hi = ind_b.track.copy().set_fill(opacity=0).set_stroke(color=TASK_B, width=5.6)
+        edge_hi.layout_ok = True
+        self.play(Create(edge_hi), run_time=0.45)
+        self.play(FadeOut(edge_hi), run_time=0.55)
         self.finish()
 
 
@@ -893,148 +995,112 @@ class S04HsMeasure(SpokenScene):
         self.finish()
 
 
-class S05HsUses(SpokenScene):
-    """High school: three small labeled objects pop in one per job, then fade together."""
-
-    def construct(self):
-        badge = level_badge(1)
-        stag = tag_schematic("schematic")
-
-        brain = schematic_brain(center=[-3.25, -0.05, 0], scale=0.96, lesion=1)
-        t_a = ValueTracker(LOW_SCORE)
-        t_b = ValueTracker(NEAR_NORMAL)
-        tr_a = horiz_score_track(t_a, 1.35, y=2.05, width=3.45, height=0.40,
-                                 color=TASK_A, label="Ability 1", label_pos="left", show_ref=True)
-        tr_b = horiz_score_track(t_b, 1.35, y=1.35, width=3.45, height=0.40,
-                                 color=TASK_B, label="Ability 2", label_pos="left", show_ref=True)
-
-        self.add(badge, brain, tr_a, tr_b, stag)
-
-        # Object 1: pathway map with magenta gap — neurologist
-        p_l = Line([-0.68, 0, 0], [-0.18, 0, 0], color=REF, stroke_width=5)
-        p_gap = DashedLine([-0.18, 0, 0], [0.18, 0, 0], color=LESION, stroke_width=5, dash_length=0.09)
-        p_r = Line([0.18, 0, 0], [0.68, 0, 0], color=REF, stroke_width=5)
-        n1 = Dot([-0.68, 0, 0], radius=0.10, color=REF)
-        n2 = Dot([0.68, 0, 0], radius=0.10, color=REF)
-        icon1 = VGroup(p_l, p_gap, p_r, n1, n2).move_to([0.90, -0.78, 0])
-        lab1 = T("neurologist", size=24, color=TEXT, weight=BOLD).move_to([0.90, -1.78, 0])
-        obj1 = VGroup(icon1, lab1)
-
-        # Object 2: test sheet with short teal score bar — neuropsychologist
-        sheet = RoundedRectangle(corner_radius=0.08, width=1.06, height=1.12,
-                                 stroke_color=REF, stroke_width=2.6, fill_color="#111827", fill_opacity=0.9)
-        b_top = Line([-0.36, 0.26, 0], [0.02, 0.26, 0], color=TASK_A, stroke_width=8)
-        b_mid = Line([-0.36, 0.00, 0], [0.34, 0.00, 0], color=TASK_B, stroke_width=8)
-        b_bot = Line([-0.36, -0.26, 0], [0.20, -0.26, 0], color=REF, stroke_width=5)
-        icon2 = VGroup(sheet, b_top, b_mid, b_bot).move_to([3.25, -0.78, 0])
-        lab2 = T("neuro-\npsychologist", size=24, color=TEXT, weight=BOLD, line_spacing=0.9).move_to([3.25, -1.92, 0])
-        obj2 = VGroup(icon2, lab2)
-
-        # Object 3: small schematic tissue map with magenta patch — neuroscientist
-        mini_brain = schematic_brain(center=[5.55, -0.78, 0], scale=0.35, lesion=1, show_sulci=False)
-        lab3 = T("neuroscientist", size=24, color=TEXT, weight=BOLD).move_to([5.55, -1.78, 0])
-        obj3 = VGroup(mini_brain, lab3)
-
-        self.at("Neurologists", lead=0.18)
-        self.play(FadeIn(obj1, scale=0.88), run_time=0.6)
-
-        self.at("neuropsychologists", lead=0.18)
-        self.play(FadeIn(obj2, scale=0.88), run_time=0.6)
-
-        self.at("neuroscientists", lead=0.18)
-        self.play(FadeIn(obj3, scale=0.88), run_time=0.6)
-
-        self.at("brain regions", lead=0.05)
-        self.play(FadeOut(obj1), FadeOut(obj2), FadeOut(obj3), run_time=0.55)
-        self.finish()
-
-
 class S06ColScores(SpokenScene):
-    """College: Hex hops High school -> College; compact First case panel on left."""
+    """College: Hex hops High school -> College; framed publication-style 'First case' panel on left."""
 
     def construct(self):
         badge = level_badge(1)
-        stag = tag_schematic("schematic")
 
         # Start from previous world (patient brain + score tracks)
-        brain = schematic_brain(center=[-3.25, -0.05, 0], scale=0.96, lesion=1)
+        brain = schematic_brain(center=[-3.05, -0.15, 0], scale=1.06, lesion=1)
         t_a = ValueTracker(LOW_SCORE)
         t_b = ValueTracker(NEAR_NORMAL)
-        tr_a = horiz_score_track(t_a, 1.35, y=1.05, width=3.65, height=0.48,
-                                 color=TASK_A, label="Ability 1", label_pos="left", show_ref=True)
-        tr_b = horiz_score_track(t_b, 1.35, y=-0.45, width=3.65, height=0.48,
-                                 color=TASK_B, label="Ability 2", label_pos="left", show_ref=True)
-        self.add(badge, brain, tr_a, tr_b, stag)
+        tr_a = horiz_score_track(t_a, 1.65, y=0.75, width=4.15, height=0.58,
+                                 color=TASK_A, label="task score", label_pos="above", show_ref=True)
+        tr_b = horiz_score_track(t_b, 1.65, y=-0.95, width=4.15, height=0.58,
+                                 color=TASK_B, label="task score", label_pos="above", show_ref=True)
+        self.add(badge, brain, tr_a, tr_b)
 
-        # Hop immediately on "call those same"
-        self.at("call those same", lead=0.15)
+        # Hop immediately on 'call those same'
+        self.at("call those same", lead=0.10)
         badge_hop(self, badge, 2, run_time=0.6)
 
-        # Swap labels to Task A and Task B
-        self.at("Task A", lead=0.18)
-        la_new = T("Task A", size=24, color=TASK_A, weight=BOLD).next_to(tr_a.track, LEFT, buff=0.22)
-        lb_new = T("Task B", size=24, color=TASK_B, weight=BOLD).next_to(tr_b.track, LEFT, buff=0.22)
-        self.play(swap(tr_a.label, la_new, run_time=0.5), swap(tr_b.label, lb_new, run_time=0.5))
-
-        # Compact into First case panel on left
-        self.at("Our first case", lead=0.2)
-        panel1 = make_case_panel(-3.25, "First case", lesion_which=1,
-                                 val_a=0.05, val_b=0.05, show_bars=True, show_q=False)
+        # Build framed publication-style First case panel in left half (leaving right half open)
+        self.at("task a", lead=0.15)
+        panel1 = make_pub_case_panel(
+            -3.22, "First case", lesion_which=1,
+            val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+            show_band=False, show_bars=False, show_q=False,
+            show_axis_labels=True, show_panel_tag=True, seed=11,
+        )
         self.play(
-            FadeOut(brain), FadeOut(tr_a), FadeOut(tr_b), FadeOut(la_new), FadeOut(lb_new),
-            FadeIn(panel1.frame), FadeIn(panel1.head), FadeIn(panel1.brain),
-            FadeIn(panel1.ta), FadeIn(panel1.tb),
-            run_time=0.85,
+            FadeOut(brain), FadeOut(tr_a), FadeOut(tr_b),
+            FadeIn(panel1),
+            run_time=0.75,
         )
 
-        # Animate bars to low A and near-normal B
-        self.at("low on A", lead=0.15)
-        bar_a_final = bar_for_value(panel1.ta, LOW_SCORE)
-        self.play(Transform(panel1.ta.bar, bar_a_final), run_time=0.9, rate_func=smooth)
+        # Reveal vertical translucent light-gray reference band labeled 'Undamaged range'
+        self.at("the gray band", lead=0.15)
+        self.play(FadeIn(panel1.chart.band_group), run_time=0.85)
 
-        self.at("near normal on B", lead=0.15)
-        bar_b_final = bar_for_value(panel1.tb, NEAR_NORMAL)
-        self.play(Transform(panel1.tb.bar, bar_b_final), run_time=0.9, rate_func=smooth)
+        # Subtle highlight on lesion patch during 'Our first case, with damage in one region'
+        self.at("our first case", lead=0.15)
+        l_ring = panel1.brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=3.8)
+        l_ring.layout_ok = True
+        self.play(Create(l_ring), run_time=0.65)
+        self.play(FadeOut(l_ring), run_time=0.4)
+
+        # Extend solid teal Task A bar with dark-outlined circular marker well left of gray band
+        self.at("scores low on", lead=0.15)
+        self.play(FadeIn(panel1.chart.res_a, shift=RIGHT * 0.2), run_time=0.75)
+
+        # Extend solid orange Task B bar with matching circular marker cleanly into gray band
+        self.at("near normal on", lead=0.15)
+        self.play(FadeIn(panel1.chart.res_b, shift=RIGHT * 0.35), run_time=0.75)
         self.finish()
 
 
 class S07ColPredict(SpokenScene):
-    """College: second case panel slides in with empty '?' tracks and question above."""
+    """College: hold 'First case' left, slide in matching 'Second case' right with '?' rows."""
 
     def construct(self):
         badge = level_badge(2)
-        stag = tag_schematic("schematic")
-        panel1 = make_case_panel(-3.25, "First case", lesion_which=1,
-                                 val_a=LOW_SCORE, val_b=NEAR_NORMAL, show_bars=True, show_q=False)
-        self.add(badge, panel1, stag)
+        panel1 = make_pub_case_panel(
+            -3.22, "First case", lesion_which=1,
+            val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+            show_band=True, show_bars=True, show_q=False,
+            show_axis_labels=True, show_panel_tag=True, seed=11,
+        )
+        self.add(badge, panel1)
 
-        self.at("A second person", lead=0.2)
-        panel2 = make_case_panel(3.25, "Second case", lesion_which=2,
-                                 val_a=0.05, val_b=0.05, show_bars=False, show_q=True)
-        panel2_start = panel2.copy().shift(RIGHT * 2.5)
-        self.play(FadeIn(panel2, shift=LEFT * 1.6), run_time=0.95, rate_func=smooth)
+        self.at("a second person", lead=0.15)
+        panel2 = make_pub_case_panel(
+            3.22, "Second case", lesion_which=2,
+            val_a=NEAR_NORMAL, val_b=LOW_SCORE,
+            show_band=True, show_bars=False, show_q=True,
+            show_axis_labels=True, show_panel_tag=True, seed=23,
+        )
+        self.play(FadeIn(panel2, shift=LEFT * 1.4), run_time=0.95, rate_func=smooth)
 
-        self.at("what opposite pattern", lead=0.2)
+        self.at("what opposite pattern", lead=0.15)
         q_head = T("What opposite pattern might you see?", size=30, color=GOLD, weight=BOLD)
-        q_head.move_to([1.35, 2.35, 0])
+        q_head.move_to([1.25, 2.38, 0])
         self.play(FadeIn(q_head, shift=UP * 0.1), run_time=0.6)
         self.finish()
 
 
 class S08Pause(PredictPause):
-    """Silent 4.5 s pause holding both case panels and the question."""
+    """Silent 4.5 s pause holding both matching framed case panels and the question."""
     QUESTION = ""
     OPTIONS = ()
-    RING_AT = (5.95, -2.95, 0)
+    RING_AT = (-5.35, 2.38, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        panel1 = make_case_panel(-3.25, "First case", lesion_which=1,
-                                 val_a=LOW_SCORE, val_b=NEAR_NORMAL, show_bars=True, show_q=False)
-        panel2 = make_case_panel(3.25, "Second case", lesion_which=2,
-                                 val_a=0.05, val_b=0.05, show_bars=False, show_q=True)
+        panel1 = make_pub_case_panel(
+            -3.22, "First case", lesion_which=1,
+            val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+            show_band=True, show_bars=True, show_q=False,
+            show_axis_labels=True, show_panel_tag=True, seed=11,
+        )
+        panel2 = make_pub_case_panel(
+            3.22, "Second case", lesion_which=2,
+            val_a=NEAR_NORMAL, val_b=LOW_SCORE,
+            show_band=True, show_bars=False, show_q=True,
+            show_axis_labels=True, show_panel_tag=True, seed=23,
+        )
         q_head = T("What opposite pattern might you see?", size=30, color=GOLD, weight=BOLD)
-        q_head.move_to([1.35, 2.35, 0])
+        q_head.move_to([1.25, 2.38, 0])
         return VGroup(panel1, panel2, q_head)
 
     def construct(self):
@@ -1046,434 +1112,341 @@ class S08Pause(PredictPause):
 
 
 class S09ColAnswer(SpokenScene):
-    """College: reveal second case bars, highlight reversal, name double dissociation."""
+    """College: hold both framed panels, reveal reversal, outline low then spared, name double dissociation."""
 
     def construct(self):
         badge = level_badge(2)
-        stag = tag_schematic("schematic")
-        panel1 = make_case_panel(-3.25, "First case", lesion_which=1,
-                                 val_a=LOW_SCORE, val_b=NEAR_NORMAL, show_bars=True, show_q=False)
-        panel2 = make_case_panel(3.25, "Second case", lesion_which=2,
-                                 val_a=0.05, val_b=0.05, show_bars=False, show_q=True)
+        panel1 = make_pub_case_panel(
+            -3.22, "First case", lesion_which=1,
+            val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+            show_band=True, show_bars=True, show_q=False,
+            show_axis_labels=True, show_panel_tag=True, seed=11,
+        )
+        panel2 = make_pub_case_panel(
+            3.22, "Second case", lesion_which=2,
+            val_a=NEAR_NORMAL, val_b=LOW_SCORE,
+            show_band=True, show_bars=False, show_q=True,
+            show_axis_labels=True, show_panel_tag=True, seed=23,
+        )
         q_head = T("What opposite pattern might you see?", size=30, color=GOLD, weight=BOLD)
-        q_head.move_to([1.35, 2.35, 0])
-        self.add(badge, panel1, panel2, q_head, stag)
+        q_head.move_to([1.25, 2.38, 0])
+        self.add(badge, panel1, panel2, q_head)
 
-        # Fill second panel A -> near normal
-        self.at("near normal on A", lead=0.15)
-        bar2a = bar_for_value(panel2.ta, NEAR_NORMAL)
-        self.play(FadeOut(panel2.ta.q_mark), FadeIn(bar2a), run_time=0.85)
+        # Fill second panel Task A -> near normal inside gray band
+        self.at("near normal on a", lead=0.10)
+        self.play(FadeOut(panel2.chart.q_a), FadeIn(panel2.chart.res_a, shift=RIGHT * 0.3), run_time=0.8)
 
-        # Fill second panel B -> low
-        self.at("low on B", lead=0.15)
-        bar2b = bar_for_value(panel2.tb, LOW_SCORE)
-        self.play(FadeOut(panel2.tb.q_mark), FadeIn(bar2b), run_time=0.85)
+        # Fill second panel Task B -> low well left of gray band
+        self.at("low on b", lead=0.10)
+        self.play(FadeOut(panel2.chart.q_b), FadeIn(panel2.chart.res_b, shift=RIGHT * 0.2), run_time=0.8)
 
-        # Highlight comparable tracks briefly before reversal
-        self.at("comparable tests", lead=0.2)
-        low_r1 = SurroundingRectangle(panel1.ta.track, color=LESION, stroke_width=4.0, buff=0.07, corner_radius=0.12)
-        low_r2 = SurroundingRectangle(panel2.tb.track, color=LESION, stroke_width=4.0, buff=0.07, corner_radius=0.12)
+        # Outline the two low bars/markers together
+        self.at("one task simply", lead=0.15)
+        low_r1 = SurroundingRectangle(panel1.chart.res_a, color=LESION, stroke_width=3.8, buff=0.07, corner_radius=0.10)
+        low_r2 = SurroundingRectangle(panel2.chart.res_b, color=LESION, stroke_width=3.8, buff=0.07, corner_radius=0.10)
         low_r1.layout_ok = True
         low_r2.layout_ok = True
-        self.play(Create(low_r1), Create(low_r2), run_time=1.1)
+        self.play(Create(low_r1), Create(low_r2), run_time=0.9)
 
-        # Then outline the two spared scores
-        self.at("being harder", lead=0.15)
-        sp_r1 = SurroundingRectangle(panel1.tb.track, color=REF, stroke_width=4.0, buff=0.07, corner_radius=0.12)
-        sp_r2 = SurroundingRectangle(panel2.ta.track, color=REF, stroke_width=4.0, buff=0.07, corner_radius=0.12)
+        # Then briefly outline the two spared bars inside the gray bands
+        self.at("explain that reversal", lead=0.15)
+        sp_r1 = SurroundingRectangle(panel1.chart.res_b, color=REF, stroke_width=3.8, buff=0.07, corner_radius=0.10)
+        sp_r2 = SurroundingRectangle(panel2.chart.res_a, color=REF, stroke_width=3.8, buff=0.07, corner_radius=0.10)
         sp_r1.layout_ok = True
         sp_r2.layout_ok = True
-        self.play(FadeOut(low_r1), FadeOut(low_r2), Create(sp_r1), Create(sp_r2), run_time=1.1)
+        self.play(FadeOut(low_r1), FadeOut(low_r2), Create(sp_r1), Create(sp_r2), run_time=0.9)
 
-        # Swap question to "Double dissociation" ONLY when spoken
+        # Replace question at top with 'Double dissociation' ONLY when spoken
         self.at("double dissociation", lead=0.15)
-        dd_head = T("Double dissociation", size=34, color=GOLD, weight=BOLD).move_to([1.35, 2.35, 0])
-        self.play(swap(q_head, dd_head, run_time=0.75), FadeOut(sp_r1), FadeOut(sp_r2))
+        dd_head = T("Double dissociation", size=34, color=GOLD, weight=BOLD).move_to([1.25, 2.38, 0])
+        self.play(swap(q_head, dd_head, run_time=0.7), FadeOut(sp_r1), FadeOut(sp_r2))
 
-        # Highlight both distinct lesion patches
+        # Gently highlight both distinct lesion patches
         self.at("partly different", lead=0.15)
-        l1_ring = panel1.brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.5)
-        l2_ring = panel2.brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.5)
+        l1_ring = panel1.brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.0)
+        l2_ring = panel2.brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.0)
         l1_ring.layout_ok = True
         l2_ring.layout_ok = True
-        self.play(Create(l1_ring), Create(l2_ring), run_time=1.2)
+        self.play(Create(l1_ring), Create(l2_ring), run_time=1.0)
         self.finish()
 
 
 class S10GradExtent(SpokenScene):
-    """Graduate: Hex hops College -> Graduate; wider damage, cut passing fiber, schematic scan."""
+    """Graduate: Hex hops College -> Graduate; single slow beat showing 'Wider damage' past 'Region studied'."""
 
     def construct(self):
         badge = level_badge(2)
         stag = tag_schematic("schematic")
 
-        brain = schematic_brain(center=[-2.15, -0.15, 0], scale=1.22, lesion=1, show_adjacent=True)
-        self.add(badge, brain, stag)
+        bx, by, bscale = -0.65, -0.25, 1.32
+        brain = schematic_brain(center=[bx, by, 0], scale=bscale, lesion=1, show_sulci=False, show_adjacent=True)
+        # Dashed light-gray ring outlining the studied region
+        studied_ring = DashedVMobject(
+            brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=REF, width=4.2),
+            num_dashes=26,
+        )
+        studied_ring.layout_ok = True
+        studied_lab = T("Region studied", size=28, color=TEXT, weight=BOLD).move_to([bx - 0.55, 2.48, 0])
+        studied_lead = Line([bx - 0.55, 2.22, 0], brain.lesion_patch.outline.get_top() + DOWN * 0.02,
+                            color=REF, stroke_width=2.6)
+        studied_lead.layout_ok = True
 
-        # Hop immediately on "how certain is"
-        self.at("how certain is", lead=0.15)
+        self.add(badge, brain, studied_ring, studied_lab, studied_lead, stag)
+
+        # Hop immediately on 'how certain is'
+        self.at("how certain is", lead=0.10)
         badge_hop(self, badge, 3, run_time=0.6)
 
-        # Possible wider damage dashed magenta outline
-        self.at("several nearby regions", lead=0.2)
-        wider_pts = np.array([
-            [-4.10, 0.25, 0], [-3.75, 1.35, 0], [-2.55, 1.65, 0],
-            [-1.30, 1.25, 0], [-1.05, 0.05, 0], [-1.68, -0.82, 0],
-            [-3.18, -0.78, 0], [-3.95, -0.35, 0],
-        ])
-        wider_poly = Polygon(*wider_pts, stroke_width=0, fill_opacity=0)
-        wider_dash = DashedVMobject(
-            Polygon(*wider_pts, color=LESION, stroke_width=3.8, fill_opacity=0),
-            num_dashes=34,
-        )
-        wider_dash.layout_ok = True
-        wider_lab = T("Possible wider damage", size=24, color=LESION, weight=BOLD).move_to([-2.05, -2.55, 0])
-        self.play(Create(wider_dash), FadeIn(wider_lab, shift=UP * 0.1), run_time=0.9)
-
-        # Fiber passing through lesion: cut only where it crosses the lesion
-        self.at("fibers just passing", lead=0.2)
-        f_y = 0.35
-        fib_in = Line([-4.35, f_y, 0], [-3.25, f_y, 0], color=REF, stroke_width=5)
-        fib_out = Line([-2.05, f_y, 0], [0.05, f_y, 0], color=REF, stroke_width=5)
-        fib_lab = T("passing\nfiber", size=24, color=REF, line_spacing=0.9).move_to([1.22, f_y, 0])
-        self.play(Create(fib_in), Create(fib_out), FadeIn(fib_lab), run_time=0.65)
-
-        # Live pulses: incoming reach gap and fade; downstream finish and disappear
-        pt_t = ValueTracker(0.0)
-        pt_t.add_updater(lambda m, dt: m.increment_value(dt))
-        self.add(pt_t)
-
-        in_walk = PathWalker([(-4.35, f_y), (-3.25, f_y)])
-        out_walk = PathWalker([(-2.05, f_y), (0.05, f_y)])
-
-        def _in_pulse(off):
-            def mk():
-                u = (pt_t.get_value() * 0.72 + off) % 1.0
-                pos = in_walk.point_at(u * in_walk.length)
-                op = 1.0 if u < 0.78 else max(0.0, (1.0 - u) / 0.22)
-                return Dot(pos, radius=0.095, color=TEXT, fill_opacity=op)
-            return always_redraw(mk)
-
-        def _out_pulse(off):
-            def mk():
-                u = pt_t.get_value() * 0.60 + off
-                if u > 1.0:
-                    return Dot(out_walk.point_at(out_walk.length), radius=0.001, fill_opacity=0)
-                pos = out_walk.point_at(u * out_walk.length)
-                op = 1.0 if u < 0.85 else max(0.0, (1.0 - u) / 0.15)
-                return Dot(pos, radius=0.095, color=TEXT, fill_opacity=op)
-            return always_redraw(mk)
-
-        pulses_in = VGroup(_in_pulse(0.0), _in_pulse(0.5))
-        pulses_out = VGroup(_out_pulse(0.15), _out_pulse(0.55))
-        for m in (*pulses_in, *pulses_out):
+        # On 'Damage can reach past the region you are studying, into nearby tissue too'
+        self.at("damage can reach", lead=0.15)
+        wider_ctrl = [
+            (-1.82, 0.28),
+            (-1.42, 1.32),
+            (-0.18, 1.48),
+            (0.65, 0.88),
+            (0.76, -0.18),
+            (-0.12, -0.78),
+            (-1.26, -0.68),
+        ]
+        wider_pts2 = _smooth_closed(wider_ctrl, n_samples=48) * bscale
+        wider_pts3 = np.column_stack([wider_pts2, np.zeros(len(wider_pts2))])
+        wider_fill = Polygon(*wider_pts3, color=LESION, stroke_width=3.2, stroke_opacity=0.75,
+                             fill_color=LESION, fill_opacity=0.22)
+        wider_hatch = _poly_clip_diag_lines(wider_pts2, spacing=0.22,
+                                            stroke_color=LESION, stroke_width=2.4, opacity=0.52)
+        wider_patch = VGroup(wider_fill, wider_hatch).shift(np.array([bx, by, 0]))
+        for m in wider_patch.family_members_with_points():
             m.layout_ok = True
-        self.add(pulses_in, pulses_out)
 
-        # Schematic scan inset on the right
-        self.at("Brain scans", lead=0.2)
-        scan_frame = RoundedRectangle(corner_radius=0.16, width=3.75, height=3.05,
-                                      stroke_color=REF, stroke_width=2.6, fill_color="#0B1220", fill_opacity=0.95)
-        scan_frame.move_to([3.85, 0.05, 0])
-        scan_head = T("Brain scan (schematic)", size=22, color=REF, weight=BOLD).next_to(scan_frame, UP, buff=0.16)
-        scan_brain = schematic_brain(center=[3.85, -0.02, 0], scale=0.68, lesion=1, show_sulci=False)
-        scan_trace = scan_brain.lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=3.8)
-        scan_trace.layout_ok = True
+        wider_lab = T("Wider damage", size=28, color=LESION, weight=BOLD).move_to([4.05, 0.15, 0])
+        wider_lead = Line([2.65, 0.15, 0], [0.32, 0.15, 0], color=LESION, stroke_width=2.8)
+        wider_lead.layout_ok = True
+
         self.play(
-            FadeIn(scan_frame), FadeIn(scan_head), FadeIn(scan_brain),
-            Create(scan_trace),
-            run_time=0.9,
+            FadeIn(wider_patch.submobjects[0]),
+            Create(wider_patch.submobjects[1]),
+            Create(wider_lead),
+            FadeIn(wider_lab, shift=RIGHT * 0.1),
+            run_time=1.8,
+            rate_func=smooth,
         )
-
-        # End by removing dashed wider-damage outline
-        self.at("injured too", lead=0.1)
-        pt_t.clear_updaters()
-        self.play(FadeOut(wider_dash), FadeOut(wider_lab), run_time=0.65)
         self.finish()
 
 
 class S11GradControl(SpokenScene):
-    """Graduate: Lesion group vs Control group (3 mini brain maps each), shared 'Same procedure'."""
-
-    def _group_panel(self, cx, title, has_lesion, val_a, val_b):
-        top, bottom, width = 1.48, -2.85, 5.55
-        frame = RoundedRectangle(corner_radius=0.20, width=width, height=top - bottom,
-                                 stroke_color=REF, stroke_width=2.5, fill_color="#0F172A", fill_opacity=0.55)
-        frame.move_to([cx, (top + bottom) / 2, 0])
-        head = T(title, size=28, color=TEXT, weight=BOLD).move_to([cx, top - 0.36, 0])
-
-        minis = VGroup(*[
-            schematic_brain(center=[cx + dx, 0.12, 0], scale=0.33, lesion=(1 if has_lesion else None), show_sulci=False)
-            for dx in (-1.62, 0.0, 1.62)
-        ])
-
-        track_w = 3.15
-        left_x = cx - track_w / 2 + 0.62
-        ta = static_horiz_track(val_a, left_x, bottom + 1.22, width=track_w, height=0.44,
-                                color=TASK_A, label="Task A", show_bar=True, show_q=False)
-        tb = static_horiz_track(val_b, left_x, bottom + 0.50, width=track_w, height=0.44,
-                                color=TASK_B, label="Task B", show_bar=True, show_q=False)
-        g = VGroup(frame, head, minis, ta, tb)
-        g.frame = frame
-        g.head = head
-        g.minis = minis
-        g.ta = ta
-        g.tb = tb
-        return g
+    """Graduate: Lesion group vs Control group side by side, shared 'Same operation' bracket."""
 
     def construct(self):
         badge = level_badge(3)
         stag = tag_schematic("schematic")
 
-        les_p = self._group_panel(-3.20, "Lesion group", True, LOW_SCORE, NEAR_NORMAL)
-        ctl_p = self._group_panel(3.20, "Control group", False, 0.06, 0.06)
-        same_lab = T("Same procedure", size=26, color=REF, weight=BOLD).move_to([0.0, 2.32, 0])
-        same_line = Line([-2.80, 1.94, 0], [2.80, 1.94, 0], color=REF, stroke_width=2.6)
-        same_line.layout_ok = True
-
-        self.add(badge, les_p, stag)
-
-        # Bring in control group cleanly on cue
-        self.at("control group", lead=0.2)
-        self.play(
-            FadeIn(ctl_p.frame), FadeIn(ctl_p.head),
-            LaggedStart(*[FadeIn(m, scale=0.88) for m in ctl_p.minis], lag_ratio=0.18),
-            FadeIn(ctl_p.ta), FadeIn(ctl_p.tb),
-            run_time=1.4,
+        # Left panel: Lesion group (already filled: Task A low, Task B near normal)
+        les_p = make_pub_case_panel(
+            -3.22, "Lesion group", lesion_which=1,
+            val_a=LOW_SCORE, val_b=NEAR_NORMAL,
+            show_band=True, show_bars=True, show_q=False,
+            show_axis_labels=False, show_panel_tag=False,
+            width=5.62, top=1.42, bottom=-2.96, seed=11,
+            brain_y=0.25, brain_scale=0.35,
         )
 
-        # Shared "Same procedure" span
-        self.at("same operation", lead=0.2)
-        self.play(Create(same_line), FadeIn(same_lab, shift=UP * 0.1), run_time=0.85)
+        # Right panel: Control group (intact gray brain + empty outline 'No damage', bars filled on cue)
+        ctl_p = make_pub_case_panel(
+            3.22, "Control group", lesion_which=None,
+            val_a=NEAR_NORMAL, val_b=NEAR_NORMAL,
+            show_band=True, show_bars=False, show_q=False,
+            show_axis_labels=False, show_panel_tag=False,
+            width=5.62, top=1.42, bottom=-2.96, seed=31,
+            brain_y=0.25, brain_scale=0.35,
+        )
+        # Raise both charts inside the panels so status pills sit cleanly centered inside the card
+        chart_shift = 0.22
+        for p in (les_p, ctl_p):
+            p.chart.shift(UP * chart_shift)
+            p.chart.box_bottom += chart_shift
+            p.chart.row_a_y += chart_shift
+            p.chart.row_b_y += chart_shift
 
-        # Control scores should stay near normal
-        self.at("should stay near normal", lead=0.2)
+        # Empty light-gray outline on intact Control brain map + 'No damage' label
+        no_dmg_patch = make_lesion_patch(1, scale=0.35, center=[3.22, 0.25, 0])
+        no_dmg_outline = no_dmg_patch.outline.copy().set_fill(opacity=0).set_stroke(color=REF, width=2.8)
+        no_dmg_outline.layout_ok = True
+        no_dmg_lab = T("No target damage", size=22, color=REF, weight=BOLD).move_to([3.22, -0.55, 0])
+
+        # Shared gray bracket above both panels labeled 'Same operation'
+        brk_y = 1.72
+        brk = VGroup(
+            Line([-3.22, brk_y - 0.16, 0], [-3.22, brk_y, 0], color=REF, stroke_width=2.8),
+            Line([-3.22, brk_y, 0], [3.22, brk_y, 0], color=REF, stroke_width=2.8),
+            Line([3.22, brk_y, 0], [3.22, brk_y - 0.16, 0], color=REF, stroke_width=2.8),
+        )
+        for m in brk:
+            m.layout_ok = True
+        same_lab = T("Same operation", size=26, color=TEXT, weight=BOLD).move_to([0.0, 2.08, 0])
+
+        # Status tags cleanly centered inside Control panel between chart bottom (-2.18) and frame bottom (-2.96)
+        ok_tag_txt = T("Expected: normal", size=22, color=TASK_A, weight=BOLD)
+        ok_tag_box = RoundedRectangle(corner_radius=0.08, width=ok_tag_txt.width + 0.34, height=0.42,
+                                      stroke_color=TASK_A, stroke_width=2.2, fill_color="#0B1220", fill_opacity=0.95)
+        ok_tag = VGroup(ok_tag_box, ok_tag_txt.move_to(ok_tag_box)).move_to([3.22, -2.57, 0])
+
+        fail_tag_txt = T("Failed: operation?", size=22, color=LESION, weight=BOLD)
+        fail_tag_box = RoundedRectangle(corner_radius=0.08, width=fail_tag_txt.width + 0.34, height=0.42,
+                                        stroke_color=LESION, stroke_width=2.8, fill_color="#0B1220", fill_opacity=0.95)
+        fail_tag = VGroup(fail_tag_box, fail_tag_txt.move_to(fail_tag_box)).move_to([3.22, -2.57, 0])
+
+        # Add world immediately
+        self.add(badge, les_p, ctl_p, no_dmg_outline, no_dmg_lab, brk, same_lab, stag)
+
+        # On 'control group': gently emphasize right panel & bracket
+        self.at("control group", lead=0.15)
+        ctl_hi = ctl_p.frame.copy().set_fill(opacity=0).set_stroke(color=REF, width=4.2)
+        ctl_hi.layout_ok = True
+        self.play(Create(ctl_hi), run_time=0.55)
+        self.play(FadeOut(ctl_hi), run_time=0.45)
+
+        # On 'no target damage': highlight empty outline + 'No damage'
+        self.at("no target damage", lead=0.15)
+        self.play(no_dmg_outline.animate.set_stroke(color=TEXT, width=3.8), run_time=0.5)
+        self.play(no_dmg_outline.animate.set_stroke(color=REF, width=2.8), run_time=0.4)
+
+        # On 'Both scores should stay near normal': fill both Control group bars solidly inside gray band
+        self.at("both scores should", lead=0.15)
+        ctl_res_a_ok = _make_bar_and_dot(ctl_p.chart.box_left, ctl_p.chart.box_w, ctl_p.chart.row_a_y, NEAR_NORMAL, TASK_A)
+        ctl_res_b_ok = _make_bar_and_dot(ctl_p.chart.box_left, ctl_p.chart.box_w, ctl_p.chart.row_b_y, NEAR_NORMAL, TASK_B)
         self.play(
-            Transform(ctl_p.ta.bar, bar_for_value(ctl_p.ta, NEAR_NORMAL)),
-            Transform(ctl_p.tb.bar, bar_for_value(ctl_p.tb, NEAR_NORMAL)),
-            run_time=1.2,
+            FadeIn(ctl_res_a_ok, shift=RIGHT * 0.25),
+            FadeIn(ctl_res_b_ok, shift=RIGHT * 0.25),
+            FadeIn(ok_tag, shift=UP * 0.08),
+            run_time=0.95,
+        )
+
+        # On 'If task A also drops, the operation may explain the loss':
+        # Cross-fade to solid filled failure readout with faint thin tick mark at expected position inside gray band
+        self.at("if task a", lead=0.15)
+        exp_x = ctl_p.chart.box_left + ctl_p.chart.box_w * NEAR_NORMAL
+        exp_tick = Line([exp_x, ctl_p.chart.row_a_y - 0.22, 0], [exp_x, ctl_p.chart.row_a_y + 0.22, 0],
+                        color=REF, stroke_width=2.0, stroke_opacity=0.65)
+        exp_tick.layout_ok = True
+        ctl_res_a_fail = _make_bar_and_dot(ctl_p.chart.box_left, ctl_p.chart.box_w, ctl_p.chart.row_a_y, LOW_SCORE, TASK_A)
+        self.play(
+            ReplacementTransform(ctl_res_a_ok, ctl_res_a_fail),
+            Create(exp_tick),
+            swap(ok_tag, fail_tag, run_time=0.6),
+            run_time=1.0,
             rate_func=smooth,
         )
-
-        # If their performance also declines: morph control Task A bar down with dashed outline
-        self.at("if their performance", lead=0.2)
-        target_bar = bar_for_value(ctl_p.ta, 0.26)
-        dash_box = DashedVMobject(
-            RoundedRectangle(corner_radius=0.09, width=ctl_p.ta.track_w + 0.12, height=ctl_p.ta.track_h + 0.12,
-                             color=REF, stroke_width=3.2),
-            num_dashes=22,
-        ).move_to(ctl_p.ta.track)
-        dash_box.layout_ok = True
-        poss_lab = T("Possible result", size=22, color=REF, weight=BOLD).next_to(dash_box, UP, buff=0.16)
-        self.play(
-            Transform(ctl_p.ta.bar, target_bar),
-            Create(dash_box),
-            FadeIn(poss_lab),
-            run_time=1.35,
-            rate_func=smooth,
-        )
-
-        # Question mark appears on "Same procedure"
-        self.at("operation itself", lead=0.15)
-        q_proc = T("?", size=38, color=GOLD, weight=BOLD).next_to(same_lab, RIGHT, buff=0.18)
-        self.play(FadeIn(q_proc, scale=1.2), run_time=0.7)
         self.finish()
 
 
 class S12GradInference(SpokenScene):
-    """Graduate: replay before damage, break pathway, lower Task A, then 'later' detour + partial recovery."""
+    """Graduate: single calm beat — confined lesion breaks pathway; 'Needed link' + bracket whole chain."""
 
     def construct(self):
         badge = level_badge(3)
         stag = tag_schematic("schematic")
-        beat_tag = T("Possible explanation", size=28, color=GOLD, weight=BOLD).move_to([1.25, 2.38, 0])
 
-        # Pathway nodes (left -> middle future lesion -> distant intact region -> Task A track)
-        n_up = np.array([-4.95, 0.35, 0])
-        n_mid = np.array([-2.15, 0.35, 0])
-        n_dist = np.array([0.85, 0.35, 0])
-        n_score = np.array([3.30, 0.35, 0])
+        # Left/centre: same abstract gray schematic brain map (no cortex rim or ventricles)
+        brain = schematic_brain(center=[-2.45, -0.05, 0], scale=1.18, lesion=None, show_sulci=False)
 
-        node_up = Circle(radius=0.38, color=TISSUE, stroke_width=3.2, fill_color=TISSUE_FILL, fill_opacity=0.95).move_to(n_up)
-        node_dist = Circle(radius=0.46, color=TISSUE, stroke_width=3.2, fill_color=TISSUE_FILL, fill_opacity=0.95).move_to(n_dist)
-        dist_lab = T("distant\nregion", size=22, color=REF, line_spacing=0.9).next_to(node_dist, DOWN, buff=0.18)
-        up_lab = T("upstream", size=22, color=REF).next_to(node_up, DOWN, buff=0.18)
+        # Horizontal gray signal pathway inside brain map
+        y_path = 0.05
+        n_up = np.array([-4.02, y_path, 0])
+        n_mid = np.array([-2.45, y_path, 0])
+        n_down = np.array([-0.82, y_path, 0])
 
-        line_1 = Line(n_up + RIGHT * 0.38, n_mid + LEFT * 0.55, color=REF, stroke_width=4.5)
-        line_mid = Line(n_mid + LEFT * 0.55, n_mid + RIGHT * 0.55, color=REF, stroke_width=4.5)
-        line_2 = Line(n_mid + RIGHT * 0.55, n_dist + LEFT * 0.46, color=REF, stroke_width=4.5)
-        line_3 = Arrow(n_dist + RIGHT * 0.46, [1.85, 0.35, 0], color=TASK_A, stroke_width=4.0, buff=0.05)
+        node_up = Circle(radius=0.26, color=TISSUE, stroke_width=3.2, fill_color="#334155", fill_opacity=0.95).move_to(n_up)
+        node_down = Circle(radius=0.36, color=REF, stroke_width=3.2, fill_color="#475569", fill_opacity=0.95).move_to(n_down)
+        mid_patch = RoundedRectangle(corner_radius=0.14, width=1.05, height=0.82,
+                                     stroke_color=REF, stroke_width=2.6, fill_color="#1E293B", fill_opacity=0.90).move_to(n_mid)
+        mid_outline = DashedVMobject(mid_patch.copy().set_fill(opacity=0).set_stroke(color=REF, width=2.8), num_dashes=18)
+        mid_outline.layout_ok = True
 
-        t_a = ValueTracker(NEAR_NORMAL)
-        t_b = ValueTracker(NEAR_NORMAL)
-        tr_a = horiz_score_track(t_a, 2.05, y=0.35, width=3.65, height=0.50,
-                                 color=TASK_A, label="Task A", label_pos="above", show_ref=True)
-        tr_b = horiz_score_track(t_b, 2.05, y=-1.15, width=3.65, height=0.50,
-                                 color=TASK_B, label="Task B", label_pos="above", show_ref=True)
+        seg_1 = Line(n_up + RIGHT * 0.26, n_mid + LEFT * 0.525, color=REF, stroke_width=4.5)
+        seg_mid = Line(n_mid + LEFT * 0.525, n_mid + RIGHT * 0.525, color=REF, stroke_width=4.5)
+        seg_2 = Line(n_mid + RIGHT * 0.525, n_down + LEFT * 0.36, color=REF, stroke_width=4.5)
+        for m in (seg_1, seg_mid, seg_2):
+            m.layout_ok = True
 
-        # Future lesion dashed circle
-        fut_site = DashedVMobject(Circle(radius=0.55, color=REF, stroke_width=2.6), num_dashes=16).move_to(n_mid)
-        fut_site.layout_ok = True
+        target_lab = T("Target region", size=22, color=TEXT, weight=BOLD).move_to([-2.45, 0.88, 0])
+        other_lab = T("Another\nregion", size=22, color=REF, weight=BOLD, line_spacing=0.9).move_to([-1.12, -0.76, 0])
 
-        # Live signal pulse clocks
+        # Right third: matching compact horizontal score bars (Task A teal, Task B orange) + gray band
+        chart = pub_dot_bar_chart(2.10, -0.82, box_w=3.65, box_h=1.60,
+                                  val_a=NEAR_NORMAL, val_b=NEAR_NORMAL,
+                                  show_band=True, show_bars=True, show_q=False,
+                                  show_axis_labels=True, seed=41)
+
+        # Live signal pulse tracker
         clk = ValueTracker(0.0)
         clk.add_updater(lambda m, dt: m.increment_value(dt))
         self.add(clk)
+        is_cut = ValueTracker(0.0)
 
-        is_cut = ValueTracker(0.0)   # 0 = intact, 1 = broken
-        cut_time = [None]
-        detour_on = ValueTracker(0.0)
-
-        w_full = PathWalker([n_up + RIGHT * 0.38, n_dist + LEFT * 0.46])
-        w_in = PathWalker([n_up + RIGHT * 0.38, n_mid + LEFT * 0.55])
-        w_out = PathWalker([n_mid + RIGHT * 0.55, n_dist + LEFT * 0.46])
-        w_detour = PathWalker([
-            n_up + UP * 0.36,
-            np.array([-3.6, 1.55, 0]),
-            np.array([-2.15, 1.72, 0]),
-            np.array([-0.7, 1.55, 0]),
-            n_dist + UP * 0.42,
-        ])
+        w_full = PathWalker([n_up + RIGHT * 0.26, n_down + LEFT * 0.36])
+        w_in = PathWalker([n_up + RIGHT * 0.26, n_mid + LEFT * 0.525])
 
         def _make_pulse(off):
             def mk():
                 if is_cut.get_value() < 0.5:
-                    u = (clk.get_value() * 0.42 + off) % 1.0
-                    pos = w_full.point_at(u * w_full.length)
-                    return Dot(pos, radius=0.10, color=TEXT)
+                    u = (clk.get_value() * 0.48 + off) % 1.0
+                    return Dot(w_full.point_at(u * w_full.length), radius=0.09, color=TEXT)
                 else:
                     u = (clk.get_value() * 0.55 + off) % 1.0
-                    pos = w_in.point_at(u * w_in.length)
-                    op = 1.0 if u < 0.72 else max(0.0, (1.0 - u) / 0.28)
-                    return Dot(pos, radius=0.10, color=TEXT, fill_opacity=op)
-            return always_redraw(mk)
-
-        def _make_detour_pulse(off):
-            def mk():
-                if detour_on.get_value() < 0.5:
-                    return Dot(w_detour.point_at(0), radius=0.001, fill_opacity=0)
-                u = (clk.get_value() * 0.34 + off) % 1.0
-                pos = w_detour.point_at(u * w_detour.length)
-                return Dot(pos, radius=0.095, color=TASK_A, fill_opacity=0.95)
+                    op = 1.0 if u < 0.65 else max(0.0, (1.0 - u) / 0.35)
+                    return Dot(w_in.point_at(u * w_in.length), radius=0.09, color=TEXT, fill_opacity=op)
             return always_redraw(mk)
 
         pulses = VGroup(_make_pulse(0.0), _make_pulse(0.33), _make_pulse(0.66))
-        d_pulses = VGroup(_make_detour_pulse(0.0), _make_detour_pulse(0.5))
-        for m in (*pulses, *d_pulses):
+        for m in pulses:
             m.layout_ok = True
 
-        self.add(badge, beat_tag, node_up, node_dist, up_lab, dist_lab,
-                 line_1, line_mid, line_2, line_3, fut_site, tr_a, tr_b, pulses, d_pulses, stag)
+        self.add(badge, brain, seg_1, seg_mid, seg_2, node_up, mid_patch, mid_outline, node_down,
+                 target_lab, other_lab, chart, pulses, stag)
 
-        # Lesion patch covers middle location and breaks pathway
-        self.at("interrupt signals", lead=0.2)
-        lesion_patch = make_lesion_patch(1, scale=0.62, center=n_mid + RIGHT * 0.16 + DOWN * 0.18)
+        # On 'interrupt signals': drop crisp magenta hatched lesion strictly inside middle target patch & break pathway
+        self.at("interrupt signals", lead=0.15)
+        rect_pts = np.array([
+            [-2.94, y_path - 0.37],
+            [-1.96, y_path - 0.37],
+            [-1.96, y_path + 0.37],
+            [-2.94, y_path + 0.37],
+        ])
+        les_fill = RoundedRectangle(corner_radius=0.11, width=0.98, height=0.74,
+                                    stroke_color=LESION, stroke_width=3.6,
+                                    fill_color=LESION, fill_opacity=0.30).move_to(n_mid)
+        les_hatch = _poly_clip_diag_lines(rect_pts, spacing=0.15, stroke_color=LESION, stroke_width=2.4)
+        les_strict = VGroup(les_fill, les_hatch)
+        for m in les_strict.family_members_with_points():
+            m.layout_ok = True
+
         self.play(
-            FadeOut(fut_site), FadeOut(line_mid),
-            FadeIn(lesion_patch.outline), Create(lesion_patch.hatch),
+            FadeOut(mid_outline), FadeOut(seg_mid),
+            FadeIn(les_fill), Create(les_hatch),
             run_time=0.8,
         )
         is_cut.set_value(1.0)
-        cut_time[0] = self.elapsed()
 
-        # After interruption, lower teal Task A score
-        self.at("poorer performance", lead=0.1)
-        self.play(t_a.animate.set_value(LOW_SCORE), run_time=1.0, rate_func=smooth)
+        # On 'poorer performance': drop solid teal Task A bar well left of gray range while orange stays inside
+        self.at("poorer performance", lead=0.15)
+        res_a_low = _make_bar_and_dot(chart.box_left, chart.box_w, chart.row_a_y, LOW_SCORE, TASK_A)
+        self.play(ReplacementTransform(chart.res_a, res_a_low), run_time=0.95, rate_func=smooth)
 
-        # Highlight lesion as "needed link" (never naming any region as home of ability)
+        # On 'a needed link, not where the ability lives': highlight middle patch 'Needed link' & bracket whole chain
         self.at("a needed link", lead=0.15)
-        link_lab = T("needed link", size=26, color=LESION, weight=BOLD).move_to([n_mid[0], -0.82, 0])
-        link_ring = lesion_patch.outline.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.6)
+        link_ring = les_fill.copy().set_fill(opacity=0).set_stroke(color=GOLD, width=4.6)
         link_ring.layout_ok = True
-        self.play(Create(link_ring), FadeIn(link_lab, shift=UP * 0.1), run_time=0.7)
-
-        # Later beat: thin dashed detour + partial Task A recovery (not all the way)
-        self.at("With time", lead=0.2)
-        later_tag = T("later", size=28, color=GOLD, weight=BOLD).move_to([1.25, 2.38, 0])
-        detour_pts = [n_up + UP * 0.36, np.array([-3.6, 1.55, 0]), np.array([-2.15, 1.72, 0]),
-                      np.array([-0.7, 1.55, 0]), n_dist + UP * 0.42]
-        detour_curve = VMobject().set_points_smoothly(detour_pts)
-        detour_dash = DashedVMobject(detour_curve.set_stroke(color=REF, width=3.2), num_dashes=26)
-        detour_dash.layout_ok = True
-        detour_lab = T("neighboring region detour", size=22, color=REF).move_to([-2.15, 2.04, 0])
+        link_lab = T("Needed link", size=26, color=LESION, weight=BOLD).move_to([-2.45, 1.32, 0])
+        chain_group = VGroup(node_up, node_down)
+        chain_brace = Brace(chain_group, DOWN, buff=0.92, color=REF)
+        chain_brace.layout_ok = True
         self.play(
-            swap(beat_tag, later_tag, run_time=0.55),
-            FadeOut(link_ring),
-            Create(detour_dash),
-            FadeIn(detour_lab),
+            FadeOut(target_lab),
+            Create(link_ring),
+            FadeIn(link_lab, shift=UP * 0.08),
+            Create(chain_brace),
+            run_time=0.85,
         )
-        detour_on.set_value(1.0)
-        self.play(t_a.animate.set_value(0.58), run_time=1.8, rate_func=smooth)
-        self.finish()
-
-
-class S13GradDiscoveries(SpokenScene):
-    """Graduate: patient brain map stays (magenta ONLY on tissue); three neutral-gray objects pop in."""
-
-    def construct(self):
-        badge = level_badge(3)
-        stag = tag_schematic("schematic")
-        brain = schematic_brain(center=[-3.35, -0.05, 0], scale=0.98, lesion=1)
-        self.add(badge, brain, stag)
-
-        # Object 1: pair of test sheets ("memory systems")
-        sh_b = RoundedRectangle(corner_radius=0.08, width=0.92, height=1.10,
-                                stroke_color=REF, stroke_width=2.4, fill_color="#111827", fill_opacity=0.92).shift(LEFT * 0.22 + UP * 0.14)
-        sh_f = RoundedRectangle(corner_radius=0.08, width=0.92, height=1.10,
-                                stroke_color=REF, stroke_width=2.4, fill_color="#1E293B", fill_opacity=0.96).shift(RIGHT * 0.22 + DOWN * 0.10)
-        sh_lines = VGroup(*[Line([-0.08, y, 0], [0.52, y, 0], color=REF, stroke_width=2.6) for y in (0.18, -0.04, -0.26)])
-        obj1 = VGroup(VGroup(sh_b, sh_f, sh_lines), T("memory systems", size=24, color=TEXT, weight=BOLD)).arrange(DOWN, buff=0.22)
-        obj1.move_to([0.75, 0.05, 0])
-
-        # Object 2: unnumbered clock face ("daily timing") with moving hands
-        clk_face = Circle(radius=0.58, stroke_color=REF, stroke_width=3.2, fill_color="#111827", fill_opacity=0.92)
-        ticks = VGroup(*[
-            Line(0.45 * np.array([np.cos(a), np.sin(a), 0]), 0.56 * np.array([np.cos(a), np.sin(a), 0]),
-                 color=REF, stroke_width=2.4)
-            for a in np.linspace(0, TAU, 12, endpoint=False)
-        ])
-        hand_t = ValueTracker(0.0)
-        hand_t.add_updater(lambda m, dt: m.increment_value(dt))
-        self.add(hand_t)
-        h_min = always_redraw(lambda: Line(
-            clk_face.get_center(),
-            clk_face.get_center() + 0.40 * np.array([np.cos(PI / 2 - hand_t.get_value() * 1.4),
-                                                     np.sin(PI / 2 - hand_t.get_value() * 1.4), 0]),
-            color=REF, stroke_width=3.2,
-        ))
-        h_hr = always_redraw(lambda: Line(
-            clk_face.get_center(),
-            clk_face.get_center() + 0.26 * np.array([np.cos(PI / 2 - hand_t.get_value() * 0.25),
-                                                     np.sin(PI / 2 - hand_t.get_value() * 0.25), 0]),
-            color=REF, stroke_width=4.2,
-        ))
-        clk_icon = VGroup(clk_face, ticks, h_min, h_hr)
-        obj2 = VGroup(clk_icon, T("daily timing", size=24, color=TEXT, weight=BOLD)).arrange(DOWN, buff=0.22)
-        obj2.move_to([3.20, 0.05, 0])
-
-        # Object 3: two parallel sensory fiber lines of different widths ("gentle touch")
-        fib_w = Line([-0.68, 0.22, 0], [0.68, 0.22, 0], color=REF, stroke_width=6.5)
-        fib_n = Line([-0.68, -0.22, 0], [0.68, -0.22, 0], color=REF, stroke_width=2.5)
-        touch_icon = VGroup(fib_w, fib_n)
-        obj3 = VGroup(touch_icon, T("gentle touch", size=24, color=TEXT, weight=BOLD)).arrange(DOWN, buff=0.22)
-        obj3.move_to([5.45, 0.05, 0])
-
-        self.at("memory systems", lead=0.18)
-        self.play(FadeIn(obj1, scale=0.88), run_time=0.55)
-
-        self.at("daily timing", lead=0.18)
-        self.play(FadeIn(obj2, scale=0.88), run_time=0.55)
-
-        self.at("gentle touch", lead=0.18)
-        self.play(FadeIn(obj3, scale=0.88), run_time=0.55)
-        # Single pulse running across each fiber line
-        p1 = Dot(fib_w.get_left(), radius=0.07, color=TEXT)
-        p2 = Dot(fib_n.get_left(), radius=0.055, color=TEXT)
-        p1.layout_ok = True
-        p2.layout_ok = True
-        self.play(p1.animate.move_to(fib_w.get_right()), p2.animate.move_to(fib_n.get_right()), run_time=0.75)
-        self.play(FadeOut(obj1), FadeOut(obj2), FadeOut(obj3), FadeOut(p1), FadeOut(p2), run_time=0.55)
-        hand_t.clear_updaters()
         self.finish()
 
 
@@ -1498,14 +1471,26 @@ class S14Close(SpokenScene):
         lad = HopLadder(rungs, here=3, x=-5.85, y_bottom=-2.50, spacing=1.30,
                         text_w=5.9, hex_h=0.62, level_size=26, title_size=26)
 
-        self.add(badge, panel, stag)
-        # Expand corner badge into full HopLadder
-        self.play(ReplacementTransform(badge, lad), run_time=0.55)
-
         t0 = lad.fill(0, "Damage shows what depends on it")
         t1 = lad.fill(1, "Map damage and measure abilities")
         t2 = lad.fill(2, "Crossed scores suggest\ndifferent processes")
         t3 = lad.fill(3, "Check damage, controls,\nand connections")
+
+        self.add(badge, panel, stag)
+        # Expand corner badge rails/rungs/gold/hex cleanly 1-to-1 into full HopLadder, then fade labels in cleanly
+        self.play(
+            ReplacementTransform(badge[0][0], lad.rails[0]),
+            ReplacementTransform(badge[0][1], lad.rails[1]),
+            *[ReplacementTransform(badge[1][i], lad.rung_lines[i]) for i in range(4)],
+            ReplacementTransform(badge[2], lad.gold),
+            ReplacementTransform(badge[3], lad.hex),
+            FadeOut(badge[4]),
+            run_time=0.35,
+        )
+        self.play(
+            FadeIn(VGroup(lad.deeper, lad.simpler, lad.levels)),
+            run_time=0.20,
+        )
 
         self.at("what", lead=0.15)
         self.play(FadeIn(t0, shift=RIGHT * 0.1), run_time=0.45)
