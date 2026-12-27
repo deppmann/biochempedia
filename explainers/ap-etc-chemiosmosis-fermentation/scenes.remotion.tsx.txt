@@ -1,0 +1,3997 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ChoicePill,
+  ClockFace,
+  ElectronDot,
+  HeatWaves,
+  Label,
+  NADHPill,
+  NucleotideShape,
+  OxygenO2,
+  PAL,
+  PaintedCell,
+  PaintedMito,
+  PaintedNewborn,
+  PhosphateDot,
+  ProtonDot,
+  QuestionGlyph,
+  Stage,
+  WaterMolecule,
+  seeded,
+} from "./shared";
+
+// =====================================================================
+// ENLARGED FULL-FRAME MEMBRANE GEOMETRY (centered right through frame!)
+// Inner membrane spans y = 440..608 (center y = 524, ~1.4-1.6x larger!)
+// =====================================================================
+const M = {
+  outerTop: 148,
+  outerBot: 178,
+  lakeTop: 178,
+  lakeBot: 440,
+  innerTop: 440,
+  innerBot: 608,
+  matrixTop: 608,
+  protonR: 18,
+  electronR: 17,
+  // Wide edge-to-edge protein stations for s02–s04
+  pump1X: 224,
+  carrier1X: 406,
+  pump2X: 588,
+  carrier2X: 770,
+  pump3X: 952,
+  oxygenX: 1152,
+  oxygenY: 744,
+  synthaseX: 1525,
+  // Large side-by-side leak + motor stations for s07, s07_hold, s08
+  s7Pump1X: 215,
+  s7Pump2X: 410,
+  leakX: 850,
+  s7SynthaseX: 1390,
+} as const;
+
+// Energy staircase node positions (clear descending steps right under/across pumps & carriers!)
+const ETC_STEPS = [
+  { x: M.pump1X, y: 422, isPump: true, pumpIdx: 0 }, // Step 0: Pump 1 (top)
+  { x: M.carrier1X, y: 482, isPump: false, pumpIdx: -1 }, // Step 1: Carrier 1
+  { x: M.pump2X, y: 542, isPump: true, pumpIdx: 1 }, // Step 2: Pump 2 (mid)
+  { x: M.carrier2X, y: 602, isPump: false, pumpIdx: -1 }, // Step 3: Carrier 2
+  { x: M.pump3X, y: 662, isPump: true, pumpIdx: 2 }, // Step 4: Pump 3 (low)
+  { x: M.oxygenX, y: M.oxygenY, isPump: false, pumpIdx: -1 }, // Step 5: Oxygen landing
+] as const;
+
+// =====================================================================
+// DETERMINISTIC PROTON LAKE LAYOUT (IDENTICAL across s04, s04_hold, s05, s07, s07_hold, s08)
+// 44 large yellow protons arranged cleanly across intermembrane space (y = 208..392)
+// =====================================================================
+interface ProtonSlot {
+  x: number;
+  y: number;
+  rSeed: number;
+}
+
+const LAKE_PROTONS: ProtonSlot[] = (() => {
+  const cols = 11;
+  const rows = 4;
+  const out: ProtonSlot[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const baseX = 128 + c * 158 + (r % 2 === 1 ? 66 : 0);
+      const baseY = 208 + r * 48;
+      const jx = (seeded(idx * 7 + 3) - 0.5) * 30;
+      const jy = (seeded(idx * 13 + 11) - 0.5) * 8;
+      out.push({
+        x: clamp(baseX + jx, 118, 1802),
+        y: clamp(baseY + jy, 202, 358),
+        rSeed: seeded(idx * 29 + 5),
+      });
+    }
+  }
+  return out;
+})();
+
+// Sparse matrix protons (baseline contrast — kept clear of labels & CountdownRing!)
+const MATRIX_SPARE_PROTONS: ProtonSlot[] = [
+  { x: 185, y: 805, rSeed: 0.1 },
+  { x: 765, y: 882, rSeed: 0.4 },
+  { x: 965, y: 882, rSeed: 0.7 },
+  { x: 1825, y: 690, rSeed: 0.9 },
+];
+
+// =====================================================================
+// Vertical nudge for s03, s04, s04_hold so top and bottom empty strips match (~170 px / ~166 px)
+const MEM_DY = 22;
+
+// ENLARGED LOCAL DIAGRAM COMPONENTS (exact palette, crisp >= 6 px lines)
+// =====================================================================
+
+const BigMembraneBand: React.FC<{
+  x0?: number;
+  x1?: number;
+  outerY?: number;
+  innerTop?: number;
+  innerBot?: number;
+  showOuter?: boolean;
+  opacity?: number;
+  lakeTintOpacity?: number;
+  highlightInner?: number;
+}> = ({
+  x0 = -320,
+  x1 = 2320,
+  outerY = M.outerTop,
+  innerTop = M.innerTop,
+  innerBot = M.innerBot,
+  showOuter = true,
+  opacity = 1,
+  lakeTintOpacity = 0,
+  highlightInner = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const w = x1 - x0;
+  const headR = 15.5;
+  const spacing = 36;
+  const count = Math.ceil(w / spacing) + 1;
+  const midY = (innerTop + innerBot) / 2;
+
+  return (
+    <g opacity={opacity}>
+      {lakeTintOpacity > 0.01 ? (
+        <rect
+          x={x0}
+          y={outerY + 30}
+          width={w}
+          height={innerTop - (outerY + 30)}
+          fill={`rgba(255, 209, 102, ${lakeTintOpacity})`}
+        />
+      ) : null}
+
+      {showOuter ? (
+        <g>
+          <rect
+            x={x0}
+            y={outerY}
+            width={w}
+            height={30}
+            fill={PAL.outerMem}
+            stroke={PAL.outerMemEdge}
+            strokeWidth={5}
+          />
+          <line
+            x1={x0}
+            y1={outerY + 15}
+            x2={x1}
+            y2={outerY + 15}
+            stroke={PAL.outerMemEdge}
+            strokeWidth={3.5}
+            opacity={0.55}
+          />
+        </g>
+      ) : null}
+
+      {/* Thick warm-tan inner membrane hydrophobic core */}
+      <rect
+        x={x0}
+        y={innerTop + 10}
+        width={w}
+        height={innerBot - innerTop - 20}
+        fill={PAL.memCore}
+      />
+
+      {Array.from({ length: count }).map((_, i) => {
+        const px = x0 + i * spacing;
+        return (
+          <g key={i}>
+            <line x1={px - 5.5} y1={innerTop + 20} x2={px - 5.5} y2={midY - 8} stroke={PAL.memTail} strokeWidth={4} />
+            <line x1={px + 5.5} y1={innerTop + 20} x2={px + 5.5} y2={midY - 8} stroke={PAL.memTail} strokeWidth={4} />
+            <line x1={px - 5.5} y1={innerBot - 20} x2={px - 5.5} y2={midY + 8} stroke={PAL.memTail} strokeWidth={4} />
+            <line x1={px + 5.5} y1={innerBot - 20} x2={px + 5.5} y2={midY + 8} stroke={PAL.memTail} strokeWidth={4} />
+            <circle cx={px} cy={innerTop + headR} r={headR} fill={PAL.memHead} stroke={PAL.memHeadEdge} strokeWidth={4} />
+            <circle cx={px} cy={innerBot - headR} r={headR} fill={PAL.memHead} stroke={PAL.memHeadEdge} strokeWidth={4} />
+          </g>
+        );
+      })}
+
+      {highlightInner > 0.01 ? (
+        <g opacity={highlightInner}>
+          <line x1={x0} y1={innerTop} x2={x1} y2={innerTop} stroke={PAL.proton} strokeWidth={8} />
+          <line x1={x0} y1={innerBot} x2={x1} y2={innerBot} stroke={PAL.proton} strokeWidth={8} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Large ETC pump barrel (width ~196 px in full-frame view)
+const BigPumpProtein: React.FC<{
+  cx: number;
+  level: 0 | 1 | 2;
+  active?: number;
+  stopped?: number;
+  innerTop?: number;
+  innerBot?: number;
+  width?: number;
+  opacity?: number;
+  whiteActive?: boolean;
+}> = ({
+  cx,
+  level,
+  active = 0,
+  stopped = 0,
+  innerTop = M.innerTop,
+  innerBot = M.innerBot,
+  width = 192,
+  opacity = 1,
+  whiteActive = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const activeStroke = whiteActive ? "#ffffff" : PAL.proton;
+  const activeGlow = whiteActive
+    ? `rgba(255, 255, 255, ${0.18 + 0.32 * active})`
+    : `rgba(255, 209, 102, ${0.18 + 0.32 * active})`;
+  const topExt = level === 0 ? 58 : level === 1 ? 40 : 28;
+  const botExt = level === 0 ? 64 : level === 1 ? 56 : 92;
+  const h = innerBot - innerTop + topExt + botExt;
+  const y0 = innerTop - topExt;
+  const halfW = width / 2;
+  const channelW = width * 0.3;
+
+  return (
+    <g opacity={opacity}>
+      {/* Left half of barrel */}
+      <rect
+        x={cx - halfW}
+        y={y0}
+        width={halfW - channelW / 2}
+        height={h}
+        rx={26}
+        fill={PAL.pump}
+        stroke={active > 0.12 ? activeStroke : PAL.pumpEdge}
+        strokeWidth={active > 0.12 ? 7 : 6}
+      />
+      {/* Right half of barrel */}
+      <rect
+        x={cx + channelW / 2}
+        y={y0}
+        width={halfW - channelW / 2}
+        height={h}
+        rx={26}
+        fill={PAL.pump}
+        stroke={active > 0.12 ? activeStroke : PAL.pumpEdge}
+        strokeWidth={active > 0.12 ? 7 : 6}
+      />
+      {/* Central proton channel */}
+      <rect
+        x={cx - channelW / 2 + 2}
+        y={y0 + 12}
+        width={channelW - 4}
+        height={h - 24}
+        rx={10}
+        fill={active > 0.08 ? activeGlow : "#181F2D"}
+      />
+      {/* Bold upward chevrons inside channel */}
+      <path
+        d={`M ${cx - 16} ${innerTop + 98} L ${cx} ${innerTop + 76} L ${cx + 16} ${innerTop + 98}`}
+        fill="none"
+        stroke={active > 0.1 ? activeStroke : PAL.inkDim}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={stopped > 0.3 ? 0.16 : 0.9}
+      />
+      <path
+        d={`M ${cx - 16} ${innerTop + 60} L ${cx} ${innerTop + 38} L ${cx + 16} ${innerTop + 60}`}
+        fill="none"
+        stroke={active > 0.1 ? activeStroke : PAL.inkDim}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={stopped > 0.3 ? 0.16 : 0.65}
+      />
+      {/* Red X when stopped */}
+      {stopped > 0.05 ? (
+        <g opacity={stopped}>
+          <line
+            x1={cx - halfW * 0.66}
+            y1={innerTop + 26}
+            x2={cx + halfW * 0.66}
+            y2={innerBot - 26}
+            stroke={PAL.stopRed}
+            strokeWidth={14}
+            strokeLinecap="round"
+          />
+          <line
+            x1={cx + halfW * 0.66}
+            y1={innerTop + 26}
+            x2={cx - halfW * 0.66}
+            y2={innerBot - 26}
+            stroke={PAL.stopRed}
+            strokeWidth={14}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Clear solid descending staircase rendered behind/beside the ETC pumps & carriers
+const EnergyStaircase: React.FC<{
+  opacity?: number;
+  highlightStep?: number; // 0..5 to brighten current landing step
+}> = ({ opacity = 1, highlightStep = -1 }) => {
+  if (opacity <= 0.01) return null;
+  const treads = [
+    { x0: ETC_STEPS[0].x - 74, x1: ETC_STEPS[0].x + 74, y: ETC_STEPS[0].y + 20 },
+    { x0: ETC_STEPS[1].x - 52, x1: ETC_STEPS[1].x + 52, y: ETC_STEPS[1].y + 20 },
+    { x0: ETC_STEPS[2].x - 74, x1: ETC_STEPS[2].x + 74, y: ETC_STEPS[2].y + 20 },
+    { x0: ETC_STEPS[3].x - 52, x1: ETC_STEPS[3].x + 52, y: ETC_STEPS[3].y + 20 },
+    { x0: ETC_STEPS[4].x - 74, x1: ETC_STEPS[4].x + 74, y: ETC_STEPS[4].y + 20 },
+    { x0: ETC_STEPS[5].x - 78, x1: ETC_STEPS[5].x + 78, y: ETC_STEPS[5].y + 24 },
+  ];
+
+  // Solid staircase silhouette connecting tread to riser to next tread
+  const linePts = treads
+    .map((t, i) => (i === 0 ? `M ${t.x0} ${t.y} L ${t.x1} ${t.y}` : `L ${t.x0} ${t.y} L ${t.x1} ${t.y}`))
+    .join(" ");
+
+  return (
+    <g opacity={opacity}>
+      {/* Filled dark-blue riser backing so the staircase pops cleanly off the membrane */}
+      <path
+        d={`${linePts} L ${treads[5].x1} ${treads[5].y + 26} L ${treads[0].x0} ${treads[0].y + 26} Z`}
+        fill="rgba(24, 100, 128, 0.28)"
+      />
+      {/* Thick outer outline for crisp contrast */}
+      <path
+        d={linePts}
+        fill="none"
+        stroke={PAL.bg}
+        strokeWidth={18}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+      {/* Main light-blue staircase rail */}
+      <path
+        d={linePts}
+        fill="none"
+        stroke={PAL.electron}
+        strokeWidth={10}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      {/* Individual step tread highlights */}
+      {treads.map((t, i) => {
+        const active = highlightStep === i;
+        return (
+          <line
+            key={i}
+            x1={t.x0 + 4}
+            y1={t.y}
+            x2={t.x1 - 4}
+            y2={t.y}
+            stroke={active ? PAL.electronCore : PAL.electron}
+            strokeWidth={active ? 13 : 9}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// Group of 3 large pumps + 2 carriers + crisp staircase
+const BigETCPumpsGroup: React.FC<{
+  active1?: number;
+  active2?: number;
+  active3?: number;
+  stopped?: number;
+  showCarriers?: boolean;
+  showStairLine?: number;
+  highlightStep?: number;
+  opacity?: number;
+}> = ({
+  active1 = 0,
+  active2 = 0,
+  active3 = 0,
+  stopped = 0,
+  showCarriers = true,
+  showStairLine = 0,
+  highlightStep = -1,
+  opacity = 1,
+}) => (
+  <g opacity={opacity}>
+    <BigPumpProtein cx={M.pump1X} level={0} active={active1} stopped={stopped} />
+    <BigPumpProtein cx={M.pump2X} level={1} active={active2} stopped={stopped} />
+    <BigPumpProtein cx={M.pump3X} level={2} active={active3} stopped={stopped} />
+
+    {showCarriers ? (
+      <>
+        <circle
+          cx={M.carrier1X}
+          cy={ETC_STEPS[1].y}
+          r={40}
+          fill={PAL.pumpDark}
+          stroke={highlightStep === 1 ? PAL.electronCore : PAL.pumpEdge}
+          strokeWidth={highlightStep === 1 ? 8 : 6}
+        />
+        <circle
+          cx={M.carrier2X}
+          cy={ETC_STEPS[3].y}
+          r={40}
+          fill={PAL.pumpDark}
+          stroke={highlightStep === 3 ? PAL.electronCore : PAL.pumpEdge}
+          strokeWidth={highlightStep === 3 ? 8 : 6}
+        />
+      </>
+    ) : null}
+
+    {showStairLine > 0.01 ? (
+      <EnergyStaircase opacity={showStairLine} highlightStep={highlightStep} />
+    ) : null}
+  </g>
+);
+
+// Large ATP Synthase with unmistakable turning marks on BOTH c-ring and central stalk!
+const BigATPSynthase: React.FC<{
+  cx: number;
+  spinAngleDeg: number;
+  innerTop?: number;
+  innerBot?: number;
+  scale?: number;
+  ringWidth?: number;
+  stalkHeight?: number;
+  bulbRx?: number;
+  bulbRy?: number;
+  showProtonFlowGlow?: number;
+  showTurnMarkAccent?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  spinAngleDeg,
+  innerTop = M.innerTop,
+  innerBot = M.innerBot,
+  scale = 1,
+  ringWidth = 286,
+  stalkHeight = 82,
+  bulbRx = 166,
+  bulbRy = 86,
+  showProtonFlowGlow = 0,
+  showTurnMarkAccent = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const ringTop = innerTop - 26;
+  const ringBot = innerBot + 26;
+  const ringH = ringBot - ringTop;
+  const stalkBot = ringBot + stalkHeight;
+  const bulbCy = stalkBot + bulbRy;
+
+  // Turning-mark color: light violet (NEVER yellow — yellow is strictly for protons!)
+  const TURN_MARK = "#cdb8ff";
+  const TURN_MARK_EDGE = "#5B4887";
+
+  // 6 evenly spaced plain vertical bars around 360°; slot 0 carries the violet tracking bar on BOTH ring & stalk!
+  const bars = Array.from({ length: 6 }).map((_, i) => {
+    const theta = ((spinAngleDeg + i * 60) * Math.PI) / 180;
+    const s = Math.sin(theta);
+    const c = Math.cos(theta);
+    return { i, s, c, isKey: i === 0 };
+  });
+
+  return (
+    <g transform={`translate(${cx} ${innerTop}) scale(${scale}) translate(0 ${-innerTop})`} opacity={opacity}>
+      {/* Stationary side stator column */}
+      <path
+        d={`M ${-ringWidth / 2 - 26} ${ringTop + 26}
+            L ${-ringWidth / 2 - 52} ${ringTop + 26}
+            C ${-ringWidth / 2 - 72} ${stalkBot - 8}, ${-bulbRx - 26} ${bulbCy - 24}, ${-bulbRx + 8} ${bulbCy}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={36}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M ${-ringWidth / 2 - 26} ${ringTop + 26}
+            L ${-ringWidth / 2 - 52} ${ringTop + 26}
+            C ${-ringWidth / 2 - 72} ${stalkBot - 8}, ${-bulbRx - 26} ${bulbCy - 24}, ${-bulbRx + 8} ${bulbCy}`}
+        fill="none"
+        stroke={PAL.motorMid}
+        strokeWidth={20}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Spinning membrane c-ring body */}
+      <rect
+        x={-ringWidth / 2}
+        y={ringTop}
+        width={ringWidth}
+        height={ringH}
+        rx={34}
+        fill={PAL.motorRotor}
+        stroke={PAL.motorDark}
+        strokeWidth={9}
+      />
+
+      {/* Subtle horizontal notch ruler lines on c-ring rim */}
+      <line x1={-ringWidth / 2 + 18} y1={ringTop + 26} x2={ringWidth / 2 - 18} y2={ringTop + 26} stroke={PAL.motorDark} strokeWidth={4} opacity={0.35} />
+      <line x1={-ringWidth / 2 + 18} y1={ringBot - 26} x2={ringWidth / 2 - 18} y2={ringBot - 26} stroke={PAL.motorDark} strokeWidth={4} opacity={0.35} />
+
+      {/* Rotating plain vertical bars on c-ring (front hemisphere) — NO yellow, NO dots! */}
+      {bars
+        .filter((b) => b.c > -0.15)
+        .sort((a, b) => a.c - b.c)
+        .map((b) => {
+          const x = b.s * (ringWidth / 2 - 28);
+          const barW = Math.max(11, (b.isKey ? 34 : 22) * (0.48 + 0.52 * Math.max(0, b.c)));
+          return (
+            <rect
+              key={b.i}
+              x={x - barW / 2}
+              y={ringTop + 16}
+              width={barW}
+              height={ringH - 32}
+              rx={barW / 2}
+              fill={b.isKey ? TURN_MARK : PAL.motorStripe}
+              stroke={b.isKey ? TURN_MARK_EDGE : PAL.motorDark}
+              strokeWidth={b.isKey ? 4 : 3}
+              opacity={0.45 + 0.55 * clamp(b.c)}
+            />
+          );
+        })}
+
+      {/* Spinning central stalk (locked to EXACT same spinAngleDeg!) */}
+      <rect
+        x={-46}
+        y={ringBot - 8}
+        width={92}
+        height={stalkHeight + 34}
+        rx={16}
+        fill={PAL.motorRotor}
+        stroke={PAL.motorDark}
+        strokeWidth={8}
+      />
+      {/* Rotating plain stripes on central stalk — NO yellow, NO dots! */}
+      {bars
+        .filter((b) => b.c > -0.1)
+        .sort((a, b) => a.c - b.c)
+        .map((b) => {
+          const sx = b.s * 30;
+          const sw = Math.max(7, (b.isKey ? 22 : 12) * (0.45 + 0.55 * Math.max(0, b.c)));
+          return (
+            <rect
+              key={`st-${b.i}`}
+              x={sx - sw / 2}
+              y={ringBot + 4}
+              width={sw}
+              height={stalkHeight + 12}
+              rx={sw / 2}
+              fill={b.isKey ? TURN_MARK : PAL.motorStripe}
+              stroke={b.isKey ? TURN_MARK_EDGE : "none"}
+              strokeWidth={b.isKey ? 3 : 0}
+              opacity={0.4 + 0.6 * clamp(b.c)}
+            />
+          );
+        })}
+
+      {/* Stationary matrix catalytic headpiece bulb (F1 subunit) */}
+      <ellipse
+        cx={0}
+        cy={bulbCy}
+        rx={bulbRx}
+        ry={bulbRy}
+        fill={PAL.motor}
+        stroke={PAL.motorDark}
+        strokeWidth={9}
+      />
+      {/* Subunit lobe seams */}
+      <path
+        d={`M ${-bulbRx * 0.38} ${bulbCy - bulbRy + 10} C ${-bulbRx * 0.3} ${bulbCy - 6}, ${-bulbRx * 0.3} ${bulbCy + 10}, ${-bulbRx * 0.4} ${bulbCy + bulbRy - 10}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={6}
+        opacity={0.45}
+      />
+      <path
+        d={`M ${bulbRx * 0.38} ${bulbCy - bulbRy + 10} C ${bulbRx * 0.3} ${bulbCy - 6}, ${bulbRx * 0.3} ${bulbCy + 10}, ${bulbRx * 0.4} ${bulbCy + bulbRy - 10}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={6}
+        opacity={0.45}
+      />
+      {/* Catalytic active pocket */}
+      <ellipse
+        cx={0}
+        cy={bulbCy + bulbRy * 0.36}
+        rx={bulbRx * 0.42}
+        ry={bulbRy * 0.3}
+        fill={showProtonFlowGlow > 0.15 ? "rgba(99, 212, 113, 0.32)" : "rgba(75, 86, 107, 0.28)"}
+        stroke={showProtonFlowGlow > 0.15 ? PAL.atp : PAL.motorDark}
+        strokeWidth={5}
+      />
+    </g>
+  );
+};
+
+// Large Leak Protein (brown fat UCP1 channel for s07, s07_hold, s08)
+const BigLeakProtein: React.FC<{
+  cx: number;
+  innerTop?: number;
+  innerBot?: number;
+  width?: number;
+  flowGlow?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  innerTop = M.innerTop,
+  innerBot = M.innerBot,
+  width = 284,
+  flowGlow = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const y0 = innerTop - 32;
+  const h = innerBot - innerTop + 64;
+  const hw = width / 2;
+  const cw = width * 0.36; // wide open channel!
+  const midY = (innerTop + innerBot) / 2;
+
+  return (
+    <g opacity={opacity}>
+      {/* Wide open channel core */}
+      <rect
+        x={cx - cw / 2}
+        y={y0 + 12}
+        width={cw}
+        height={h - 24}
+        rx={14}
+        fill={flowGlow > 0.08 ? `rgba(255, 138, 43, ${0.2 + 0.3 * flowGlow})` : "#181B24"}
+      />
+      {/* Left copper wall */}
+      <path
+        d={`M ${cx - hw} ${y0 + 22} Q ${cx - hw * 0.8} ${y0}, ${cx - cw / 2} ${y0 + 14} L ${cx - cw / 2 + 8} ${y0 + h - 14} Q ${cx - hw * 0.8} ${y0 + h}, ${cx - hw} ${y0 + h - 22} Z`}
+        fill={PAL.leak}
+        stroke={PAL.leakEdge}
+        strokeWidth={7.5}
+        strokeLinejoin="round"
+      />
+      {/* Right copper wall */}
+      <path
+        d={`M ${cx + hw} ${y0 + 22} Q ${cx + hw * 0.8} ${y0}, ${cx + cw / 2} ${y0 + 14} L ${cx + cw / 2 - 8} ${y0 + h - 14} Q ${cx + hw * 0.8} ${y0 + h}, ${cx + hw} ${y0 + h - 22} Z`}
+        fill={PAL.leak}
+        stroke={PAL.leakEdge}
+        strokeWidth={7.5}
+        strokeLinejoin="round"
+      />
+      {/* Bold downward chevrons */}
+      <path
+        d={`M ${cx - 22} ${midY - 38} L ${cx} ${midY - 12} L ${cx + 22} ${midY - 38}`}
+        fill="none"
+        stroke={flowGlow > 0.2 ? PAL.heat : PAL.leakEdge}
+        strokeWidth={8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.85}
+      />
+      <path
+        d={`M ${cx - 22} ${midY + 14} L ${cx} ${midY + 40} L ${cx + 22} ${midY + 14}`}
+        fill="none"
+        stroke={flowGlow > 0.2 ? PAL.heat : PAL.leakEdge}
+        strokeWidth={8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.65}
+      />
+    </g>
+  );
+};
+
+// Synchronized step-bounce helper for s03 (electron drops step -> proton jumps up through THAT pump!)
+const STEP_WINDOWS = [
+  // Each segment: from node i -> node i+1
+  { fStart: 0.0, fLand: 0.12, fHold: 0.18 }, // Arrive/trigger Pump 1 (node 0)
+  { fStart: 0.18, fLand: 0.3, fHold: 0.34 }, // Drop to Carrier 1 (node 1)
+  { fStart: 0.34, fLand: 0.46, fHold: 0.52 }, // Drop/trigger Pump 2 (node 2)
+  { fStart: 0.52, fLand: 0.64, fHold: 0.68 }, // Drop to Carrier 2 (node 3)
+  { fStart: 0.68, fLand: 0.8, fHold: 0.86 }, // Drop/trigger Pump 3 (node 4)
+  { fStart: 0.86, fLand: 0.96, fHold: 1.0 }, // Drop to Oxygen (node 5)
+] as const;
+
+function electronStepState(p: number): { x: number; y: number; stepIdx: number } {
+  const cp = clamp(p);
+  if (cp < STEP_WINDOWS[0].fHold) {
+    return { x: ETC_STEPS[0].x, y: ETC_STEPS[0].y, stepIdx: 0 };
+  }
+  for (let i = 1; i < STEP_WINDOWS.length; i++) {
+    const w = STEP_WINDOWS[i];
+    if (cp <= w.fLand) {
+      const local = (cp - w.fStart) / (w.fLand - w.fStart);
+      const a = ETC_STEPS[i - 1];
+      const b = ETC_STEPS[i];
+      const arc = -Math.sin(local * Math.PI) * 52;
+      return {
+        x: lerp(a.x, b.x, local),
+        y: lerp(a.y, b.y, local) + arc,
+        stepIdx: local > 0.7 ? i : i - 1,
+      };
+    }
+    if (cp <= w.fHold) {
+      return { x: ETC_STEPS[i].x, y: ETC_STEPS[i].y, stepIdx: i };
+    }
+  }
+  return { x: ETC_STEPS[5].x, y: ETC_STEPS[5].y, stepIdx: 5 };
+}
+
+// =====================================================================
+// s01 — Hook (13.075 s) | NO TEXT LABELS
+// Three LARGE spinning motor wheels inside the painted cell!
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tATP = at("molecule called ATP");
+  const tRemake = at("remake it");
+  const tAllDay = at("all day long");
+  const tMotors = at("tiny motors");
+  const tSpin = at("spin inside");
+  const tQuestion = at("What makes them");
+
+  // Painted cell cut-out enters centered-large (keeps bottom-left clear first 3 s!)
+  const cellIn = easeOutCubic(progress(frame, 0, 26));
+  const cellShift = easeInOutCubic(progress(frame, tRemake - 10, 42));
+  const cellCx = lerp(960, 760, cellShift);
+  const cellCy = 528;
+  const cellSize = lerp(850, 810, cellShift);
+
+  // Big green ATP centerpiece (splits to ADP + Pi and remakes smoothly!)
+  const atpIn = easeOutCubic(progress(frame, Math.max(0, tATP - 10), 22));
+  const atpExit = 1 - fadeIn(frame, tMotors - 10, 18);
+  const recyclePhase = progress(frame, tRemake, 110);
+  const splitCycle = recyclePhase > 0 ? Math.sin(clamp(recyclePhase * 2.1) * Math.PI) : 0;
+  const isBroken = splitCycle > 0.45 && tRemake <= frame && frame < tMotors;
+  const loosePOffset = splitCycle * 88;
+
+  // Large analog clock beside the cell on "remake it all day long"
+  const clockIn = fadeIn(frame, Math.max(0, tRemake - 8), 20);
+  const clockSpin = progress(frame, Math.max(0, tRemake - 4), 220);
+  const handAngle = clockSpin * 720 * 1.4;
+
+  // THREE LARGE spinning ATP synthase motors inside the cell!
+  const motorsIn = easeOutCubic(progress(frame, Math.max(0, tMotors - 10), 24));
+  const spinBase = progress(frame, tSpin - 12, 160);
+  const spinAngle = spinBase * 520 + (frame > tMotors ? (frame - tMotors) * 1.85 : 0);
+
+  // Crisp drawn "?" centered among the 3 big wheels on "What makes them turn?"
+  const qIn = fadeIn(frame, Math.max(0, tQuestion - 8), 16);
+
+  const threeMotors = [
+    { x: cellCx - 165, y: cellCy - 118, r: 108, dir: 1, phase: 0 },
+    { x: cellCx + 166, y: cellCy - 92, r: 102, dir: -1, phase: 45 },
+    { x: cellCx + 4, y: cellCy + 158, r: 112, dir: 1, phase: 22 },
+  ];
+
+  return (
+    <Stage>
+      <PaintedCell cx={cellCx} cy={cellCy} size={cellSize} opacity={cellIn} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle orbit recycling ring inside the cell around ATP */}
+        {clockIn > 0.01 && atpExit > 0.01 ? (
+          <g opacity={clockIn * atpExit * 0.85}>
+            <circle
+              cx={cellCx}
+              cy={cellCy}
+              r={285}
+              fill="none"
+              stroke={PAL.atp}
+              strokeWidth={8}
+              strokeDasharray="120 75"
+              strokeLinecap="round"
+              transform={`rotate(${sec * 65} ${cellCx} ${cellCy})`}
+            />
+          </g>
+        ) : null}
+
+        {/* Huge green ATP molecule in center */}
+        {atpIn > 0.01 && atpExit > 0.01 ? (
+          <g opacity={atpIn * atpExit}>
+            <NucleotideShape
+              cx={cellCx - loosePOffset * 0.25}
+              cy={cellCy}
+              isATP={!isBroken}
+              scale={lerp(1.4, 2.75, atpIn)}
+            />
+            {isBroken ? (
+              <PhosphateDot
+                cx={cellCx + 175 + loosePOffset * 0.9}
+                cy={cellCy - loosePOffset * 0.45}
+                green={false}
+                scale={2.35}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Large analog clock face */}
+        {clockIn > 0.01 ? (
+          <ClockFace
+            cx={1470}
+            cy={528}
+            r={186}
+            handAngleDeg={handAngle}
+            opacity={clockIn * (1 - 0.12 * qIn)}
+          />
+        ) : null}
+
+        {/* THREE LARGE spinning motors inside the painted cell */}
+        {motorsIn > 0.01 ? (
+          <g opacity={motorsIn}>
+            {threeMotors.map((m, idx) => (
+              <g
+                key={idx}
+                transform={`translate(${m.x} ${m.y}) scale(${lerp(0.45, 1.0, motorsIn)}) rotate(${spinAngle * m.dir + m.phase})`}
+              >
+                <circle cx={0} cy={0} r={m.r} fill="#181C26" stroke={PAL.motorDark} strokeWidth={11} />
+                {Array.from({ length: 8 }).map((_, bi) => (
+                  <rect
+                    key={bi}
+                    x={-14}
+                    y={-m.r + 3}
+                    width={28}
+                    height={m.r * 0.6}
+                    rx={9}
+                    transform={`rotate(${bi * 45})`}
+                    fill={bi === 0 ? PAL.proton : PAL.motor}
+                    stroke={PAL.motorDark}
+                    strokeWidth={4.5}
+                  />
+                ))}
+                <circle cx={0} cy={0} r={m.r * 0.34} fill={PAL.motorRotor} stroke={PAL.motorDark} strokeWidth={7} />
+                <circle cx={0} cy={0} r={m.r * 0.14} fill={PAL.atp} stroke={PAL.atpDark} strokeWidth={4} />
+              </g>
+            ))}
+
+            {/* Fresh green ATP molecules drifting outward */}
+            {frame > tAllDay
+              ? [0, 1, 2].map((i) => {
+                  const p = clamp(progress(frame, tMotors + i * 28, 95));
+                  if (p <= 0.01 || p >= 0.99) return null;
+                  const ang = -0.35 + i * 2.1;
+                  const dist = lerp(175, 365, easeOutCubic(p));
+                  return (
+                    <NucleotideShape
+                      key={`m-atp-${i}`}
+                      cx={cellCx + Math.cos(ang) * dist}
+                      cy={cellCy + Math.sin(ang) * dist}
+                      isATP={true}
+                      scale={0.78}
+                      opacity={fadeIn(p, 0, 0.15) * (1 - fadeIn(p, 0.78, 0.22))}
+                    />
+                  );
+                })
+              : null}
+          </g>
+        ) : null}
+
+        {/* Drawn "?" question mark right between the three large wheels */}
+        {qIn > 0.01 ? (
+          <QuestionGlyph
+            cx={cellCx + 6}
+            cy={cellCy - 18}
+            size={1.9}
+            color={PAL.proton}
+            opacity={qIn}
+          />
+        ) : null}
+      </svg>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop BrandTitle (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Zoom from mitochondrion into FULL-FRAME centered inner membrane (16.25 s)
+// Labels: "Mitochondrion", "Inner membrane", "NADH"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const tMito = at("mitochondrion");
+  const tTwoMem = at("two membranes");
+  const tInner = at("inner one");
+  const tPacked = at("packed with proteins");
+  const tFood = at("break down food");
+  const tElectrons = at("electrons loaded");
+  const tArrive = at("arrive on");
+  const tNADH = at("NADH");
+
+  const zoomP = easeInOutCubic(progress(frame, tPacked + 8, Math.max(46, tFood - tPacked + 24)));
+  const mitoWidth = 1440;
+  const mitoScale = lerp(1.0, 5.2, zoomP);
+  // Exact center of the highlighted inner-membrane crista fold inside the mitochondrion
+  const focusX = 838;
+  const focusY = 396;
+  const mitoOp = 1 - fadeIn(zoomP, 0.56, 0.42);
+  const diagramOp = fadeIn(zoomP, 0.34, 0.48);
+
+  const openSettle = easeOutCubic(progress(frame, 0, 28));
+  const initialScale = lerp(0.92, 1.0, openSettle);
+
+  const innerScanP = clamp(progress(frame, Math.max(0, tTwoMem - 6), 68));
+  const studsStart = Math.max(0, tTwoMem + 10);
+  const studsEnd = Math.max(studsStart + 30, tPacked + 12);
+  const dotsVis = 1 - fadeIn(zoomP, 0.2, 0.25);
+
+  const memBandYShift = lerp(-36, 0, easeOutCubic(diagramOp));
+
+  // NADH carrier glides in from lower-left matrix side with 2 large light-blue electrons
+  const nadhIn = easeInOutCubic(
+    progress(frame, Math.max(tFood, tElectrons - 16), Math.max(45, tArrive - tElectrons + 12))
+  );
+  const handoffP = easeInOutCubic(progress(frame, tArrive - 10, Math.max(38, tNADH - tArrive + 18)));
+  const nadhCx = lerp(-150, M.pump1X, nadhIn) - (handoffP > 0.72 ? (handoffP - 0.72) * 320 : 0);
+  const nadhCy = lerp(895, 765, nadhIn) + (handoffP > 0.72 ? (handoffP - 0.72) * 200 : 0);
+  const electronsTransferred = handoffP > 0.42;
+
+  const eMoveP = easeInOutCubic(progress(frame, tArrive + 6, 36));
+  const e1X = lerp(M.pump1X - 42, M.pump1X - 24, eMoveP);
+  const e1Y = lerp(755, ETC_STEPS[0].y, eMoveP);
+  const e2X = lerp(M.pump1X + 12, M.pump1X + 24, eMoveP);
+  const e2Y = lerp(755, ETC_STEPS[0].y, eMoveP);
+
+  // Exact approved labels (ALL >= 60 px!)
+  const lblMitoOp = fadeIn(frame, tMito - 4, 12) * (1 - fadeIn(zoomP, 0.08, 0.2));
+  const lblInnerOp = fadeIn(frame, Math.max(tInner - 2, tFood - 12), 14) * fadeIn(diagramOp, 0.5, 0.5);
+  const lblNADHOp = fadeIn(frame, tNADH - 22, 12);
+
+  return (
+    <Stage>
+      {mitoOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: `${focusX}px ${focusY}px`,
+            transform: `scale(${mitoScale * initialScale})`,
+            opacity: mitoOp,
+          }}
+        >
+          <PaintedMito cx={960} cy={530} width={mitoWidth} opacity={1} />
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {innerScanP > 0.01 && zoomP < 0.35 ? (
+              <g
+                transform={`translate(${focusX} ${focusY}) rotate(25) scale(${lerp(1.12, 1.0, easeOutCubic(innerScanP))})`}
+                opacity={1 - fadeIn(zoomP, 0.08, 0.24)}
+              >
+                <ellipse
+                  cx={0}
+                  cy={0}
+                  rx={42}
+                  ry={80}
+                  fill="none"
+                  stroke={PAL.bg}
+                  strokeWidth={14}
+                  strokeDasharray="18 11"
+                  opacity={fadeIn(innerScanP, 0, 0.25) * 0.72}
+                />
+                <ellipse
+                  cx={0}
+                  cy={0}
+                  rx={42}
+                  ry={80}
+                  fill="rgba(255, 255, 255, 0.08)"
+                  stroke={PAL.ink}
+                  strokeWidth={7}
+                  strokeDasharray="18 11"
+                  opacity={fadeIn(innerScanP, 0, 0.25)}
+                />
+              </g>
+            ) : null}
+
+            {frame > studsStart && dotsVis > 0.01
+              ? [
+                  [562, 345],
+                  [690, 355],
+                  [782, 345],
+                  [914, 348],
+                  [994, 344],
+                  [1092, 358],
+                  [1192, 365],
+                  [1298, 354],
+                  [750, 622],
+                  [882, 624],
+                  [1010, 628],
+                  [1140, 616],
+                ].map(([dx, dy], i) => {
+                  const appearAt = lerp(studsStart, studsEnd, i / 12);
+                  const sp = easeOutCubic(progress(frame, appearAt, 12));
+                  if (sp <= 0.01) return null;
+                  return (
+                    <circle
+                      key={i}
+                      cx={dx}
+                      cy={dy}
+                      r={lerp(28, 18, sp)}
+                      fill={PAL.pumpLight}
+                      stroke={PAL.bg}
+                      strokeWidth={4.5}
+                      opacity={sp * dotsVis}
+                    />
+                  );
+                })
+              : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Full-frame enlarged inner membrane diagram */}
+      {diagramOp > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: diagramOp }}
+        >
+          <g transform={`translate(0 ${memBandYShift})`}>
+            <BigMembraneBand
+              showOuter={true}
+              highlightInner={fadeIn(frame, tInner, 14) * fadeOut(frame, tFood + 20, 20)}
+              lakeTintOpacity={0.04}
+            />
+
+            {[
+              { x: 224, y: 295 },
+              { x: 740, y: 280 },
+              { x: 1180, y: 260 },
+              { x: 1620, y: 315 },
+            ].map((p, i) => (
+              <ProtonDot key={`ip-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+            ))}
+            {MATRIX_SPARE_PROTONS.map((p, i) => (
+              <ProtonDot key={`mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+            ))}
+
+            <BigETCPumpsGroup showCarriers={true} showStairLine={0.35} />
+            <BigATPSynthase cx={M.synthaseX} spinAngleDeg={0} opacity={0.96} />
+
+            {nadhIn > 0.01 ? (
+              <NADHPill
+                cx={nadhCx}
+                cy={nadhCy}
+                scale={1.36}
+                loaded={!electronsTransferred}
+              />
+            ) : null}
+
+            {electronsTransferred ? (
+              <>
+                <ElectronDot cx={e1X} cy={e1Y} r={M.electronR} />
+                <ElectronDot cx={e2X} cy={e2Y} r={M.electronR} />
+              </>
+            ) : null}
+          </g>
+        </svg>
+      ) : null}
+
+      <Label
+        text="Mitochondrion"
+        x={960}
+        y={60}
+        align="center"
+        fontSize={64}
+        color={PAL.ink}
+        opacity={lblMitoOp}
+      />
+      <Label
+        text="Inner membrane"
+        x={1565}
+        y={926}
+        align="center"
+        fontSize={60}
+        color={PAL.memHead}
+        opacity={lblInnerOp}
+        leaderStartX={1745}
+        leaderStartY={916}
+        targetX={1745}
+        targetY={M.innerBot + 4}
+        leaderColor={PAL.memHead}
+      />
+      <Label
+        text="NADH"
+        x={445}
+        y={868}
+        align="left"
+        fontSize={64}
+        color={PAL.nadhLight}
+        opacity={lblNADHOp}
+        leaderStartX={436}
+        leaderStartY={904}
+        targetX={nadhCx + 76}
+        targetY={nadhCy + 18}
+        leaderColor={PAL.nadhLight}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Electron Transport Chain staircase: synchronized drop + proton jump! (23.975 s)
+// Labels: "Electron transport chain", "Protons", "Oxygen"
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const tPass = at("electrons pass");
+  const tPumps = at("pumps protons");
+  const tETC = at("electron transport chain");
+  const tBottom = at("bottom of the stairs");
+  const tOxy = at("oxygen takes");
+  const tWater = at("part of water");
+
+  // Four staggered electron pairs bouncing down the BIG clear staircase.
+  // AT THE EXACT MOMENT a pair drops onto Pump 1, 2, or 3, THAT pump lights up
+  // and shoots a yellow proton straight UP into the lake above!
+  const ePairs = [
+    { start: Math.max(0, tPass - 8), dur: 205 },
+    { start: tPumps - 14, dur: 195 },
+    { start: tETC - 24, dur: 195 },
+    { start: tBottom - 8, dur: 185 },
+  ];
+
+  // Derive pump flashes, active step highlights, and synchronized proton jumps from ePairs!
+  let act1 = 0;
+  let act2 = 0;
+  let act3 = 0;
+  let brightStep = -1;
+  const syncedProtons: { key: string; cx: number; cy: number; opacity: number }[] = [];
+
+  ePairs.forEach((ep, ei) => {
+    const p = progress(frame, ep.start, ep.dur);
+    if (p <= 0 || p >= 1) return;
+    const st = electronStepState(p);
+    brightStep = st.stepIdx;
+
+    // Synchronized jump windows matched directly to the 3 pump landings on the staircase!
+    const pumpTriggers = [
+      { pumpX: M.pump1X, pStart: 0.02, pEnd: 0.24, idx: 0 },
+      { pumpX: M.pump2X, pStart: 0.36, pEnd: 0.58, idx: 1 },
+      { pumpX: M.pump3X, pStart: 0.7, pEnd: 0.92, idx: 2 },
+    ];
+    pumpTriggers.forEach((pt) => {
+      if (p >= pt.pStart && p <= pt.pEnd) {
+        const q = (p - pt.pStart) / (pt.pEnd - pt.pStart);
+        const flash = Math.sin(q * Math.PI);
+        if (pt.idx === 0) act1 = Math.max(act1, flash);
+        if (pt.idx === 1) act2 = Math.max(act2, flash);
+        if (pt.idx === 2) act3 = Math.max(act3, flash);
+
+        syncedProtons.push({
+          key: `sync-${ei}-${pt.idx}`,
+          cx: pt.pumpX,
+          cy: lerp(M.innerBot + 78, 255, easeOutCubic(q)),
+          opacity: fadeIn(q, 0, 0.12) * (1 - fadeIn(q, 0.85, 0.15)),
+        });
+      }
+    });
+  });
+
+  // Gradual filling of the yellow proton lake from 4 -> 36 protons (builds seamlessly into s04!)
+  const pumpProgress = clamp(progress(frame, tPumps - 12, Math.max(120, tWater - tPumps + 90)));
+  const lakeCount = Math.floor(lerp(4, 36, easeOutCubic(pumpProgress)));
+
+  // Oxygen arrives at bottom of stairs, accepts electrons + protons, forms Water!
+  const oxyArrive = easeOutCubic(progress(frame, Math.max(tBottom - 16, tOxy - 55), 52));
+  const oxyX = lerp(1310, M.oxygenX, oxyArrive);
+  const oxyY = M.oxygenY;
+  const reactP = easeInOutCubic(progress(frame, tWater - 16, 48));
+
+  // Labels (EXACTLY from script.json, ALL >= 60 px!)
+  const lblProtonsOp = fadeIn(frame, tPumps + 6, 14) * (1 - fadeIn(frame, tBottom + 40, 20));
+  const lblETCOp = fadeIn(frame, tETC - 4, 14) * (1 - fadeIn(frame, tWater + 50, 20));
+  const lblOxyOp = fadeIn(frame, tOxy - 8, 14);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <g transform={`translate(0 ${MEM_DY})`}>
+        <BigMembraneBand
+          showOuter={true}
+          lakeTintOpacity={lerp(0.04, 0.15, pumpProgress)}
+        />
+
+        {/* Proton lake filling between membranes */}
+        {LAKE_PROTONS.slice(0, lakeCount).map((p, i) => (
+          <ProtonDot
+            key={`lp-${i}`}
+            cx={p.x}
+            cy={p.y}
+            r={M.protonR}
+            opacity={i < 4 ? 1 : fadeIn(lakeCount - i, 0, 2)}
+          />
+        ))}
+
+        {/* Sparse matrix protons */}
+        {MATRIX_SPARE_PROTONS.map((p, i) => (
+          <ProtonDot key={`mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+
+        {/* 3 LARGE pump proteins + carriers + CLEAR descending staircase */}
+        <BigETCPumpsGroup
+          active1={act1}
+          active2={act2}
+          active3={act3}
+          showCarriers={true}
+          showStairLine={Math.max(0.35, fadeIn(frame, tPass - 8, 16))}
+          highlightStep={brightStep}
+        />
+
+        {/* Rising yellow protons JUMPING UP through each pump right as electrons drop onto it! */}
+        {syncedProtons.map((sp) => (
+          <g key={sp.key} opacity={sp.opacity}>
+            <line
+              x1={sp.cx}
+              y1={Math.min(M.innerBot + 40, sp.cy + 58)}
+              x2={sp.cx}
+              y2={sp.cy + 20}
+              stroke={PAL.proton}
+              strokeWidth={7}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            <ProtonDot cx={sp.cx} cy={sp.cy} r={M.protonR + 2} />
+          </g>
+        ))}
+
+        {/* Large ATP synthase clearly visible on right side alongside the pumps! */}
+        <BigATPSynthase cx={M.synthaseX} spinAngleDeg={0} opacity={0.96} />
+
+        {/* Light-blue electron pairs bouncing cleanly step-by-step down the staircase */}
+        {ePairs.map((ep, i) => {
+          const p = progress(frame, ep.start, ep.dur);
+          if (p <= 0.0 || p >= 1.0) return null;
+          const pos1 = electronStepState(p);
+          const pos2 = electronStepState(clamp(p - 0.028));
+          return (
+            <g key={`ep-${i}`}>
+              <ElectronDot cx={pos1.x + 12} cy={pos1.y - 4} r={M.electronR} />
+              <ElectronDot cx={pos2.x - 16} cy={pos2.y - 4} r={M.electronR} opacity={0.95} />
+            </g>
+          );
+        })}
+
+        {/* Oxygen arriving -> splits and bonds protons -> forms two Water molecules */}
+        {oxyArrive > 0.01 ? (
+          <>
+            {reactP < 0.72 ? (
+              <OxygenO2
+                cx={oxyX}
+                cy={oxyY}
+                scale={1.4}
+                split={reactP}
+                opacity={1 - fadeIn(reactP, 0.45, 0.3)}
+              />
+            ) : null}
+            {reactP > 0.25 ? (
+              <>
+                <WaterMolecule
+                  cx={oxyX - lerp(32, 74, reactP)}
+                  cy={oxyY + lerp(0, 74, reactP)}
+                  scale={1.26}
+                  opacity={fadeIn(reactP, 0.25, 0.32)}
+                />
+                <WaterMolecule
+                  cx={oxyX + lerp(32, 82, reactP)}
+                  cy={oxyY + lerp(0, 62, reactP)}
+                  scale={1.26}
+                  opacity={fadeIn(reactP, 0.25, 0.32)}
+                />
+              </>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Clean bracket spanning the three pumps under "Electron transport chain" */}
+        {lblETCOp > 0.01 ? (
+          <path
+            d={`M ${M.pump1X - 96} 142 L ${M.pump1X - 96} 130 L ${M.pump3X + 96} 130 L ${M.pump3X + 96} 142`}
+            fill="none"
+            stroke={PAL.electron}
+            strokeWidth={6}
+            opacity={lblETCOp * 0.85}
+          />
+        ) : null}
+        </g>
+      </svg>
+
+      <Label
+        text="Electron transport chain"
+        x={588}
+        y={60}
+        align="center"
+        fontSize={60}
+        color={PAL.electron}
+        opacity={lblETCOp}
+      />
+      <Label
+        text="Protons"
+        x={1525}
+        y={60}
+        align="center"
+        fontSize={60}
+        color={PAL.proton}
+        opacity={lblProtonsOp}
+        leaderStartX={1525}
+        leaderStartY={130}
+        targetX={1525}
+        targetY={204 + MEM_DY}
+        leaderColor={PAL.proton}
+      />
+      <Label
+        text="Oxygen"
+        x={1152}
+        y={916 + MEM_DY}
+        align="center"
+        fontSize={60}
+        color={PAL.oxygenLight}
+        opacity={lblOxyOp}
+        leaderStartX={1152}
+        leaderStartY={908 + MEM_DY}
+        targetX={1152}
+        targetY={806 + MEM_DY}
+        leaderColor={PAL.oxygenLight}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — Full-frame Proton gradient & membrane barrier; question asked (17.45 s)
+// Label: "Proton gradient" — NO hint about answer!
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const tGrad = at("proton gradient");
+  const tFlow = at("tend to flow back");
+  const tBlock = at("hardly lets");
+  const tAsk = at("what turns the motor");
+  const tOptElec = at("The electrons");
+  const tOptOxy = at("the oxygen");
+  const tOptProt = at("protons on their way");
+
+  const fillP = easeOutCubic(progress(frame, 0, Math.max(150, tGrad + 20)));
+  const lakeCount = Math.floor(lerp(24, LAKE_PROTONS.length, fillP));
+  const tintTop = lerp(404, M.outerBot, fillP);
+
+  // Rising feed protons entering lake during first half
+  const feedProtons = Array.from({ length: 12 }).map((_, i) => {
+    const startF = i * 13;
+    const p = progress(frame, startF, 34);
+    if (p <= 0.01 || p >= 0.99) return null;
+    const px = [M.pump1X, M.pump2X, M.pump3X][i % 3];
+    return { i, cx: px, cy: lerp(655, 255 + (i % 3) * 44, easeInOutCubic(p)) };
+  });
+
+  // Multi-proton bounce waves hitting the thick tan inner membrane & bouncing back up!
+  const bounceWaves = [
+    { start: Math.max(0, tFlow - 68), dur: 46, xs: [340, 740, 1140, 1740] },
+    { start: Math.max(0, tFlow - 22), dur: 46, xs: [460, 860, 1240, 1690] },
+    { start: tBlock - 32, dur: 46, xs: [380, 780, 1160, 1750] },
+    { start: tBlock + 14, dur: 46, xs: [440, 840, 1220, 1700] },
+    { start: tAsk - 46, dur: 46, xs: [360, 760, 1150, 1740] },
+    { start: tAsk - 2, dur: 46, xs: [470, 870, 1230, 1685] },
+    { start: tOptElec - 4, dur: 44, xs: [400, 800, 1180, 1750] },
+    { start: tOptOxy - 2, dur: 44, xs: [350, 750, 1140, 1700] },
+  ];
+
+  // Quiet equal-weight white highlights as narrator lists each choice
+  const ringElec = fadeIn(frame, tOptElec - 4, 8) * (1 - fadeIn(frame, tOptOxy - 2, 10));
+  const ringOxy = fadeIn(frame, tOptOxy - 4, 8) * (1 - fadeIn(frame, tOptProt - 2, 10));
+  const ringProt = fadeIn(frame, tOptProt - 4, 8) * (1 - fadeIn(frame, tOptProt + 34, 12));
+
+  const lblGradOp = fadeIn(frame, tGrad - 8, 14) * (1 - fadeIn(frame, tAsk - 8, 18));
+  const qOp = fadeIn(frame, tAsk - 12, 18);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <g transform={`translate(0 ${MEM_DY})`}>
+        <BigMembraneBand showOuter={true} lakeTintOpacity={0} />
+        <rect
+          x={-40}
+          y={tintTop}
+          width={2000}
+          height={M.innerTop - tintTop}
+          fill={`rgba(255, 209, 102, ${lerp(0.06, 0.17, fillP)})`}
+        />
+
+        {LAKE_PROTONS.slice(0, lakeCount).map((p, i) => (
+          <ProtonDot key={`s4-lp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+        {feedProtons.map((fp) =>
+          fp ? <ProtonDot key={`fp-${fp.i}`} cx={fp.cx} cy={fp.cy} r={M.protonR} /> : null
+        )}
+        {MATRIX_SPARE_PROTONS.map((p, i) => (
+          <ProtonDot key={`s4-mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+
+        {/* Large pumps & staircase + neutral resting electron & oxygen */}
+        <BigETCPumpsGroup showCarriers={true} showStairLine={0.42} opacity={0.94} />
+        <ElectronDot cx={M.pump2X} cy={ETC_STEPS[2].y} r={M.electronR + 1} />
+        <OxygenO2 cx={M.oxygenX} cy={M.oxygenY} scale={1.36} />
+
+        {/* Bouncing yellow protons deflected cleanly off the thick tan membrane */}
+        {bounceWaves.map((w, wi) => {
+          const p = progress(frame, w.start, w.dur);
+          if (p <= 0.01 || p >= 0.99) return null;
+          const v = p < 0.45 ? p / 0.45 : 1 - (p - 0.45) / 0.55;
+          const cy = lerp(290, M.innerTop - M.protonR - 4, easeInOutCubic(v));
+          const ripple = p > 0.36 && p < 0.64 ? Math.sin(((p - 0.36) / 0.28) * Math.PI) : 0;
+          return (
+            <g key={`bw-${wi}`}>
+              {w.xs.map((bx, bi) => (
+                <g key={`b-${wi}-${bi}`}>
+                  <ProtonDot cx={bx} cy={cy} r={M.protonR} />
+                  {ripple > 0.05 ? (
+                    <path
+                      d={`M ${bx - 42} ${M.innerTop - 5} Q ${bx} ${M.innerTop - 40}, ${bx + 42} ${M.innerTop - 5}`}
+                      fill="none"
+                      stroke={PAL.ink}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                      opacity={ripple * 0.9}
+                    />
+                  ) : null}
+                </g>
+              ))}
+            </g>
+          );
+        })}
+
+        {/* Equal-weight neutral white rings for the three spoken choices */}
+        {ringElec > 0.01 ? (
+          <circle
+            cx={M.pump2X}
+            cy={ETC_STEPS[2].y}
+            r={lerp(78, 52, ringElec)}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={7}
+            opacity={ringElec}
+          />
+        ) : null}
+        {ringOxy > 0.01 ? (
+          <circle
+            cx={M.oxygenX}
+            cy={M.oxygenY}
+            r={lerp(110, 82, ringOxy)}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={7}
+            opacity={ringOxy}
+          />
+        ) : null}
+        {ringProt > 0.01 ? (
+          <rect
+            x={96}
+            y={188}
+            width={1728}
+            height={224}
+            rx={24}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={7}
+            strokeDasharray="24 18"
+            opacity={ringProt * 0.85}
+          />
+        ) : null}
+
+        {/* HUGE ATP synthase — UNNAMED, COMPLETELY STILL (no hint!) */}
+        <BigATPSynthase cx={M.synthaseX} spinAngleDeg={0} />
+
+        {qOp > 0.01 ? (
+          <QuestionGlyph
+            cx={M.synthaseX}
+            cy={524}
+            size={lerp(1.0, 1.48, easeOutCubic(qOp))}
+            color={PAL.ink}
+            opacity={qOp}
+          />
+        ) : null}
+        </g>
+      </svg>
+
+      <Label
+        text="Proton gradient"
+        x={960}
+        y={60}
+        align="center"
+        fontSize={64}
+        color={PAL.proton}
+        opacity={lblGradOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04_hold — Silent hold (5.0 s): EXACT STILL picture + 3 choices (>= 60 px!)
+// Labels: "The electrons", "The oxygen", "Protons on their way back"
+// =====================================================================
+const s04_hold: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 10);
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <g transform={`translate(0 ${MEM_DY})`}>
+        <BigMembraneBand showOuter={true} lakeTintOpacity={0.16} />
+        {LAKE_PROTONS.map((p, i) => (
+          <ProtonDot key={`s4h-lp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+        {MATRIX_SPARE_PROTONS.map((p, i) => (
+          <ProtonDot key={`s4h-mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+        <BigETCPumpsGroup showCarriers={true} showStairLine={0.42} opacity={0.94} />
+        <ElectronDot cx={M.pump2X} cy={ETC_STEPS[2].y} r={M.electronR + 1} />
+        <OxygenO2 cx={M.oxygenX} cy={M.oxygenY} scale={1.36} />
+        <BigATPSynthase cx={M.synthaseX} spinAngleDeg={0} />
+        <QuestionGlyph cx={M.synthaseX} cy={524} size={1.48} color={PAL.ink} />
+        </g>
+      </svg>
+
+      {/* Three neutral 60 px choice pills cleanly spaced inside safe bottom margins */}
+      <ChoicePill text="The electrons" x={320} y={930} fontSize={60} padX={28} padY={10} opacity={op} />
+      <ChoicePill text="The oxygen" x={765} y={930} fontSize={60} padX={28} padY={10} opacity={op} />
+      <ChoicePill text="Protons on their way back" x={1395} y={930} fontSize={60} padX={28} padY={10} opacity={op} />
+
+      <CountdownRing durationSec={5} startFrame={0} x={1735} y={770} size={84} strokeWidth={9} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — HERO SHOT: Camera zooms onto ATP synthase (~2/3 frame height!)
+// Single protons enter above -> ring turns 1 notch (60°) + stalk turns with it
+// (bright yellow marks on BOTH!) -> proton exits into matrix -> ADP + Pi snap into ATP!
+// Labels: "ATP synthase", "Matrix", "Chemiosmosis: a proton gradient makes ATP"
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const tSynth = at("ATP synthase");
+  const tPass = at("pass through it");
+  const tSpins = at("part of it spins");
+  const tMotion = at("That motion");
+  const tPhos = at("phosphate together");
+  const tMake = at("make ATP");
+  const tUsing = at("Using a proton gradient");
+
+  // Smooth zoom from exact s04_hold frame (1.0x, MEM_DY) right into ATP synthase (1.52x)!
+  // At 1.52x, ATP synthase height = 476 * 1.52 = 724 px (67% = TWO THIRDS of frame height!).
+  const zoomP = easeInOutCubic(progress(frame, 0, 48));
+  const camScale = lerp(1.0, 1.52, zoomP);
+  const worldAnchorX = lerp(960, M.synthaseX, zoomP);
+  const worldAnchorY = lerp(540 - MEM_DY, 650, zoomP);
+  const screenTargetX = 960;
+  const screenTargetY = lerp(540, 560, zoomP);
+
+  // Notched c-ring rotation: every 52 frames the ring (+ stalk) turns one exact +60° notch!
+  const NOTCH_START = 34;
+  const NOTCH_PERIOD = 52;
+  const TURN_DUR = 36;
+  const BAR_R = 286 / 2 - 28; // matches BigATPSynthase ringWidth=286 bar radius exactly!
+
+  let spinDeg = 0;
+  let notchFlash = 0;
+  for (let k = 0; k < 10; k++) {
+    const t0 = NOTCH_START + k * NOTCH_PERIOD;
+    const p = clamp((frame - t0) / TURN_DUR);
+    if (p > 0) {
+      spinDeg += 60 * easeInOutCubic(p);
+    }
+    if (p > 0 && p < 1) {
+      notchFlash = Math.max(notchFlash, Math.sin(p * Math.PI));
+    }
+  }
+
+  // Protons arrive from lake above at the ring's LEFT edge (-90°), sit in the bay BETWEEN
+  // rotating bars (never looking like dots on bars!), ride rigidly through 3 notches (-90° -> +90°)
+  // with the turning ring, and leave at the ring's RIGHT underside straight DOWN into open matrix —
+  // well to the right of the stalk and clear of the head!
+  const ridingProtons = [0, 2, 4, 6, 8].map((k) => {
+    const tLand = NOTCH_START + k * NOTCH_PERIOD;
+    const tArriveStart = tLand - 26;
+    const tLeave = tLand + 3 * NOTCH_PERIOD;
+    const tExitEnd = tLeave + 56;
+    if (frame < tArriveStart || frame > tExitEnd) return null;
+
+    const leftEdgeX = M.synthaseX - BAR_R;
+    const rightEdgeX = M.synthaseX + BAR_R;
+    let cx = leftEdgeX;
+    let cy = 268;
+    let op = 1;
+
+    if (frame < tLand) {
+      const q = easeOutCubic((frame - tArriveStart) / (tLand - tArriveStart));
+      cx = leftEdgeX;
+      cy = lerp(268, 468, q);
+      op = fadeIn(q, 0, 0.2);
+    } else if (frame <= tLeave) {
+      // Ride locked inside the bay between bars (-90° -> -30° -> +30° -> +90°)
+      const rideDeg = clamp(spinDeg - k * 60, 0, 180);
+      const thetaRad = ((-90 + rideDeg) * Math.PI) / 180;
+      cx = M.synthaseX + Math.sin(thetaRad) * BAR_R;
+      cy = lerp(468, 588, rideDeg / 180);
+    } else {
+      // Exit straight DOWN off the ring's right underside into open matrix (monotonically downward!)
+      const q = (frame - tLeave) / (tExitEnd - tLeave);
+      if (q < 0.52) {
+        const u = easeOutCubic(q / 0.52);
+        cx = rightEdgeX;
+        cy = lerp(588, 682, u);
+      } else {
+        const u = easeOutCubic((q - 0.52) / 0.48);
+        cx = lerp(rightEdgeX, rightEdgeX + 86, u);
+        cy = lerp(682, 738, u);
+        op = 1 - fadeIn(u, 0.55, 0.45);
+      }
+    }
+    return { k, cx, cy, op };
+  });
+
+  // Discrete ADP + phosphate snapping cleanly into GREEN ATP on the matrix side!
+  const atpCycles = [
+    { start: Math.max(150, tMotion - 75), dur: 116, exitDx: 255, exitDy: 16 },
+    { start: Math.max(255, tPhos - 36), dur: 116, exitDx: -255, exitDy: 20 },
+    { start: Math.max(345, tMake + 10), dur: 116, exitDx: 245, exitDy: -10 },
+    { start: Math.max(418, tUsing + 24), dur: 116, exitDx: -245, exitDy: -12 },
+  ];
+
+  const lblSynthOp = fadeIn(frame, tSynth - 4, 14);
+  const lblMatrixOp = fadeIn(frame, tPass - 6, 14);
+  const lblChemOp = fadeIn(frame, tUsing - 4, 16);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <g
+          transform={`translate(${screenTargetX} ${screenTargetY}) scale(${camScale}) translate(${-worldAnchorX} ${-worldAnchorY})`}
+        >
+          <BigMembraneBand showOuter={true} lakeTintOpacity={0.15} />
+
+          {/* IDENTICAL proton lake layout as s04 / s04_hold */}
+          {LAKE_PROTONS.map((p, i) => (
+            <ProtonDot key={`s5-lp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+          ))}
+          {MATRIX_SPARE_PROTONS.map((p, i) => (
+            <ProtonDot key={`s5-mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+          ))}
+
+          {/* Quiet pumps left of frame (preserved continuity!) */}
+          <BigETCPumpsGroup showCarriers={true} showStairLine={0.35} opacity={0.85} />
+
+          {/* HERO ATP synthase filling ~2/3 of frame height with bold turning marks on ring & stalk! */}
+          <BigATPSynthase
+            cx={M.synthaseX}
+            spinAngleDeg={spinDeg}
+            showProtonFlowGlow={0.35 + 0.65 * notchFlash}
+            showTurnMarkAccent={0.9}
+          />
+
+          {/* Protons enter left edge above -> ride WITH turning ring -> leave right underside straight into matrix */}
+          {ridingProtons.map((rp) =>
+            rp ? (
+              <ProtonDot
+                key={`rp-${rp.k}`}
+                cx={rp.cx}
+                cy={rp.cy}
+                r={M.protonR + 2}
+                opacity={rp.op}
+              />
+            ) : null
+          )}
+
+          {/* Crisp light-violet rotation arrow arc directly above the spinning c-ring (clear of left proton drop!) */}
+          {frame > tSpins - 20 ? (
+            <g opacity={fadeIn(frame, tSpins - 20, 14) * 0.95}>
+              <path
+                d={`M ${M.synthaseX - 74} ${M.innerTop - 44} A 118 28 0 0 1 ${M.synthaseX + 102} ${M.innerTop - 44}`}
+                fill="none"
+                stroke="#cdb8ff"
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <path
+                d={`M ${M.synthaseX + 84} ${M.innerTop - 58} L ${M.synthaseX + 108} ${M.innerTop - 42} L ${M.synthaseX + 80} ${M.innerTop - 30}`}
+                fill="none"
+                stroke="#cdb8ff"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+
+          {/* ADP + Phosphate docking cleanly inside catalytic pocket -> snapping into green ATP! */}
+          {atpCycles.map((cy, idx) => {
+            const p = progress(frame, cy.start, cy.dur);
+            if (p <= 0.01 || p >= 0.99) return null;
+            const bulbX = M.synthaseX;
+            const bulbY = 835;
+            if (p < 0.44) {
+              const q = easeInOutCubic(p / 0.44);
+              return (
+                <g key={`atp-c-${idx}`}>
+                  <NucleotideShape
+                    cx={lerp(bulbX - 245, bulbX - 28, q)}
+                    cy={lerp(870, bulbY, q)}
+                    isATP={false}
+                    scale={0.82}
+                  />
+                  <PhosphateDot
+                    cx={lerp(bulbX + 205, bulbX + 68, q)}
+                    cy={lerp(874, bulbY, q)}
+                    green={false}
+                    scale={0.88}
+                  />
+                </g>
+              );
+            }
+            const q = easeOutCubic((p - 0.44) / 0.56);
+            const snapPop = q < 0.18 ? lerp(1.0, 1.18, q / 0.18) : lerp(1.18, 0.92, (q - 0.18) / 0.82);
+            return (
+              <NucleotideShape
+                key={`atp-c-${idx}`}
+                cx={bulbX + cy.exitDx * q}
+                cy={bulbY + 42 * q + cy.exitDy * q}
+                isATP={true}
+                scale={snapPop * 0.9}
+                opacity={1 - fadeIn(q, 0.78, 0.22)}
+              />
+            );
+          })}
+        </g>
+
+        {/* Quiet dark top scrim fading seamlessly behind the top Chemiosmosis label (no harsh box, pure legibility!) */}
+        {lblChemOp > 0.01 ? (
+          <>
+            <defs>
+              <linearGradient id="s5TopLabelScrim" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={PAL.bg} stopOpacity={0.96} />
+                <stop offset="72%" stopColor={PAL.bg} stopOpacity={0.92} />
+                <stop offset="100%" stopColor={PAL.bg} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <rect
+              x={0}
+              y={0}
+              width={FRAME.width}
+              height={176}
+              fill="url(#s5TopLabelScrim)"
+              opacity={lblChemOp}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Approved labels outside camera, ALL >= 60 px, clear of motor & Hex mark! */}
+      <Label
+        text="Chemiosmosis: a proton gradient makes ATP"
+        x={960}
+        y={60}
+        align="center"
+        fontSize={60}
+        color={PAL.atpLight}
+        opacity={lblChemOp}
+      />
+      <Label
+        text="ATP synthase"
+        x={1332}
+        y={706}
+        align="left"
+        fontSize={60}
+        color={PAL.ink}
+        opacity={lblSynthOp}
+        leaderStartX={1320}
+        leaderStartY={742}
+        targetX={1206}
+        targetY={762}
+        leaderColor={PAL.motor}
+      />
+      <Label
+        text="Matrix"
+        x={185}
+        y={786}
+        align="left"
+        fontSize={62}
+        color={PAL.inkMuted}
+        opacity={lblMatrixOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — EXACTLY MATCHED side-by-side Dam & Membrane panels! (10.175 s)
+// Both halves fill their half of frame (822 px wide each!), identical positions:
+// pump at LEFT (dx = 190), lake ABOVE (y = 196..446), turbine at RIGHT (dx = 615)!
+// Labels: "Pumps", "Lake", "Turbine"
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tPumps = at("Pumps fill");
+  const tLake = at("the lake");
+  const tTurbine = at("turns the turbine");
+  const tStop = at("pumps stop");
+  const tLow = at("lake runs low");
+
+  const stopP = easeInOutCubic(progress(frame, tStop - 4, 20));
+  const drainP = easeInOutCubic(progress(frame, Math.max(tStop - 2, tLow - 28), 46));
+  const pumpsRunning = 1 - stopP;
+  const levelFrac = lerp(1.0, 0.14, drainP);
+  const outflow = lerp(1.0, 0.1, drainP);
+
+  // Smooth decelerating wheel angle (zero backward jump!)
+  const wheelAngle =
+    sec < tStop / 30
+      ? sec * 175
+      : (tStop / 30) * 175 + (sec - tStop / 30) * 175 * lerp(0.55, 0.06, drainP);
+
+  const lblPumpsOp = fadeIn(frame, tPumps - 4, 12);
+  const lblLakeOp = fadeIn(frame, tLake - 4, 12);
+  const lblTurbineOp = fadeIn(frame, tTurbine - 4, 12);
+
+  // SHARED panel coordinates used identically in BOTH halves!
+  const panelW = 822;
+  const leftX0 = 96;
+  const rightX0 = 1002;
+  const rimTop = 152;
+  const lakeMaxTop = 194;
+  const wallTop = 446;
+  const wallBot = 612;
+  const lakeTopY = lerp(wallTop - 26, lakeMaxTop, clamp(levelFrac));
+  const poolTop = 768;
+  const poolBot = 860;
+  const dxPump = 190;
+  const dxTurb = 615;
+
+  const rightLakeRows = [
+    { y: 224, thresh: 0.78 },
+    { y: 280, thresh: 0.56 },
+    { y: 336, thresh: 0.34 },
+    { y: 392, thresh: 0.0 },
+  ];
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* ================= LEFT HALF: DAM ================= */}
+        <g transform={`translate(${leftX0} 0)`}>
+          {/* Reservoir sidewalls */}
+          <rect x={0} y={rimTop} width={24} height={wallBot - rimTop} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={5} />
+          <rect x={panelW - 24} y={rimTop} width={24} height={wallBot - rimTop} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={5} />
+
+          {/* Blue water lake above wall (EXACT same lakeTopY as right half!) */}
+          <rect
+            x={24}
+            y={lakeTopY}
+            width={panelW - 48}
+            height={wallTop - lakeTopY + 4}
+            fill={PAL.water}
+            opacity={0.88}
+          />
+          <path
+            d={`M 26 ${lakeTopY} Q 210 ${lakeTopY + Math.sin(sec * 2.5) * 6}, 411 ${lakeTopY} T ${panelW - 26} ${lakeTopY}`}
+            fill="none"
+            stroke={PAL.waterLight}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+
+          {/* Concrete dam wall (EXACT same y = 446..612 as membrane!) */}
+          <rect x={0} y={wallTop} width={panelW} height={wallBot - wallTop} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={7} />
+          {[280, 415, 535, 705].map((lx) => (
+            <line key={lx} x1={lx} y1={wallTop + 8} x2={lx} y2={wallBot - 8} stroke={PAL.damDark} strokeWidth={4.5} opacity={0.45} />
+          ))}
+
+          {/* Lower outflow water pool */}
+          <rect x={24} y={poolTop} width={panelW - 48} height={poolBot - poolTop} fill={PAL.waterDeep} opacity={0.84} />
+          <line x1={24} y1={poolTop} x2={panelW - 24} y2={poolTop} stroke={PAL.waterLight} strokeWidth={5} opacity={0.55} />
+
+          {/* Matching LARGE pump housing at LEFT (dx = 190) */}
+          <rect x={dxPump - 56} y={376} width={112} height={396} rx={18} fill="#252E3D" stroke={PAL.damLight} strokeWidth={8} />
+          <path
+            d={`M ${dxPump - 26} 520 L ${dxPump} 482 L ${dxPump + 26} 520`}
+            fill="none"
+            stroke={pumpsRunning > 0.2 ? PAL.waterLight : PAL.inkDim}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M ${dxPump - 26} 574 L ${dxPump} 536 L ${dxPump + 26} 574`}
+            fill="none"
+            stroke={pumpsRunning > 0.2 ? PAL.waterLight : PAL.inkDim}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {pumpsRunning > 0.12
+            ? Array.from({ length: 5 }).map((_, i) => {
+                const p = (sec * 1.15 + i * 0.2) % 1;
+                const cy = lerp(748, 250, p);
+                return (
+                  <circle
+                    key={i}
+                    cx={dxPump + Math.sin(i * 2.1) * 12}
+                    cy={cy}
+                    r={13}
+                    fill={PAL.waterLight}
+                    opacity={pumpsRunning * (cy > lakeTopY - 24 ? 0.95 : 0)}
+                  />
+                );
+              })
+            : null}
+          {stopP > 0.05 ? (
+            <g opacity={stopP}>
+              <line x1={dxPump - 64} y1={476} x2={dxPump + 64} y2={582} stroke={PAL.stopRed} strokeWidth={15} strokeLinecap="round" />
+              <line x1={dxPump + 64} y1={476} x2={dxPump - 64} y2={582} stroke={PAL.stopRed} strokeWidth={15} strokeLinecap="round" />
+            </g>
+          ) : null}
+
+          {/* Outflow chute through dam wall at RIGHT (dx = 615) */}
+          <rect x={dxTurb - 40} y={wallTop - 4} width={80} height={192} fill={PAL.waterDeep} stroke={PAL.damDark} strokeWidth={6} />
+          {outflow > 0.05
+            ? Array.from({ length: 6 }).map((_, i) => {
+                const p = (sec * (0.65 + outflow * 1.35) + i * 0.166) % 1;
+                return (
+                  <circle
+                    key={i}
+                    cx={dxTurb + (i % 2 === 0 ? -12 : 12)}
+                    cy={lerp(wallTop, 695, p)}
+                    r={10 + outflow * 5}
+                    fill={PAL.waterLight}
+                    opacity={0.45 + 0.5 * outflow}
+                  />
+                );
+              })
+            : null}
+
+          {/* LARGE matching turbine wheel at RIGHT (dx = 615, y = 720, r = 104!) */}
+          <g transform={`translate(${dxTurb} 720) rotate(${wheelAngle})`}>
+            <circle cx={0} cy={0} r={104} fill="#252C38" stroke={PAL.motorDark} strokeWidth={9} />
+            {Array.from({ length: 6 }).map((_, i) => (
+              <rect
+                key={i}
+                x={-16}
+                y={-98}
+                width={32}
+                height={68}
+                rx={9}
+                transform={`rotate(${i * 60})`}
+                fill={i === 0 ? "#ffffff" : PAL.motor}
+                stroke={PAL.motorDark}
+                strokeWidth={5}
+              />
+            ))}
+            <circle cx={0} cy={0} r={34} fill={PAL.motorRotor} stroke={PAL.motorDark} strokeWidth={7} />
+          </g>
+        </g>
+
+        {/* Quiet center divider line */}
+        <line
+          x1={960}
+          y1={152}
+          x2={960}
+          y2={860}
+          stroke="rgba(148, 163, 184, 0.3)"
+          strokeWidth={5}
+          strokeDasharray="16 14"
+        />
+
+        {/* ================= RIGHT HALF: MATCHING MEMBRANE ================= */}
+        <g transform={`translate(${rightX0} 0)`}>
+          <BigMembraneBand
+            x0={0}
+            x1={panelW}
+            outerY={rimTop}
+            innerTop={wallTop}
+            innerBot={wallBot}
+            showOuter={true}
+            lakeTintOpacity={0}
+          />
+          {/* Rising/lowering yellow concentration tint matching dam water level! */}
+          <rect
+            x={0}
+            y={lakeTopY}
+            width={panelW}
+            height={wallTop - lakeTopY}
+            fill={`rgba(255, 209, 102, ${lerp(0.05, 0.16, levelFrac)})`}
+          />
+
+          {/* Proton lake drops row by row in EXACT lockstep with blue dam water! */}
+          {rightLakeRows.map((row, ri) => {
+            const vis = clamp((levelFrac - row.thresh) / 0.18);
+            if (vis <= 0.02) return null;
+            return Array.from({ length: 6 }).map((_, ci) => (
+              <ProtonDot
+                key={`rl-${ri}-${ci}`}
+                cx={66 + ci * 130 + (ri % 2 === 1 ? 38 : 0)}
+                cy={row.y + (1 - vis) * 35}
+                r={M.protonR}
+                opacity={vis}
+              />
+            ));
+          })}
+
+          {/* Matching LARGE pump assembly at LEFT (centered at exact same dx = 190!) */}
+          <BigPumpProtein
+            cx={dxPump - 68}
+            level={0}
+            innerTop={wallTop}
+            innerBot={wallBot}
+            width={116}
+            active={pumpsRunning * 0.7}
+            stopped={stopP}
+            whiteActive
+          />
+          <BigPumpProtein
+            cx={dxPump + 68}
+            level={1}
+            innerTop={wallTop}
+            innerBot={wallBot}
+            width={116}
+            active={pumpsRunning * 0.7}
+            stopped={stopP}
+            whiteActive
+          />
+
+          {/* Rising yellow protons inside pumps while running */}
+          {pumpsRunning > 0.16
+            ? [dxPump - 68, dxPump + 68].map((px, i) => {
+                const p = (sec * 0.95 + i * 0.45) % 1;
+                return (
+                  <ProtonDot
+                    key={`rp-${i}`}
+                    cx={px}
+                    cy={lerp(720, 260, p)}
+                    r={M.protonR}
+                    opacity={pumpsRunning}
+                  />
+                );
+              })
+            : null}
+
+          {/* LARGE matching ATP synthase at RIGHT (exact same dx = 615!) */}
+          <BigATPSynthase
+            cx={dxTurb}
+            spinAngleDeg={wheelAngle}
+            innerTop={wallTop}
+            innerBot={wallBot}
+            scale={0.95}
+            ringWidth={256}
+            stalkHeight={68}
+            bulbRx={150}
+            bulbRy={76}
+            showProtonFlowGlow={outflow}
+          />
+
+          {/* Protons locked to rotating bays between bars (matching s05!): enter left edge -> ride ring -> exit straight down right underside */}
+          {outflow > 0.08 ? (
+            <g transform={`translate(${dxTurb} ${wallTop}) scale(0.95) translate(0 ${-wallTop})`}>
+              {[0, 1].map((slotIdx) => {
+                const raw = ((wheelAngle + 30 + slotIdx * 180) % 360 + 360) % 360;
+                const barR = 100;
+                let cx = -barR;
+                let cy = 360;
+                let op = clamp((outflow - 0.08) / 0.25);
+
+                if (raw >= 235 && raw < 270) {
+                  const u = easeOutCubic((raw - 235) / 35);
+                  cx = -barR;
+                  cy = lerp(355, 466, u);
+                  op *= fadeIn(u, 0, 0.25);
+                } else if (raw >= 270 || raw <= 90) {
+                  const thetaDeg = raw >= 270 ? raw - 360 : raw;
+                  const thetaRad = (thetaDeg * Math.PI) / 180;
+                  cx = Math.sin(thetaRad) * barR;
+                  cy = lerp(466, 586, (thetaDeg + 90) / 180);
+                } else if (raw > 90 && raw <= 145) {
+                  const u = easeOutCubic((raw - 90) / 55);
+                  if (u < 0.55) {
+                    const v = u / 0.55;
+                    cx = barR;
+                    cy = lerp(586, 686, v);
+                  } else {
+                    const v = (u - 0.55) / 0.45;
+                    cx = lerp(barR, barR + 48, v);
+                    cy = lerp(686, 732, v);
+                    op *= 1 - fadeIn(v, 0.4, 0.6);
+                  }
+                } else {
+                  return null;
+                }
+
+                return (
+                  <ProtonDot
+                    key={`rs-${slotIdx}`}
+                    cx={cx}
+                    cy={cy}
+                    r={M.protonR}
+                    opacity={op}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Green ATP output slows down & stops when lake drops low */}
+          {outflow > 0.32 ? (
+            <NucleotideShape
+              cx={dxTurb - 190 - ((sec * 65) % 120)}
+              cy={815}
+              isATP={true}
+              scale={0.76}
+              opacity={clamp((outflow - 0.32) * 2)}
+            />
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Approved labels, ALL >= 60 px */}
+      <Label
+        text="Lake"
+        x={960}
+        y={60}
+        align="center"
+        fontSize={62}
+        color={PAL.waterLight}
+        opacity={lblLakeOp}
+      />
+      <Label
+        text="Pumps"
+        x={leftX0 + dxPump}
+        y={904}
+        align="center"
+        fontSize={60}
+        color={PAL.ink}
+        opacity={lblPumpsOp}
+        leaderStartX={leftX0 + dxPump}
+        leaderStartY={896}
+        targetX={leftX0 + dxPump}
+        targetY={776}
+        leaderColor={PAL.damLight}
+      />
+      <Label
+        text="Turbine"
+        x={leftX0 + dxTurb}
+        y={904}
+        align="center"
+        fontSize={60}
+        color={PAL.motor}
+        opacity={lblTurbineOp}
+        leaderStartX={leftX0 + dxTurb}
+        leaderStartY={896}
+        targetX={leftX0 + dxTurb}
+        targetY={824}
+        leaderColor={PAL.motor}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — Brown fat transfer case (15.75 s) | NO TEXT LABELS | NO HINT!
+// LARGE leak protein right beside LARGE ATP synthase!
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tBabies = at("Babies have");
+  const tMito = at("mitochondria");
+  const tProtein = at("a protein lets");
+  const tSlip = at("slip back");
+  const tWithout = at("without going");
+  const tAsk = at("More ATP");
+
+  const babyShiftP = easeInOutCubic(progress(frame, tMito - 28, 30));
+  const babyCx = lerp(960, 440, babyShiftP);
+  const mitoLensP = easeInOutCubic(progress(frame, tMito - 16, 26));
+  const memZoomP = easeInOutCubic(progress(frame, tMito + 10, 30));
+  const babyOp = 1 - fadeIn(memZoomP, 0.08, 0.45);
+  const memOp = fadeIn(memZoomP, 0.3, 0.5);
+
+  const leakIn = easeOutCubic(progress(frame, tProtein - 14, 28));
+  const leakYOff = lerp(-140, 0, leakIn);
+
+  const slipStream = [
+    { start: Math.max(tSlip - 8, tProtein + 10), dur: 58 },
+    { start: tWithout - 6, dur: 58 },
+    { start: tWithout + 32, dur: 58 },
+  ];
+
+  // Motor turns normally (NO hint of result!)
+  const motorDeg = sec * 130;
+  const qOp = fadeIn(frame, tAsk - 12, 16);
+
+  return (
+    <Stage>
+      {/* Sleeping newborn cut-out — pure unaltered painted skin color! */}
+      {babyOp > 0.01 ? (
+        <div style={{ opacity: babyOp }}>
+          <PaintedNewborn cx={babyCx} cy={538} height={880} opacity={1} />
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {frame > tBabies ? (
+              <g opacity={fadeIn(frame, tBabies, 16) * (1 - memZoomP)}>
+                <circle
+                  cx={babyCx - 135}
+                  cy={490}
+                  r={52}
+                  fill="none"
+                  stroke={PAL.leakEdge}
+                  strokeWidth={7}
+                  strokeDasharray="14 10"
+                />
+                {mitoLensP > 0.08 ? (
+                  <g opacity={mitoLensP}>
+                    <line
+                      x1={babyCx - 88}
+                      y1={462}
+                      x2={860}
+                      y2={315}
+                      stroke={PAL.leakEdge}
+                      strokeWidth={4.5}
+                      strokeDasharray="12 10"
+                      opacity={0.75}
+                    />
+                    <line
+                      x1={babyCx - 88}
+                      y1={518}
+                      x2={860}
+                      y2={745}
+                      stroke={PAL.leakEdge}
+                      strokeWidth={4.5}
+                      strokeDasharray="12 10"
+                      opacity={0.75}
+                    />
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {mitoLensP > 0.01 && memZoomP < 0.9 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: "1280px 530px",
+            transform: `scale(${lerp(0.65, 1.0, mitoLensP) * lerp(1.0, 3.6, memZoomP)})`,
+            opacity: fadeIn(mitoLensP, 0, 0.35) * (1 - fadeIn(memZoomP, 0.42, 0.46)),
+          }}
+        >
+          <PaintedMito cx={1280} cy={530} width={960} opacity={1} />
+        </div>
+      ) : null}
+
+      {/* Enlarged carrying membrane with LARGE copper leak protein beside LARGE ATP synthase */}
+      {memOp > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: memOp }}
+        >
+          <BigMembraneBand showOuter={true} lakeTintOpacity={0.16} />
+          {LAKE_PROTONS.map((p, i) => (
+            <ProtonDot key={`s7-lp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+          ))}
+          {MATRIX_SPARE_PROTONS.map((p, i) => (
+            <ProtonDot key={`s7-mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+          ))}
+
+          {/* Quiet paired pumps on the far left */}
+          <BigPumpProtein cx={M.s7Pump1X} level={0} width={154} opacity={0.85} />
+          <BigPumpProtein cx={M.s7Pump2X} level={1} width={154} opacity={0.85} />
+
+          {/* LARGE copper leak protein next to LARGE motor! */}
+          <g transform={`translate(0 ${leakYOff})`} opacity={leakIn}>
+            <BigLeakProtein cx={M.leakX} width={284} flowGlow={0} />
+          </g>
+
+          {/* A few protons slipping cleanly through the leak channel (NO heat waves!) */}
+          {slipStream.map((sl, i) => {
+            const p = progress(frame, sl.start, sl.dur);
+            if (p <= 0.01 || p >= 0.99) return null;
+            return (
+              <ProtonDot
+                key={`sl-${i}`}
+                cx={M.leakX + (i % 2 === 0 ? -14 : 14)}
+                cy={lerp(310, 775, easeInOutCubic(p))}
+                r={M.protonR}
+              />
+            );
+          })}
+
+          {/* LARGE ATP synthase turning calmly as before (NO hint!) */}
+          <BigATPSynthase
+            cx={M.s7SynthaseX}
+            spinAngleDeg={motorDeg}
+            ringWidth={304}
+            bulbRx={176}
+            showProtonFlowGlow={0.45}
+            showTurnMarkAccent={0.75}
+          />
+
+          {/* Neutral "?" in clear quiet space between leak channel & motor */}
+          {qOp > 0.01 ? (
+            <QuestionGlyph cx={1092} cy={706} size={1.55} color={PAL.ink} opacity={qOp} />
+          ) : null}
+        </svg>
+      ) : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07_hold — Silent hold (5.0 s): EXACT STILL picture + 2 choices (>= 60 px!)
+// Labels: "More ATP, less heat", "Less ATP, more heat"
+// =====================================================================
+const s07_hold: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 10);
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <BigMembraneBand showOuter={true} lakeTintOpacity={0.16} />
+        {LAKE_PROTONS.map((p, i) => (
+          <ProtonDot key={`s7h-lp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+        {MATRIX_SPARE_PROTONS.map((p, i) => (
+          <ProtonDot key={`s7h-mp-${i}`} cx={p.x} cy={p.y} r={M.protonR} />
+        ))}
+        <BigPumpProtein cx={M.s7Pump1X} level={0} width={154} opacity={0.85} />
+        <BigPumpProtein cx={M.s7Pump2X} level={1} width={154} opacity={0.85} />
+        <BigLeakProtein cx={M.leakX} width={284} flowGlow={0} />
+        <BigATPSynthase
+          cx={M.s7SynthaseX}
+          spinAngleDeg={0}
+          ringWidth={304}
+          bulbRx={176}
+          showTurnMarkAccent={0.75}
+        />
+        <QuestionGlyph cx={1092} cy={706} size={1.55} color={PAL.ink} />
+      </svg>
+
+      <ChoicePill text="More ATP, less heat" x={570} y={928} fontSize={60} padX={34} padY={10} opacity={op} />
+      <ChoicePill text="Less ATP, more heat" x={1350} y={928} fontSize={60} padX={34} padY={10} opacity={op} />
+
+      <CountdownRing durationSec={5} startFrame={0} x={1735} y={765} size={84} strokeWidth={9} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Reveal: Less ATP, MORE heat keeping baby warm! (11.275 s)
+// LARGE leak protein + LARGE slowed motor + unmistakable rising orange heat waves!
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tHeat = at("more heat");
+  const tCaught = at("caught as ATP");
+  const tOutHeat = at("comes out as heat");
+  const tWarm = at("keep a baby warm");
+
+  const floodP = easeOutCubic(progress(frame, 0, 22));
+  const drainP = easeInOutCubic(progress(frame, 18, 175));
+  const heatUp = easeOutCubic(progress(frame, Math.max(4, tHeat - 16), 34));
+
+  // Second half: slide leaking membrane right (kept LARGE at 0.80x!) + painted newborn on left
+  const babyReveal = easeInOutCubic(progress(frame, Math.max(tCaught + 4, tOutHeat - 24), 52));
+  const memTx = lerp(0, 620, babyReveal);
+  const memScale = lerp(1.0, 0.8, babyReveal);
+  const memTy = lerp(0, 108, babyReveal);
+  const babyCx = lerp(-300, 315, babyReveal);
+  const clipLeft = lerp(0, 632, babyReveal);
+
+  // Motor turns DRAMATICALLY SLOWER (16°/s vs s07's 130°/s — 8x slower, unmistakably sluggish!)
+  const motorSlowDeg = sec * 18;
+
+  // Heavy flood of protons pouring straight through the wide copper leak channel!
+  const floodCount = 16;
+  const leakFlood = Array.from({ length: floodCount }).map((_, i) => {
+    const p = (sec * 1.48 + i / floodCount) % 1;
+    const xJit = (seeded(i * 17 + 3) - 0.5) * 44;
+    const spreadOut = p > 0.66 ? (seeded(i * 23 + 9) - 0.5) * 320 * ((p - 0.66) / 0.34) : 0;
+    return {
+      i,
+      cx: M.leakX + xJit + spreadOut,
+      cy: lerp(240, 910, p),
+    };
+  });
+
+  return (
+    <Stage>
+      {/* Warm orange glow & heat waves strictly BEHIND the painted baby (never over the face!) */}
+      {babyReveal > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: babyReveal }}
+        >
+          <defs>
+            <radialGradient id="warmBehindBaby" cx="50%" cy="55%" r="50%">
+              <stop offset="0%" stopColor={PAL.heat} stopOpacity={0.34} />
+              <stop offset="65%" stopColor={PAL.heat} stopOpacity={0.12} />
+              <stop offset="100%" stopColor={PAL.heat} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          <ellipse cx={babyCx} cy={550} rx={315} ry={440} fill="url(#warmBehindBaby)" />
+          <HeatWaves
+            xs={[babyCx - 220, babyCx - 152, babyCx + 152, babyCx + 220]}
+            baseY={880}
+            height={frame > tWarm - 25 ? 660 : 540}
+            tSec={sec}
+            opacity={0.92 * babyReveal}
+            strokeWidth={10}
+          />
+        </svg>
+      ) : null}
+
+      {babyReveal > 0.01 ? (
+        <PaintedNewborn cx={babyCx} cy={546} height={830} opacity={fadeIn(babyReveal, 0, 0.35)} />
+      ) : null}
+
+      {/* Leaking membrane diagram (FULL-FRAME large first half, kept LARGE at 0.8x beside baby!) */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="s8MemClip">
+            <rect x={clipLeft} y={40} width={FRAME.width - clipLeft} height={1000} rx={babyReveal > 0.2 ? 20 : 0} />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#s8MemClip)">
+          <g transform={`translate(${memTx} ${memTy}) scale(${memScale})`}>
+            {/* Shift focus horizontally in second half so leak + motor sit cleanly inside right clip! */}
+            <g transform={`translate(${lerp(0, -540, babyReveal)} 0)`}>
+              <BigMembraneBand showOuter={true} lakeTintOpacity={lerp(0.16, 0.04, drainP)} />
+
+              {LAKE_PROTONS.map((p, i) => {
+                const threshold = (p.y - 200) / 184;
+                const alive = clamp(1 - (drainP * 0.78 - threshold * 0.85) * 4);
+                if (alive <= 0.02) return null;
+                return (
+                  <ProtonDot
+                    key={`s8-lp-${i}`}
+                    cx={p.x}
+                    cy={p.y + drainP * 32}
+                    r={M.protonR}
+                    opacity={alive}
+                  />
+                );
+              })}
+
+              <BigPumpProtein cx={M.s7Pump1X} level={0} width={154} opacity={0.82} />
+              <BigPumpProtein cx={M.s7Pump2X} level={1} width={154} opacity={0.82} />
+
+              {/* HUGE copper leak protein glowing with heavy proton flood! */}
+              <BigLeakProtein cx={M.leakX} width={284} flowGlow={floodP} />
+              {leakFlood.map((pt) => (
+                <ProtonDot key={`lf-${pt.i}`} cx={pt.cx} cy={pt.cy} r={M.protonR} opacity={floodP} />
+              ))}
+
+              {/* Strong orange heat waves rising straight out of the leaking membrane! */}
+              <HeatWaves
+                xs={[M.leakX - 138, M.leakX - 48, M.leakX + 48, M.leakX + 138]}
+                baseY={M.innerTop - 6}
+                height={380}
+                tSec={sec}
+                opacity={heatUp}
+                strokeWidth={11}
+              />
+
+              {/* HUGE ATP synthase visibly slowed almost to a halt -> fewer ATP! */}
+              <BigATPSynthase
+                cx={M.s7SynthaseX}
+                spinAngleDeg={motorSlowDeg}
+                ringWidth={304}
+                bulbRx={176}
+                showProtonFlowGlow={0.06}
+                showTurnMarkAccent={0.75}
+              />
+              {/* Unjoined grey ADP + Pi sitting below the sluggish motor bulb */}
+              <NucleotideShape cx={M.s7SynthaseX - 72} cy={935} isATP={false} scale={0.86} />
+              <PhosphateDot cx={M.s7SynthaseX + 94} cy={935} green={false} scale={0.98} />
+              {/* Single slow green ATP drifting weakly off to right */}
+              <NucleotideShape
+                cx={M.s7SynthaseX + 275}
+                cy={825}
+                isATP={true}
+                scale={0.7}
+                opacity={0.78 * fadeIn(frame, 48, 24)}
+              />
+            </g>
+          </g>
+        </g>
+        {babyReveal > 0.25 ? (
+          <line
+            x1={clipLeft}
+            y1={170}
+            x2={clipLeft}
+            y2={890}
+            stroke="rgba(148, 163, 184, 0.3)"
+            strokeWidth={5}
+            strokeDasharray="14 14"
+            opacity={fadeIn(babyReveal, 0.25, 0.35)}
+          />
+        ) : null}
+      </svg>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11_end_card — shared STEMhop BrandEnd (3.9 s)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
+
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp, lerp, useScene } from "../../engine/src";
+
+// =====================================================================
+// PALETTE — strictly ONE color, ONE meaning, for the entire film
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.04)",
+  gridMajor: "rgba(148, 163, 184, 0.082)",
+  ink: "#F6F8FC",
+  inkMuted: "#C2CCE0",
+  inkDim: "#6E7B91",
+
+  // Protons (H+) — yellow, ALWAYS same size
+  proton: "#FFD166",
+  protonEdge: "#8C6200",
+  protonShine: "#FFF0B3",
+
+  // Electrons — light blue
+  electron: "#67D4F5",
+  electronEdge: "#186480",
+  electronCore: "#E8FAFF",
+
+  // NADH carrier — teal
+  nadh: "#2EC4B6",
+  nadhDark: "#125E57",
+  nadhLight: "#79E6DB",
+
+  // Oxygen — red-orange
+  oxygen: "#F26B43",
+  oxygenDark: "#963014",
+  oxygenLight: "#FF9F7E",
+
+  // Water halo / dam lake — blue
+  water: "#3A86C8",
+  waterLight: "#7CC2FF",
+  waterDeep: "#1E4E80",
+
+  // ATP — green
+  atp: "#63D471",
+  atpDark: "#1E692A",
+  atpLight: "#A6F0AF",
+
+  // ADP + phosphate — grey
+  adp: "#9AA3B5",
+  adpDark: "#454D5E",
+  adpLight: "#CBD3E3",
+
+  // Inner membrane — warm tan bilayer
+  memHead: "#D4AB7D",
+  memHeadEdge: "#7A5833",
+  memCore: "#5E4327",
+  memTail: "#8F6A42",
+
+  // Outer membrane — softer muted tan
+  outerMem: "#8A6F54",
+  outerMemEdge: "#4A3A2A",
+
+  // Pump proteins (ETC) — cool blue-slate
+  pump: "#4D6282",
+  pumpDark: "#2C394E",
+  pumpLight: "#7690B8",
+  pumpEdge: "#8FA4C7",
+
+  // ATP synthase (motor) — crisp pearl silver-slate
+  motor: "#DCE3F0",
+  motorMid: "#9BA7BD",
+  motorDark: "#4B566B",
+  motorRotor: "#B5C2D8",
+  motorStripe: "#FFFFFF",
+
+  // Leak protein (brown fat thermogenin) — warm copper-brown
+  leak: "#B87854",
+  leakDark: "#693C23",
+  leakEdge: "#E3A681",
+
+  // Heat waves — vivid orange
+  heat: "#FF8A2B",
+  heatCore: "#FFC173",
+
+  // Dam structure — architectural concrete
+  dam: "#6A768C",
+  damDark: "#3B4354",
+  damLight: "#98A4BA",
+
+  // Stop / inactive marker
+  stopRed: "#FC6255",
+} as const;
+
+// Native media dimensions (NEVER scale above native width/height!)
+export const MEDIA = {
+  cell: { file: "cell.png", w: 1500, h: 1500 },
+  mitochondrion: { file: "mitochondrion.png", w: 1500, h: 708 },
+  newborn: { file: "newborn.png", w: 818, h: 1400 },
+} as const;
+
+// Fixed carrying-picture geometry (1920x1080) — consistent across s02–s08!
+export const MEM = {
+  outerTop: 158,
+  outerBot: 184,
+  lakeTop: 184,
+  lakeBot: 458,
+  innerTop: 458,
+  innerBot: 582,
+  matrixTop: 582,
+  protonR: 13,
+  // Main full-frame protein stations
+  pump1X: 290,
+  pump2X: 545,
+  pump3X: 800,
+  carrier1X: 417,
+  carrier2X: 672,
+  synthaseX: 1290,
+  leakX: 985,
+} as const;
+
+// Deterministic seeded pseudo-random [0, 1) — never use Math.random!
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =====================================================================
+// STAGE BACKDROP (#0f1015 + faint schematic grid)
+// =====================================================================
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="chemGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="chemGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#chemGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.4" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#chemGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// ON-SCREEN LABEL (drawn OUTSIDE camera, quiet #0f1015 bg, >= 48–60 px)
+// =====================================================================
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  targetX?: number;
+  targetY?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  leaderColor?: string;
+  maxWidth?: number;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 60,
+  opacity = 1,
+  align = "left",
+  targetX,
+  targetY,
+  leaderStartX,
+  leaderStartY,
+  leaderColor,
+  maxWidth,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.65;
+  const lc = leaderColor ?? color;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={10} fill={lc} stroke={PAL.bg} strokeWidth={3} />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${tx})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1.12,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.015em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// CHOICE PILL (for silent holds s04_hold, s07_hold — clean, quiet, bold)
+// =====================================================================
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  opacity?: number;
+  borderColor?: string;
+  padX?: number;
+  padY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 52,
+  opacity = 1,
+  borderColor = "rgba(220, 227, 240, 0.55)",
+  padX = 34,
+  padY = 16,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, 0)",
+        padding: `${padY}px ${padX}px`,
+        borderRadius: 999,
+        backgroundColor: "rgba(15, 16, 21, 0.96)",
+        border: `5px solid ${borderColor}`,
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.08,
+        color: PAL.ink,
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED CUT-OUT WRAPPERS (NEVER dimmed, tinted, veiled, or upscaled!)
+// =====================================================================
+export const PaintedCell: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+}> = ({ cx, cy, size, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const s = Math.min(size, MEDIA.cell.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - s / 2,
+        top: cy - s / 2,
+        width: s,
+        height: s,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 16px 36px rgba(0, 0, 0, 0.6))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.cell.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+export const PaintedMito: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ cx, cy, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.mitochondrion.w);
+  const h = w * (MEDIA.mitochondrion.h / MEDIA.mitochondrion.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 20px 44px rgba(0, 0, 0, 0.65))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.mitochondrion.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+export const PaintedNewborn: React.FC<{
+  cx: number;
+  cy: number;
+  height: number;
+  opacity?: number;
+}> = ({ cx, cy, height, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const h = Math.min(height, MEDIA.newborn.h);
+  const w = h * (MEDIA.newborn.w / MEDIA.newborn.h);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 18px 36px rgba(0, 0, 0, 0.6))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.newborn.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// MOLECULE & ICON PRIMITIVES (SVG, zero text, crisp >= 6 px lines!)
+// =====================================================================
+
+// Yellow proton (H+) — ALWAYS exact radius MEM.protonR = 13 in membrane views!
+export const ProtonDot: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+}> = ({ cx, cy, r = MEM.protonR, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={r} fill={PAL.proton} stroke={PAL.protonEdge} strokeWidth={3.5} />
+      <circle cx={-r * 0.28} cy={-r * 0.28} r={r * 0.28} fill={PAL.protonShine} opacity={0.85} />
+    </g>
+  );
+};
+
+// Light-blue electron
+export const ElectronDot: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+}> = ({ cx, cy, r = 12, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={r} fill={PAL.electron} stroke={PAL.electronEdge} strokeWidth={3.5} />
+      <circle cx={-r * 0.26} cy={-r * 0.26} r={r * 0.34} fill={PAL.electronCore} />
+    </g>
+  );
+};
+
+// Teal NADH shuttle carrier (rounded lozenge carrying 2 electrons when loaded)
+export const NADHPill: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  loaded?: boolean;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, loaded = true, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <rect
+        x={-68}
+        y={-30}
+        width={136}
+        height={60}
+        rx={30}
+        fill={loaded ? PAL.nadh : "#245752"}
+        stroke={PAL.nadhDark}
+        strokeWidth={6}
+      />
+      {/* Docking notch / inner band */}
+      <rect
+        x={-52}
+        y={-18}
+        width={104}
+        height={36}
+        rx={18}
+        fill={loaded ? PAL.nadhLight : "#31706A"}
+        opacity={0.35}
+      />
+      {loaded ? (
+        <>
+          <ElectronDot cx={-22} cy={0} r={13} />
+          <ElectronDot cx={22} cy={0} r={13} />
+        </>
+      ) : (
+        <>
+          <circle cx={-22} cy={0} r={12} fill="none" stroke={PAL.nadhLight} strokeWidth={4} strokeDasharray="6 6" opacity={0.65} />
+          <circle cx={22} cy={0} r={12} fill="none" stroke={PAL.nadhLight} strokeWidth={4} strokeDasharray="6 6" opacity={0.65} />
+        </>
+      )}
+    </g>
+  );
+};
+
+// Red-orange diatomic oxygen (O2)
+export const OxygenO2: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  split?: number; // 0 = bonded O2, 1 = split into two O atoms
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, split = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const sep = lerp(19, 44, clamp(split));
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <circle cx={-sep} cy={0} r={22} fill={PAL.oxygen} stroke={PAL.oxygenDark} strokeWidth={5} />
+      <circle cx={-sep - 6} cy={-6} r={6} fill={PAL.oxygenLight} opacity={0.8} />
+      <circle cx={sep} cy={0} r={22} fill={PAL.oxygen} stroke={PAL.oxygenDark} strokeWidth={5} />
+      <circle cx={sep - 6} cy={-6} r={6} fill={PAL.oxygenLight} opacity={0.8} />
+    </g>
+  );
+};
+
+// Water molecule (oxygen red-orange + two yellow protons inside a blue water halo)
+export const WaterMolecule: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={42} fill="rgba(58, 134, 200, 0.34)" stroke={PAL.waterLight} strokeWidth={4.5} />
+      <circle cx={0} cy={4} r={19} fill={PAL.oxygen} stroke={PAL.oxygenDark} strokeWidth={4.5} />
+      <ProtonDot cx={-20} cy={-16} r={11} />
+      <ProtonDot cx={20} cy={-16} r={11} />
+    </g>
+  );
+};
+
+// Phosphate sphere (grey when loose/ADP, green when ATP)
+export const PhosphateDot: React.FC<{
+  cx: number;
+  cy: number;
+  green?: boolean;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, green = false, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <circle
+        cx={0}
+        cy={0}
+        r={18}
+        fill={green ? PAL.atp : PAL.adp}
+        stroke={green ? PAL.atpDark : PAL.adpDark}
+        strokeWidth={5}
+      />
+      <circle cx={-5} cy={-5} r={5} fill={green ? PAL.atpLight : PAL.adpLight} opacity={0.75} />
+    </g>
+  );
+};
+
+// Recognizable nucleotide + phosphate chain:
+// ADP (2 grey phosphates) or ATP (3 green phosphates)
+export const NucleotideShape: React.FC<{
+  cx: number;
+  cy: number;
+  isATP: boolean;
+  scale?: number;
+  rotation?: number;
+  opacity?: number;
+}> = ({ cx, cy, isATP, scale = 1, rotation = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const fill = isATP ? PAL.atp : PAL.adp;
+  const dark = isATP ? PAL.atpDark : PAL.adpDark;
+  const light = isATP ? PAL.atpLight : PAL.adpLight;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotation}) scale(${scale})`} opacity={opacity}>
+      {/* Adenine hexagon (left) */}
+      <polygon
+        points="-86,-22 -64,-34 -42,-22 -42,22 -64,34 -86,22"
+        fill={fill}
+        stroke={dark}
+        strokeWidth={6}
+        strokeLinejoin="round"
+      />
+      {/* Connector bar to sugar */}
+      <line x1={-42} y1={0} x2={-28} y2={0} stroke={dark} strokeWidth={7} />
+      {/* Ribose pentagon */}
+      <polygon
+        points="-28,-22 -4,-30 14,-10 6,24 -26,24"
+        fill={fill}
+        stroke={dark}
+        strokeWidth={6}
+        strokeLinejoin="round"
+      />
+      {/* Bond line to phosphates */}
+      <line x1={12} y1={0} x2={isATP ? 94 : 60} y2={0} stroke={dark} strokeWidth={8} strokeLinecap="round" />
+      {/* Phosphate 1 */}
+      <circle cx={34} cy={0} r={17} fill={fill} stroke={dark} strokeWidth={5} />
+      <circle cx={29} cy={-5} r={5} fill={light} opacity={0.8} />
+      {/* Phosphate 2 */}
+      <circle cx={66} cy={0} r={17} fill={fill} stroke={dark} strokeWidth={5} />
+      <circle cx={61} cy={-5} r={5} fill={light} opacity={0.8} />
+      {/* Phosphate 3 (ATP only!) */}
+      {isATP ? (
+        <>
+          <circle cx={98} cy={0} r={17} fill={PAL.atp} stroke={PAL.atpDark} strokeWidth={5} />
+          <circle cx={93} cy={-5} r={5} fill={PAL.atpLight} opacity={0.85} />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// Crisp drawn question mark glyph (no letters — safe with label gate!)
+export const QuestionGlyph: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx, cy, size = 1, color = PAL.ink, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${size})`} opacity={opacity}>
+      <path
+        d="M -22 -24 C -22 -46, 22 -48, 22 -22 C 22 -4, 0 0, 0 18"
+        fill="none"
+        stroke={PAL.bg}
+        strokeWidth={22}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -22 -24 C -22 -46, 22 -48, 22 -22 C 22 -4, 0 0, 0 18"
+        fill="none"
+        stroke={color}
+        strokeWidth={12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={0} cy={40} r={12} fill={PAL.bg} />
+      <circle cx={0} cy={40} r={7.5} fill={color} />
+    </g>
+  );
+};
+
+// Simple drawn analog clock (no numerals — clean ticks + spinning hands!)
+export const ClockFace: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  handAngleDeg: number;
+  opacity?: number;
+}> = ({ cx, cy, r, handAngleDeg, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const hourAngle = handAngleDeg / 12;
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={r} fill="#181C26" stroke={PAL.inkMuted} strokeWidth={8} />
+      {Array.from({ length: 12 }).map((_, i) => {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const major = i % 3 === 0;
+        const r1 = r * (major ? 0.72 : 0.8);
+        const r2 = r * 0.91;
+        return (
+          <line
+            key={i}
+            x1={Math.cos(a) * r1}
+            y1={Math.sin(a) * r1}
+            x2={Math.cos(a) * r2}
+            y2={Math.sin(a) * r2}
+            stroke={major ? PAL.ink : PAL.inkMuted}
+            strokeWidth={major ? 7 : 4.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1={0}
+        y1={0}
+        x2={Math.cos(((hourAngle - 90) * Math.PI) / 180) * r * 0.46}
+        y2={Math.sin(((hourAngle - 90) * Math.PI) / 180) * r * 0.46}
+        stroke={PAL.atp}
+        strokeWidth={9}
+        strokeLinecap="round"
+      />
+      {/* Minute hand */}
+      <line
+        x1={0}
+        y1={0}
+        x2={Math.cos(((handAngleDeg - 90) * Math.PI) / 180) * r * 0.68}
+        y2={Math.sin(((handAngleDeg - 90) * Math.PI) / 180) * r * 0.68}
+        stroke={PAL.ink}
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+      <circle cx={0} cy={0} r={9} fill={PAL.proton} stroke={PAL.bg} strokeWidth={3} />
+    </g>
+  );
+};
+
+// =====================================================================
+// MEMBRANE BAND (outer membrane + intermembrane space + inner bilayer)
+// =====================================================================
+export const MembraneBand: React.FC<{
+  x0?: number;
+  x1?: number;
+  outerY?: number;
+  innerTop?: number;
+  innerBot?: number;
+  showOuter?: boolean;
+  opacity?: number;
+  lakeTintOpacity?: number;
+  highlightInner?: number;
+}> = ({
+  x0 = -60,
+  x1 = 1980,
+  outerY = MEM.outerTop,
+  innerTop = MEM.innerTop,
+  innerBot = MEM.innerBot,
+  showOuter = true,
+  opacity = 1,
+  lakeTintOpacity = 0,
+  highlightInner = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const w = x1 - x0;
+  const headR = 11.5;
+  const spacing = 27;
+  const count = Math.ceil(w / spacing) + 1;
+  const midY = (innerTop + innerBot) / 2;
+
+  return (
+    <g opacity={opacity}>
+      {/* Subtle warm tint in intermembrane lake when crowded */}
+      {lakeTintOpacity > 0.01 ? (
+        <rect
+          x={x0}
+          y={outerY + 26}
+          width={w}
+          height={innerTop - (outerY + 26)}
+          fill={`rgba(255, 209, 102, ${lakeTintOpacity})`}
+        />
+      ) : null}
+
+      {/* Outer membrane bar (simpler double bar at top) */}
+      {showOuter ? (
+        <g>
+          <rect
+            x={x0}
+            y={outerY}
+            width={w}
+            height={26}
+            fill={PAL.outerMem}
+            stroke={PAL.outerMemEdge}
+            strokeWidth={4}
+          />
+          <line
+            x1={x0}
+            y1={outerY + 13}
+            x2={x1}
+            y2={outerY + 13}
+            stroke={PAL.outerMemEdge}
+            strokeWidth={3}
+            opacity={0.55}
+          />
+        </g>
+      ) : null}
+
+      {/* Inner membrane hydrophobic core */}
+      <rect
+        x={x0}
+        y={innerTop + 8}
+        width={w}
+        height={innerBot - innerTop - 16}
+        fill={PAL.memCore}
+      />
+
+      {/* Phospholipid heads + crisp tails */}
+      {Array.from({ length: count }).map((_, i) => {
+        const px = x0 + i * spacing;
+        return (
+          <g key={i}>
+            <line x1={px - 4} y1={innerTop + 16} x2={px - 4} y2={midY - 6} stroke={PAL.memTail} strokeWidth={3} />
+            <line x1={px + 4} y1={innerTop + 16} x2={px + 4} y2={midY - 6} stroke={PAL.memTail} strokeWidth={3} />
+            <line x1={px - 4} y1={innerBot - 16} x2={px - 4} y2={midY + 6} stroke={PAL.memTail} strokeWidth={3} />
+            <line x1={px + 4} y1={innerBot - 16} x2={px + 4} y2={midY + 6} stroke={PAL.memTail} strokeWidth={3} />
+            <circle cx={px} cy={innerTop + headR} r={headR} fill={PAL.memHead} stroke={PAL.memHeadEdge} strokeWidth={3} />
+            <circle cx={px} cy={innerBot - headR} r={headR} fill={PAL.memHead} stroke={PAL.memHeadEdge} strokeWidth={3} />
+          </g>
+        );
+      })}
+
+      {/* Outer crisp outline along inner membrane when highlighted */}
+      {highlightInner > 0.01 ? (
+        <g opacity={highlightInner}>
+          <line x1={x0} y1={innerTop} x2={x1} y2={innerTop} stroke={PAL.proton} strokeWidth={6} />
+          <line x1={x0} y1={innerBot} x2={x1} y2={innerBot} stroke={PAL.proton} strokeWidth={6} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =====================================================================
+// ETC PUMP PROTEIN (3 stepped heights so the staircase reads cleanly!)
+// =====================================================================
+export const PumpProtein: React.FC<{
+  cx: number;
+  level: 0 | 1 | 2; // 0 = tallest top step, 1 = mid, 2 = low
+  active?: number; // 0..1 brightens channel
+  stopped?: number; // 0..1 dims slightly & shows stop mark
+  innerTop?: number;
+  innerBot?: number;
+  width?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  level,
+  active = 0,
+  stopped = 0,
+  innerTop = MEM.innerTop,
+  innerBot = MEM.innerBot,
+  width = 128,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const topExt = level === 0 ? 52 : level === 1 ? 38 : 28;
+  const botExt = level === 0 ? 56 : level === 1 ? 42 : 48;
+  const h = innerBot - innerTop + topExt + botExt;
+  const y0 = innerTop - topExt;
+  const halfW = width / 2;
+  const channelW = width * 0.28;
+
+  return (
+    <g opacity={opacity}>
+      {/* Left half of barrel */}
+      <rect
+        x={cx - halfW}
+        y={y0}
+        width={halfW - channelW / 2}
+        height={h}
+        rx={20}
+        fill={PAL.pump}
+        stroke={PAL.pumpEdge}
+        strokeWidth={5}
+      />
+      {/* Right half of barrel */}
+      <rect
+        x={cx + channelW / 2}
+        y={y0}
+        width={halfW - channelW / 2}
+        height={h}
+        rx={20}
+        fill={PAL.pump}
+        stroke={PAL.pumpEdge}
+        strokeWidth={5}
+      />
+      {/* Central proton channel cavity */}
+      <rect
+        x={cx - channelW / 2 + 2}
+        y={y0 + 10}
+        width={channelW - 4}
+        height={h - 20}
+        rx={8}
+        fill={active > 0.1 ? "rgba(255, 209, 102, 0.22)" : "#1B2230"}
+      />
+      {/* Subtle upward chevron inside channel showing pump direction */}
+      <path
+        d={`M ${cx - 11} ${innerTop + 72} L ${cx} ${innerTop + 56} L ${cx + 11} ${innerTop + 72}`}
+        fill="none"
+        stroke={active > 0.1 ? PAL.proton : PAL.inkDim}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={stopped > 0.3 ? 0.18 : 0.85}
+      />
+      <path
+        d={`M ${cx - 11} ${innerTop + 46} L ${cx} ${innerTop + 30} L ${cx + 11} ${innerTop + 46}`}
+        fill="none"
+        stroke={active > 0.1 ? PAL.proton : PAL.inkDim}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={stopped > 0.3 ? 0.18 : 0.55}
+      />
+      {/* Clean stop cross if pumps are shut off */}
+      {stopped > 0.05 ? (
+        <g opacity={stopped}>
+          <line
+            x1={cx - halfW * 0.65}
+            y1={innerTop + 20}
+            x2={cx + halfW * 0.65}
+            y2={innerBot - 20}
+            stroke={PAL.stopRed}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          <line
+            x1={cx + halfW * 0.65}
+            y1={innerTop + 20}
+            x2={cx - halfW * 0.65}
+            y2={innerBot - 20}
+            stroke={PAL.stopRed}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =====================================================================
+// ATP SYNTHASE — THE STAR MOTOR!
+// Membrane ring (c-ring) spins WITH the central stalk (true 3D stripe
+// rotation illusion). Matrix headpiece bulb sits in the matrix below.
+// =====================================================================
+export const ATPSynthase: React.FC<{
+  cx: number;
+  spinAngleDeg: number; // rotates both ring stripes and stalk stripes
+  innerTop?: number;
+  innerBot?: number;
+  scale?: number;
+  showProtonFlowGlow?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  spinAngleDeg,
+  innerTop = MEM.innerTop,
+  innerBot = MEM.innerBot,
+  scale = 1,
+  showProtonFlowGlow = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const ringTop = innerTop - 22;
+  const ringBot = innerBot + 22;
+  const ringH = ringBot - ringTop;
+  const ringW = 196;
+  const stalkH = 82;
+  const stalkBot = ringBot + stalkH;
+  const bulbCy = stalkBot + 70;
+  const bulbRx = 114;
+  const bulbRy = 76;
+
+  // 3D cylindrical rotation: 6 evenly spaced bars around 360°; show front-facing ones!
+  const bars = Array.from({ length: 6 }).map((_, i) => {
+    const theta = ((spinAngleDeg + i * 60) * Math.PI) / 180;
+    const s = Math.sin(theta);
+    const c = Math.cos(theta);
+    return { i, s, c, isKey: i === 0 };
+  });
+
+  // Translate to pivot at (cx, innerTop) so scaling keeps membrane flush!
+  return (
+    <g transform={`translate(${cx} ${innerTop}) scale(${scale}) translate(0 ${-innerTop})`} opacity={opacity}>
+      {/* Background side stator column (stationary bracket linking ring to bulb) */}
+      <path
+        d={`M ${-ringW / 2 - 26} ${ringTop + 20}
+            L ${-ringW / 2 - 44} ${ringTop + 20}
+            C ${-ringW / 2 - 58} ${stalkBot - 10}, ${-bulbRx - 20} ${bulbCy - 18}, ${-bulbRx + 6} ${bulbCy}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={28}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M ${-ringW / 2 - 26} ${ringTop + 20}
+            L ${-ringW / 2 - 44} ${ringTop + 20}
+            C ${-ringW / 2 - 58} ${stalkBot - 10}, ${-bulbRx - 20} ${bulbCy - 18}, ${-bulbRx + 6} ${bulbCy}`}
+        fill="none"
+        stroke={PAL.motorMid}
+        strokeWidth={16}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Central proton-channel cavity glow */}
+      {showProtonFlowGlow > 0.05 ? (
+        <rect
+          x={-30}
+          y={ringTop - 8}
+          width={60}
+          height={ringH + 16}
+          rx={18}
+          fill={`rgba(255, 209, 102, ${0.26 * showProtonFlowGlow})`}
+        />
+      ) : null}
+
+      {/* Spinning membrane c-ring body */}
+      <rect
+        x={-ringW / 2}
+        y={ringTop}
+        width={ringW}
+        height={ringH}
+        rx={26}
+        fill={PAL.motorRotor}
+        stroke={PAL.motorDark}
+        strokeWidth={7}
+      />
+
+      {/* Rotating vertical bars on the c-ring (front face only) */}
+      {bars
+        .filter((b) => b.c > -0.15)
+        .sort((a, b) => a.c - b.c)
+        .map((b) => {
+          const x = b.s * (ringW / 2 - 20);
+          const barW = Math.max(8, (b.isKey ? 26 : 18) * (0.45 + 0.55 * Math.max(0, b.c)));
+          return (
+            <rect
+              key={b.i}
+              x={x - barW / 2}
+              y={ringTop + 12}
+              width={barW}
+              height={ringH - 24}
+              rx={barW / 2}
+              fill={b.isKey ? PAL.proton : PAL.motorStripe}
+              stroke={PAL.motorDark}
+              strokeWidth={b.isKey ? 4 : 2.5}
+              opacity={0.45 + 0.55 * clamp(b.c)}
+            />
+          );
+        })}
+
+      {/* Spinning central stalk (extends from c-ring down into matrix bulb) */}
+      <rect
+        x={-34}
+        y={ringBot - 6}
+        width={68}
+        height={stalkH + 28}
+        rx={12}
+        fill={PAL.motorRotor}
+        stroke={PAL.motorDark}
+        strokeWidth={6}
+      />
+      {/* Rotating stripe on central stalk (matched EXACTLY to c-ring angle!) */}
+      {bars
+        .filter((b) => b.c > 0.05 && (b.i === 0 || b.i === 3))
+        .map((b) => {
+          const sx = b.s * 21;
+          const sw = Math.max(6, 15 * b.c);
+          return (
+            <rect
+              key={`st-${b.i}`}
+              x={sx - sw / 2}
+              y={ringBot + 4}
+              width={sw}
+              height={stalkH + 10}
+              rx={sw / 2}
+              fill={b.isKey ? PAL.proton : PAL.motorStripe}
+              opacity={0.55 + 0.45 * b.c}
+            />
+          );
+        })}
+
+      {/* Upper & lower inlet/outlet funnel collars */}
+      <path
+        d={`M -66 ${ringTop - 16} L -32 ${ringTop + 6} L 32 ${ringTop + 6} L 66 ${ringTop - 16}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={14}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M -66 ${ringTop - 16} L -32 ${ringTop + 6} L 32 ${ringTop + 6} L 66 ${ringTop - 16}`}
+        fill="none"
+        stroke={PAL.motor}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Stationary matrix catalytic headpiece bulb (F1 subunit) */}
+      <ellipse
+        cx={0}
+        cy={bulbCy}
+        rx={bulbRx}
+        ry={bulbRy}
+        fill={PAL.motor}
+        stroke={PAL.motorDark}
+        strokeWidth={7}
+      />
+      {/* Subtle 3-lobe subunit seams inside catalytic bulb */}
+      <path
+        d={`M -44 ${bulbCy - bulbRy + 8} C -36 ${bulbCy - 6}, -36 ${bulbCy + 10}, -46 ${bulbCy + bulbRy - 8}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={5}
+        opacity={0.45}
+      />
+      <path
+        d={`M 44 ${bulbCy - bulbRy + 8} C 36 ${bulbCy - 6}, 36 ${bulbCy + 10}, 46 ${bulbCy + bulbRy - 8}`}
+        fill="none"
+        stroke={PAL.motorDark}
+        strokeWidth={5}
+        opacity={0.45}
+      />
+      {/* Matrix catalytic active pocket at bottom-right */}
+      <ellipse
+        cx={0}
+        cy={bulbCy + 28}
+        rx={46}
+        ry={22}
+        fill={showProtonFlowGlow > 0.15 ? "rgba(99, 212, 113, 0.3)" : "rgba(75, 86, 107, 0.28)"}
+        stroke={showProtonFlowGlow > 0.15 ? PAL.atp : PAL.motorDark}
+        strokeWidth={4}
+      />
+    </g>
+  );
+};
+
+// =====================================================================
+// LEAK PROTEIN (brown fat UCP1 uncoupling channel in s07, s07_hold, s08)
+// =====================================================================
+export const LeakProtein: React.FC<{
+  cx: number;
+  innerTop?: number;
+  innerBot?: number;
+  flowGlow?: number;
+  opacity?: number;
+}> = ({ cx, innerTop = MEM.innerTop, innerBot = MEM.innerBot, flowGlow = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const y0 = innerTop - 24;
+  const h = innerBot - innerTop + 48;
+  return (
+    <g opacity={opacity}>
+      {/* Wide open channel core */}
+      <rect
+        x={cx - 32}
+        y={y0 + 10}
+        width={64}
+        height={h - 20}
+        rx={10}
+        fill={flowGlow > 0.1 ? `rgba(255, 138, 43, ${0.18 + 0.24 * flowGlow})` : "#181B24"}
+      />
+      {/* Left copper wall */}
+      <path
+        d={`M ${cx - 88} ${y0 + 16} Q ${cx - 72} ${y0}, ${cx - 34} ${y0 + 10} L ${cx - 28} ${y0 + h - 10} Q ${cx - 72} ${y0 + h}, ${cx - 88} ${y0 + h - 16} Z`}
+        fill={PAL.leak}
+        stroke={PAL.leakEdge}
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+      />
+      {/* Right copper wall */}
+      <path
+        d={`M ${cx + 88} ${y0 + 16} Q ${cx + 72} ${y0}, ${cx + 34} ${y0 + 10} L ${cx + 28} ${y0 + h - 10} Q ${cx + 72} ${y0 + h}, ${cx + 88} ${y0 + h - 16} Z`}
+        fill={PAL.leak}
+        stroke={PAL.leakEdge}
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+      />
+      {/* Downward chevron ticks indicating leak direction */}
+      <path
+        d={`M ${cx - 14} ${innerTop + 28} L ${cx} ${innerTop + 44} L ${cx + 14} ${innerTop + 28}`}
+        fill="none"
+        stroke={flowGlow > 0.2 ? PAL.heat : PAL.leakEdge}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.75}
+      />
+      <path
+        d={`M ${cx - 14} ${innerTop + 62} L ${cx} ${innerTop + 78} L ${cx + 14} ${innerTop + 62}`}
+        fill="none"
+        stroke={flowGlow > 0.2 ? PAL.heat : PAL.leakEdge}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.55}
+      />
+    </g>
+  );
+};
+
+// =====================================================================
+// ORANGE HEAT WAVES (rising wavy ribbons, zero blur haze over people!)
+// =====================================================================
+export const HeatWaves: React.FC<{
+  xs: number[];
+  baseY: number;
+  height: number;
+  tSec: number;
+  opacity?: number;
+  strokeWidth?: number;
+  speed?: number;
+}> = ({ xs, baseY, height, tSec, opacity = 1, strokeWidth = 9, speed = 2.6 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      {xs.map((x0, idx) => {
+        const phase = tSec * speed + idx * 1.45;
+        const pts: string[] = [];
+        const steps = 16;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const y = baseY - u * height;
+          const amp = 14 + u * 8;
+          const x = x0 + Math.sin(u * Math.PI * 3.4 - phase) * amp;
+          pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+        }
+        const topX = x0 + Math.sin(Math.PI * 3.4 - phase) * 22;
+        const topY = baseY - height;
+        return (
+          <g key={idx}>
+            <path
+              d={pts.join(" ")}
+              fill="none"
+              stroke={PAL.heat}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+            />
+            <path
+              d={pts.join(" ")}
+              fill="none"
+              stroke={PAL.heatCore}
+              strokeWidth={strokeWidth * 0.36}
+              strokeLinecap="round"
+            />
+            {/* Arrow tip at top */}
+            <path
+              d={`M ${topX - 11} ${topY + 14} L ${topX} ${topY - 6} L ${topX + 11} ${topY + 14}`}
+              fill="none"
+              stroke={PAL.heat}
+              strokeWidth={strokeWidth * 0.72}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// =====================================================================
+// DAM DIAGRAM (for s06 side-by-side comparison — exact same heights!)
+// =====================================================================
+export const DamHalf: React.FC<{
+  tSec: number;
+  waterLevelFrac: number; // 1.0 = full lake (y=230), 0.15 = low lake (y=420)
+  pumpsRunning: number; // 1 = running, 0 = stopped
+  turbineAngleDeg: number;
+  outflowRate: number; // 0..1
+}> = ({ tSec, waterLevelFrac, pumpsRunning, turbineAngleDeg, outflowRate }) => {
+  const x0 = 96;
+  const x1 = 890;
+  const damTop = MEM.innerTop; // 458
+  const damBot = MEM.innerBot; // 582
+  const lakeMaxTop = 218;
+  const lakeTop = lerp(damTop - 28, lakeMaxTop, clamp(waterLevelFrac));
+  const turbineX = 682;
+  const turbineY = 668;
+  const pumpX = 240;
+
+  return (
+    <g>
+      {/* Dam reservoir sidewalls */}
+      <rect x={x0} y={180} width={22} height={damBot - 180} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={4} />
+      <rect x={x1 - 22} y={180} width={22} height={damBot - 180} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={4} />
+
+      {/* Blue lake water */}
+      <rect
+        x={x0 + 22}
+        y={lakeTop}
+        width={x1 - x0 - 44}
+        height={damTop - lakeTop + 4}
+        fill={PAL.water}
+        opacity={0.86}
+      />
+      {/* Animated gentle lake surface ripple line */}
+      <path
+        d={`M ${x0 + 24} ${lakeTop} Q ${x0 + 210} ${lakeTop + Math.sin(tSec * 2.5) * 6}, ${x0 + 390} ${lakeTop} T ${x1 - 24} ${lakeTop}`}
+        fill="none"
+        stroke={PAL.waterLight}
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+
+      {/* Horizontal concrete dam wall (aligned EXACTLY with inner membrane!) */}
+      <rect x={x0} y={damTop} width={x1 - x0} height={damBot - damTop} fill={PAL.dam} stroke={PAL.damDark} strokeWidth={6} />
+      {/* Subtle concrete joint lines */}
+      {[290, 460, 610, 770].map((lx) => (
+        <line key={lx} x1={lx} y1={damTop + 6} x2={lx} y2={damBot - 6} stroke={PAL.damDark} strokeWidth={4} opacity={0.45} />
+      ))}
+
+      {/* Lower outflow pool */}
+      <rect x={x0 + 22} y={718} width={x1 - x0 - 44} height={82} fill={PAL.waterDeep} opacity={0.82} />
+      <line x1={x0 + 22} y1={718} x2={x1 - 22} y2={718} stroke={PAL.waterLight} strokeWidth={4} opacity={0.55} />
+
+      {/* Left pump pipe lifting water UP into lake */}
+      <rect x={pumpX - 36} y={320} width={72} height={damBot + 150 - 320} rx={12} fill="#252E3D" stroke={PAL.damLight} strokeWidth={6} />
+      {/* Pump impeller arrow inside pipe */}
+      <path
+        d={`M ${pumpX - 18} 495 L ${pumpX} 465 L ${pumpX + 18} 495`}
+        fill="none"
+        stroke={pumpsRunning > 0.2 ? PAL.waterLight : PAL.inkDim}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M ${pumpX - 18} 540 L ${pumpX} 510 L ${pumpX + 18} 540`}
+        fill="none"
+        stroke={pumpsRunning > 0.2 ? PAL.waterLight : PAL.inkDim}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Rising water drops when pump is running */}
+      {pumpsRunning > 0.15
+        ? Array.from({ length: 5 }).map((_, i) => {
+            const p = ((tSec * 1.15 + i * 0.2) % 1);
+            const cy = lerp(700, 260, p);
+            return (
+              <circle
+                key={i}
+                cx={pumpX + Math.sin(i * 2.1) * 10}
+                cy={cy}
+                r={10}
+                fill={PAL.waterLight}
+                opacity={pumpsRunning * (cy > lakeTop - 30 ? 0.95 : 0)}
+              />
+            );
+          })
+        : null}
+      {/* Stop X on pump pipe when stopped */}
+      {pumpsRunning < 0.85 ? (
+        <g opacity={1 - pumpsRunning}>
+          <line x1={pumpX - 42} y1={482} x2={pumpX + 42} y2={558} stroke={PAL.stopRed} strokeWidth={11} strokeLinecap="round" />
+          <line x1={pumpX + 42} y1={482} x2={pumpX - 42} y2={558} stroke={PAL.stopRed} strokeWidth={11} strokeLinecap="round" />
+        </g>
+      ) : null}
+
+      {/* Penstock outflow chute through dam into turbine */}
+      <rect x={turbineX - 28} y={damTop - 4} width={56} height={156} fill={PAL.waterDeep} stroke={PAL.damDark} strokeWidth={5} />
+      {/* Streaming water falling into turbine */}
+      {outflowRate > 0.05
+        ? Array.from({ length: 6 }).map((_, i) => {
+            const p = ((tSec * (0.65 + outflowRate * 1.3) + i * 0.166) % 1);
+            const cy = lerp(damTop, 650, p);
+            return (
+              <circle
+                key={i}
+                cx={turbineX + (i % 2 === 0 ? -7 : 7)}
+                cy={cy}
+                r={7 + outflowRate * 4}
+                fill={PAL.waterLight}
+                opacity={0.45 + 0.5 * outflowRate}
+              />
+            );
+          })
+        : null}
+
+      {/* Rotating water turbine wheel below chute */}
+      <g transform={`translate(${turbineX} ${turbineY}) rotate(${turbineAngleDeg})`}>
+        <circle cx={0} cy={0} r={66} fill="#252C38" stroke={PAL.motorDark} strokeWidth={6} />
+        {Array.from({ length: 6 }).map((_, i) => {
+          const a = (i / 6) * 360;
+          return (
+            <rect
+              key={i}
+              x={-11}
+              y={-64}
+              width={22}
+              height={46}
+              rx={6}
+              transform={`rotate(${a})`}
+              fill={i === 0 ? PAL.proton : PAL.motor}
+              stroke={PAL.motorDark}
+              strokeWidth={4}
+            />
+          );
+        })}
+        <circle cx={0} cy={0} r={24} fill={PAL.motor} stroke={PAL.motorDark} strokeWidth={5} />
+      </g>
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
