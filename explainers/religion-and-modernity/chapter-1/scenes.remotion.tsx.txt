@@ -1,0 +1,3182 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  COUNTS,
+  GRID,
+  H,
+  KITCHEN,
+  LABEL_FONT,
+  LABEL_PX,
+  PALETTE,
+  W,
+  clamp01,
+  clampCamera,
+  easeOut01,
+  gridCellCenter,
+  type CameraState,
+} from "./data";
+
+// ---- Full-screen painted plate under a clamped camera (scale >= 1.06, never exposes rough edges) ----
+export const PlateBg: React.FC<{
+  src: string | null;
+  cam: CameraState;
+  opacity?: number;
+  blurPx?: number;
+  brightness?: number;
+  saturate?: number;
+}> = ({ src, cam, opacity = 1, blurPx = 0, brightness = 1, saturate = 1 }) => {
+  if (!src) return null;
+  const c = clampCamera(cam, 1.06);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  const filters: string[] = [];
+  if (blurPx > 0) filters.push(`blur(${blurPx}px)`);
+  if (brightness !== 1) filters.push(`brightness(${brightness})`);
+  if (saturate !== 1) filters.push(`saturate(${saturate})`);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${c.scale})`,
+          filter: filters.length > 0 ? filters.join(" ") : undefined,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---- Shared SVG filter definitions (recolors painted deep-blue hat.png to rich painted gold with thin dark outline) ----
+export const HatColorFilters: React.FC = () => (
+  <svg width={0} height={0} style={{ position: "absolute", pointerEvents: "none" }} aria-hidden="true">
+    <defs>
+      <filter id="pf-soc-gold-hat" colorInterpolationFilters="sRGB" x="-16%" y="-16%" width="132%" height="132%">
+        {/* Weighted luminance from the painted blue felt drives warm watercolor gold */}
+        <feColorMatrix
+          in="SourceGraphic"
+          type="matrix"
+          values="
+            0.40 1.00 1.15 0 0.04
+            0.29 0.72 0.80 0 0.02
+            0.09 0.22 0.26 0 0.00
+            0    0    0    1 0
+          "
+          result="goldHat"
+        />
+        {/* Crisp thin dark outline around the exact hat silhouette for legibility over orange pews */}
+        <feMorphology in="SourceAlpha" operator="dilate" radius="1.8" result="dilated" />
+        <feFlood floodColor="#231C16" floodOpacity="0.95" result="ink" />
+        <feComposite in="ink" in2="dilated" operator="in" result="outline" />
+        <feMerge>
+          <feMergeNode in="outline" />
+          <feMergeNode in="goldHat" />
+        </feMerge>
+      </filter>
+    </defs>
+  </svg>
+);
+
+// ---- Cream paper slip label (dark ink on warm cream paper, soft corners, subtle shadow) ----
+export const PaperTag: React.FC<{
+  text?: string;
+  x: number;
+  y: number;
+  center?: boolean;
+  opacity?: number;
+  fontSize?: number;
+  paddingX?: number;
+  paddingY?: number;
+  maxWidth?: number;
+  whiteSpace?: "nowrap" | "normal";
+  textAlign?: "left" | "center";
+  fixedNumber?: string;
+  accentDot?: string;
+  borderColor?: string;
+  children?: React.ReactNode;
+}> = ({
+  text,
+  x,
+  y,
+  center = false,
+  opacity = 1,
+  fontSize = LABEL_PX,
+  paddingX = 24,
+  paddingY = 12,
+  maxWidth,
+  whiteSpace = "nowrap",
+  textAlign = "left",
+  fixedNumber,
+  accentDot,
+  borderColor = PALETTE.paperEdge,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: center ? "translate(-50%, -50%)" : undefined,
+        opacity,
+        backgroundColor: PALETTE.paper,
+        color: PALETTE.ink,
+        border: `2px solid ${borderColor}`,
+        borderRadius: 10,
+        padding: `${paddingY}px ${paddingX}px`,
+        maxWidth,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.18,
+        letterSpacing: 0.15,
+        whiteSpace,
+        textAlign,
+        boxShadow: "0 4px 14px rgba(18, 13, 10, 0.24)",
+        display: accentDot ? "inline-flex" : "block",
+        alignItems: accentDot ? "center" : undefined,
+        gap: accentDot ? 14 : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      {accentDot ? (
+        <span
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            flexShrink: 0,
+            display: "inline-block",
+          }}
+        />
+      ) : null}
+      {children ?? text}
+    </div>
+  );
+};
+
+// ---- Bare dark ink text directly on quiet sky / wood (no card) ----
+export const QuietText: React.FC<{
+  text?: string;
+  x: number;
+  y: number;
+  center?: boolean;
+  opacity?: number;
+  fontSize?: number;
+  color?: string;
+  fontWeight?: number;
+  fixedNumber?: string;
+  children?: React.ReactNode;
+}> = ({
+  text,
+  x,
+  y,
+  center = false,
+  opacity = 1,
+  fontSize = LABEL_PX,
+  color = PALETTE.ink,
+  fontWeight = 600,
+  fixedNumber,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: center ? "translate(-50%, -50%)" : undefined,
+        opacity,
+        color,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {children ?? text}
+    </div>
+  );
+};
+
+// ---- Thin leader line + anchor dot (screen coordinates) ----
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.ink }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={5.5} fill={color} />
+    </svg>
+  );
+};
+
+// ---- Crisp broken hat outline SVG (matches fedora silhouette of hat.png, unfilled) ----
+export const BrokenHatOutline: React.FC<{
+  width: number;
+  height: number;
+  strokeWidth?: number;
+  color?: string;
+  dash?: string;
+  countedName?: string;
+  opacity?: number;
+  haloColor?: string;
+}> = ({
+  width,
+  height,
+  strokeWidth = 4,
+  color = "#231C16",
+  dash = "9 6",
+  countedName,
+  opacity = 1,
+  haloColor,
+}) => (
+  <svg
+    width={width}
+    height={height}
+    viewBox="0 0 100 64"
+    style={{ display: "block", overflow: "visible", opacity }}
+    data-counted={countedName}
+  >
+    {/* Optional soft ivory halo behind the broken ink outline for clarity over orange pews on phones */}
+    {haloColor ? (
+      <>
+        <path
+          d="M5 47 C8 38, 22 35, 50 35 C78 35, 92 38, 95 47 C93 56, 74 59, 50 59 C26 59, 7 56, 5 47 Z"
+          fill="none"
+          stroke={haloColor}
+          strokeWidth={strokeWidth + 3.5}
+          strokeDasharray={dash}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        <path
+          d="M22 41 L27 14 C30 6, 40 5, 50 11 C60 5, 70 6, 73 14 L78 41"
+          fill="none"
+          stroke={haloColor}
+          strokeWidth={strokeWidth + 3.5}
+          strokeDasharray={dash}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </>
+    ) : null}
+    {/* Brim */}
+    <path
+      d="M5 47 C8 38, 22 35, 50 35 C78 35, 92 38, 95 47 C93 56, 74 59, 50 59 C26 59, 7 56, 5 47 Z"
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeDasharray={dash}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      vectorEffect="non-scaling-stroke"
+    />
+    {/* Crown */}
+    <path
+      d="M22 41 L27 14 C30 6, 40 5, 50 11 C60 5, 70 6, 73 14 L78 41"
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeDasharray={dash}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      vectorEffect="non-scaling-stroke"
+    />
+  </svg>
+);
+
+// ---- 10x10 painted pew grid with optional deep-blue hats, gold hats, and 4 px broken outlines ----
+export const PewGrid: React.FC<{
+  gridX: number;
+  pewSrc: string | null;
+  hatSrc: string | null;
+  /** Number of pews drawn (0..100). */
+  pewCount: number;
+  /** Optional data-counted label for each visible pew (e.g. "pews"). */
+  pewCountedName?: string;
+  /** Optional hat color for filled hats. */
+  hatTone: "blue" | "gold";
+  /** How many hats are currently landed (0..36 or 0..20). */
+  hatCount: number;
+  /** Per-hat animated progress helper given hat index (0..hatCount-1). Defaults to 1. */
+  hatProgress?: (index: number) => number;
+  /** Data-counted tag for drawn hats (e.g. "phone" or "count"). */
+  hatCountedName?: string;
+  /** Data-counted tag for remaining empty pews (e.g. "phone-rest" or "count-rest"). */
+  restCountedName?: string;
+  /** How many broken hat outlines to show in the gap positions (0..16), starting at pew index 20. */
+  gapOutlineCount?: number;
+  /** Start index for gap outlines (default 20 = COUNTS.churchHats). */
+  gapStartIndex?: number;
+  /** Data-counted tag for gap outlines (e.g. "gap"). */
+  gapCountedName?: string;
+  /** Optional subtle highlight ring opacity on pews 20..35 (the 16 extra phone hats). */
+  extraHighlightOp?: number;
+  /** Overall grid opacity. */
+  opacity?: number;
+  /** Optional origin for incoming hats in s03 (in screen px). */
+  hatOrigin?: { x: number; y: number } | null;
+  /** Vertical drop distance (px) when hats settle without flying from an origin. */
+  hatDropPx?: number;
+}> = ({
+  gridX,
+  pewSrc,
+  hatSrc,
+  pewCount,
+  pewCountedName,
+  hatTone,
+  hatCount,
+  hatProgress,
+  hatCountedName,
+  restCountedName,
+  gapOutlineCount = 0,
+  gapStartIndex = COUNTS.churchHats,
+  gapCountedName,
+  extraHighlightOp = 0,
+  opacity = 1,
+  hatOrigin = null,
+  hatDropPx = 18,
+}) => {
+  if (opacity <= 0.004 || !pewSrc) return null;
+  const shownPews = Math.max(0, Math.min(COUNTS.pewsPerGrid, pewCount));
+  const shownHats = Math.max(0, Math.min(shownPews, hatCount));
+  const shownGaps = Math.max(0, Math.min(COUNTS.pewsPerGrid - gapStartIndex, gapOutlineCount));
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Soft warm-cream tint highlight behind extra 16 phone hats only when called out in s06 */}
+      {extraHighlightOp > 0.004
+        ? Array.from({ length: COUNTS.phoneHats - COUNTS.churchHats }, (_, k) => {
+            const idx = COUNTS.churchHats + k;
+            const { cx, cy } = gridCellCenter(gridX, idx);
+            return (
+              <div
+                key={`hl-${idx}`}
+                style={{
+                  position: "absolute",
+                  left: cx - GRID.pewW / 2 - 4,
+                  top: cy - GRID.pewH / 2 - 8,
+                  width: GRID.pewW + 8,
+                  height: GRID.pewH + 12,
+                  borderRadius: 10,
+                  border: `3px solid ${PALETTE.phoneBlue}`,
+                  opacity: extraHighlightOp * 0.72,
+                }}
+              />
+            );
+          })
+        : null}
+
+      {/* Pews */}
+      {Array.from({ length: shownPews }, (_, i) => {
+        const { cx, cy } = gridCellCenter(gridX, i);
+        const isHatLanded = i < shownHats;
+        // Every empty pew carries *-rest when a restCountedName is requested so counted + rest = 100
+        const restAttr = !isHatLanded && restCountedName ? restCountedName : undefined;
+        return (
+          <div
+            key={`pew-${i}`}
+            data-counted={pewCountedName}
+            style={{
+              position: "absolute",
+              left: cx - GRID.pewW / 2,
+              top: cy - GRID.pewH / 2,
+              width: GRID.pewW,
+              height: GRID.pewH,
+            }}
+          >
+            <div data-counted={restAttr} style={{ width: "100%", height: "100%" }}>
+              <Img
+                src={pewSrc}
+                style={{
+                  width: GRID.pewW,
+                  height: GRID.pewH,
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Filled hats (deep blue or watercolor gold) */}
+      {hatSrc
+        ? Array.from({ length: shownHats }, (_, i) => {
+            const { cx, cy } = gridCellCenter(gridX, i);
+            const rawP = hatProgress ? hatProgress(i) : 1;
+            const ep = easeOut01(rawP);
+            const targetX = cx - GRID.hatW / 2;
+            const targetY = cy - GRID.hatH / 2 + GRID.hatOffsetY;
+            const x = hatOrigin ? hatOrigin.x + (targetX - hatOrigin.x) * ep : targetX;
+            const y = hatOrigin
+              ? hatOrigin.y + (targetY - hatOrigin.y) * ep - Math.sin(clamp01(rawP) * Math.PI) * 28
+              : targetY - (1 - ep) * hatDropPx;
+            return (
+              <div
+                key={`hat-${i}`}
+                data-counted={hatCountedName}
+                style={{
+                  position: "absolute",
+                  left: x,
+                  top: y,
+                  width: GRID.hatW,
+                  height: GRID.hatH,
+                  // Stay at full opacity as each hat travels/settles so drawn count always matches counter
+                  opacity: 1,
+                }}
+              >
+                <Img
+                  src={hatSrc}
+                  style={{
+                    width: GRID.hatW,
+                    height: GRID.hatH,
+                    objectFit: "contain",
+                    display: "block",
+                    filter: hatTone === "gold" ? "url(#pf-soc-gold-hat)" : undefined,
+                  }}
+                />
+              </div>
+            );
+          })
+        : null}
+
+      {/* 4 px broken hat outlines on the 16 gap pews (s07_lift) */}
+      {Array.from({ length: shownGaps }, (_, k) => {
+        const idx = gapStartIndex + k;
+        const { cx, cy } = gridCellCenter(gridX, idx);
+        return (
+          <div
+            key={`gap-${idx}`}
+            style={{
+              position: "absolute",
+              left: cx - GRID.hatW / 2,
+              top: cy - GRID.hatH / 2 + GRID.hatOffsetY,
+              width: GRID.hatW,
+              height: GRID.hatH,
+            }}
+          >
+            <BrokenHatOutline
+              width={GRID.hatW}
+              height={GRID.hatH}
+              strokeWidth={5}
+              color="#1E1711"
+              haloColor={PALETTE.paper}
+              dash="7 5"
+              countedName={gapCountedName}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ---- Three short concentric phone ring arcs (drawn beside the wall telephone only on "phones") ----
+export const PhoneRingArcs: React.FC<{
+  cx: number;
+  cy: number;
+  phase: number; // 0..1 continuous
+  opacity: number;
+  scale?: number;
+  color?: string;
+}> = ({ cx, cy, phase, opacity, scale = 1, color = PALETTE.ink }) => {
+  if (opacity <= 0.01) return null;
+  const radii = [24, 38, 52];
+  const halfAngle = 0.56; // ~32 deg above/below horizontal -> short crisp ring arcs
+  const pulse = 0.5 + 0.5 * Math.sin(phase * Math.PI * 2);
+  return (
+    <g opacity={opacity}>
+      {radii.map((baseR, idx) => {
+        const r = baseR * scale;
+        const xEnd = cx - r * Math.cos(halfAngle);
+        const yTop = cy - r * Math.sin(halfAngle);
+        const yBot = cy + r * Math.sin(halfAngle);
+        const op = idx === 2 ? 0.55 + 0.45 * pulse : 0.78 + 0.22 * Math.sin((phase + idx * 0.25) * Math.PI * 2);
+        return (
+          <path
+            key={idx}
+            d={`M ${xEnd} ${yTop} A ${r} ${r} 0 0 0 ${xEnd} ${yBot}`}
+            fill="none"
+            stroke={color}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={op}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// ---- Single softly lit window pane on the distant church (keeps walls, roof & steeple sharp) ----
+export const ChurchLitWindow: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.004) return null;
+  const { x, y, w, h } = KITCHEN.churchWindow;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <radialGradient id="pf-soc-window-lamp" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FFE5AE" stopOpacity={0.55} />
+          <stop offset="45%" stopColor="#FFDBA0" stopOpacity={0.28} />
+          <stop offset="100%" stopColor="#FFDBA0" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      {/* Tight soft warm lamp spill localized around the one lit window pane only */}
+      <ellipse cx={cx} cy={cy} rx={15} ry={13} fill="url(#pf-soc-window-lamp)" />
+      {/* Warm lamp-lit pane (soft warm amber-cream, not gold) */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={0.9}
+        fill="#FFDCA2"
+        stroke="#7A5E3E"
+        strokeWidth={0.7}
+      />
+      <rect
+        x={x + 1}
+        y={y + 1}
+        width={w - 2}
+        height={h - 2}
+        rx={0.5}
+        fill="#FFF0C8"
+        opacity={0.95}
+      />
+    </g>
+  );
+};
+
+// ---- Soft warm lamp glow centered on the distant church steeple inside kitchen.jpg ----
+export const ChurchSteepleGlow: React.FC<{ opacity: number; radius?: number }> = ({
+  opacity,
+  radius = 68,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <radialGradient id="pf-soc-steeple-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PALETTE.lampWarmCore} stopOpacity={0.95} />
+          <stop offset="40%" stopColor={PALETTE.lampWarm} stopOpacity={0.58} />
+          <stop offset="100%" stopColor={PALETTE.lampWarm} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <circle
+        cx={KITCHEN.steepleCx}
+        cy={KITCHEN.steepleCy}
+        r={radius}
+        fill="url(#pf-soc-steeple-glow)"
+      />
+      <circle
+        cx={KITCHEN.steepleCx}
+        cy={KITCHEN.steepleCy + 8}
+        r={radius * 0.42}
+        fill={PALETTE.lampWarmCore}
+        opacity={0.48}
+      />
+    </g>
+  );
+};
+
+// ---- Matched wall patch + 4 px broken outline used when her brown hat dissolves in s10 ----
+export const KitchenHatOutlineOverlay: React.FC<{
+  /** 0 = original solid painted brown hat untouched, 1 = hat replaced by 4 px broken outline. */
+  outlineMix: number;
+}> = ({ outlineMix }) => {
+  if (outlineMix <= 0.004) return null;
+  return (
+    <g opacity={outlineMix}>
+      <defs>
+        <linearGradient id="pf-soc-kitchen-wall-patch" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={PALETTE.kitchenWallTop} />
+          <stop offset="100%" stopColor={PALETTE.kitchenWallBottom} />
+        </linearGradient>
+        <radialGradient id="pf-soc-wall-feather" cx="50%" cy="50%" r="50%">
+          <stop offset="72%" stopColor="#ffffff" stopOpacity={1} />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity={0} />
+        </radialGradient>
+        <mask id="pf-soc-hat-mask">
+          <ellipse
+            cx={KITCHEN.hatCx}
+            cy={KITCHEN.hatCy + 4}
+            rx={KITCHEN.hatRx + 18}
+            ry={KITCHEN.hatRy + 18}
+            fill="url(#pf-soc-wall-feather)"
+          />
+        </mask>
+        <linearGradient id="pf-soc-peg-wood" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={PALETTE.kitchenPegLeft} />
+          <stop offset="100%" stopColor={PALETTE.kitchenPegRight} />
+        </linearGradient>
+      </defs>
+
+      {/* Seamless painted-color wall & peg board patch fading out the solid brown hat */}
+      <g mask="url(#pf-soc-hat-mask)">
+        <rect
+          x={KITCHEN.hatCx - 80}
+          y={KITCHEN.hatCy - 90}
+          width={160}
+          height={185}
+          fill="url(#pf-soc-kitchen-wall-patch)"
+        />
+        {/* Wooden peg board bar continuing straight behind where the hat hangs */}
+        <rect
+          x={KITCHEN.hatCx - 80}
+          y={KITCHEN.pegTop}
+          width={160}
+          height={KITCHEN.pegBottom - KITCHEN.pegTop}
+          fill="url(#pf-soc-peg-wood)"
+          stroke="#4F3823"
+          strokeWidth={1.6}
+        />
+        {/* Single empty angled peg */}
+        <line
+          x1={KITCHEN.hatCx - 6}
+          y1={KITCHEN.pegTop + 26}
+          x2={KITCHEN.hatCx + 10}
+          y2={KITCHEN.pegTop + 12}
+          stroke="#5E432A"
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+        <line
+          x1={KITCHEN.hatCx - 5}
+          y1={KITCHEN.pegTop + 25}
+          x2={KITCHEN.hatCx + 9}
+          y2={KITCHEN.pegTop + 13}
+          stroke="#A88259"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* 4 px broken dark-ink outline matching the hanging hat's exact brim and crown */}
+      <ellipse
+        cx={KITCHEN.hatCx}
+        cy={KITCHEN.hatCy}
+        rx={KITCHEN.hatRx}
+        ry={KITCHEN.hatRy}
+        fill="none"
+        stroke="#2B2118"
+        strokeWidth={4}
+        strokeDasharray="11 8"
+        strokeLinecap="round"
+      />
+      <ellipse
+        cx={KITCHEN.hatCx + 3}
+        cy={KITCHEN.hatCy + 2}
+        rx={31}
+        ry={41}
+        fill="none"
+        stroke="#2B2118"
+        strokeWidth={3.5}
+        strokeDasharray="9 7"
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// ---- Clean soft ring highlight around a painted church or parked car (never covers or dims it) ----
+export const MarkerRing: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity: number;
+  color?: string;
+  strokeWidth?: number;
+}> = ({ cx, cy, rx, ry, opacity, color = PALETTE.lampWarmCore, strokeWidth = 5 }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <g opacity={opacity}>
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={strokeWidth + 3}
+        strokeOpacity={0.38}
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+      />
+    </g>
+  );
+};
+
+// ---- World-locked SVG overlay matching PlateBg camera transform ----
+export const WorldSvg: React.FC<{
+  cam: CameraState;
+  children: React.ReactNode;
+}> = ({ cam, children }) => {
+  const c = clampCamera(cam, 1.06);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <g transform={`translate(${tx} ${ty}) scale(${c.scale})`}>{children}</g>
+    </svg>
+  );
+};
+
+// ---- Two separated large sketch line bands drawn over the pale upper sky of church_lot.jpg (s02) ----
+export const SketchBands: React.FC<{
+  opacity: number;
+  pollsAxisOp?: number;
+  pollsDraw: number; // 0..1
+  pollsFill?: number; // 0..1 rising teal share wash beneath the steady polls line
+  memberBaseOp: number; // 0..1
+  memberDraw: number; // 0..1
+  popDraw: number; // 0..1
+}> = ({ opacity, pollsAxisOp = 1, pollsDraw, pollsFill = 0, memberBaseOp, memberDraw, popDraw }) => {
+  if (opacity <= 0.004) return null;
+  const lineX1 = 626;
+  const lineX2 = 1096;
+  const segLen = lineX2 - lineX1; // 470 px wide (nearly 2x larger than before)
+  const pollsY = 92;
+  const pollsBaseY = 158;
+  const pollsFillH = (pollsBaseY - pollsY) * clamp01(pollsFill);
+
+  const lowerBaseY = 392;
+  const lowerTopY = 214;
+  const memY1 = 378;
+  const memY2 = 360; // barely rises (+18 px over 470 px)
+  const memLen = Math.hypot(segLen, memY1 - memY2);
+  const popY1 = 378;
+  const popY2 = 216; // climbs boldly (+162 px over 470 px)
+  const popLen = Math.hypot(segLen, popY1 - popY2);
+
+  // Subtle arrowhead coordinates for the climbing population line tip
+  const popAngle = Math.atan2(popY2 - popY1, lineX2 - lineX1);
+  const arrowLen = 20;
+  const arrowSpread = 0.52;
+  const ax1 = lineX2 - arrowLen * Math.cos(popAngle - arrowSpread);
+  const ay1 = popY2 - arrowLen * Math.sin(popAngle - arrowSpread);
+  const ax2 = lineX2 - arrowLen * Math.cos(popAngle + arrowSpread);
+  const ay2 = popY2 - arrowLen * Math.sin(popAngle + arrowSpread);
+
+  // Softly fade in the arrowhead only during the last 15% of the draw
+  const arrowOp = clamp01((popDraw - 0.85) / 0.15);
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <defs>
+        <linearGradient id="pf-soc-s02-skywash-top" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={PALETTE.paper} stopOpacity={0.58} />
+          <stop offset="100%" stopColor={PALETTE.paper} stopOpacity={0.34} />
+        </linearGradient>
+        <linearGradient id="pf-soc-s02-skywash-low" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={PALETTE.paper} stopOpacity={0.62} />
+          <stop offset="100%" stopColor={PALETTE.paper} stopOpacity={0.54} />
+        </linearGradient>
+        <linearGradient id="pf-soc-s02-teal-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={PALETTE.pollsTeal} stopOpacity={0.48} />
+          <stop offset="100%" stopColor={PALETTE.pollsTeal} stopOpacity={0.28} />
+        </linearGradient>
+      </defs>
+
+      {/* Top band: Polls steady teal line (large, beside "Polls: steady share") */}
+      {pollsAxisOp > 0.004 ? (
+        <g opacity={pollsAxisOp}>
+          <rect
+            x={lineX1 - 18}
+            y={64}
+            width={segLen + 36}
+            height={pollsBaseY - 64 + 14}
+            rx={14}
+            fill="url(#pf-soc-s02-skywash-top)"
+          />
+          {pollsFillH > 0.5 ? (
+            <rect
+              x={lineX1 + 2}
+              y={pollsBaseY - pollsFillH}
+              width={segLen - 2}
+              height={pollsFillH}
+              rx={3}
+              fill="url(#pf-soc-s02-teal-fill)"
+            />
+          ) : null}
+          <line
+            x1={lineX1}
+            y1={76}
+            x2={lineX1}
+            y2={pollsBaseY}
+            stroke={PALETTE.ink}
+            strokeWidth={3}
+            strokeOpacity={0.5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={lineX1}
+            y1={pollsBaseY}
+            x2={lineX2 + 6}
+            y2={pollsBaseY}
+            stroke={PALETTE.ink}
+            strokeWidth={3}
+            strokeOpacity={0.5}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {pollsDraw > 0.004 ? (
+        <g>
+          <line
+            x1={lineX1}
+            y1={pollsY}
+            x2={lineX2}
+            y2={pollsY}
+            stroke={PALETTE.paper}
+            strokeWidth={19}
+            strokeLinecap="round"
+            strokeOpacity={0.88}
+            strokeDasharray={segLen}
+            strokeDashoffset={segLen * (1 - clamp01(pollsDraw))}
+          />
+          <line
+            x1={lineX1}
+            y1={pollsY}
+            x2={lineX2}
+            y2={pollsY}
+            stroke={PALETTE.pollsTeal}
+            strokeWidth={10}
+            strokeLinecap="round"
+            strokeDasharray={segLen}
+            strokeDashoffset={segLen * (1 - clamp01(pollsDraw))}
+          />
+          <circle cx={lineX1} cy={pollsY} r={7} fill={PALETTE.pollsTeal} stroke={PALETTE.paper} strokeWidth={3} />
+          {pollsDraw > 0.96 ? (
+            <circle
+              cx={lineX2}
+              cy={pollsY}
+              r={7}
+              fill={PALETTE.pollsTeal}
+              stroke={PALETTE.paper}
+              strokeWidth={3}
+              opacity={clamp01((pollsDraw - 0.96) / 0.04)}
+            />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Lower band: clear sky gap above; shared baseline for Membership (barely grown) and Population (climbing) */}
+      {memberBaseOp > 0.004 ? (
+        <g opacity={memberBaseOp}>
+          <rect
+            x={lineX1 - 18}
+            y={lowerTopY - 14}
+            width={segLen + 36}
+            height={lowerBaseY - lowerTopY + 30}
+            rx={14}
+            fill="url(#pf-soc-s02-skywash-low)"
+          />
+          <line
+            x1={lineX1}
+            y1={lowerTopY}
+            x2={lineX1}
+            y2={lowerBaseY}
+            stroke={PALETTE.ink}
+            strokeWidth={3}
+            strokeOpacity={0.55}
+            strokeLinecap="round"
+          />
+          <line
+            x1={lineX1}
+            y1={lowerBaseY}
+            x2={lineX2 + 6}
+            y2={lowerBaseY}
+            stroke={PALETTE.ink}
+            strokeWidth={3}
+            strokeOpacity={0.55}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {memberDraw > 0.004 ? (
+        <g>
+          <line
+            x1={lineX1}
+            y1={memY1}
+            x2={lineX2}
+            y2={memY2}
+            stroke={PALETTE.paper}
+            strokeWidth={18}
+            strokeLinecap="round"
+            strokeOpacity={0.88}
+            strokeDasharray={memLen}
+            strokeDashoffset={memLen * (1 - clamp01(memberDraw))}
+          />
+          <line
+            x1={lineX1}
+            y1={memY1}
+            x2={lineX2}
+            y2={memY2}
+            stroke={PALETTE.memberSlate}
+            strokeWidth={9.5}
+            strokeLinecap="round"
+            strokeDasharray={memLen}
+            strokeDashoffset={memLen * (1 - clamp01(memberDraw))}
+          />
+          <circle cx={lineX1} cy={memY1} r={6.5} fill={PALETTE.memberSlate} stroke={PALETTE.paper} strokeWidth={2.5} />
+          {memberDraw > 0.96 ? (
+            <circle
+              cx={lineX2}
+              cy={memY2}
+              r={6.5}
+              fill={PALETTE.memberSlate}
+              stroke={PALETTE.paper}
+              strokeWidth={2.5}
+              opacity={clamp01((memberDraw - 0.96) / 0.04)}
+            />
+          ) : null}
+        </g>
+      ) : null}
+
+      {popDraw > 0.004 ? (
+        <g>
+          <line
+            x1={lineX1}
+            y1={popY1}
+            x2={lineX2}
+            y2={popY2}
+            stroke={PALETTE.paper}
+            strokeWidth={19}
+            strokeLinecap="round"
+            strokeOpacity={0.9}
+            strokeDasharray={popLen}
+            strokeDashoffset={popLen * (1 - clamp01(popDraw))}
+          />
+          <line
+            x1={lineX1}
+            y1={popY1}
+            x2={lineX2}
+            y2={popY2}
+            stroke={PALETTE.popRust}
+            strokeWidth={10}
+            strokeLinecap="round"
+            strokeDasharray={popLen}
+            strokeDashoffset={popLen * (1 - clamp01(popDraw))}
+          />
+          <circle cx={lineX1} cy={popY1} r={6.5} fill={PALETTE.popRust} stroke={PALETTE.paper} strokeWidth={2.5} />
+          {arrowOp > 0.004 ? (
+            <g opacity={arrowOp}>
+              <polyline
+                points={`${ax1},${ay1} ${lineX2},${popY2} ${ax2},${ay2}`}
+                fill="none"
+                stroke={PALETTE.paper}
+                strokeWidth={17}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={0.9}
+              />
+              <polyline
+                points={`${ax1},${ay1} ${lineX2},${popY2} ${ax2},${ay2}`}
+                fill="none"
+                stroke={PALETTE.popRust}
+                strokeWidth={9.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ---- Soft painterly warm light pool (Rule 7: change the light; zero hard edges, never covers/dims people) ----
+export const WarmLightPool: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity: number;
+  id: string;
+  color?: string;
+  coreAlpha?: number;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  opacity,
+  id,
+  color = "#D99A36",
+  coreAlpha = 0.28,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <defs>
+        <radialGradient id={id} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={color} stopOpacity={coreAlpha} />
+          <stop offset="52%" stopColor={color} stopOpacity={coreAlpha * 0.62} />
+          <stop offset="100%" stopColor={color} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={`url(#${id})`} />
+    </svg>
+  );
+};
+
+// ---- Whole-fade-in unfilled deep-blue outline around the first 36 pews in s03 (matches s06 visual grammar) ----
+export const First36Outline: React.FC<{
+  opacity: number;
+}> = ({ opacity }) => {
+  if (opacity <= 0.004) return null;
+  const padX = 8;
+  const top = GRID.topY + 8; // 168
+  const r2Bot = GRID.topY + 3 * GRID.cellH + 6; // 382
+  const r3Bot = GRID.topY + 4 * GRID.cellH + 4; // 452
+  const x0 = GRID.leftX - padX; // 102
+  const fullW = GRID.cols * GRID.cellW + padX * 2; // 816
+  const sixColsW = 6 * GRID.cellW + padX; // 488
+
+  const path = [
+    `M ${x0} ${top + 12}`,
+    `Q ${x0} ${top} ${x0 + 12} ${top}`,
+    `L ${x0 + fullW - 12} ${top}`,
+    `Q ${x0 + fullW} ${top} ${x0 + fullW} ${top + 12}`,
+    `L ${x0 + fullW} ${r2Bot - 10}`,
+    `Q ${x0 + fullW} ${r2Bot} ${x0 + fullW - 10} ${r2Bot}`,
+    `L ${x0 + sixColsW + 10} ${r2Bot}`,
+    `Q ${x0 + sixColsW} ${r2Bot} ${x0 + sixColsW} ${r2Bot + 10}`,
+    `L ${x0 + sixColsW} ${r3Bot - 10}`,
+    `Q ${x0 + sixColsW} ${r3Bot} ${x0 + sixColsW - 10} ${r3Bot}`,
+    `L ${x0 + 10} ${r3Bot}`,
+    `Q ${x0} ${r3Bot} ${x0} ${r3Bot - 10}`,
+    "Z",
+  ].join(" ");
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <path
+        d={path}
+        fill="none"
+        stroke={PALETTE.paper}
+        strokeWidth={10}
+        strokeLinejoin="round"
+        strokeOpacity={0.85}
+      />
+      <path
+        d={path}
+        fill="none"
+        stroke={PALETTE.phoneBlue}
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+        strokeOpacity={0.92}
+      />
+    </svg>
+  );
+};
+
+// ---- Clean unfilled outlines & dashed gap frame rendered UNDER pews (s06 -> s07_lift) ----
+export const GridComparisonMats: React.FC<{
+  /** Matching outlines around the first 20 pews (rows 0-1) on both grids. */
+  pair20Op: number;
+  /** Whole-outline fade-in (0..1) for the 16 extra phone pews (row 2 + row 3 cols 0..5). */
+  left16Op: number;
+  /** Matching dashed 16-pew empty gap outline on the right (church estimate) grid. */
+  right16Op: number;
+  /** Subtle open-ended row-3 cols 6..9 continuation suggesting the gap may be wider still. */
+  widerOp: number;
+  /** Soft feathered directional warm-light emphasis behind the active comparison band (0..1 each). */
+  pair20LightOp?: number;
+  left16LightOp?: number;
+  right16LightOp?: number;
+  widerLightOp?: number;
+}> = ({
+  pair20Op,
+  left16Op,
+  right16Op,
+  widerOp,
+  pair20LightOp = 0,
+  left16LightOp = 0,
+  right16LightOp = 0,
+  widerLightOp = 0,
+}) => {
+  if (
+    pair20Op <= 0.004 &&
+    left16Op <= 0.004 &&
+    right16Op <= 0.004 &&
+    widerOp <= 0.004 &&
+    pair20LightOp <= 0.004 &&
+    left16LightOp <= 0.004 &&
+    right16LightOp <= 0.004 &&
+    widerLightOp <= 0.004
+  ) {
+    return null;
+  }
+  const padX = 8;
+  const r1Top = GRID.topY + 12; // 172 (just above row 0 hats)
+  const r1Bot = GRID.topY + 2 * GRID.cellH + 2; // 306 (just below row 1 pews)
+  const r2Top = GRID.topY + 2 * GRID.cellH + 10; // 314
+  const r2Bot = GRID.topY + 3 * GRID.cellH + 6; // 382
+  const r3Top = GRID.topY + 3 * GRID.cellH + 12; // 388
+  const r3Bot = GRID.topY + 4 * GRID.cellH + 4; // 452
+
+  const lX = GRID.leftX - padX; // 102
+  const rX = GRID.rightX - padX; // 1002
+  const fullW = GRID.cols * GRID.cellW + padX * 2; // 816
+  const sixColsW = 6 * GRID.cellW + padX; // 488
+
+  // Exact L-shaped path covering the 16 pews (row 2 cols 0..9 + row 3 cols 0..5)
+  const lShapePath = (x0: number) =>
+    [
+      `M ${x0} ${r2Top + 10}`,
+      `Q ${x0} ${r2Top} ${x0 + 10} ${r2Top}`,
+      `L ${x0 + fullW - 10} ${r2Top}`,
+      `Q ${x0 + fullW} ${r2Top} ${x0 + fullW} ${r2Top + 10}`,
+      `L ${x0 + fullW} ${r2Bot - 10}`,
+      `Q ${x0 + fullW} ${r2Bot} ${x0 + fullW - 10} ${r2Bot}`,
+      `L ${x0 + sixColsW + 10} ${r2Bot}`,
+      `Q ${x0 + sixColsW} ${r2Bot} ${x0 + sixColsW} ${r2Bot + 10}`,
+      `L ${x0 + sixColsW} ${r3Bot - 10}`,
+      `Q ${x0 + sixColsW} ${r3Bot} ${x0 + sixColsW - 10} ${r3Bot}`,
+      `L ${x0 + 10} ${r3Bot}`,
+      `Q ${x0} ${r3Bot} ${x0} ${r3Bot - 10}`,
+      "Z",
+    ].join(" ");
+
+  const extX1 = rX + sixColsW + 8;
+  const extX2 = rX + fullW;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <radialGradient id="pf-soc-cmp-warm" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#D69A38" stopOpacity={0.3} />
+          <stop offset="58%" stopColor="#D69A38" stopOpacity={0.18} />
+          <stop offset="100%" stopColor="#D69A38" stopOpacity={0} />
+        </radialGradient>
+        <radialGradient id="pf-soc-cmp-blue" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#3B699E" stopOpacity={0.28} />
+          <stop offset="58%" stopColor="#3B699E" stopOpacity={0.16} />
+          <stop offset="100%" stopColor="#3B699E" stopOpacity={0} />
+        </radialGradient>
+        <radialGradient id="pf-soc-cmp-slate" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#7C6A52" stopOpacity={0.28} />
+          <stop offset="58%" stopColor="#7C6A52" stopOpacity={0.16} />
+          <stop offset="100%" stopColor="#7C6A52" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+
+      {/* Soft feathered directional tabletop light behind active bands (zero hard edges, no filled rect box) */}
+      {pair20LightOp > 0.004 ? (
+        <g opacity={pair20LightOp}>
+          <ellipse cx={lX + fullW / 2} cy={(r1Top + r1Bot) / 2} rx={fullW * 0.56} ry={108} fill="url(#pf-soc-cmp-warm)" />
+          <ellipse cx={rX + fullW / 2} cy={(r1Top + r1Bot) / 2} rx={fullW * 0.56} ry={108} fill="url(#pf-soc-cmp-warm)" />
+        </g>
+      ) : null}
+      {left16LightOp > 0.004 ? (
+        <g opacity={left16LightOp}>
+          <ellipse cx={lX + fullW * 0.48} cy={368} rx={fullW * 0.58} ry={116} fill="url(#pf-soc-cmp-blue)" />
+        </g>
+      ) : null}
+      {right16LightOp > 0.004 ? (
+        <g opacity={right16LightOp}>
+          <ellipse cx={rX + fullW * 0.48} cy={368} rx={fullW * 0.58} ry={116} fill="url(#pf-soc-cmp-slate)" />
+        </g>
+      ) : null}
+      {widerLightOp > 0.004 ? (
+        <g opacity={widerLightOp}>
+          <ellipse cx={extX1 + 170} cy={418} rx={260} ry={96} fill="url(#pf-soc-cmp-warm)" />
+        </g>
+      ) : null}
+
+      {/* First 20 pews matching pair outlines (unfilled, fade in whole) */}
+      {pair20Op > 0.004 ? (
+        <g opacity={pair20Op}>
+          <rect
+            x={lX}
+            y={r1Top}
+            width={fullW}
+            height={r1Bot - r1Top}
+            rx={12}
+            fill="none"
+            stroke={PALETTE.paper}
+            strokeWidth={9}
+            strokeOpacity={0.8}
+          />
+          <rect
+            x={lX}
+            y={r1Top}
+            width={fullW}
+            height={r1Bot - r1Top}
+            rx={12}
+            fill="none"
+            stroke={PALETTE.phoneBlue}
+            strokeWidth={5}
+            strokeOpacity={0.86}
+          />
+          <rect
+            x={rX}
+            y={r1Top}
+            width={fullW}
+            height={r1Bot - r1Top}
+            rx={12}
+            fill="none"
+            stroke={PALETTE.paper}
+            strokeWidth={9}
+            strokeOpacity={0.8}
+          />
+          <rect
+            x={rX}
+            y={r1Top}
+            width={fullW}
+            height={r1Bot - r1Top}
+            rx={12}
+            fill="none"
+            stroke={PALETTE.inkMuted}
+            strokeWidth={5}
+            strokeOpacity={0.82}
+          />
+        </g>
+      ) : null}
+
+      {/* Left grid: 16 extra blue phone hats outline (unfilled, no clip wipe, fades in whole) */}
+      {left16Op > 0.004 ? (
+        <g opacity={left16Op}>
+          <path
+            d={lShapePath(lX)}
+            fill="none"
+            stroke={PALETTE.paper}
+            strokeWidth={10}
+            strokeLinejoin="round"
+            strokeOpacity={0.84}
+          />
+          <path
+            d={lShapePath(lX)}
+            fill="none"
+            stroke={PALETTE.phoneBlue}
+            strokeWidth={5.5}
+            strokeLinejoin="round"
+            strokeOpacity={0.94}
+          />
+        </g>
+      ) : null}
+
+      {/* Right grid: matching dashed 16-pew empty gap outline (unfilled, fades in whole) */}
+      {right16Op > 0.004 ? (
+        <g opacity={right16Op}>
+          <path
+            d={lShapePath(rX)}
+            fill="none"
+            stroke={PALETTE.paper}
+            strokeWidth={10}
+            strokeDasharray="11 7"
+            strokeLinejoin="round"
+            strokeOpacity={0.82}
+          />
+          <path
+            d={lShapePath(rX)}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={5.5}
+            strokeDasharray="11 7"
+            strokeLinejoin="round"
+            strokeOpacity={0.9}
+          />
+        </g>
+      ) : null}
+
+      {/* Open-ended continuation along row 3 cols 6..9 ("gap may be even wider") */}
+      {widerOp > 0.004 ? (
+        <g opacity={widerOp}>
+          <path
+            d={`M ${extX1} ${r3Top - 4} L ${extX2} ${r3Top - 4} M ${extX1} ${r3Bot} L ${extX2} ${r3Bot}`}
+            fill="none"
+            stroke={PALETTE.paper}
+            strokeWidth={9}
+            strokeDasharray="10 7"
+            strokeOpacity={0.82}
+          />
+          <path
+            d={`M ${extX1} ${r3Top - 4} L ${extX2} ${r3Top - 4} M ${extX1} ${r3Bot} L ${extX2} ${r3Bot}`}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={5}
+            strokeDasharray="10 7"
+            strokeOpacity={0.86}
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ---- Warm upper-window daylight across the church classroom wall & ceiling (s09; strictly above all people's heads) ----
+export const ClassroomUpperLight: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <defs>
+        <linearGradient id="pf-soc-s09-upper-sun" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#D8A042" stopOpacity={0.28} />
+          <stop offset="68%" stopColor="#D8A042" stopOpacity={0.2} />
+          <stop offset="100%" stopColor="#D8A042" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id="pf-soc-s09-ray" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFF0C4" stopOpacity={0.34} />
+          <stop offset="70%" stopColor="#F5CC72" stopOpacity={0.18} />
+          <stop offset="100%" stopColor="#F5CC72" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      {/* Broad soft warm band strictly across upper cream wall/ceiling (y: 0..385, above every seated head) */}
+      <rect x={0} y={0} width={W} height={385} fill="url(#pf-soc-s09-upper-sun)" />
+      {/* Gentle diagonal sun shafts slanting down from the two right tall windows across the upper wall */}
+      <polygon points="1030,0 1320,0 1090,360 760,360" fill="url(#pf-soc-s09-ray)" />
+      <polygon points="1480,0 1830,0 1560,360 1200,360" fill="url(#pf-soc-s09-ray)" />
+    </svg>
+  );
+};
+
+// ---- Painted folding chair drawn in matching watercolor-ink style (s09 empty regular chairs) ----
+const PaintedFoldingChair: React.FC<{ cx: number; cy: number; scale?: number }> = ({
+  cx,
+  cy,
+  scale = 1,
+}) => (
+  <g transform={`translate(${cx} ${cy}) scale(${scale})`}>
+    {/* Soft floor contact shadow */}
+    <ellipse cx={0} cy={66} rx={48} ry={10} fill="#7B6A55" fillOpacity={0.28} />
+    {/* Rear tubular legs */}
+    <line x1={-32} y1={-4} x2={-42} y2={66} stroke="#5F5246" strokeWidth={5.5} strokeLinecap="round" />
+    <line x1={32} y1={-4} x2={42} y2={66} stroke="#5F5246" strokeWidth={5.5} strokeLinecap="round" />
+    {/* Front tubular legs supporting curved backrest */}
+    <line x1={-32} y1={-56} x2={-24} y2={66} stroke="#4C4137" strokeWidth={6} strokeLinecap="round" />
+    <line x1={32} y1={-56} x2={24} y2={66} stroke="#4C4137" strokeWidth={6} strokeLinecap="round" />
+    {/* Lower cross brace */}
+    <line x1={-38} y1={42} x2={38} y2={42} stroke="#6E6053" strokeWidth={4} strokeLinecap="round" />
+    {/* Curved metal-and-vinyl backrest */}
+    <rect
+      x={-36}
+      y={-64}
+      width={72}
+      height={34}
+      rx={9}
+      fill="#CBB99B"
+      stroke="#5C4D3E"
+      strokeWidth={3}
+    />
+    <path
+      d="M -29 -57 L 29 -57"
+      stroke="#E2D5BE"
+      strokeWidth={3}
+      strokeLinecap="round"
+      opacity={0.75}
+    />
+    {/* Contoured folding seat pan (perspective trapezoid) */}
+    <polygon
+      points="-36,6 36,6 44,24 -44,24"
+      fill="#B8A486"
+      stroke="#5C4D3E"
+      strokeWidth={3}
+      strokeLinejoin="round"
+    />
+    {/* Seat front rim highlight */}
+    <polygon
+      points="-44,24 44,24 44,30 -44,30"
+      fill="#8F7C63"
+      stroke="#5C4D3E"
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+    />
+  </g>
+);
+
+// ---- Painted class roll + 4 empty chairs sliding in beside the room (s09) ----
+export const ClassroomRollPanel: React.FC<{
+  /** 0 = off-screen right, 1 = fully settled beside the classroom. */
+  slideT: number;
+  /** 0..1 progress of sepia checkmarks sweeping down the attendance roll. */
+  checkT: number;
+  /** Per-chair drop progress (0..1) for the 4 dark-blue hats representing weekly regulars. */
+  hatProgress: (idx: number) => number;
+  hatSrc: string | null;
+}> = ({ slideT, checkT, hatProgress, hatSrc }) => {
+  if (slideT <= 0.004) return null;
+  const panelW = 500;
+  const targetX = W - panelW; // 1420..1920
+  const xOffset = (1 - slideT) * (panelW + 30);
+
+  // 8 rows in the painted roll: alternating checked (✓) and blank/absent (—)
+  // Four rows are absent marks that correspond directly to the 4 empty regular chairs below!
+  const rowMarks: Array<"check" | "blank"> = [
+    "check",
+    "blank",
+    "check",
+    "blank",
+    "check",
+    "blank",
+    "check",
+    "blank",
+  ];
+
+  // Four empty folding chairs arranged cleanly inside the lower half of the side panel
+  const chairs = [
+    { cx: 140, cy: 660 },
+    { cx: 360, cy: 660 },
+    { cx: 140, cy: 865 },
+    { cx: 360, cy: 865 },
+  ];
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: targetX + xOffset,
+        top: 0,
+        width: panelW,
+        height: H,
+        backgroundColor: "#EFE4CC",
+        borderLeft: "5px solid #6E5840",
+        boxShadow: "-14px 0 36px rgba(24, 18, 12, 0.34)",
+        pointerEvents: "none",
+        overflow: "hidden",
+      }}
+    >
+      {/* Subtle warm watercolor paper grain bands */}
+      <svg
+        width={panelW}
+        height={H}
+        viewBox={`0 0 ${panelW} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="pf-soc-roll-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#F5ECD8" />
+            <stop offset="58%" stopColor="#EFE2C7" />
+            <stop offset="100%" stopColor="#E4D4B4" />
+          </linearGradient>
+          <linearGradient id="pf-soc-roll-paper" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FAF4E6" />
+            <stop offset="100%" stopColor="#F0E4CA" />
+          </linearGradient>
+        </defs>
+        <rect x={0} y={0} width={panelW} height={H} fill="url(#pf-soc-roll-bg)" />
+        {/* Warm vertical wall divider line separating the roll from the room edge */}
+        <line x1={0} y1={0} x2={0} y2={H} stroke="#5B4631" strokeWidth={3} />
+
+        {/* Painted attendance ledger / class roll sheet (sits below y=145 so top-right Hex stays clear!) */}
+        <g transform="translate(56 154)">
+          {/* Drop shadow beneath leather backing board */}
+          <rect x={8} y={10} width={388} height={382} rx={10} fill="#7B654C" fillOpacity={0.28} />
+          {/* Leather-bound backing board */}
+          <rect
+            x={0}
+            y={0}
+            width={388}
+            height={382}
+            rx={10}
+            fill="#85684A"
+            stroke="#523E2A"
+            strokeWidth={3}
+          />
+          {/* Ruled cream attendance sheet */}
+          <rect
+            x={16}
+            y={22}
+            width={356}
+            height={342}
+            rx={4}
+            fill="url(#pf-soc-roll-paper)"
+            stroke="#9B8669"
+            strokeWidth={2}
+          />
+          {/* Brass clip at top center */}
+          <rect x={144} y={-8} width={100} height={30} rx={6} fill="#B89045" stroke="#5A4218" strokeWidth={2.5} />
+          <rect x={166} y={2} width={56} height={10} rx={3} fill="#E2C070" opacity={0.8} />
+          {/* Wire binding rings along the left edge */}
+          {[68, 126, 184, 242, 300].map((ry) => (
+            <ellipse
+              key={ry}
+              cx={16}
+              cy={ry}
+              rx={9}
+              ry={5}
+              fill="none"
+              stroke="#5A4A3A"
+              strokeWidth={3}
+            />
+          ))}
+
+          {/* Column dividers (name line column | class check column | phone yes column) */}
+          <line x1={214} y1={42} x2={214} y2={352} stroke="#BBA78B" strokeWidth={2} />
+          <line x1={292} y1={42} x2={292} y2={352} stroke="#BBA78B" strokeWidth={2} />
+
+          {/* Header bar wash (no text — avoids unapproved wording!) */}
+          <rect x={28} y={32} width={332} height={14} rx={3} fill="#D9CCB2" />
+
+          {/* 8 ruled attendance rows with sweeping checkmarks and absent dashes */}
+          {rowMarks.map((mark, idx) => {
+            const ry = 76 + idx * 36;
+            const rowReveal = clamp01(checkT * (rowMarks.length + 1) - idx);
+            const isBlank = mark === "blank";
+            return (
+              <g key={idx}>
+                {isBlank && rowReveal > 0.2 ? (
+                  <rect
+                    x={28}
+                    y={ry - 18}
+                    width={332}
+                    height={30}
+                    rx={4}
+                    fill="#264875"
+                    fillOpacity={0.08 * rowReveal}
+                  />
+                ) : null}
+                {/* Name ink stroke placeholder */}
+                <line
+                  x1={42}
+                  y1={ry}
+                  x2={176 + (idx % 3) * 10}
+                  y2={ry}
+                  stroke="#7D6C58"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={0.55}
+                />
+                {/* Row bottom divider */}
+                <line x1={28} y1={ry + 14} x2={360} y2={ry + 14} stroke="#C8B69B" strokeWidth={1.6} />
+
+                {/* Column 2: Class record (check = attended, dash = absent) */}
+                {rowReveal > 0.05 ? (
+                  mark === "check" ? (
+                    <polyline
+                      points={`240,${ry - 2} 250,${ry + 8} 266,${ry - 11}`}
+                      fill="none"
+                      stroke="#4E6B47"
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={rowReveal}
+                    />
+                  ) : (
+                    <line
+                      x1={242}
+                      y1={ry - 1}
+                      x2={266}
+                      y2={ry - 1}
+                      stroke="#9B4E2D"
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                      opacity={rowReveal}
+                    />
+                  )
+                ) : null}
+
+                {/* Column 3: Phone / blue-hat mark for the 4 absent weekly regulars */}
+                {isBlank && rowReveal > 0.35 ? (
+                  <circle
+                    cx={326}
+                    cy={ry - 2}
+                    r={8}
+                    fill={PALETTE.phoneBlue}
+                    stroke={PALETTE.paper}
+                    strokeWidth={2}
+                    opacity={clamp01((rowReveal - 0.35) / 0.65)}
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Subtle floor divider under the class roll where the 4 empty folding chairs stand */}
+        <line x1={48} y1={568} x2={panelW - 48} y2={568} stroke="#B8A284" strokeWidth={2.5} strokeDasharray="8 6" />
+
+        {/* Painted empty folding chairs (seats start completely empty until blue hats drop in!) */}
+        {chairs.map((c, idx) => (
+          <PaintedFoldingChair key={idx} cx={c.cx} cy={c.cy} scale={1.12} />
+        ))}
+      </svg>
+
+      {/* Dark-blue hats dropping cleanly onto the empty seats of the 4 weekly regulars */}
+      {hatSrc
+        ? chairs.map((c, idx) => {
+            const p = hatProgress(idx);
+            if (p <= 0.004) return null;
+            const ep = easeOut01(p);
+            const hatW = 74;
+            const hatH = 46;
+            const seatY = c.cy + 14 - hatH / 2 - 4;
+            const startY = seatY - 125;
+            // Subtle damped settle bounce on landing
+            const bounce = p > 0.78 ? Math.sin(((p - 0.78) / 0.22) * Math.PI) * 5 : 0;
+            const curY = startY + (seatY - startY) * ep - bounce;
+            const shadowScale = 0.4 + 0.6 * ep;
+            return (
+              <React.Fragment key={`chair-hat-${idx}`}>
+                {/* Contact shadow on the chair seat grows as the hat lands */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: c.cx - 28 * shadowScale,
+                    top: seatY + hatH - 12,
+                    width: 56 * shadowScale,
+                    height: 10,
+                    borderRadius: "50%",
+                    backgroundColor: "rgba(38, 28, 18, 0.3)",
+                    opacity: ep,
+                  }}
+                />
+                <Img
+                  src={hatSrc}
+                  style={{
+                    position: "absolute",
+                    left: c.cx - hatW / 2,
+                    top: curY,
+                    width: hatW,
+                    height: hatH,
+                    objectFit: "contain",
+                    opacity: clamp01(p * 3.5),
+                    maxWidth: "none",
+                  }}
+                />
+              </React.Fragment>
+            );
+          })
+        : null}
+    </div>
+  );
+};
+
+// ===== data.ts =====
+// Shared constants, asserted facts, color key, measured plate landmarks, and camera math
+// for pf-soc-religion-and-modernity ("Religious Practice: Do People Go to Church as Often as They Say?").
+
+export const W = 1920;
+export const H = 1080;
+
+// ---- Counts (from STAGING.md / Ashtabula County, Ohio 1992 rounded from 35.8% and 19.6%) ----
+export const COUNTS = {
+  pewsPerGrid: 100,
+  phoneHats: 36,
+  churchHats: 20,
+} as const;
+
+export const GAP_HATS = COUNTS.phoneHats - COUNTS.churchHats;
+
+// Assertions required by the director's page (throw immediately if wrong)
+if (COUNTS.pewsPerGrid !== 100) {
+  throw new Error(`Expected 100 pews per grid, got ${COUNTS.pewsPerGrid}`);
+}
+if (COUNTS.phoneHats !== 36) {
+  throw new Error(`Expected 36 deep blue phone hats, got ${COUNTS.phoneHats}`);
+}
+if (COUNTS.churchHats !== 20) {
+  throw new Error(`Expected 20 gold church-estimate hats, got ${COUNTS.churchHats}`);
+}
+if (GAP_HATS !== 16) {
+  throw new Error(`Expected gap of 16 (36 - 20), got ${GAP_HATS}`);
+}
+
+// Indices in the 10x10 grid (0..99, row-major)
+export const PHONE_HAT_INDICES: number[] = Array.from({ length: COUNTS.phoneHats }, (_, i) => i);
+export const CHURCH_HAT_INDICES: number[] = Array.from({ length: COUNTS.churchHats }, (_, i) => i);
+export const GAP_OUTLINE_INDICES: number[] = Array.from(
+  { length: GAP_HATS },
+  (_, i) => COUNTS.churchHats + i,
+);
+
+if (
+  PHONE_HAT_INDICES.length !== 36 ||
+  CHURCH_HAT_INDICES.length !== 20 ||
+  GAP_OUTLINE_INDICES.length !== 16
+) {
+  throw new Error("Grid index arrays failed sanity assertions");
+}
+
+// ---- One color, one meaning, first frame to last ----
+export const PALETTE = {
+  // Deep blue hat: a yes on the phone
+  phoneBlue: "#264875",
+  phoneBlueDeep: "#183052",
+  // Gold hat: the share the church attendance estimate found
+  churchGold: "#C99224",
+  churchGoldDeep: "#7E5610",
+  // Teal line (s02): what national polls showed
+  pollsTeal: "#2A7F8A",
+  // Sketch ink lines in s02
+  memberSlate: "#5D5A54",
+  popRust: "#9B4E2D",
+  // Cream paper tags + dark ink
+  paper: "#F6EFE1",
+  paperEdge: "#C5B599",
+  ink: "#231C16",
+  inkMuted: "#5B4F43",
+  ivory: "#F8F2E6",
+  // Warm lamp glow (soft lamp color, never harsh gold wash)
+  lampWarm: "#FFE7B2",
+  lampWarmCore: "#FFF4D4",
+  // Matched kitchen plaster & peg rail colors for fading the brown hat to broken outline in s10
+  kitchenWallTop: "#D7C5A2",
+  kitchenWallBottom: "#D5C09B",
+  kitchenWallRight: "#D6C39D",
+  kitchenPegLeft: "#7B593C",
+  kitchenPegRight: "#926E4A",
+} as const;
+
+export const LABEL_FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_PX = 46;
+export const CARD_PX = 40;
+
+// ---- Safe margins & camera math (always scale >= 1.06, never expose rough paper edges) ----
+export interface CameraState {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+export function clampCamera(cam: CameraState, minScale = 1.06): CameraState {
+  const scale = Math.max(minScale, cam.scale);
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  const cx = Math.max(halfW, Math.min(W - halfW, cam.cx));
+  const cy = Math.max(halfH, Math.min(H - halfH, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number): CameraState {
+  const k = Math.max(0, Math.min(1, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * k,
+    cx: a.cx + (b.cx - a.cx) * k,
+    cy: a.cy + (b.cy - a.cy) * k,
+  });
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CameraState): { x: number; y: number } {
+  const c = clampCamera(cam);
+  return {
+    x: W / 2 + (wx - c.cx) * c.scale,
+    y: H / 2 + (wy - c.cy) * c.scale,
+  };
+}
+
+// ---- Exact measured landmarks (1920x1080 plate coordinates) ----
+export const KITCHEN = {
+  // Brown felt hat on peg by the door
+  hatCx: 970,
+  hatCy: 330,
+  hatRx: 53,
+  hatRy: 65,
+  // Peg rail strip passing behind the hat
+  pegTop: 283,
+  pegBottom: 329,
+  // Distant white church steeple & side window visible through the right window pane
+  steepleCx: 718,
+  steepleCy: 400,
+  steepleTipX: 708,
+  steepleTipY: 365,
+  churchWindow: { x: 722.5, y: 416.5, w: 6.5, h: 7.5 },
+  // Receiver she holds at her ear / cheek
+  receiverX: 1320,
+  receiverY: 356,
+  // Wall telephone on the right
+  phoneLeft: 1738,
+  phoneTop: 222,
+  phoneBottom: 472,
+  phoneRingX: 1720,
+  phoneRingY: 332,
+} as const;
+
+export const CHURCH_LOT = {
+  // Background parked vehicles (center x, y, approx radius)
+  pickup: { cx: 822, cy: 500, rx: 108, ry: 60 },
+  wagon: { cx: 1412, cy: 515, rx: 98, ry: 50 },
+  sedan: { cx: 1680, cy: 536, rx: 132, ry: 62 },
+  // White church windows for warm soft brightening
+  churchWindows: { cx: 1095, cy: 385, rx: 160, ry: 95 },
+} as const;
+
+export const ROADS = {
+  // Three painted churches on roads.jpg
+  churches: [
+    { cx: 730, cy: 588, rx: 82, ry: 72, steepleX: 753, steepleY: 518 }, // foreground white
+    { cx: 1255, cy: 452, rx: 66, ry: 52, steepleX: 1268, steepleY: 412 }, // middle red brick
+    { cx: 1698, cy: 326, rx: 48, ry: 44, steepleX: 1698, steepleY: 292 }, // distant white
+  ],
+  car: { cx: 1166, cy: 822 },
+} as const;
+
+export const TABLETOP = {
+  // Desk phone sits at x: 1330..1920; panning camera left to scale 1.56, cx 615 hides the phone completely
+  phoneRingX: 1418,
+  phoneRingY: 560,
+  wideCam: clampCamera({ scale: 1.07, cx: 960, cy: 540 }),
+  twoGridCam: clampCamera({ scale: 1.56, cx: 615, cy: 540 }),
+} as const;
+
+// ---- Shared 10x10 pew grid geometry (identical Grid 1 coordinates in s03, s04, s05_hold, s06, s07_lift) ----
+export const GRID = {
+  cols: 10,
+  rows: 10,
+  cellW: 80,
+  cellH: 72,
+  pewW: 72,
+  pewH: 43, // 418x248 ratio = 1.685
+  hatW: 48,
+  hatH: 30, // 362x226 ratio = 1.602
+  hatOffsetY: -6, // sits neatly on the pew seat
+  // Left grid (Phone): x = 110..910, y = 160..880 (center x = 510)
+  leftX: 110,
+  // Right grid (Church estimate): x = 1010..1810, y = 160..880 (center x = 1410)
+  rightX: 1010,
+  topY: 160,
+} as const;
+
+export function gridCellCenter(gridX: number, index: number): { cx: number; cy: number; row: number; col: number } {
+  const row = Math.floor(index / GRID.cols);
+  const col = index % GRID.cols;
+  return {
+    row,
+    col,
+    cx: gridX + col * GRID.cellW + GRID.cellW / 2,
+    cy: GRID.topY + row * GRID.cellH + GRID.cellH / 2 + 6,
+  };
+}
+
+// ---- Smooth deterministic easing helpers ----
+export const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+
+export const smooth01 = (t: number) => {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
+};
+
+export const easeOut01 = (t: number) => {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+};
+
+export const easeInOut01 = (t: number) => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
+export const fadeRange = (frame: number, start: number, dur = 10) =>
+  smooth01((frame - start) / Math.max(1, dur));
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ChurchLitWindow,
+  ChurchSteepleGlow,
+  ClassroomRollPanel,
+  ClassroomUpperLight,
+  GridComparisonMats,
+  HatColorFilters,
+  KitchenHatOutlineOverlay,
+  LeaderLine,
+  MarkerRing,
+  PaperTag,
+  PewGrid,
+  PhoneRingArcs,
+  PlateBg,
+  SketchBands,
+  WarmLightPool,
+  WorldSvg,
+} from "./components";
+import {
+  CARD_PX,
+  CHURCH_LOT,
+  COUNTS,
+  GAP_HATS,
+  GRID,
+  KITCHEN,
+  LABEL_PX,
+  PALETTE,
+  ROADS,
+  TABLETOP,
+  clamp01,
+  clampCamera,
+  easeInOut01,
+  fadeRange,
+  lerpCamera,
+  smooth01,
+  worldToScreen,
+} from "./data";
+
+// Shared base cameras (always scale >= 1.06)
+const KITCHEN_WIDE = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const LOT_WIDE = clampCamera({ scale: 1.1, cx: 960, cy: 495 });
+const INSIDE_WIDE = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+
+// =========================================================================
+// s01: Made-up Sunday kitchen — phone rings, church steeple glows, "Yes"
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchen = mediaSrc("kitchen.jpg");
+
+  const tImagine = at("Imagine");
+  const tPhones = at("phones");
+  const tDidYouGo = at("Did you go");
+  const tChurch = at("go to church");
+  const tYes = at("yes");
+  const tLie = at("lie");
+  const tRegular = at("regular");
+  const tMissed = at("missed");
+
+  // Eight small pews, one per Sunday: a hat falls on each of the first seven, the eighth stays empty.
+  // The pollster's question lights the eighth; as she says yes the light spreads to the seven.
+  const hat = mediaSrc("hat.png");
+  const pew = mediaSrc("pew.png");
+  const PEW_W = 110;
+  const PEW_H = Math.round((PEW_W * 248) / 418);
+  const PEW_GAP = 28;
+  const CARD_W = 640;
+  const CARD_H = 380;
+  const CARD_X = 96;
+  const CARD_Y = 1080 - 64 - CARD_H;
+  const HAT_W = 52;
+  const HAT_H = Math.round((HAT_W * 226) / 362);
+  const pewsOp = fadeRange(frame, tImagine + 4, 14) * (1 - fadeRange(frame, tLie + 40, 18));
+  const eighthLight = fadeRange(frame, tDidYouGo, 14);
+  const camMid = clampCamera({ scale: 1.12, cx: 1030, cy: 515 });
+  const cam = lerpCamera(KITCHEN_WIDE, camMid, easeInOut01((frame - tPhones) / 55));
+
+  // Three short ring arcs appear only on "phones" and are completely gone before "Did you go"
+  const ringEnd = Math.max(tPhones + 10, tDidYouGo - 4);
+  const ringOp =
+    frame < tPhones - 2 || frame >= ringEnd
+      ? 0
+      : fadeRange(frame, tPhones - 2, 3) * (1 - fadeRange(frame, ringEnd - 6, 6));
+  const ringPhase = ((frame - tPhones) / 24 + 10) % 1;
+
+  // Brief soft warm lamp glow on the distant church steeple on "go to church", then back to winter gray
+  const glowIn = fadeRange(frame, tChurch, 14);
+  const glowOut = 1 - fadeRange(frame, tChurch + 50, 28);
+  const steepleGlow = glowIn * glowOut;
+
+  // Label timing (keep bottom-left clear for the first 3 s; top-right 120x120 clear)
+  const sundayOp = fadeRange(frame, tImagine + 4, 12) * (1 - fadeRange(frame, tLie, 14));
+  const yesOp = fadeRange(frame, tYes, 10);
+
+  // Convert receiver point to screen coordinates so the "Yes" tag + leader dot stay locked to it
+  const recvScreen = worldToScreen(KITCHEN.receiverX, KITCHEN.receiverY, cam);
+  const yesTagX = Math.max(1050, recvScreen.x - 216);
+  const yesTagY = recvScreen.y - 34;
+
+  return (
+    <SceneFrame background="#181512">
+      <PlateBg src={kitchen} cam={cam} />
+      <WorldSvg cam={cam}>
+        <ChurchSteepleGlow opacity={steepleGlow} radius={86} />
+        <PhoneRingArcs cx={KITCHEN.phoneRingX} cy={KITCHEN.phoneRingY} phase={ringPhase} opacity={ringOp} />
+      </WorldSvg>
+
+      <PaperTag text="A made-up example" x={112} y={74} opacity={sundayOp} />
+
+      {/* Paper card: seven hats on the first seven pews, the eighth empty */}
+      <div
+        style={{
+          position: "absolute",
+          left: CARD_X,
+          top: CARD_Y,
+          width: CARD_W,
+          height: CARD_H,
+          opacity: pewsOp,
+          background: "#FAF3E0",
+          border: "3px solid #D9C9A3",
+          borderRadius: 18,
+          boxShadow: "0 18px 36px rgba(30,20,8,0.38), 0 4px 10px rgba(30,20,8,0.25)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 14,
+            textAlign: "center",
+            fontFamily: "Georgia, 'Times New Roman', serif",
+            fontWeight: 700,
+            fontSize: 40,
+            color: "#2A2118",
+          }}
+        >
+          Her last eight Sundays
+        </div>
+        {Array.from({ length: 8 }).map((_, i) => {
+          const row = Math.floor(i / 4);
+          const col = i % 4;
+          const x = 46 + col * (PEW_W + PEW_GAP);
+          const y = 122 + row * 136;
+          const dropStart = tRegular - 4 + i * 4;
+          const dropP = i < 7 ? easeInOut01((frame - dropStart) / 10) : 0;
+          const hatY = y - HAT_H * 0.7 - (1 - dropP) * 22;
+          const hatOp = i < 7 ? Math.min(1, Math.max(0, (frame - dropStart + 2) / 5)) : 0;
+          const lightOp = i === 7 ? eighthLight : fadeRange(frame, tYes + i * 4, 16) * 0.9;
+          return (
+            <div key={i}>
+              <div
+                style={{
+                  position: "absolute",
+                  left: x - 14,
+                  top: y - 26,
+                  width: PEW_W + 28,
+                  height: PEW_H + 56,
+                  borderRadius: 24,
+                  background:
+                    "radial-gradient(ellipse at center, rgba(255,206,92,0.98) 0%, rgba(255,206,92,0.55) 55%, rgba(255,206,92,0) 78%)",
+                  opacity: lightOp,
+                }}
+              />
+              <Img src={pew} style={{ position: "absolute", left: x, top: y, width: PEW_W, height: PEW_H }} />
+              {i < 7 ? (
+                <Img
+                  src={hat}
+                  style={{ position: "absolute", left: x + (PEW_W - HAT_W) / 2, top: hatY, width: HAT_W, height: HAT_H, opacity: hatOp }}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      <LeaderLine
+        x1={yesTagX + 122}
+        y1={yesTagY + 38}
+        x2={recvScreen.x - 26}
+        y2={recvScreen.y + 4}
+        opacity={yesOp}
+      />
+      <PaperTag text="Yes" x={yesTagX} y={yesTagY} opacity={yesOp} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// title_card: STEMhop shared brand title card
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02: Ashtabula County church lot — two separated sketch bands over sky
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const lot = mediaSrc("church_lot.jpg");
+
+  const tDecades = at("decades");
+  const tAmericans = at("Americans");
+  const tPollsters = at("pollsters");
+  const tBeenChurch = at("been to church");
+  const tYet = at("But");
+  const tMember = at("membership");
+  const tPop = at("population");
+  const tLooked = at("looked into");
+  const tAshtabula = at("Ashtabula");
+
+  const camCar = clampCamera({ scale: 1.38, cx: 830, cy: 675 });
+  const cam = lerpCamera(LOT_WIDE, camCar, easeInOut01((frame - tLooked) / 48));
+
+  const bandsOp = 1 - fadeRange(frame, tLooked - 4, 16);
+  const pollsAxisOp = fadeRange(frame, tDecades, 12);
+  // Draw each puzzle line LARGE right as it is named:
+  // polls ("about 4 in 10 Americans told pollsters") -> steady teal share fills ("been to church")
+  // -> membership ("membership barely grew") -> population ("population climbed")
+  const pollsDraw = easeInOut01((frame - Math.max(tDecades + 16, tAmericans - 20)) / 66);
+  const pollsFill = easeInOut01((frame - (tBeenChurch - 12)) / 34);
+  const churchWarmOp =
+    fadeRange(frame, tBeenChurch + 4, 14) * (1 - fadeRange(frame, tYet - 8, 20));
+  const memberBaseOp = fadeRange(frame, tYet - 6, 10);
+  const memberDraw = easeInOut01((frame - tMember) / 44);
+  const popDraw = easeInOut01((frame - tPop) / 50);
+
+  const sketchLabelOp = fadeRange(frame, tDecades, 12) * bandsOp;
+  const pollsLabelOp = fadeRange(frame, Math.min(tPollsters - 18, tAmericans - 12), 12) * bandsOp;
+  const memberLabelOp = fadeRange(frame, tMember, 12) * bandsOp;
+  const popLabelOp = fadeRange(frame, tPop, 12) * bandsOp;
+  const ashtabulaOp = fadeRange(frame, tAshtabula - 6, 12);
+
+  return (
+    <SceneFrame background="#1D1F22">
+      <PlateBg src={lot} cam={cam} />
+
+      <WorldSvg cam={cam}>
+        <defs>
+          <radialGradient id="pf-soc-s02-church-warm" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.lampWarmCore} stopOpacity={0.82} />
+            <stop offset="100%" stopColor={PALETTE.lampWarm} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+        <ellipse
+          cx={CHURCH_LOT.churchWindows.cx}
+          cy={CHURCH_LOT.churchWindows.cy}
+          rx={CHURCH_LOT.churchWindows.rx}
+          ry={CHURCH_LOT.churchWindows.ry}
+          fill="url(#pf-soc-s02-church-warm)"
+          opacity={churchWarmOp * 0.65}
+        />
+      </WorldSvg>
+
+      <SketchBands
+        opacity={bandsOp}
+        pollsAxisOp={pollsAxisOp}
+        pollsDraw={pollsDraw}
+        pollsFill={pollsFill}
+        memberBaseOp={memberBaseOp}
+        memberDraw={memberDraw}
+        popDraw={popDraw}
+      />
+
+      <PaperTag
+        text="Polls: steady share"
+        x={108}
+        y={66}
+        fontSize={44}
+        paddingX={20}
+        paddingY={10}
+        opacity={pollsLabelOp}
+        accentDot={PALETTE.pollsTeal}
+      />
+      <PaperTag
+        text="A sketch, not data"
+        x={1325}
+        y={66}
+        fontSize={44}
+        paddingX={20}
+        paddingY={10}
+        opacity={sketchLabelOp}
+      />
+
+      <PaperTag
+        text="Population: growing"
+        x={108}
+        y={196}
+        fontSize={44}
+        paddingX={20}
+        paddingY={10}
+        opacity={popLabelOp}
+        accentDot={PALETTE.popRust}
+      />
+      <PaperTag
+        text="Membership since the late 1960s: barely changed"
+        x={108}
+        y={288}
+        maxWidth={478}
+        whiteSpace="normal"
+        fontSize={44}
+        paddingX={20}
+        paddingY={10}
+        opacity={memberLabelOp}
+        accentDot={PALETTE.memberSlate}
+        fixedNumber="historical decade from script"
+      />
+
+      <PaperTag
+        text="Ashtabula County, Ohio, 1992"
+        x={112}
+        y={74}
+        opacity={ashtabulaOp}
+        fixedNumber="study year from script"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s03: Tabletop — 100 wooden pews, then 36 deep blue hats laid one by one
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const tabletop = mediaSrc("tabletop.jpg");
+  const pew = mediaSrc("pew.png");
+  const hat = mediaSrc("hat.png");
+
+  const tPewsEnd = at("wooden pews", { end: true });
+  const tByPhone = at("by phone");
+  const tSevenDays = at("last seven days");
+  const tLayDown = at("Lay down");
+
+  // Reveal all 100 pews row by row cleanly through "wooden pews" (~4..103 frames)
+  const pewSpan = Math.max(40, tPewsEnd - 4);
+  const pewCount =
+    frame < 4
+      ? 0
+      : Math.min(COUNTS.pewsPerGrid, Math.floor(((frame - 4) / pewSpan) * COUNTS.pewsPerGrid) + 1);
+  const pewDoneFrame = 4 + Math.ceil(((COUNTS.pewsPerGrid - 1) / COUNTS.pewsPerGrid) * pewSpan);
+
+  // Beat A ("polled by phone"): soft warm desk-lamp light settles on the cream phone on the right (Rule 7)
+  const phoneLightOp = fadeRange(frame, tByPhone - 10, 16) * (1 - fadeRange(frame, tSevenDays, 18));
+  // Beat B ("last seven days"): warm light shifts smoothly to the top rows right before hats arrive
+  const pewLightOp = fadeRange(frame, tSevenDays, 18);
+
+  // Lay down 36 deep blue hats one by one directly on their own pews starting on "Lay down"
+  // (48 frames = 1.6 s -> leaves ~1.1 s to hold the final "Phone: about 36 in 100" tag cleanly)
+  const hatSpanFrames = 48;
+  const maxStart = Math.max(0, durationInFrames - hatSpanFrames - 18);
+  const hatsStart = Math.min(tLayDown, maxStart);
+  const blueHatCount =
+    frame < hatsStart
+      ? 0
+      : Math.min(
+          COUNTS.phoneHats,
+          Math.floor(((frame - hatsStart) * COUNTS.phoneHats) / hatSpanFrames) + 1,
+        );
+  const hatsDoneFrame = hatsStart + Math.ceil(((COUNTS.phoneHats - 1) * hatSpanFrames) / COUNTS.phoneHats);
+
+  const hatProgress = (idx: number) =>
+    clamp01((frame - (hatsStart + (idx * hatSpanFrames) / COUNTS.phoneHats)) / 6);
+
+  // Counting tags stay completely HIDDEN while items are still landing, then appear ONLY with their final figure
+  const bottomTagOp = frame < pewDoneFrame ? 0 : fadeRange(frame, pewDoneFrame, 8);
+  const headerTagOp = frame < hatsDoneFrame ? 0 : fadeRange(frame, hatsDoneFrame, 8);
+
+  return (
+    <SceneFrame background="#E6D2B0">
+      <PlateBg src={tabletop} cam={TABLETOP.wideCam} />
+      <WarmLightPool
+        id="pf-soc-s03-phone-light"
+        cx={1575}
+        cy={525}
+        rx={420}
+        ry={390}
+        opacity={phoneLightOp}
+        color="#D89834"
+        coreAlpha={0.38}
+      />
+      <WarmLightPool
+        id="pf-soc-s03-pew-light"
+        cx={GRID.leftX + 400}
+        cy={308}
+        rx={470}
+        ry={215}
+        opacity={pewLightOp}
+        color="#3B699E"
+        coreAlpha={0.32}
+      />
+
+      <PewGrid
+        gridX={GRID.leftX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={pewCount}
+        pewCountedName="pews"
+        hatTone="blue"
+        hatCount={blueHatCount}
+        hatProgress={hatProgress}
+        hatCountedName="phone"
+        restCountedName="phone-rest"
+        hatOrigin={null}
+        hatDropPx={0}
+      />
+
+      {/* Top header appears ONLY after all 36 blue hats have landed, reading 36 */}
+      <PaperTag
+        x={GRID.leftX + 400}
+        y={104}
+        center
+        opacity={headerTagOp}
+        accentDot={PALETTE.phoneBlue}
+      >
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Phone: about</span>
+          <span
+            data-counter="phone"
+            data-total={String(COUNTS.pewsPerGrid)}
+            style={{ fontVariantNumeric: "tabular-nums" }}
+          >
+            {COUNTS.phoneHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+
+      {/* Bottom caption appears ONLY after all 100 pews have landed, reading 100 */}
+      <PaperTag x={GRID.leftX + 400} y={946} center opacity={bottomTagOp}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span data-counter="pews" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {COUNTS.pewsPerGrid}
+          </span>
+          <span data-fixed-number="matches 100 pews shown">pews = 100 Protestants</span>
+        </span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s04: County roads -> church lot (3/car) -> back to tabletop (36? 30? 20?)
+// =========================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const roads = mediaSrc("roads.jpg");
+  const lot = mediaSrc("church_lot.jpg");
+  const tabletop = mediaSrc("tabletop.jpg");
+  const pew = mediaSrc("pew.png");
+  const hat = mediaSrc("hat.png");
+
+  const tDrove = at("drove");
+  const tFinding = at("finding");
+  const tAvg = at("average attendance");
+  const tRest = at("At the rest");
+  const tCutLot = at("or estimated");
+  const tThreeCar = at("three people per parked car");
+  const tTable = at("In a typical week");
+  const tAsk = at("would that fill");
+
+  const inRoads = frame < tCutLot;
+  const inLot = frame >= tCutLot && frame < tTable;
+  const inTable = frame >= tTable;
+
+  // Gentle pan along the paved road while the painted car stays put
+  const roadsCamStart = clampCamera({ scale: 1.12, cx: 880, cy: 560 });
+  const roadsCamEnd = clampCamera({ scale: 1.16, cx: 1090, cy: 490 });
+  const roadsCam = lerpCamera(roadsCamStart, roadsCamEnd, easeInOut01((frame - tDrove) / Math.max(1, tCutLot - tDrove)));
+
+  // Church lot camera gently settles on parked cars
+  const lotCamStart = clampCamera({ scale: 1.1, cx: 980, cy: 530 });
+  const lotCamEnd = clampCamera({ scale: 1.18, cx: 1120, cy: 525 });
+  const lotCam = lerpCamera(lotCamStart, lotCamEnd, easeInOut01((frame - tCutLot) / Math.max(1, tTable - tCutLot)));
+
+  // Roads overlays: churches light one by one on "finding"
+  const sketchOp = fadeRange(frame, 6, 12);
+  const count159Op = fadeRange(frame, tFinding, 12);
+  const churchOps = ROADS.churches.map((_, idx) => {
+    const start = tFinding + idx * 18;
+    const base = fadeRange(frame, start, 12);
+    // On "At the rest", brighten the third church while softening the first two slightly
+    if (frame >= tRest && idx < 2) return base * 0.55;
+    if (frame >= tAvg && idx === 2) return base * 0.55;
+    return base;
+  });
+
+  // Church lot overlays: thin cream rings around the 3 parked cars one by one
+  const carEstOp = fadeRange(frame, tCutLot + 4, 10);
+  const pickupOp = fadeRange(frame, tThreeCar - 6, 10);
+  const wagonOp = fadeRange(frame, tThreeCar + 8, 10);
+  const sedanOp = fadeRange(frame, tThreeCar + 22, 10);
+
+  // Tabletop choice label arrives cleanly as the question ends
+  const choiceOp = fadeRange(frame, tAsk, 12);
+
+  return (
+    <SceneFrame background="#1E1C19">
+      {inRoads ? (
+        <>
+          <PlateBg src={roads} cam={roadsCam} />
+          <WorldSvg cam={roadsCam}>
+            {ROADS.churches.map((ch, idx) => (
+              <MarkerRing
+                key={idx}
+                cx={ch.cx}
+                cy={ch.cy}
+                rx={ch.rx}
+                ry={ch.ry}
+                opacity={churchOps[idx]}
+                color={PALETTE.lampWarmCore}
+                strokeWidth={idx === 2 && frame >= tRest ? 8 : 6}
+              />
+            ))}
+          </WorldSvg>
+          <PaperTag
+            text="159 Protestant churches"
+            x={112}
+            y={72}
+            opacity={count159Op}
+            fixedNumber="study total spoken in narration"
+          />
+          <PaperTag text="A sketch, not a map" x={1278} y={72} opacity={sketchOp} />
+        </>
+      ) : null}
+
+      {inLot ? (
+        <>
+          <PlateBg src={lot} cam={lotCam} />
+          <WorldSvg cam={lotCam}>
+            <MarkerRing
+              cx={CHURCH_LOT.pickup.cx}
+              cy={CHURCH_LOT.pickup.cy}
+              rx={CHURCH_LOT.pickup.rx}
+              ry={CHURCH_LOT.pickup.ry}
+              opacity={pickupOp}
+              color={PALETTE.lampWarmCore}
+              strokeWidth={5}
+            />
+            <MarkerRing
+              cx={CHURCH_LOT.wagon.cx}
+              cy={CHURCH_LOT.wagon.cy}
+              rx={CHURCH_LOT.wagon.rx}
+              ry={CHURCH_LOT.wagon.ry}
+              opacity={wagonOp}
+              color={PALETTE.lampWarmCore}
+              strokeWidth={5}
+            />
+            <MarkerRing
+              cx={CHURCH_LOT.sedan.cx}
+              cy={CHURCH_LOT.sedan.cy}
+              rx={CHURCH_LOT.sedan.rx}
+              ry={CHURCH_LOT.sedan.ry}
+              opacity={sedanOp}
+              color={PALETTE.lampWarmCore}
+              strokeWidth={5}
+            />
+          </WorldSvg>
+          <PaperTag text="Estimate: three people per car" x={112} y={74} opacity={carEstOp} />
+        </>
+      ) : null}
+
+      {inTable ? (
+        <>
+          <PlateBg src={tabletop} cam={TABLETOP.wideCam} />
+          <PewGrid
+            gridX={GRID.leftX}
+            pewSrc={pew}
+            hatSrc={hat}
+            pewCount={COUNTS.pewsPerGrid}
+            hatTone="blue"
+            hatCount={COUNTS.phoneHats}
+            hatCountedName="phone"
+            restCountedName="phone-rest"
+          />
+          <PaperTag x={GRID.leftX + 400} y={104} center accentDot={PALETTE.phoneBlue}>
+            <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+              <span>Phone: about</span>
+              <span data-counter="phone" data-total={String(COUNTS.pewsPerGrid)}>
+                {COUNTS.phoneHats}
+              </span>
+              <span data-fixed-number="denominator of rate per 100">in 100</span>
+            </span>
+          </PaperTag>
+          <PaperTag
+            text="36?  30?  20?"
+            x={1405}
+            y={202}
+            center
+            opacity={choiceOp}
+            fontSize={58}
+            paddingX={36}
+            paddingY={20}
+            fixedNumber="three multiple choice options"
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s05_hold: 5 s silent hold — exact same tabletop frame, nothing hints
+// =========================================================================
+const s05_hold: React.FC = () => {
+  const { durationSec, mediaSrc } = useScene();
+  const tabletop = mediaSrc("tabletop.jpg");
+  const pew = mediaSrc("pew.png");
+  const hat = mediaSrc("hat.png");
+
+  return (
+    <SceneFrame background="#E6D2B0">
+      <PlateBg src={tabletop} cam={TABLETOP.wideCam} />
+      <PewGrid
+        gridX={GRID.leftX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={COUNTS.pewsPerGrid}
+        hatTone="blue"
+        hatCount={COUNTS.phoneHats}
+        hatCountedName="phone"
+        restCountedName="phone-rest"
+      />
+      <PaperTag x={GRID.leftX + 400} y={104} center accentDot={PALETTE.phoneBlue}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Phone: about</span>
+          <span data-counter="phone" data-total={String(COUNTS.pewsPerGrid)}>
+            {COUNTS.phoneHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+      <PaperTag
+        text="36?  30?  20?"
+        x={1405}
+        y={202}
+        center
+        fontSize={58}
+        paddingX={36}
+        paddingY={20}
+        fixedNumber="three multiple choice options"
+      />
+      <CountdownRing
+        durationSec={durationSec}
+        color={PALETTE.ink}
+        trackColor="rgba(35, 28, 22, 0.22)"
+        size={72}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s06: Both 100-pew grids side by side — 36 deep blue vs 20 gold hats
+// =========================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const tabletop = mediaSrc("tabletop.jpg");
+  const pew = mediaSrc("pew.png");
+  const hat = mediaSrc("hat.png");
+
+  const tTwice = at("nearly twice");
+  const tSixteenMore = at("more per hundred");
+  const tRanHigh = at("ran high");
+  const tSoGap = at("so the gap");
+
+  // Smooth pan left pushing the desk phone off-screen so pure wood fills the frame under both grids
+  const cam = lerpCamera(TABLETOP.wideCam, TABLETOP.twoGridCam, easeInOut01(frame / 28));
+  const choiceOutOp = 1 - fadeRange(frame, 0, 10);
+
+  // Reveal second 100-pew grid right behind the camera move
+  const grid2Op = fadeRange(frame, 4, 14);
+  const goldStart = 10;
+  const goldStep = 2; // 20 hats in 40 frames (completes ~1.67s)
+  const goldHatCount =
+    frame < goldStart
+      ? 0
+      : Math.min(COUNTS.churchHats, Math.floor((frame - goldStart) / goldStep) + 1);
+  const goldDoneFrame = goldStart + (COUNTS.churchHats - 1) * goldStep;
+  const goldHeaderOp = frame < goldDoneFrame ? 0 : fadeRange(frame, goldDoneFrame, 8);
+  const goldProgress = (idx: number) => clamp01((frame - (goldStart + idx * goldStep)) / 8);
+
+  // Progressive visual comparison beats (stays calm, zero flashing, whole-fade outlines + soft feathered directional light):
+  // 1) "nearly twice that" -> matching first-20 outlines on both grids (unfilled) + soft warm top-band light
+  const pair20Op = fadeRange(frame, tTwice - 12, 18);
+  const pair20LightOp = pair20Op * (1 - fadeRange(frame, tSixteenMore - 8, 16));
+  // 2) "about 16 more per hundred" -> whole outline fades in cleanly (no clip wipe, no fill) + soft blue light under left 16
+  const left16Op = fadeRange(frame, tSixteenMore - 14, 18);
+  const left16LightOp = left16Op * (1 - fadeRange(frame, tRanHigh - 4, 16));
+  // 3) "their count ran high" -> matching dashed 16-pew empty gap outline on the church grid + soft slate light under right 16
+  const right16Op = fadeRange(frame, tRanHigh - 8, 18);
+  const right16LightOp = right16Op * (1 - fadeRange(frame, tSoGap, 16));
+  // 4) "so the gap may be even wider" -> open-ended continuation along row 3 cols 6..9 + warm extension glow
+  const widerOp = fadeRange(frame, tSoGap, 18);
+  const widerLightOp = widerOp;
+
+  // Brief subtle emphasis on the gold grid header when "nearly twice" or "ran high" plays
+  const goldHeaderScaleBorder = frame >= tTwice && frame < tSixteenMore - 8 ? PALETTE.churchGold : PALETTE.paperEdge;
+
+  return (
+    <SceneFrame background="#E6D2B0">
+      <HatColorFilters />
+      <PlateBg src={tabletop} cam={cam} />
+      <GridComparisonMats
+        pair20Op={pair20Op}
+        left16Op={left16Op}
+        right16Op={right16Op}
+        widerOp={widerOp}
+        pair20LightOp={pair20LightOp}
+        left16LightOp={left16LightOp}
+        right16LightOp={right16LightOp}
+        widerLightOp={widerLightOp}
+      />
+
+      {/* Left grid: Phone (36 deep blue hats, completely unchanged position) */}
+      <PewGrid
+        gridX={GRID.leftX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={COUNTS.pewsPerGrid}
+        hatTone="blue"
+        hatCount={COUNTS.phoneHats}
+        hatCountedName="phone"
+        restCountedName="phone-rest"
+      />
+
+      {/* Right grid: Church estimate (20 gold hats) */}
+      <PewGrid
+        gridX={GRID.rightX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={COUNTS.pewsPerGrid}
+        hatTone="gold"
+        hatCount={goldHatCount}
+        hatProgress={goldProgress}
+        hatCountedName="count"
+        restCountedName="count-rest"
+        opacity={grid2Op}
+      />
+
+      {/* Old choice label fading smoothly away */}
+      <PaperTag
+        text="36?  30?  20?"
+        x={1405}
+        y={202}
+        center
+        opacity={choiceOutOp}
+        fontSize={58}
+        paddingX={36}
+        paddingY={20}
+        fixedNumber="three multiple choice options"
+      />
+
+      {/* Headers above both grids */}
+      <PaperTag x={GRID.leftX + 400} y={104} center accentDot={PALETTE.phoneBlue}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Phone: about</span>
+          <span data-counter="phone" data-total={String(COUNTS.pewsPerGrid)}>
+            {COUNTS.phoneHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+
+      <PaperTag
+        x={GRID.rightX + 400}
+        y={104}
+        center
+        opacity={goldHeaderOp}
+        accentDot={PALETTE.churchGold}
+        borderColor={goldHeaderScaleBorder}
+      >
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Church estimate: about</span>
+          <span data-counter="count" data-total={String(COUNTS.pewsPerGrid)}>
+            {COUNTS.churchHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s07_lift: Wordless central movement — 16 broken hat outlines appear one by one
+// =========================================================================
+const s07_lift: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const tabletop = mediaSrc("tabletop.jpg");
+  const pew = mediaSrc("pew.png");
+  const hat = mediaSrc("hat.png");
+
+  // Both 100-pew grids, 36 deep blue hats, 20 gold hats, and the camera stay PERFECTLY STILL
+  const gapStart = 4;
+  const gapStep = 4; // 16 outlines finish at frame 64 (2.13s), then 2.87 full seconds of quiet hold!
+  const gapDoneFrame = gapStart + (GAP_HATS - 1) * gapStep;
+  const gapOutlineCount =
+    frame < gapStart
+      ? 0
+      : Math.min(GAP_HATS, Math.floor((frame - gapStart) / gapStep) + 1);
+
+  // Hide the gap tag until all 16 broken hat outlines are drawn, then fade in reading 16 and hold it
+  const gapTagOp = frame < gapDoneFrame ? 0 : fadeRange(frame, gapDoneFrame, 8);
+  // Seamless continuation from s06: keep 20-pew pair + 16-pew pair still under the pews; ease away row-3 extension
+  const widerFadeOut = 1 - fadeRange(frame, 0, 12);
+
+  return (
+    <SceneFrame background="#E6D2B0">
+      <HatColorFilters />
+      <PlateBg src={tabletop} cam={TABLETOP.twoGridCam} />
+      <GridComparisonMats
+        pair20Op={1}
+        left16Op={1}
+        right16Op={1}
+        widerOp={widerFadeOut}
+        widerLightOp={widerFadeOut}
+      />
+
+      {/* Left grid: Phone (36 deep blue hats, still) */}
+      <PewGrid
+        gridX={GRID.leftX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={COUNTS.pewsPerGrid}
+        hatTone="blue"
+        hatCount={COUNTS.phoneHats}
+        hatCountedName="phone"
+        restCountedName="phone-rest"
+      />
+
+      {/* Right grid: Church estimate (20 gold hats + 16 broken 4 px hat outlines) */}
+      <PewGrid
+        gridX={GRID.rightX}
+        pewSrc={pew}
+        hatSrc={hat}
+        pewCount={COUNTS.pewsPerGrid}
+        hatTone="gold"
+        hatCount={COUNTS.churchHats}
+        hatCountedName="count"
+        restCountedName="count-rest"
+        gapOutlineCount={gapOutlineCount}
+        gapStartIndex={COUNTS.churchHats}
+        gapCountedName="gap"
+      />
+
+      <PaperTag x={GRID.leftX + 400} y={104} center accentDot={PALETTE.phoneBlue}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Phone: about</span>
+          <span data-counter="phone" data-total={String(COUNTS.pewsPerGrid)}>
+            {COUNTS.phoneHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+
+      <PaperTag x={GRID.rightX + 400} y={104} center accentDot={PALETTE.churchGold}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Church estimate: about</span>
+          <span data-counter="count" data-total={String(COUNTS.pewsPerGrid)}>
+            {COUNTS.churchHats}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">in 100</span>
+        </span>
+      </PaperTag>
+
+      {/* Bottom centered gap tag appears only once all 16 broken outlines are drawn, reading 16 and holding */}
+      <PaperTag x={960} y={946} center opacity={gapTagOp} fontSize={48} paddingX={30} paddingY={14}>
+        <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+          <span>Gap of about</span>
+          <span data-counter="gap" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {GAP_HATS}
+          </span>
+          <span data-fixed-number="denominator of rate per 100">per 100</span>
+        </span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s08: Back to kitchen — Ohio totals caveat & disputed gap size
+// =========================================================================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const kitchen = mediaSrc("kitchen.jpg");
+
+  const tTotals = at("totals");
+  const tGap = at("how big the gap");
+
+  const camTarget = clampCamera({ scale: 1.24, cx: 1120, cy: 440 });
+  const cam = lerpCamera(KITCHEN_WIDE, camTarget, easeInOut01(frame / durationInFrames));
+
+  const totalsOp = fadeRange(frame, tTotals, 12);
+  const disputedOp = fadeRange(frame, tGap, 12);
+
+  return (
+    <SceneFrame background="#181512">
+      <PlateBg src={kitchen} cam={cam} />
+
+      <PaperTag text="Ohio study compared county totals" x={112} y={74} opacity={totalsOp} />
+      <PaperTag text="Size of gap disputed" x={112} y={166} opacity={disputedOp} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s09: Adult Sunday school class — painted class roll slides in beside room,
+//      4 dark-blue hats drop onto empty chairs of weekly regulars, cards stay to end
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const inside = mediaSrc("church_inside.jpg");
+  const hat = mediaSrc("hat.png");
+
+  const tOneChurch = at("one large");
+  const tAsked = at("asked adult members");
+  const tRecords = at("class records");
+  const tMost = at("Most of those people");
+  const tUsually = at("usually went");
+
+  // Slide the painted class roll in beside the room right on "class records"
+  const rollSlideT = easeInOut01((frame - (tRecords - 10)) / 24);
+  const checkT = easeInOut01((frame - (tRecords + 4)) / 66);
+
+  // Subtle shift left as the side panel enters so the teacher, cross, piano, and congregation stay centered
+  const camStart = lerpCamera(
+    INSIDE_WIDE,
+    clampCamera({ scale: 1.09, cx: 960, cy: 530 }),
+    easeInOut01(frame / 420),
+  );
+  const cam = lerpCamera(
+    camStart,
+    clampCamera({ scale: 1.12, cx: 880, cy: 525 }),
+    rollSlideT,
+  );
+
+  // Four dark-blue hats drop one by one onto the empty chairs of the weekly regulars
+  const hatsDropStart = tMost + 6;
+  const hatStepFrames = 18;
+  const hatProgress = (idx: number) => clamp01((frame - (hatsDropStart + idx * hatStepFrames)) / 16);
+
+  const placeOp = fadeRange(frame, tOneChurch, 12) * (1 - fadeRange(frame, tRecords - 10, 10));
+  // Soft morning sunlight enters through the tall upper arched windows (strictly above all seated adults' heads)
+  const upperSunOp = fadeRange(frame, tAsked, 28);
+  const headerOp = fadeRange(frame, tRecords, 12);
+  const leftCardOp = fadeRange(frame, tMost, 12);
+  // Keep right card on screen comfortably until the voice finishes the entire sentence (stays solid to cut!)
+
+  return (
+    <SceneFrame background="#EFE4CC">
+      <PlateBg src={inside} cam={cam} />
+      <ClassroomUpperLight opacity={upperSunOp} />
+
+      {/* Painted class roll & 4 empty folding chairs slide in cleanly beside the room */}
+      <ClassroomRollPanel
+        slideT={rollSlideT}
+        checkT={checkT}
+        hatProgress={hatProgress}
+        hatSrc={hat}
+      />
+
+      {/* Wrapped cleanly left of the cross (cross left edge sits at screen x ~500 px) */}
+      <PaperTag
+        text="One church in the South"
+        x={108}
+        y={66}
+        maxWidth={340}
+        whiteSpace="normal"
+        opacity={placeOp}
+      />
+
+      <PaperTag
+        text="Wrong yeses about Sunday school"
+        x={710}
+        y={96}
+        center
+        opacity={headerOp}
+        fontSize={LABEL_PX}
+        paddingX={26}
+        paddingY={12}
+      />
+
+      {/* Left card: clear upper-left wall left of the cross & teacher */}
+      <PaperTag
+        text="Most said they went to church weekly"
+        x={108}
+        y={162}
+        maxWidth={412}
+        whiteSpace="normal"
+        fontSize={CARD_PX}
+        paddingX={22}
+        paddingY={14}
+        opacity={leftCardOp}
+      />
+
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s10: Kitchen — "No?" fades hat to broken outline; "Yes" restores it -> lot
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const kitchen = mediaSrc("kitchen.jpg");
+  const lot = mediaSrc("church_lot.jpg");
+
+  const tSayingNo = at("Saying no");
+  const tYesReport = at("A yes may");
+  const tCountShows = at("A count tracks");
+  const tGoing = at("religious practice");
+
+  const inKitchen = frame < tCountShows;
+
+  // Frame hat, distant steeple, and woman with receiver together
+  const kitchenCam = clampCamera({ scale: 1.15, cx: 1085, cy: 469 });
+
+  // Solid brown hat fades to 4 px broken outline on "Saying no", fades solidly back on "A yes may report"
+  const outlineMix =
+    fadeRange(frame, tSayingNo, 14) * (1 - fadeRange(frame, tYesReport, 14));
+
+  const noTagOp = fadeRange(frame, tSayingNo, 10) * (1 - fadeRange(frame, tYesReport, 8));
+  const yesTagOp = fadeRange(frame, tYesReport, 10);
+  const reflectTagOp = fadeRange(frame, tYesReport + 4, 12);
+
+  const recvScreen = worldToScreen(KITCHEN.receiverX, KITCHEN.receiverY, kitchenCam);
+  const answerTagX = recvScreen.x - 220;
+  const answerTagY = recvScreen.y - 34;
+
+  // Second half: cut to church lot showing parked cars
+  const lotStartCam = clampCamera({ scale: 1.12, cx: 990, cy: 545 });
+  const lotEndCam = clampCamera({ scale: 1.2, cx: 1120, cy: 530 });
+  const lotCam = lerpCamera(
+    lotStartCam,
+    lotEndCam,
+    easeInOut01((frame - tCountShows) / Math.max(1, durationInFrames - tCountShows)),
+  );
+  const estLabelOp = fadeRange(frame, tCountShows + 4, 10);
+  const lotWindowGlow = fadeRange(frame, tGoing, 18) * 0.42;
+
+  return (
+    <SceneFrame background="#181512">
+      {inKitchen ? (
+        <>
+          <PlateBg src={kitchen} cam={kitchenCam} />
+          <WorldSvg cam={kitchenCam}>
+            <KitchenHatOutlineOverlay outlineMix={outlineMix} />
+          </WorldSvg>
+
+          <PaperTag
+            text="Yes may reflect how you see yourself"
+            x={112}
+            y={74}
+            opacity={reflectTagOp}
+          />
+
+          <LeaderLine
+            x1={answerTagX + 122}
+            y1={answerTagY + 38}
+            x2={recvScreen.x - 26}
+            y2={recvScreen.y + 4}
+            opacity={Math.max(noTagOp, yesTagOp)}
+          />
+          <PaperTag text="No?" x={answerTagX} y={answerTagY} opacity={noTagOp} />
+          <PaperTag text="Yes" x={answerTagX} y={answerTagY} opacity={yesTagOp} />
+        </>
+      ) : (
+        <>
+          <PlateBg src={lot} cam={lotCam} />
+          <WorldSvg cam={lotCam}>
+            <defs>
+              <radialGradient id="pf-soc-lot-warm" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={PALETTE.lampWarmCore} stopOpacity={0.9} />
+                <stop offset="100%" stopColor={PALETTE.lampWarm} stopOpacity={0} />
+              </radialGradient>
+            </defs>
+            <ellipse
+              cx={CHURCH_LOT.churchWindows.cx}
+              cy={CHURCH_LOT.churchWindows.cy}
+              rx={CHURCH_LOT.churchWindows.rx}
+              ry={CHURCH_LOT.churchWindows.ry}
+              fill="url(#pf-soc-lot-warm)"
+              opacity={lotWindowGlow}
+            />
+          </WorldSvg>
+          <PaperTag
+            text="Religious practice: what people do in religious life"
+            x={112}
+            y={74}
+            opacity={estLabelOp}
+          />
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s11: Kitchen — two questions; brown hat stays SOLID & church stays glowing
+// =========================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchen = mediaSrc("kitchen.jpg");
+
+  const tMade = at("made");
+  const tTwoQ = at("two questions");
+  const tYes = at("Yes");
+  const tDidGo = at("Did you go");
+  const tNo = at("No");
+
+  const cam = KITCHEN_WIDE;
+
+  const exampleOp = fadeRange(frame, tMade - 4, 12);
+  const q1Op = fadeRange(frame, tTwoQ, 12);
+  const q1AnsOp = fadeRange(frame, tYes, 10);
+  const q2Op = fadeRange(frame, tDidGo - 12, 12);
+  // "No" appears complete on the exact frame the word starts (no fade delay), held to the cut
+  const q2AnsOp = frame >= tNo ? 1 : 0;
+
+  // Light one window pane of the distant church in soft warm lamp color (not gold), keeping church sharp
+  const windowLightOp = fadeRange(frame, tYes, 14);
+  // Simultaneously warm the kitchen wall holding her solid brown hat (strictly right of the window so the church stays sharp)
+  const hatWallWarmOp = fadeRange(frame, tYes, 18);
+
+  return (
+    <SceneFrame background="#181512">
+      <PlateBg src={kitchen} cam={cam} />
+      <WorldSvg cam={cam}>
+        <ChurchLitWindow opacity={windowLightOp} />
+      </WorldSvg>
+      <WarmLightPool
+        id="pf-soc-s11-hat-wall-warm"
+        cx={1020}
+        cy={320}
+        rx={210}
+        ry={215}
+        opacity={hatWallWarmOp}
+        color="#D49232"
+        coreAlpha={0.34}
+      />
+
+      <PaperTag text="A made-up example" x={112} y={74} opacity={exampleOp} />
+
+      {/* Question 1: Belonging (her brown hat on the peg stays completely solid & unbroken) */}
+      <PaperTag
+        x={112}
+        y={606}
+        opacity={q1Op}
+        fontSize={CARD_PX}
+        paddingX={24}
+        paddingY={16}
+        borderColor={q1AnsOp > 0.5 ? PALETTE.ink : PALETTE.paperEdge}
+      >
+        <span>
+          See yourself as a churchgoer?{" "}
+          <span
+            style={{
+              fontWeight: 800,
+              opacity: q1AnsOp,
+              display: "inline-block",
+              minWidth: 68,
+            }}
+          >
+            Yes
+          </span>
+        </span>
+      </PaperTag>
+
+      {/* Question 2: Attendance (brown hat STILL solid & unbroken, distant church light STILL glowing) */}
+      <PaperTag
+        x={112}
+        y={712}
+        opacity={q2Op}
+        fontSize={CARD_PX}
+        paddingX={24}
+        paddingY={16}
+        borderColor={q2AnsOp > 0.5 ? PALETTE.ink : PALETTE.paperEdge}
+      >
+        <span>
+          At church this past week?{" "}
+          <span
+            style={{
+              fontWeight: 800,
+              opacity: q2AnsOp,
+              display: "inline-block",
+              minWidth: 68,
+            }}
+          >
+            No
+          </span>
+        </span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s12_end_card: STEMhop shared end card
+// =========================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07_lift,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
