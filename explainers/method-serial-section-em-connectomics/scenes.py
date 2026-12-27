@@ -72,9 +72,9 @@ MEMB_LINE = "#CBD5E1"
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 RUNG_TITLES = [
     "Stack slices to rebuild 3D branches",
-    "Scan, shave, and outline every cell",
-    "Count synapses, not strength or sign",
-    "Check errors, record activity, test need",
+    "Image with electrons and outline cells",
+    "Count synapses, not their strength",
+    "Check errors; know the limit",
 ]
 
 # Badge box: x -6.3..-3.6, y 1.7..3.5 (per TASK.md)
@@ -497,6 +497,271 @@ def build_tally_panel(ab_text="—", ac_text="—", center=(4.2, -0.35, 0)):
     return g
 
 
+# ------------------------------------------------------------------ procedural schematic EM micrograph generator
+def _hex_to_rgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float32)
+
+
+def _em_cell_field(res=384, seed=42, z_shift=0.0, n_sites=46):
+    """Build organic domain-warped neuropil cell IDs, membrane distance d2-d1, and sites.
+
+    Returns dict with id_map (H,W int), gap (H,W float), sites (n,2 in [0,1]),
+    yy/xx grids, and cell_shades (n,). Deterministic for fixed integer seed.
+    """
+    from scipy.ndimage import gaussian_filter
+
+    rng = np.random.default_rng(seed)
+    # Jittered grid sites so cells pack wall-to-wall with realistic sizes
+    gx = int(np.ceil(np.sqrt(n_sites)))
+    gy = int(np.ceil(n_sites / gx))
+    pts = []
+    for r in range(gy):
+        for c in range(gx):
+            if len(pts) >= n_sites:
+                break
+            sx = (c + 0.18 + 0.64 * rng.random()) / gx
+            sy = (r + 0.18 + 0.64 * rng.random()) / gy
+            pts.append([sx, sy])
+    sites = np.array(pts, dtype=np.float32)
+
+    # Smooth slice-to-slice drift along z_shift
+    drift_ang = rng.uniform(0, TAU, size=n_sites)
+    drift_amp = rng.uniform(0.015, 0.045, size=n_sites)
+    sites = sites + z_shift * np.stack([np.cos(drift_ang) * drift_amp, np.sin(drift_ang) * drift_amp], axis=1)
+    sites = np.clip(sites, 0.04, 0.96)
+
+    yy, xx = np.mgrid[0:res, 0:res].astype(np.float32) / float(res)
+    # Smooth organic warp field (low-frequency filtered noise + subtle sin)
+    wx = gaussian_filter(rng.standard_normal((res // 4, res // 4)).astype(np.float32), sigma=2.6)
+    wy = gaussian_filter(rng.standard_normal((res // 4, res // 4)).astype(np.float32), sigma=2.6)
+    wx = np.kron(wx, np.ones((4, 4), dtype=np.float32))[:res, :res]
+    wy = np.kron(wy, np.ones((4, 4), dtype=np.float32))[:res, :res]
+    wx = wx / (np.std(wx) + 1e-6) * 0.022
+    wy = wy / (np.std(wy) + 1e-6) * 0.022
+    xx_w = xx + wx + 0.012 * np.sin(TAU * yy * 2.1 + z_shift * 3.0)
+    yy_w = yy + wy + 0.012 * np.cos(TAU * xx * 2.3 - z_shift * 2.5)
+
+    # Compute nearest and second-nearest distances in chunks to stay fast & light on RAM
+    d1 = np.full((res, res), 1e9, dtype=np.float32)
+    d2 = np.full((res, res), 1e9, dtype=np.float32)
+    id_map = np.zeros((res, res), dtype=np.int32)
+    for i, (sx, sy) in enumerate(sites):
+        dist = np.sqrt((xx_w - sx) ** 2 + (yy_w - sy) ** 2)
+        m1 = dist < d1
+        d2 = np.where(m1, d1, np.minimum(d2, dist))
+        d1 = np.where(m1, dist, d1)
+        id_map = np.where(m1, i, id_map)
+
+    gap = d2 - d1
+    cell_shades = rng.uniform(96.0, 146.0, size=n_sites).astype(np.float32)
+    return {
+        "res": res,
+        "id_map": id_map,
+        "gap": gap,
+        "sites": sites,
+        "xx": xx,
+        "yy": yy,
+        "xx_w": xx_w,
+        "yy_w": yy_w,
+        "cell_shades": cell_shades,
+        "rng_seed": seed + 101,
+    }
+
+
+def _find_cell_near(field, u, v, exclude=()):
+    """Find site index closest to normalized image coords (u, v) = (x, y) in [0, 1]."""
+    sites = field["sites"]
+    best_i, best_d = 0, 1e9
+    for i, (sx, sy) in enumerate(sites):
+        if i in exclude:
+            continue
+        d = (sx - u) ** 2 + (sy - v) ** 2
+        if d < best_d:
+            best_d = d
+            best_i = i
+    return best_i
+
+
+def _render_em_rgba(field, tint_map=None, blur_sigma=0.0, damage_band=None,
+                    merge_pair=None, mito_cells=None, vesicle_cells=None,
+                    white_outline_cells=(), outline_alpha=0.92, grain_amp=9.0,
+                    darken_for_seg=0.0, tint_neighbor_slate=False):
+    """Render a realistic schematic grayscale brain EM micrograph as RGBA uint8.
+
+    tint_map: {cell_idx: (hex_color, fill_alpha)} — fills strictly inside dark plasma membrane.
+    damage_band: dict(y0, y1, tilt=0.0, alpha=0.82, blur=5.0) for pale blurred artifact band.
+    merge_pair: (src_idx, dst_idx, hex_color, fill_alpha) — spills src fill across membrane into dst.
+    white_outline_cells: iterable of cell_idx to receive a crisp white verified inner outline.
+    """
+    from scipy.ndimage import gaussian_filter
+
+    res = field["res"]
+    id_map = field["id_map"]
+    gap = field["gap"]
+    xx, yy = field["xx"], field["yy"]
+    rng = np.random.default_rng(field["rng_seed"])
+
+    # Base mottled cytoplasm
+    base = field["cell_shades"][id_map].copy()
+    mottle_coarse = gaussian_filter(rng.standard_normal((res, res)).astype(np.float32), sigma=6.5)
+    mottle_coarse = mottle_coarse / (np.std(mottle_coarse) + 1e-6) * 11.0
+    mottle_fine = gaussian_filter(rng.standard_normal((res, res)).astype(np.float32), sigma=1.4)
+    mottle_fine = mottle_fine / (np.std(mottle_fine) + 1e-6) * 7.5
+    grain = rng.standard_normal((res, res)).astype(np.float32) * grain_amp
+    gray = np.clip(base + mottle_coarse + mottle_fine + grain, 18.0, 232.0)
+
+    # Crisp dark plasma membrane borders separated by thin pale clefts
+    cleft_w = 0.0036
+    memb_w = 0.0085
+    cleft_mask = gap < cleft_w
+    memb_mask = (gap >= cleft_w) & (gap < cleft_w + memb_w)
+
+    # Faint darker oval mitochondria with subtle inner ridge lines (cristae)
+    if mito_cells is None:
+        mito_cells = [i for i in range(0, len(field["sites"]), 7)][:6]
+    for ci in mito_cells:
+        sx, sy = field["sites"][ci]
+        mask_c = id_map == ci
+        # Offset slightly inside the cell
+        ox = float(rng.uniform(-0.02, 0.02))
+        oy = float(rng.uniform(-0.02, 0.02))
+        ang = float(rng.uniform(0, PI))
+        rx = float(rng.uniform(0.024, 0.036))
+        ry = float(rng.uniform(0.013, 0.020))
+        dx = xx - (sx + ox)
+        dy = yy - (sy + oy)
+        xr = dx * np.cos(ang) + dy * np.sin(ang)
+        yr = -dx * np.sin(ang) + dy * np.cos(ang)
+        ell = (xr / rx) ** 2 + (yr / ry) ** 2
+        m_in = mask_c & (ell < 1.0)
+        m_rim = mask_c & (ell >= 0.78) & (ell < 1.12)
+        cristae = m_in & (np.abs(np.sin(xr * 210.0)) < 0.22)
+        gray[m_in] = np.clip(gray[m_in] * 0.66 - 8.0, 20.0, 220.0)
+        gray[cristae] = np.clip(gray[cristae] * 0.68, 16.0, 200.0)
+        gray[m_rim] = np.clip(gray[m_rim] * 0.42, 14.0, 180.0)
+
+    # 2-3 small terminals holding tight clusters of tiny dark/pale-gray circular vesicle dots (NO GOLD)
+    if vesicle_cells is None:
+        vesicle_cells = [i for i in range(3, len(field["sites"]), 13)][:3]
+    for ci in vesicle_cells:
+        sx, sy = field["sites"][ci]
+        mask_c = id_map == ci
+        for _ in range(11):
+            vx = sx + float(rng.uniform(-0.032, 0.032))
+            vy = sy + float(rng.uniform(-0.032, 0.032))
+            d2 = (xx - vx) ** 2 + (yy - vy) ** 2
+            vr = 0.0068
+            v_ring = mask_c & (d2 <= vr ** 2) & (d2 >= (vr * 0.56) ** 2)
+            v_core = mask_c & (d2 < (vr * 0.56) ** 2)
+            gray[v_ring] = 36.0
+            gray[v_core] = 178.0
+
+    # Apply membranes and thin pale clefts cleanly over organelles
+    gray[memb_mask] = 28.0 + grain[memb_mask] * 0.35
+    gray[cleft_mask] = 172.0 + grain[cleft_mask] * 0.25
+    gray = np.clip(gray, 10.0, 240.0)
+
+    # Optional subtle darkening when showing segmentation overlay so colors pop cleanly
+    if darken_for_seg > 0.0:
+        gray = gray * (1.0 - darken_for_seg)
+
+    rgb = np.stack([gray, gray, gray], axis=-1)
+
+    # Subtle muted slate/gray tint for surrounding neighbor profiles (for segmentation overlay)
+    if tint_neighbor_slate:
+        slate_rgb = _hex_to_rgb("#4B5B70")
+        inside_any = gap >= (cleft_w + memb_w)
+        tracked = set((tint_map or {}).keys())
+        for ci in range(len(field["sites"])):
+            if ci in tracked:
+                continue
+            m = (id_map == ci) & inside_any
+            rgb[m] = rgb[m] * 0.72 + slate_rgb * 0.28
+
+    # Colored segmentation fills strictly inside dark membrane borders + crisp matching inner border
+    if tint_map:
+        inside_mask = gap >= (cleft_w + memb_w)
+        inner_border = (gap >= (cleft_w + memb_w)) & (gap < (cleft_w + memb_w + 0.009))
+        for ci, (hex_col, alpha) in tint_map.items():
+            c_rgb = _hex_to_rgb(hex_col)
+            m = (id_map == ci) & inside_mask
+            mb = (id_map == ci) & inner_border
+            rgb[m] = rgb[m] * (1.0 - alpha) + c_rgb * alpha
+            rgb[mb] = rgb[mb] * (1.0 - outline_alpha) + c_rgb * outline_alpha
+
+    # Optional merge spill across intact dark plasma membrane border (s10 slice 3)
+    if merge_pair is not None:
+        src_ci, dst_ci, hex_col, alpha = merge_pair
+        c_rgb = _hex_to_rgb(hex_col)
+        sx, sy = field["sites"][src_ci]
+        dx, dy = field["sites"][dst_ci]
+        # Spill mask covers dst cell plus the narrow bridge directly between src and dst
+        dist_src = np.sqrt((xx - sx) ** 2 + (yy - sy) ** 2)
+        dist_dst = np.sqrt((xx - dx) ** 2 + (yy - dy) ** 2)
+        mx, my = 0.5 * (sx + dx), 0.5 * (sy + dy)
+        bridge = np.sqrt((xx - mx) ** 2 + (yy - my) ** 2) < 0.055
+        m_dst = (id_map == dst_ci) & (gap >= cleft_w)
+        m_spill = m_dst | (bridge & (dist_src + dist_dst < np.sqrt((sx - dx) ** 2 + (sy - dy) ** 2) * 1.45))
+        rgb[m_spill] = rgb[m_spill] * (1.0 - alpha * 0.92) + c_rgb * (alpha * 0.92)
+        # Re-imprint faint dark intact membrane line under spill so viewer sees it crossed a real membrane!
+        m_cross = bridge & memb_mask
+        rgb[m_cross] = rgb[m_cross] * 0.55 + np.array([22.0, 22.0, 22.0]) * 0.45
+
+    # Optional crisp WHITE verified inner outline for continuous control branch (s10 PURPLE)
+    if white_outline_cells:
+        w_rgb = np.array([248.0, 250.0, 252.0], dtype=np.float32)
+        inner_w = (gap >= (cleft_w + memb_w * 0.85)) & (gap < (cleft_w + memb_w + 0.012))
+        for ci in white_outline_cells:
+            mb = (id_map == ci) & inner_w
+            rgb[mb] = w_rgb
+
+    # Optional narrow pale blurred damage band (s10 slice 2)
+    if damage_band is not None:
+        y0 = damage_band.get("y0", 0.16)
+        y1 = damage_band.get("y1", 0.34)
+        tilt = damage_band.get("tilt", 0.06)
+        band_a = damage_band.get("alpha", 0.78)
+        b_sigma = damage_band.get("blur", 5.5)
+        y_center = yy + tilt * (xx - 0.5)
+        band_soft = np.clip((y_center - y0) / 0.025, 0.0, 1.0) * np.clip((y1 - y_center) / 0.025, 0.0, 1.0)
+        blurred = np.stack([gaussian_filter(rgb[:, :, ch], sigma=b_sigma) for ch in range(3)], axis=-1)
+        pale = np.full_like(rgb, 212.0)
+        band_mix = (blurred * 0.55 + pale * 0.45)
+        band_soft_3 = band_soft[:, :, None] * band_a
+        rgb = rgb * (1.0 - band_soft_3) + band_mix * band_soft_3
+
+    # Optional strong optical blur (s03 light-wave comparison)
+    if blur_sigma > 0.0:
+        rgb = np.stack([gaussian_filter(rgb[:, :, ch], sigma=blur_sigma) for ch in range(3)], axis=-1)
+
+    rgb = np.clip(rgb, 0.0, 255.0).astype(np.uint8)
+    alpha_ch = np.full((res, res, 1), 255, dtype=np.uint8)
+    return np.concatenate([rgb, alpha_ch], axis=-1)
+
+
+def _em_image_mobject(rgba, height, center=(0, 0, 0), border_color=TISSUE_GRAY, border_width=2.5,
+                      corner_radius=0.0):
+    """Wrap an RGBA uint8 EM array in an ImageMobject with optional crisp border frame."""
+    img = ImageMobject(rgba)
+    img.height = height
+    img.move_to(center)
+    img.set_resampling_algorithm(RESAMPLING_ALGORITHMS["bilinear"])
+    img.layout_ok = True
+    frame = (
+        RoundedRectangle(corner_radius=corner_radius, width=img.width + 0.02, height=img.height + 0.02,
+                         stroke_color=border_color, stroke_width=border_width, fill_opacity=0)
+        if corner_radius > 0
+        else Rectangle(width=img.width + 0.02, height=img.height + 0.02,
+                       stroke_color=border_color, stroke_width=border_width, fill_opacity=0)
+    ).move_to(center)
+    frame.layout_ok = True
+    g = Group(img, frame)
+    g.img = img
+    g.frame = frame
+    return g
+
+
 # ================================================================== SCENES
 class S00G7Hook(SpokenScene):
     def construct(self):
@@ -538,204 +803,210 @@ class S02G7Analogy(SpokenScene):
     def construct(self):
         badge = level_badge(0)
         tag = scope_tag("schematic")
-        cube_center = np.array([-3.0, -0.35, 0.0])
-        cube = build_tissue_cube(cube_center, scale=1.78, yaw=0.45, pitch=0.28, fill_op=0.08)
+        cube_center = np.array([-3.85, -0.35, 0.0])
+        cube = build_tissue_cube(cube_center, scale=1.62, yaw=0.45, pitch=0.28, fill_op=0.08)
         self.add(badge, tag, cube)
 
         self.at("serial section em")
-        title_lbl = T("serial-section EM", size=32, color=TEXT, weight=BOLD).move_to([0.2, 2.7, 0])
+        title_lbl = T("serial-section EM", size=32, color=TEXT, weight=BOLD).move_to([-0.85, 2.82, 0])
         self.play(FadeIn(title_lbl, shift=DOWN * 0.1), run_time=0.5)
 
         self.at("slicing a loaf")
-        # Sweep parallel cut planes down the cube
+        # Parallel pale WHITE cut lines sweeping cleanly down the block like slices of bread (NO GOLD)
         cuts = VGroup()
-        for y_off in np.linspace(1.35, -1.35, 7):
-            p1 = cube_center + np.array([-1.65, y_off, 0])
-            p2 = cube_center + np.array([1.65, y_off, 0])
-            ln = DashedLine(p1, p2, color=GOLD, stroke_width=2.5, dash_length=0.14)
+        for y_off in np.linspace(1.22, -1.22, 8):
+            p1 = cube_center + np.array([-1.52, y_off, 0])
+            p2 = cube_center + np.array([1.52, y_off, 0])
+            ln = DashedLine(p1, p2, color=TEXT, stroke_width=2.4, dash_length=0.14)
             ln.layout_ok = True
             cuts.add(ln)
-        self.play(LaggedStart(*[Create(c) for c in cuts], lag_ratio=0.12), run_time=1.3)
+        self.play(LaggedStart(*[Create(c) for c in cuts], lag_ratio=0.10), run_time=1.35)
 
         self.at("on one slice")
-        # Slide one thin slice out to the right showing exact oval cross-sections at y = 0.0
-        one_slice = make_em_slice_card(0.0, cube_center, w=2.3, h=1.85, show_color=True, skew=0.16)
-        self.play(one_slice.animate.move_to([2.4, -0.35, 0]), run_time=1.1)
-        flat_lbl = T("flat spot on 1 slice", size=26, color=TEXT).next_to(one_slice, UP, buff=0.25)
-        self.play(FadeIn(flat_lbl, shift=UP * 0.1), run_time=0.45)
+        # Highlight one cut plane (middle) on the block and project rightward to LARGE upright square EM slice
+        hl_y = cuts[3].get_center()[1]
+        hl_plane = Line(
+            [cube_center[0] - 1.56, hl_y, 0],
+            [cube_center[0] + 1.56, hl_y, 0],
+            color=TEAL, stroke_width=5.5,
+        )
+        hl_plane.layout_ok = True
+
+        # Generate real-looking schematic brain EM micrograph (NO GOLD)
+        field0 = _em_cell_field(res=384, seed=21, z_shift=0.0, n_sites=44)
+        idx_a = _find_cell_near(field0, 0.50, 0.48)
+        idx_b = _find_cell_near(field0, 0.68, 0.36, exclude=(idx_a,))
+        idx_c = _find_cell_near(field0, 0.34, 0.62, exclude=(idx_a, idx_b))
+        tints0 = {
+            idx_a: (TEAL, 0.54),
+            idx_b: (AMBER, 0.54),
+            idx_c: (PURPLE, 0.54),
+        }
+        rgba0 = _render_em_rgba(field0, tint_map=tints0)
+        slice_pos = np.array([2.45, -0.05, 0.0])
+        hero_em = _em_image_mobject(rgba0, height=4.65, center=slice_pos, border_color=TEXT, border_width=2.8)
+        em_lbl = T("schematic EM slice", size=26, color=TEXT).move_to([slice_pos[0], slice_pos[1] - 2.68, 0])
+        pointer = Line(
+            [cube_center[0] + 1.58, hl_y, 0],
+            [hero_em.get_left()[0] - 0.08, slice_pos[1], 0],
+            color=TEAL, stroke_width=3.0,
+        )
+        pointer.layout_ok = True
+
+        self.play(Create(hl_plane), Create(pointer), FadeIn(hero_em, scale=0.88), run_time=1.15)
+        self.play(FadeIn(em_lbl, shift=UP * 0.08), run_time=0.4)
 
         self.at("stacking thousands")
-        self.play(FadeOut(flat_lbl), FadeOut(one_slice), run_time=0.35)
-        # Stream consecutive slices into an aligned stack at right + counter ticking up
-        stack_center = np.array([2.7, -0.35, 0])
-        ys = np.linspace(-0.85, 0.85, 9)
-        slices = VGroup()
-        for i, yv in enumerate(ys):
-            dest = stack_center + UP * ((i - 4) * 0.24) + RIGHT * ((i - 4) * 0.04)
-            s = make_em_slice_card(yv, cube_center, w=2.1, h=1.4, show_color=True, skew=0.14)
-            s.dest = dest
-            slices.add(s)
+        # Slide hero micrograph slightly inward and stream 14 consecutive grayscale EM slices into an aligned stack
+        stack_lbl = T("thousands of slices", size=28, color=TEAL, weight=BOLD).move_to([2.65, 2.08, 0])
+        n_frames = 14
+        stack_imgs = Group()
+        for k in range(n_frames):
+            z_k = (k - n_frames / 2.0) * 0.045
+            fk = _em_cell_field(res=192, seed=21, z_shift=z_k, n_sites=36)
+            ia = _find_cell_near(fk, 0.50, 0.48)
+            ib = _find_cell_near(fk, 0.68, 0.36, exclude=(ia,))
+            ic = _find_cell_near(fk, 0.34, 0.62, exclude=(ia, ib))
+            rk = _render_em_rgba(fk, tint_map={ia: (TEAL, 0.42), ib: (AMBER, 0.42), ic: (PURPLE, 0.42)}, grain_amp=7.0)
+            dest = np.array([1.72 + k * 0.145, -0.78 + k * 0.080, 0.0])
+            sm = _em_image_mobject(rk, height=2.45, center=dest, border_color=TISSUE_GRAY, border_width=1.6)
+            stack_imgs.add(sm)
 
-        n_tr = ValueTracker(1)
-        slice_cnt = counter("{:,.0f} slices", n_tr, at=[2.7, 2.15, 0], size=28, color=TEAL)
-        self.add(slice_cnt)
         self.play(
-            LaggedStart(*[s.animate.move_to(s.dest) for s in slices], lag_ratio=0.12),
-            n_tr.animate.set_value(2000),
-            run_time=2.3,
-            rate_func=linear,
+            FadeOut(pointer),
+            FadeOut(em_lbl),
+            FadeOut(hero_em, run_time=0.45),
+            FadeIn(stack_lbl),
+            LaggedStart(*[FadeIn(s, shift=LEFT * 0.25) for s in stack_imgs], lag_ratio=0.075),
+            run_time=2.2,
         )
-        # Replace exact number with honest qualitative label
-        many_lbl = T("thousands of slices", size=28, color=TEAL, weight=BOLD).move_to([2.7, 2.15, 0])
-        self.play(swap(slice_cnt, many_lbl, run_time=0.4))
 
         self.at("rebuilds the full")
-        rebuilt = build_tissue_cube(stack_center, scale=1.65, yaw=0.45, pitch=0.28, fill_op=0.04, show_bg=False)
-        self.play(FadeOut(slices, run_time=0.5), Create(rebuilt.branch_c), Create(rebuilt.branch_b),
-                  Create(rebuilt.branch_a), Create(rebuilt.branch_af), FadeIn(rebuilt.edges), run_time=1.3)
+        rebuilt = build_tissue_cube(np.array([2.65, -0.20, 0.0]), scale=1.62, yaw=0.45, pitch=0.28, fill_op=0.05, show_bg=False)
+        self.play(
+            FadeOut(stack_imgs, run_time=0.55),
+            Create(rebuilt.branch_c),
+            Create(rebuilt.branch_b),
+            Create(rebuilt.branch_a),
+            Create(rebuilt.branch_af),
+            FadeIn(rebuilt.edges),
+            run_time=1.45,
+        )
         self.finish()
 
 
 class S03HsSlicing(SpokenScene):
     def construct(self):
-        badge = level_badge(0)  # start on Grade 7 so hop is visible!
+        badge = level_badge(0)  # start on Grade 7 so hop is visible
         tag = scope_tag("schematic")
-        cube_center = np.array([-3.3, -0.45, 0.0])
-        cube = build_tissue_cube(cube_center, scale=1.65, yaw=0.42, pitch=0.28, fill_op=0.09)
-        self.add(badge, tag, cube)
+        self.add(badge, tag)
 
-        self.at("why electrons fine")
+        # Shared high-res packed EM patch for both comparison windows (NO GOLD, NO 'membrane' label)
+        field = _em_cell_field(res=384, seed=33, z_shift=0.0, n_sites=52)
+        rgba_sharp = _render_em_rgba(field, blur_sigma=0.0, grain_amp=8.5)
+        rgba_blur = _render_em_rgba(field, blur_sigma=7.2, grain_amp=4.0)
+
+        left_c = np.array([-2.35, -0.35, 0.0])
+        right_c = np.array([2.65, -0.35, 0.0])
+        win_h = 3.45
+
+        left_em = _em_image_mobject(rgba_sharp, height=win_h, center=left_c, border_color=TISSUE_GRAY, border_width=2.8)
+        right_em = _em_image_mobject(rgba_sharp, height=win_h, center=right_c, border_color=TISSUE_GRAY, border_width=2.8)
+        left_blur_em = _em_image_mobject(rgba_blur, height=win_h, center=left_c, border_color=AMBER, border_width=3.2)
+
+        self.add(left_em, right_em)
+        self.at("why electrons")
         animate_badge_hop(self, badge, 1, run_time=0.6)
 
-        # Zoom inset at right showing light wave blurring two closely spaced dark lines vs electron wave
-        inset_bg = RoundedRectangle(corner_radius=0.16, width=6.2, height=4.0,
-                                    stroke_color=TISSUE_GRAY, stroke_width=2.5,
-                                    fill_color=DARK_EM, fill_opacity=0.96).move_to([2.6, 0.1, 0])
-        # Two closely spaced dark vertical lines (no 'membrane' label!)
-        line_l = Line([2.25, 1.55, 0], [2.25, -0.95, 0], color=TEXT, stroke_width=6)
-        line_r = Line([2.95, 1.55, 0], [2.95, -0.95, 0], color=TEXT, stroke_width=6)
-        line_l.layout_ok = True
-        line_r.layout_ok = True
-
-        # Computed broad light wave
+        # Broad long sine wave above LEFT window; label centered cleanly below window (clear of 'High school' badge)
+        xs = np.linspace(-1.60, 1.60, 140)
         phase = ValueTracker(0.0)
-        xs = np.linspace(-0.2, 5.4, 160)
-        def _mk_wave(amp, wl, y_off, col, sw=4):
+
+        def _make_wave(cx, cy, amp, wl, col, sw=4.5):
             def _fn():
                 ph = phase.get_value()
-                pts = [[inset_bg.get_left()[0] + 0.4 + x, y_off + amp * np.sin(TAU * x / wl - ph), 0] for x in xs]
+                pts = [[cx + x, cy + amp * np.sin(TAU * x / wl - ph), 0] for x in xs]
                 vm = VMobject(stroke_color=col, stroke_width=sw)
                 vm.set_points_as_corners(pts)
                 vm.layout_ok = True
                 return vm
             return always_redraw(_fn)
 
-        light_wave = _mk_wave(0.38, 2.7, 0.85, AMBER, sw=5)
-        light_lbl = T("light wave: blurs pair", size=26, color=AMBER).move_to([2.6, -1.4, 0])
-        self.play(FadeIn(inset_bg), FadeIn(line_l), FadeIn(line_r), FadeIn(light_lbl), run_time=0.45)
-        self.add(light_wave)
+        light_lbl = T("light", size=30, color=AMBER, weight=BOLD).move_to([left_c[0], -2.52, 0])
+        light_wave = _make_wave(left_c[0], 1.78, 0.22, 2.35, AMBER, sw=5.0)
 
-        # Blurred single smear replacing the two crisp lines so they visibly blur and merge
-        blur_band = VGroup(*[
-            Rectangle(width=w, height=2.55, stroke_width=0, fill_color=TEXT, fill_opacity=op).move_to([2.6, 0.3, 0])
-            for w, op in [
-                (1.85, 0.05), (1.55, 0.07), (1.28, 0.09), (1.02, 0.11),
-                (0.78, 0.12), (0.56, 0.11), (0.38, 0.09),
-            ]
-        ])
-        for b in blur_band:
-            b.layout_ok = True
-        self.at("light blurs them")
+        self.at("fine branches")
+        self.play(FadeIn(light_lbl), run_time=0.35)
+        self.add(light_wave)
+        self.play(phase.animate.set_value(TAU * 0.7), run_time=1.4, rate_func=linear)
+
+        self.at("so light blurs")
         self.play(
-            line_l.animate.set_stroke(opacity=0.08).shift(RIGHT * 0.22),
-            line_r.animate.set_stroke(opacity=0.08).shift(LEFT * 0.22),
-            FadeIn(blur_band),
-            phase.animate.set_value(TAU * 0.9),
-            run_time=1.0,
+            FadeOut(left_em, run_time=0.45),
+            FadeIn(left_blur_em, run_time=0.55),
+            phase.animate.set_value(TAU * 1.4),
+            run_time=1.1,
             rate_func=linear,
         )
 
-        self.at("far shorter electron")
-        elec_wave = _mk_wave(0.24, 0.48, -0.15, TEAL, sw=4)
-        elec_lbl = T("shorter wavelength", size=26, color=TEAL).move_to([2.6, -1.4, 0])
+        # Tight short-wavelength electron wave above RIGHT window; label centered cleanly below window
+        elec_lbl = T("electrons", size=30, color=TEAL, weight=BOLD).move_to([right_c[0], -2.52, 0])
+        elec_wave = _make_wave(right_c[0], 1.78, 0.20, 0.38, TEAL, sw=3.6)
+
+        self.at("shorter electron waves")
         self.play(
-            FadeOut(blur_band),
-            FadeOut(light_wave),
-            line_l.animate.set_stroke(opacity=1.0).shift(LEFT * 0.22),
-            line_r.animate.set_stroke(opacity=1.0).shift(RIGHT * 0.22),
-            swap(light_lbl, elec_lbl, run_time=0.45),
-            run_time=0.5,
+            FadeIn(elec_lbl),
+            right_em.frame.animate.set_stroke(TEAL, width=3.2),
+            run_time=0.4,
         )
         self.add(elec_wave)
-        self.play(phase.animate.set_value(TAU * 2.2), run_time=1.3, rate_func=linear)
+        self.play(phase.animate.set_value(TAU * 2.5), run_time=1.7, rate_func=linear)
 
-        self.at("serial block face")
-        self.play(FadeOut(inset_bg), FadeOut(line_l), FadeOut(line_r), FadeOut(elec_wave), FadeOut(elec_lbl), run_time=0.4)
-        sbf_lbl = T("serial block-face", size=30, color=TEXT, weight=BOLD).move_to([0.2, 2.75, 0])
-        self.play(FadeIn(sbf_lbl), run_time=0.35)
+        # Transition cleanly into left-to-right serial-section EM imaging flow
+        self.at("each thin slice")
+        self.play(
+            FadeOut(left_blur_em), FadeOut(right_em),
+            FadeOut(light_wave), FadeOut(elec_wave),
+            FadeOut(light_lbl), FadeOut(elec_lbl),
+            run_time=0.45,
+        )
 
-        # Replace cube with flat-topped schematic block fixed on stage
-        block_x = -2.8
-        block_base_y = -2.2
-        block_w = 2.9
-        block_h = 2.35
-        block_box = Rectangle(width=block_w, height=block_h, stroke_color=TISSUE_GRAY, stroke_width=3,
-                              fill_color="#2D3748", fill_opacity=0.88)
-        block_box.move_to([block_x, block_base_y + block_h / 2, 0])
-        stage = Line([block_x - 1.9, block_base_y, 0], [block_x + 1.9, block_base_y, 0], color=TEXT, stroke_width=5)
-        self.play(ReplacementTransform(cube, block_box), Create(stage), run_time=0.6)
+        # Left third: 3 thin separated schematic slice plates upright in sequence
+        plate_xs = [-4.55, -2.85, -1.15]
+        plates = VGroup()
+        plate_lbls = VGroup()
+        for i, px in enumerate(plate_xs):
+            p = Rectangle(width=1.22, height=2.25, stroke_color=TISSUE_GRAY, stroke_width=2.5,
+                          fill_color="#25303E", fill_opacity=0.88).move_to([px, -0.35, 0])
+            p.layout_ok = True
+            lbl = T(f"slice {i + 1}", size=24, color=TEXT).move_to([px, -1.85, 0])
+            plates.add(p)
+            plate_lbls.add(lbl)
 
-        beam_src = Polygon([block_x - 0.35, 2.05, 0], [block_x + 0.35, 2.05, 0], [block_x, 1.55, 0],
-                           stroke_color=TEAL, stroke_width=2.5, fill_color=TEAL, fill_opacity=0.3)
-        self.play(FadeIn(beam_src), run_time=0.3)
+        stack_lbl = T("image stack", size=28, color=TEAL, weight=BOLD).move_to([3.55, 2.48, 0])
+        self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.12) for p in plates], lag_ratio=0.14),
+                  LaggedStart(*[FadeIn(l) for l in plate_lbls], lag_ratio=0.14),
+                  FadeIn(stack_lbl), run_time=0.75)
 
-        stack_x = 3.0
-        stack_imgs = VGroup()
-        slice_ys = [-0.6, 0.0, 0.6]
+        # Sweep vertical pale-CYAN/WHITE electron scan line across each slice face in turn;
+        # grayscale EM card slides rightward into one neat vertically registered column
+        stack_cards = Group()
+        for i, px in enumerate(plate_xs):
+            fk = _em_cell_field(res=192, seed=33, z_shift=(i - 1) * 0.08, n_sites=34)
+            rk = _render_em_rgba(fk, grain_amp=7.5)
+            scan = Line([px - 0.56, 0.85, 0], [px - 0.56, -1.55, 0], color="#CFFAFE", stroke_width=4.5)
+            scan.layout_ok = True
+            self.add(scan)
+            self.play(scan.animate.move_to([px + 0.56, -0.35, 0]), run_time=0.58, rate_func=linear)
+            self.remove(scan)
 
-        def _scan_and_shave(i, scan_rt=0.8, shave_rt=0.75):
-            top_y = block_box.get_top()[1]
-            # Electron beam scans across top face
-            beam = Line([block_x, 1.55, 0], [block_x - block_w / 2 + 0.1, top_y, 0], color=TEAL, stroke_width=3.5)
-            beam.layout_ok = True
-            self.add(beam)
-            self.play(beam.animate.put_start_and_end_on([block_x, 1.55, 0], [block_x + block_w / 2 - 0.1, top_y, 0]),
-                      run_time=scan_rt, rate_func=linear)
-            self.remove(beam)
-            # Digital image appears in stack at right in register
-            img = make_em_slice_card(slice_ys[i], [stack_x, -1.05 + i * 0.68, 0], w=2.2, h=1.25, skew=0.14)
-            stack_imgs.add(img)
-            self.play(FadeIn(img, shift=LEFT * 0.25), run_time=0.35)
-            # Blade shaves thin layer off the top
-            if i == 0:
-                self.at("blade shaves off")
-            layer_h = 0.28
-            shaved = Rectangle(width=block_w, height=layer_h, stroke_color=GOLD, stroke_width=1.8,
-                               fill_color=TISSUE_GRAY, fill_opacity=0.75)
-            shaved.move_to([block_x, top_y - layer_h / 2, 0])
-            shaved.layout_ok = True
-            blade = Polygon([block_x - 2.3, top_y - layer_h + 0.08, 0],
-                            [block_x - 1.55, top_y - layer_h - 0.06, 0],
-                            [block_x - 1.55, top_y - layer_h + 0.08, 0],
-                            stroke_color=TEXT, stroke_width=2, fill_color=TEXT, fill_opacity=0.9)
-            blade.layout_ok = True
-            new_h = block_box.height - layer_h
-            self.add(shaved, blade)
-            self.play(
-                blade.animate.shift(RIGHT * 3.8),
-                shaved.animate.shift(RIGHT * 2.55 + UP * 0.24).rotate(-0.18).set_opacity(0.0),
-                block_box.animate.stretch_to_fit_height(new_h).move_to([block_x, block_base_y + new_h / 2, 0]),
-                run_time=shave_rt,
-            )
-            self.remove(shaved, blade)
+            card_dest = np.array([3.55, -1.48 + i * 1.12, 0.0])
+            card = _em_image_mobject(rk, height=1.42, center=[px, -0.35, 0],
+                                     border_color=TEAL if i == 2 else TEXT, border_width=2.2)
+            self.add(card)
+            self.play(card.animate.move_to(card_dest), run_time=0.58)
+            stack_cards.add(card)
 
-        self.at("electrons scan")
-        _scan_and_shave(0, scan_rt=0.9, shave_rt=0.85)
-        self.at("block stays put")
-        _scan_and_shave(1, scan_rt=0.65, shave_rt=0.6)
-        _scan_and_shave(2, scan_rt=0.65, shave_rt=0.6)
-        reg_lbl = T("images in register", size=26, color=TEAL).move_to([stack_x, 1.55, 0])
-        self.play(FadeIn(reg_lbl), run_time=0.4)
         self.finish()
 
 
@@ -745,46 +1016,100 @@ class S04HsConnectome(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Left aligned slice stack matching s03 + faint 3D volume space on right
-        stack_x = -3.8
-        ys = [-0.75, -0.35, 0.0, 0.35, 0.75]
-        slices = VGroup()
-        for i, yv in enumerate(ys):
-            s = make_em_slice_card(yv, [stack_x, -0.95 + i * 0.56, 0], w=2.2, h=1.25, skew=0.14)
-            slices.add(s)
-        vol_box = DashedVMobject(
-            Rectangle(width=6.9, height=4.1, stroke_color=TISSUE_GRAY, stroke_width=1.8).move_to([1.45, -0.2, 0]),
-            num_dashes=36,
+        # Build shared realistic EM field (NO GOLD anywhere in s04!)
+        field0 = _em_cell_field(res=384, seed=44, z_shift=0.0, n_sites=46)
+        idx_a = _find_cell_near(field0, 0.50, 0.44)
+        idx_b = _find_cell_near(field0, 0.68, 0.60, exclude=(idx_a,))
+        idx_c = _find_cell_near(field0, 0.30, 0.62, exclude=(idx_a, idx_b))
+        tints = {
+            idx_a: (TEAL, 0.60),
+            idx_b: (AMBER, 0.60),
+            idx_c: (PURPLE, 0.60),
+        }
+        rgba_raw = _render_em_rgba(field0, tint_map=None, grain_amp=8.0)
+        rgba_seg = _render_em_rgba(field0, tint_map=tints, darken_for_seg=0.18, tint_neighbor_slate=True, grain_amp=6.5)
+
+        hero_c = np.array([-1.05, -0.15, 0.0])
+        hero_h = 4.6
+
+        # Two fainter aligned slice edges peeking cleanly behind the hero slice
+        peek2 = _em_image_mobject(_render_em_rgba(_em_cell_field(res=192, seed=44, z_shift=0.14, n_sites=36)),
+                                  height=hero_h, center=hero_c + np.array([0.44, 0.32, 0]),
+                                  border_color=TISSUE_GRAY, border_width=1.8)
+        peek1 = _em_image_mobject(_render_em_rgba(_em_cell_field(res=192, seed=44, z_shift=0.07, n_sites=36)),
+                                  height=hero_h, center=hero_c + np.array([0.22, 0.16, 0]),
+                                  border_color=TISSUE_GRAY, border_width=2.0)
+        peek2.set_opacity(0.45)
+        peek1.set_opacity(0.68)
+
+        raw_hero = _em_image_mobject(rgba_raw, height=hero_h, center=hero_c, border_color=TEXT, border_width=2.8)
+        peek2.set_z_index(-2)
+        peek1.set_z_index(-1)
+        raw_hero.set_z_index(0)
+
+        raw_lbl = T("raw EM slice", size=28, color=TEXT, weight=BOLD).move_to([hero_c[0], hero_c[1] - 2.68, 0])
+        self.play(FadeIn(peek2), FadeIn(peek1), FadeIn(raw_hero), FadeIn(raw_lbl), run_time=0.8)
+
+        # Horizontal scan bar sweeps top-to-bottom across hero slice converting raw -> segmented in place
+        self.at("segmentation software")
+        seg_lbl = T("segmentation", size=28, color=TEAL, weight=BOLD).move_to(raw_lbl)
+        seg_hero = _em_image_mobject(rgba_seg, height=hero_h, center=hero_c, border_color=TEAL, border_width=2.8)
+        seg_hero.set_z_index(1)
+
+        # Also prepare peeking segmented slices (strictly behind seg_hero so geometry & stack order stay identical)
+        def _mk_peek_seg(zs, off):
+            fk = _em_cell_field(res=192, seed=44, z_shift=zs, n_sites=36)
+            ia = _find_cell_near(fk, 0.50, 0.44)
+            ib = _find_cell_near(fk, 0.68, 0.60, exclude=(ia,))
+            ic = _find_cell_near(fk, 0.30, 0.62, exclude=(ia, ib))
+            rk = _render_em_rgba(fk, tint_map={ia: (TEAL, 0.52), ib: (AMBER, 0.52), ic: (PURPLE, 0.52)},
+                                 darken_for_seg=0.18, tint_neighbor_slate=True, grain_amp=5.0)
+            m = _em_image_mobject(rk, height=hero_h, center=hero_c + off, border_color=TEAL, border_width=1.8)
+            return m
+
+        peek1_seg = _mk_peek_seg(0.07, np.array([0.22, 0.16, 0])).set_opacity(0.75).set_z_index(-0.5)
+        peek2_seg = _mk_peek_seg(0.14, np.array([0.44, 0.32, 0])).set_opacity(0.55).set_z_index(-1.5)
+
+        scan_bar = Line(
+            [hero_c[0] - hero_h * 0.5, hero_c[1] + hero_h * 0.5, 0],
+            [hero_c[0] + hero_h * 0.5, hero_c[1] + hero_h * 0.5, 0],
+            color="#FFFFFF", stroke_width=5.5,
         )
-        vol_box.layout_ok = True
-        self.add(vol_box)
-        self.play(LaggedStart(*[FadeIn(s, shift=UP * 0.1) for s in slices], lag_ratio=0.1), run_time=0.8)
+        scan_bar.set_z_index(10)
+        scan_bar.layout_ok = True
+        self.add(scan_bar)
+        self.play(
+            swap(raw_lbl, seg_lbl, run_time=0.4),
+            scan_bar.animate.move_to([hero_c[0], hero_c[1] - hero_h * 0.5, 0]),
+            FadeOut(raw_hero, run_time=1.35),
+            FadeIn(seg_hero, run_time=1.35),
+            FadeOut(peek1, run_time=1.35),
+            FadeIn(peek1_seg, run_time=1.35),
+            FadeOut(peek2, run_time=1.35),
+            FadeIn(peek2_seg, run_time=1.35),
+            run_time=1.65,
+            rate_func=linear,
+        )
+        self.remove(scan_bar)
 
-        self.at("hand tracing is slow")
-        hand_lbl = T("hand tracing", size=26, color=TEAL).move_to([stack_x, -2.35, 0])
-        self.play(FadeIn(hand_lbl), run_time=0.3)
-        # Trace TEAL contour slowly around slice 0 then slice 1
-        c0 = slices[0].shapes[-1].copy().set_stroke(TEAL, 4.5).set_fill(opacity=0)
-        c1 = slices[1].shapes[-1].copy().set_stroke(TEAL, 4.5).set_fill(opacity=0)
-        self.play(Create(c0), run_time=0.9, rate_func=linear)
-        self.play(Create(c1), run_time=0.9, rate_func=linear)
-
-        self.at("segmentation")
-        seg_lbl = T("segmentation", size=30, color=TEXT, weight=BOLD).move_to([stack_x, -2.35, 0])
+        # Contract segmented slice into aligned stack at left; extrude matching 2D contours into 3D trees at right
+        self.at("stacking matching outlines")
+        stack_x = -4.15
+        ys = [-0.75, -0.35, 0.0, 0.35, 0.75]
         color_slices = VGroup(*[
-            make_em_slice_card(yv, [stack_x, -0.95 + i * 0.56, 0], w=2.2, h=1.25, show_color=True, skew=0.14)
+            make_em_slice_card(yv, [stack_x, -0.95 + i * 0.56, 0], w=2.15, h=1.22, show_color=True, skew=0.14)
             for i, yv in enumerate(ys)
         ])
         self.play(
-            swap(hand_lbl, seg_lbl, run_time=0.4),
-            FadeOut(c0), FadeOut(c1),
-            LaggedStart(*[ReplacementTransform(slices[i], color_slices[i]) for i in range(len(ys))], lag_ratio=0.06),
-            run_time=1.3,
+            FadeOut(peek2_seg, run_time=0.45),
+            FadeOut(peek1_seg, run_time=0.45),
+            FadeOut(seg_hero, run_time=0.5),
+            FadeIn(color_slices, shift=LEFT * 0.3, run_time=0.7),
+            seg_lbl.animate.move_to([stack_x, -2.35, 0]),
+            run_time=0.85,
         )
 
-        self.at("stacking matching outlines")
-        trees = build_reconstructed_trees(x0=-2.0, x1=4.8, y_center=-0.2, y_scale=1.9, show_contacts=True)
-        # Extrude branches smoothly from stack axis to right
+        trees = build_reconstructed_trees(x0=-2.25, x1=4.85, y_center=-0.25, y_scale=1.9, show_contacts=True)
         self.play(
             Create(trees.bg, run_time=1.4),
             Create(trees.c, run_time=1.8),
@@ -792,75 +1117,21 @@ class S04HsConnectome(SpokenScene):
             Create(trees.a, run_time=1.8),
             Create(trees.af, run_time=1.8),
         )
-        label_x = vol_box.get_right()[0] + 0.34
+        label_x = 5.25
         lab_a = T("A", size=30, color=TEAL, weight=BOLD).move_to([label_x, trees.a.get_end()[1], 0])
         lab_b = T("B", size=30, color=AMBER, weight=BOLD).move_to([label_x, trees.b.get_end()[1], 0])
         lab_c = T("C", size=30, color=PURPLE, weight=BOLD).move_to([label_x, trees.c.get_end()[1], 0])
         self.play(FadeIn(lab_a), FadeIn(lab_b), FadeIn(lab_c), run_time=0.45)
 
-        self.at("adding their connections")
+        self.at("mapping where they")
         contact_lbl = T("contacts", size=26, color=TEXT).move_to([1.3, -2.55, 0])
         self.play(LaggedStart(*[FadeIn(c, scale=0.6) for c in trees.contacts], lag_ratio=0.18),
-                  FadeIn(contact_lbl), run_time=0.9)
+                  FadeIn(contact_lbl), run_time=0.85)
 
         self.at("connectome")
-        conn_lbl = T("connectome", size=34, color=TEXT, weight=BOLD).move_to([1.4, 2.75, 0])
-        self.play(FadeIn(conn_lbl, shift=DOWN * 0.1), run_time=0.5)
-        self.finish()
-
-
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        stack = build_mini_slice_stack([-4.3, -0.35, 0], n=5, w=1.55, h=1.2, dy=0.26)
-        self.add(badge, tag, stack)
-
-        # Three compact labeled objects (NO people, NO big cards, NO GOLD)
-        xs = [-0.8, 2.1, 4.9]
-        arrs = [
-            Arrow([-3.25, -0.35, 0], [xs[0] - 1.0, -0.35, 0], color=TISSUE_GRAY, stroke_width=2.5, buff=0.1),
-        ]
-
-        # 1. neuroscientist: compact circuit of TEAL and AMBER branches
-        n_a = VMobject(stroke_color=TEAL, stroke_width=6).set_points_smoothly(
-            [[xs[0] - 0.8, -0.5, 0], [xs[0], 0.25, 0], [xs[0] + 0.8, -0.1, 0]])
-        n_b = VMobject(stroke_color=AMBER, stroke_width=6).set_points_smoothly(
-            [[xs[0] - 0.65, 0.55, 0], [xs[0] + 0.05, -0.35, 0], [xs[0] + 0.75, 0.5, 0]])
-        n_dots = VGroup(*[Dot([xs[0] - 0.25 + 0.25 * i, 0.05, 0], radius=0.07, color=TEXT) for i in range(3)])
-        obj1 = VGroup(n_a, n_b, n_dots)
-        lbl1 = T("neuroscientist", size=24, color=TEAL).move_to([xs[0], -1.45, 0])
-
-        # 2. cell biologist: cutaway dividing cell with pale GRAY/WHITE vesicles (never GOLD)
-        cell_l = Circle(radius=0.58, stroke_color=TEXT, stroke_width=2.5, fill_color=DARK_EM, fill_opacity=0.85).move_to([xs[1] - 0.42, 0.0, 0])
-        cell_r = Circle(radius=0.58, stroke_color=TEXT, stroke_width=2.5, fill_color=DARK_EM, fill_opacity=0.85).move_to([xs[1] + 0.42, 0.0, 0])
-        ves_line = VGroup(*[Dot([xs[1], -0.32 + 0.16 * i, 0], radius=0.055, color=TEXT, fill_opacity=0.85) for i in range(5)])
-        obj2 = VGroup(cell_l, cell_r, ves_line)
-        lbl2 = T("cell biologist", size=24, color=TEXT).move_to([xs[1], -1.45, 0])
-
-        # 3. developmental biologist: 3D cluster of embryo cells in neutral pale GRAY/BLUE (never TEAL/AMBER)
-        emb = VGroup()
-        offsets = [(-0.36, 0.24), (0.32, 0.26), (-0.42, -0.32), (0.28, -0.30), (0.0, 0.02)]
-        for dx, dy in offsets:
-            c = Circle(radius=0.38, stroke_color=MEMB_LINE, stroke_width=2,
-                       fill_color=NEUTRAL_BLU, fill_opacity=0.45).move_to([xs[2] + dx, dy, 0])
-            emb.add(c)
-        lbl3 = T("developmental biologist", size=22, color=NEUTRAL_BLU).move_to([xs[2], -1.45, 0])
-
-        self.at("neuroscientists")
-        self.play(GrowArrow(arrs[0]), FadeIn(obj1, scale=0.85), FadeIn(lbl1), run_time=0.7)
-
-        self.at("cell biologists")
-        self.play(FadeIn(obj2, scale=0.85), FadeIn(lbl2), run_time=0.7)
-
-        self.at("developmental biologists")
-        self.play(FadeIn(emb, scale=0.85), FadeIn(lbl3), run_time=0.7)
-
-        # Hold briefly then clear all three cleanly at the end of the scene (per visual note)
-        rest = self.narration_s - self.elapsed() - 0.6
-        if rest > 0.2:
-            self.wait(rest)
-        self.play(FadeOut(VGroup(arrs[0], obj1, lbl1, obj2, lbl2, emb, lbl3)), run_time=0.45)
+        conn_lbl = T("connectome", size=34, color=TEXT, weight=BOLD).move_to([1.4, 2.85, 0])
+        sub_lbl = T("wiring diagram", size=24, color=TISSUE_GRAY).move_to([1.4, 2.35, 0])
+        self.play(FadeIn(conn_lbl, shift=DOWN * 0.1), FadeIn(sub_lbl, shift=DOWN * 0.08), run_time=0.55)
         self.finish()
 
 
@@ -895,8 +1166,16 @@ class S06ColReadout(SpokenScene):
 
         upper_ring = DashedVMobject(Circle(radius=0.42, color=TEXT, stroke_width=3).move_to([-1.22, 1.05, 0]), num_dashes=12)
         upper_ring.layout_ok = True
-        self.play(ReplacementTransform(trees, zbox), FadeIn(poly_a), FadeIn(poly_b), FadeIn(la), FadeIn(lb),
-                  FadeIn(upper_ring), run_time=0.8)
+        self.play(
+            FadeOut(trees, run_time=0.45),
+            FadeIn(zbox, scale=0.94, run_time=0.55),
+            FadeIn(poly_a, run_time=0.55),
+            FadeIn(poly_b, run_time=0.55),
+            FadeIn(la, run_time=0.5),
+            FadeIn(lb, run_time=0.5),
+            FadeIn(upper_ring, run_time=0.55),
+            run_time=0.8,
+        )
 
         self.at("contact alone")
         contact_lbl = T("contact", size=26, color=TEXT).move_to([-2.9, 1.1, 0])
@@ -1032,140 +1311,233 @@ class S09ColAnswer(SpokenScene):
         self.add(badge, tag, inset_frame, inset_content)
 
         self.at("not necessarily")
-        q_lbl = T("4× drive?", size=36, color=GOLD, weight=BOLD).move_to([0.45, 2.05, 0])
+        q_lbl = T("4× drive?", size=38, color=GOLD, weight=BOLD).move_to([0.55, 2.05, 0])
         self.play(FadeIn(q_lbl), run_time=0.4)
 
         self.at("20 divided by 5")
-        eq_lbl = M("20 ÷ 5 = 4", size=34, color=TEXT).move_to([3.85, 2.05, 0])
-        # Visual computed ratio bars (20 vs 5) beneath equation
+        eq_lbl = M("20 ÷ 5 = 4", size=36, color=TEXT).move_to([4.0, 2.05, 0])
         bar_ab = Rectangle(width=3.2, height=0.24, stroke_color=AMBER, stroke_width=2, fill_color=AMBER, fill_opacity=0.65)
-        bar_ab.move_to([3.85, 1.38, 0])
+        bar_ab.move_to([4.0, 1.38, 0])
         bar_ac = Rectangle(width=0.8, height=0.24, stroke_color=PURPLE, stroke_width=2, fill_color=PURPLE, fill_opacity=0.65)
         bar_ac.move_to([bar_ab.get_left()[0] + 0.4, 1.00, 0])
         self.play(FadeIn(eq_lbl, shift=RIGHT * 0.15), GrowFromEdge(bar_ab, LEFT), GrowFromEdge(bar_ac, LEFT), run_time=0.85)
 
         self.at("anatomy cannot prove")
-        np_box = RoundedRectangle(corner_radius=0.12, width=2.2, height=0.62,
+        np_box = RoundedRectangle(corner_radius=0.28, width=2.3, height=0.62,
                                   stroke_color=TISSUE_GRAY, stroke_width=2.5,
-                                  fill_color=DARK_EM, fill_opacity=0.92).move_to([0.45, 1.15, 0])
+                                  fill_color=DARK_EM, fill_opacity=0.92).move_to([0.55, 1.15, 0])
         np_txt = T("not proven", size=24, color=TISSUE_GRAY, weight=BOLD).move_to(np_box)
         self.play(q_lbl.animate.set_opacity(0.45), FadeIn(np_box), FadeIn(np_txt), run_time=0.55)
 
         self.at("synapse count")
-        sc_chip = boxed_label("synapse count", color=GOLD, size=28, fill_opacity=0.2).move_to([2.15, 0.15, 0])
+        sc_chip = boxed_label("synapse count", color=GOLD, size=30, fill_opacity=0.2).move_to([2.25, 0.05, 0])
+        # Single horizontal dimmed schematic gauge directly beneath (strength ? only; NO sign/excite/inhibit)
+        gauge_bar = RoundedRectangle(corner_radius=0.14, width=4.8, height=0.78,
+                                     stroke_color=TISSUE_GRAY, stroke_width=2.4,
+                                     fill_color=DARK_EM, fill_opacity=0.65).move_to([2.25, -1.05, 0])
+        gauge_q = T("?", size=34, color=TISSUE_GRAY, weight=BOLD).move_to(gauge_bar)
+        gauge_lbl = T("strength ?", size=28, color=TISSUE_GRAY).move_to([2.25, -1.78, 0])
         self.play(FadeIn(sc_chip), run_time=0.45)
 
         self.at("strength")
-        g1_box = RoundedRectangle(corner_radius=0.14, width=3.1, height=1.25,
-                                  stroke_color=TISSUE_GRAY, stroke_width=2,
-                                  fill_color=DARK_EM, fill_opacity=0.65).move_to([0.3, -1.25, 0])
-        g1_lbl = T("strength ?", size=28, color=TISSUE_GRAY).move_to(g1_box)
-        self.play(FadeIn(g1_box), FadeIn(g1_lbl), run_time=0.45)
-
-        self.at("excites or inhibits")
-        g2_box = RoundedRectangle(corner_radius=0.14, width=4.0, height=1.25,
-                                  stroke_color=TISSUE_GRAY, stroke_width=2,
-                                  fill_color=DARK_EM, fill_opacity=0.65).move_to([4.1, -1.25, 0])
-        g2_lbl = T("sign: excite / inhibit ?", size=26, color=TISSUE_GRAY).move_to(g2_box)
-        self.play(FadeIn(g2_box), FadeIn(g2_lbl), run_time=0.5)
+        self.play(FadeIn(gauge_bar), FadeIn(gauge_q), FadeIn(gauge_lbl), run_time=0.55)
 
         self.at("treating count")
-        assump = T("assumption", size=30, color=GOLD, weight=BOLD).move_to([2.2, -2.45, 0])
+        assump = T("assumption", size=32, color=GOLD, weight=BOLD).move_to([2.25, -2.55, 0])
         uline = Line(assump.get_corner(DL) + DOWN * 0.08, assump.get_corner(DR) + DOWN * 0.08, color=GOLD, stroke_width=4)
-        self.play(FadeIn(assump), Create(uline), run_time=0.55)
+        self.play(FadeIn(assump), Create(uline), run_time=0.6)
         self.finish()
 
 
 class S10GradErrors(SpokenScene):
     def construct(self):
         badge = level_badge(2)  # start on College for hop
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
+        self.add(badge)
 
-        # Horizontal stack of 7 vertical schematic slices showing TEAL A (top) and AMBER B (bottom)
-        xs = np.linspace(-4.2, 4.2, 7)
-        slices = VGroup()
-        for x in xs:
-            plate = Rectangle(width=0.95, height=3.6, stroke_color=TISSUE_GRAY, stroke_width=2,
-                              fill_color=DARK_EM, fill_opacity=0.88).move_to([x, -0.35, 0])
-            plate.layout_ok = True
-            slices.add(plate)
-        a_segs = VGroup(*[
-            RoundedRectangle(corner_radius=0.16, width=0.82, height=0.62,
-                             stroke_color=TEAL, stroke_width=3, fill_color=TEAL, fill_opacity=0.38).move_to([x, 0.55, 0])
-            for x in xs
-        ])
-        b_segs = VGroup(*[
-            RoundedRectangle(corner_radius=0.16, width=0.82, height=0.62,
-                             stroke_color=AMBER, stroke_width=3, fill_color=AMBER, fill_opacity=0.38).move_to([x, -1.05, 0])
-            for x in xs
-        ])
-        la = T("A", size=30, color=TEAL, weight=BOLD).next_to(a_segs[0], LEFT, buff=0.3)
-        lb = T("B", size=30, color=AMBER, weight=BOLD).next_to(b_segs[0], LEFT, buff=0.3)
-        self.add(slices, a_segs, b_segs, la, lb)
+        # Horizontal filmstrip of 3 square consecutive real-looking schematic grayscale EM slices
+        # (~42% of frame height = 3.35), NO GOLD, NO GREEN, at most 6 labels ALL OUTSIDE slices
+        xs = [-4.05, 0.0, 4.05]
+        slice_y = -0.30
+        slice_h = 3.35
+
+        # Track 3 distinct branches with NO duplicate colors across exact same coordinates:
+        #   outer PURPLE (intact control, left side)
+        #   upper TEAL (splits in slice 2, wrong BLUE/SLATE ID in slice 3)
+        #   lower AMBER next to pale GRAY neighbor (merges in slice 3)
+        fields = [_em_cell_field(res=256, seed=71, z_shift=k * 0.015, n_sites=34) for k in range(3)]
+        f0 = fields[0]
+        idx_purple = _find_cell_near(f0, 0.22, 0.45)
+        idx_teal = _find_cell_near(f0, 0.56, 0.25, exclude=(idx_purple,))
+        idx_amber = _find_cell_near(f0, 0.52, 0.72, exclude=(idx_purple, idx_teal))
+        # Find nearest neighbor to amber for merge error
+        sites = f0["sites"]
+        ax, ay = sites[idx_amber]
+        best_n, best_d = None, 1e9
+        for i, (sx, sy) in enumerate(sites):
+            if i in (idx_purple, idx_teal, idx_amber):
+                continue
+            d = (sx - ax) ** 2 + (sy - ay) ** 2
+            if d < best_d:
+                best_d = d
+                best_n = i
+        idx_nbr = best_n
+
+        base_tints = {
+            idx_purple: (PURPLE, 0.58),
+            idx_teal: (TEAL, 0.60),
+            idx_amber: (AMBER, 0.60),
+        }
+        wrong_id_color = "#64748B"  # muted BLUE/SLATE wrong ID for split branch on slice 3
+
+        s1_obj = _em_image_mobject(_render_em_rgba(fields[0], tint_map=base_tints, grain_amp=7.5),
+                                   height=slice_h, center=[xs[0], slice_y, 0], border_color=TISSUE_GRAY, border_width=2.4)
+        s2_clean = _em_image_mobject(_render_em_rgba(fields[1], tint_map=base_tints, grain_amp=7.5),
+                                     height=slice_h, center=[xs[1], slice_y, 0], border_color=TISSUE_GRAY, border_width=2.4)
+        s3_clean = _em_image_mobject(_render_em_rgba(fields[2], tint_map=base_tints, grain_amp=7.5),
+                                     height=slice_h, center=[xs[2], slice_y, 0], border_color=TISSUE_GRAY, border_width=2.4)
+
+        lbl1 = T("slice 1", size=26, color=TEXT, weight=BOLD).move_to([xs[0], slice_y + slice_h / 2 + 0.34, 0])
+        lbl2 = T("slice 2", size=26, color=TEXT, weight=BOLD).move_to([xs[1], slice_y + slice_h / 2 + 0.34, 0])
+        lbl3 = T("slice 3", size=26, color=TEXT, weight=BOLD).move_to([xs[2], slice_y + slice_h / 2 + 0.34, 0])
+        # Label #4: 'schematic' centered beneath the strip (no duplicate scope_tag!)
+        schem_lbl = T("schematic", size=24, color=TISSUE_GRAY).move_to([0.0, -2.92, 0])
+
+        self.add(s1_obj, s2_clean, s3_clean, lbl1, lbl2, lbl3, schem_lbl)
 
         self.at("what else can")
         animate_badge_hop(self, badge, 3, run_time=0.6)
 
+        # Helper to map normalized (u,v) in [0,1] (v=0 top) onto slice square coords
+        def _to_scene(slice_idx, u, v):
+            return np.array([
+                xs[slice_idx] + (u - 0.5) * slice_h,
+                slice_y + (0.5 - v) * slice_h,
+                0.0,
+            ])
+
         self.at("split one branch")
-        # Upper left: middle-left slice (index 1) blurs and TEAL snaps into two pieces with RED break icon
-        blur_rect = Rectangle(width=0.98, height=1.15, stroke_color=RED_ERR, stroke_width=2.5,
-                              fill_color=TISSUE_GRAY, fill_opacity=0.55).move_to([xs[1], 0.55, 0])
-        blur_rect.layout_ok = True
+        # Slice 2: narrow pale blurred damage band slices across upper TEAL profile; TEAL drops out
+        # Slice 3: upper TEAL profile gets wrong muted BLUE/SLATE ID
+        tints_s2_split = {idx_purple: (PURPLE, 0.58), idx_amber: (AMBER, 0.60)}
+        rgba_s2_split = _render_em_rgba(
+            fields[1], tint_map=tints_s2_split,
+            damage_band={"y0": 0.16, "y1": 0.34, "tilt": 0.04, "alpha": 0.80, "blur": 5.5},
+            grain_amp=7.5,
+        )
+        s2_split = _em_image_mobject(rgba_s2_split, height=slice_h, center=[xs[1], slice_y, 0],
+                                     border_color=RED_ERR, border_width=2.6)
+
+        tints_s3_split = {
+            idx_purple: (PURPLE, 0.58),
+            idx_teal: (wrong_id_color, 0.62),
+            idx_amber: (AMBER, 0.60),
+        }
+        s3_split = _em_image_mobject(_render_em_rgba(fields[2], tint_map=tints_s3_split, grain_amp=7.5),
+                                     height=slice_h, center=[xs[2], slice_y, 0], border_color=TISSUE_GRAY, border_width=2.4)
+
+        tx, ty = fields[1]["sites"][idx_teal]
+        split_pos = _to_scene(1, tx, ty)
         split_x = VGroup(
-            Line([xs[1] - 0.18, 0.37, 0], [xs[1] + 0.18, 0.73, 0], color=RED_ERR, stroke_width=5),
-            Line([xs[1] - 0.18, 0.73, 0], [xs[1] + 0.18, 0.37, 0], color=RED_ERR, stroke_width=5),
+            Line(split_pos + np.array([-0.19, -0.19, 0]), split_pos + np.array([0.19, 0.19, 0]), color=RED_ERR, stroke_width=5.5),
+            Line(split_pos + np.array([-0.19, 0.19, 0]), split_pos + np.array([0.19, -0.19, 0]), color=RED_ERR, stroke_width=5.5),
         )
         split_x.layout_ok = True
-        split_lbl = T("split error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[1], 1.85, 0])
-        self.play(FadeOut(a_segs[1]), FadeIn(blur_rect), Create(split_x), FadeIn(split_lbl), run_time=0.65)
+        # Label #5: 'split error' outside slice 2
+        split_lbl = T("split error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[1], -2.35, 0])
+
+        self.play(
+            FadeOut(s2_clean, run_time=0.4), FadeIn(s2_split, run_time=0.45),
+            FadeOut(s3_clean, run_time=0.4), FadeIn(s3_split, run_time=0.45),
+            Create(split_x),
+            FadeIn(split_lbl),
+            run_time=0.75,
+        )
 
         self.at("merge two neighbors")
-        # Lower right: slice 5 TEAL spills down across membrane into AMBER
-        spill = RoundedRectangle(corner_radius=0.18, width=0.86, height=2.25,
-                                 stroke_color=RED_ERR, stroke_width=4,
-                                 fill_color=TEAL, fill_opacity=0.45).move_to([xs[5], -0.25, 0])
-        spill.layout_ok = True
-        merge_lbl = T("merge error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[5], -2.6, 0])
-        self.play(ReplacementTransform(VGroup(a_segs[5], b_segs[5]), spill), FadeIn(merge_lbl), run_time=0.65)
+        # Lower half on slice 3: automated AMBER spills across intact dark membrane into pale GRAY neighbor
+        rgba_s3_merge = _render_em_rgba(
+            fields[2], tint_map=tints_s3_split,
+            merge_pair=(idx_amber, idx_nbr, AMBER, 0.68),
+            grain_amp=7.5,
+        )
+        s3_merge = _em_image_mobject(rgba_s3_merge, height=slice_h, center=[xs[2], slice_y, 0],
+                                     border_color=RED_ERR, border_width=2.6)
+        nx, ny = fields[2]["sites"][idx_nbr]
+        cross_pos = 0.5 * (_to_scene(2, ax, ay) + _to_scene(2, nx, ny))
+        merge_ring = Circle(radius=0.38, color=RED_ERR, stroke_width=4.5).move_to(cross_pos)
+        merge_ring.layout_ok = True
+        # Label #6: 'merge error' outside slice 3
+        merge_lbl = T("merge error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[2], -2.35, 0])
+
+        self.play(
+            FadeOut(s3_split, run_time=0.35), FadeIn(s3_merge, run_time=0.45),
+            Create(merge_ring),
+            FadeIn(merge_lbl),
+            run_time=0.7,
+        )
 
         self.at("checking outlines")
-        check_bar = Line([xs[0] - 0.65, 1.55, 0], [xs[0] - 0.65, -2.25, 0], color=TEXT, stroke_width=5)
-        check_bar.layout_ok = True
-        check_lbl = T("manual check", size=26, color=TEXT, weight=BOLD).move_to([0.0, 2.55, 0])
-        self.add(check_bar)
-        self.play(FadeIn(check_lbl), check_bar.animate.shift(RIGHT * 9.7), run_time=1.4, rate_func=linear)
-        self.remove(check_bar)
+        # Crisp bright WHITE vertical inspection line sweeps across slice 1, slice 2, slice 3 (NO text label!)
+        scan_line = Line([xs[0] - slice_h / 2 - 0.15, slice_y + slice_h / 2 + 0.12, 0],
+                         [xs[0] - slice_h / 2 - 0.15, slice_y - slice_h / 2 - 0.12, 0],
+                         color="#FFFFFF", stroke_width=5.0)
+        scan_line.layout_ok = True
+        self.add(scan_line)
+        self.play(scan_line.animate.move_to([xs[2] + slice_h / 2 + 0.15, slice_y, 0]), run_time=1.45, rate_func=linear)
+        self.remove(scan_line)
 
         self.at("real branches stay")
-        # Crisp WHITE outlines on continuous segments (0, 2, 3, 4, 6)
-        cont_outlines = VGroup(*[
-            RoundedRectangle(corner_radius=0.18, width=0.86, height=0.66, stroke_color=TEXT, stroke_width=3.5, fill_opacity=0)
-            .move_to(a_segs[i])
-            for i in (0, 2, 3, 4, 6)
-        ])
-        self.play(LaggedStart(*[Create(o) for o in cont_outlines], lag_ratio=0.1), run_time=0.9)
+        # Intact outer PURPLE profile glows softly with continuous sharp WHITE verified outline across slices 1-3
+        s1_ver = _em_image_mobject(_render_em_rgba(fields[0], tint_map=base_tints, white_outline_cells=(idx_purple,), grain_amp=7.5),
+                                   height=slice_h, center=[xs[0], slice_y, 0], border_color=TISSUE_GRAY, border_width=2.4)
+        s2_ver = _em_image_mobject(_render_em_rgba(fields[1], tint_map=tints_s2_split,
+                                                   damage_band={"y0": 0.16, "y1": 0.34, "tilt": 0.04, "alpha": 0.80, "blur": 5.5},
+                                                   white_outline_cells=(idx_purple,), grain_amp=7.5),
+                                   height=slice_h, center=[xs[1], slice_y, 0], border_color=RED_ERR, border_width=2.6)
+        s3_ver = _em_image_mobject(_render_em_rgba(fields[2], tint_map=tints_s3_split,
+                                                   merge_pair=(idx_amber, idx_nbr, AMBER, 0.68),
+                                                   white_outline_cells=(idx_purple,), grain_amp=7.5),
+                                   height=slice_h, center=[xs[2], slice_y, 0], border_color=RED_ERR, border_width=2.6)
+        self.play(
+            FadeOut(s1_obj, run_time=0.35), FadeIn(s1_ver, run_time=0.45),
+            FadeOut(s2_split, run_time=0.35), FadeIn(s2_ver, run_time=0.45),
+            FadeOut(s3_merge, run_time=0.35), FadeIn(s3_ver, run_time=0.45),
+            run_time=0.6,
+        )
 
         # NOTE: words.json transcribes "breaks" as "brakes"
         self.at("brakes or jumps")
-        dashed_bridge = DashedLine([xs[0] + 0.42, 0.55, 0], [xs[2] - 0.42, 0.55, 0], color=TEXT, stroke_width=3, dash_length=0.14)
-        dashed_bridge.layout_ok = True
-        flag1 = boxed_label("flag for review", color=RED_ERR, size=22, pad=0.12).move_to([xs[1], -2.6, 0])
-        flag2 = boxed_label("flag for review", color=RED_ERR, size=22, pad=0.12).move_to([xs[5], 1.85, 0])
-        self.play(Create(dashed_bridge), FadeIn(flag1), FadeIn(flag2), run_time=0.65)
+        # Thin dashed uncertain WHITE line bridging broken TEAL gap across slice 2 damage band (damage stays!)
+        p_s1_t = _to_scene(0, fields[0]["sites"][idx_teal][0], fields[0]["sites"][idx_teal][1])
+        p_s3_t = _to_scene(2, fields[2]["sites"][idx_teal][0], fields[2]["sites"][idx_teal][1])
+        bridge = DashedLine(p_s1_t, p_s3_t, color="#FFFFFF", stroke_width=3.2, dash_length=0.16)
+        bridge.layout_ok = True
+
+        # Compact crisp RED flag icons outside each error (NO 'flag for review' text boxes!)
+        def _flag_icon(pos):
+            pole = Line(pos + np.array([-0.14, -0.22, 0]), pos + np.array([-0.14, 0.24, 0]), color=RED_ERR, stroke_width=3.5)
+            tri = Polygon(pos + np.array([-0.14, 0.24, 0]), pos + np.array([0.20, 0.10, 0]),
+                          pos + np.array([-0.14, -0.02, 0]), stroke_color=RED_ERR, stroke_width=2,
+                          fill_color=RED_ERR, fill_opacity=0.9)
+            g = VGroup(pole, tri)
+            g.layout_ok = True
+            return g
+
+        flag_split = _flag_icon(np.array([xs[1] - 1.25, -2.35, 0]))
+        flag_merge = _flag_icon(np.array([xs[2] - 1.48, -2.35, 0]))
+        self.play(
+            Create(bridge),
+            FadeIn(flag_split, scale=0.7),
+            FadeIn(flag_merge, scale=0.7),
+            run_time=0.55,
+        )
+        self.play(
+            split_x.animate.scale(1.22),
+            merge_ring.animate.scale(1.16),
+            rate_func=there_and_back,
+            run_time=0.65,
+        )
         self.finish()
-
-
-def _make_waveform(origin, width=2.4, height=0.8, amp=0.35, color=GREEN_ACT, dashed=False, phase=0.0):
-    xs = np.linspace(0, width, 70)
-    ys = amp * (np.exp(-((xs - width * 0.30) / 0.16) ** 2) + 0.75 * np.exp(-((xs - width * 0.68) / 0.18) ** 2))
-    pts = [origin + np.array([x, y, 0]) for x, y in zip(xs, ys)]
-    vm = VMobject(stroke_color=color, stroke_width=3.5 if not dashed else 2.5)
-    vm.set_points_as_corners(pts)
-    if dashed:
-        vm = DashedVMobject(vm, num_dashes=18)
-    vm.layout_ok = True
-    return vm
 
 
 class S11GradFunction(SpokenScene):
@@ -1174,141 +1546,68 @@ class S11GradFunction(SpokenScene):
         tag = scope_tag("schematic")
         self.add(badge, tag)
 
-        # Clean A -> B schematic circuit
-        a_line = Line([-4.6, 0.8, 0], [0.8, 0.8, 0], color=TEAL, stroke_width=10)
-        b_line = Line([-4.6, -0.8, 0], [0.8, -0.8, 0], color=AMBER, stroke_width=10)
-        la = T("A", size=30, color=TEAL, weight=BOLD).next_to(a_line, LEFT, buff=0.22)
-        lb = T("B", size=30, color=AMBER, weight=BOLD).next_to(b_line, LEFT, buff=0.22)
-        syns = VGroup(*[Dot([x, 0.0, 0], radius=0.11, color=GOLD) for x in (-2.5, -1.6, -0.7)])
-        for s in syns:
-            s.layout_ok = True
-        conns = VGroup(*[Line([x, 0.72, 0], [x, -0.72, 0], color=GOLD, stroke_width=2.5) for x in (-2.5, -1.6, -0.7)])
-        circuit = VGroup(conns, a_line, b_line, syns, la, lb)
-        self.add(circuit)
+        # Completed translucent GRAY schematic tissue cube centered (~55% of frame height)
+        # with TEAL (A), AMBER (B), PURPLE (C) branches and quiet GOLD synapse dots along A->B & A->C
+        cube_center = np.array([0.0, 0.35, 0.0])
+        cube_scale = 1.78
+        yaw = ValueTracker(0.42)
 
-        self.at("dead snapshot")
-        no_act = T("no activity ?", size=28, color=TISSUE_GRAY).move_to([3.3, 0.0, 0])
-        self.play(circuit.animate.set_opacity(0.45), FadeIn(no_act), run_time=0.55)
+        def _make_cube_with_synapses(y_val, hl_op=1.0, fill_op=0.07):
+            c = build_tissue_cube(cube_center, scale=cube_scale, yaw=y_val, pitch=0.30,
+                                  fill_op=fill_op, highlight_op=hl_op)
+            syns = VGroup()
+            # Place GOLD synapse dots strictly at apparent branch contacts (touching both branches in 2D)
+            for t_a, t_b in ((0.22, 0.22), (0.25, 0.24), (0.48, 0.56), (0.52, 0.59)):
+                pa = _branch_A(np.array([t_a]))[0]
+                pb = _branch_B(np.array([t_b]))[0]
+                p2a, _ = _rot_proj(np.array([pa]), cube_center, cube_scale, y_val, 0.30)
+                p2b, _ = _rot_proj(np.array([pb]), cube_center, cube_scale, y_val, 0.30)
+                mid = 0.5 * (p2a[0] + p2b[0])
+                d = Dot(mid, radius=0.075, color=GOLD, stroke_color=TEXT, stroke_width=0.6,
+                        fill_opacity=hl_op, stroke_opacity=hl_op)
+                d.layout_ok = True
+                syns.add(d)
+            for t_a, t_c in ((0.15, 0.24),):
+                pa = _branch_A(np.array([t_a]))[0]
+                pc = _branch_C(np.array([t_c]))[0]
+                p2a, _ = _rot_proj(np.array([pa]), cube_center, cube_scale, y_val, 0.30)
+                p2c, _ = _rot_proj(np.array([pc]), cube_center, cube_scale, y_val, 0.30)
+                mid = 0.5 * (p2a[0] + p2c[0])
+                d = Dot(mid, radius=0.075, color=GOLD, stroke_color=TEXT, stroke_width=0.6,
+                        fill_opacity=hl_op, stroke_opacity=hl_op)
+                d.layout_ok = True
+                syns.add(d)
+            return VGroup(c, syns)
 
-        self.at("measuring live activity")
-        self.play(FadeOut(no_act), circuit.animate.set_opacity(1.0), run_time=0.35)
-        rec_lbl = T("record activity first", size=26, color=GREEN_ACT, weight=BOLD).move_to([0.0, 2.35, 0])
-        wf_a = _make_waveform(np.array([1.3, 0.48, 0]), width=2.4, amp=0.55, color=GREEN_ACT)
-        wf_b = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.52, color=GREEN_ACT)
-        pulse_a = Dot([-4.6, 0.8, 0], radius=0.16, color=GREEN_ACT)
-        pulse_b = Dot([-4.6, -0.8, 0], radius=0.16, color=GREEN_ACT)
-        pulse_a.layout_ok = True
-        pulse_b.layout_ok = True
-        self.play(FadeIn(rec_lbl), run_time=0.3)
-        self.add(pulse_a, pulse_b)
+        live_cube = always_redraw(lambda: _make_cube_with_synapses(yaw.get_value(), hl_op=1.0, fill_op=0.07))
+        self.add(live_cube)
+
+        # Gentle slow rotation that slows smoothly to a complete still freeze on 'dead snapshot'
+        t_dead = self.t_of("dead snapshot")
+        self.play(yaw.animate.set_value(0.68), run_time=max(0.4, t_dead - 0.1), rate_func=smooth)
+
+        # Replace with static frozen cube + thin muted SLATE rectangular photo frame + subtle desaturation
+        # (Use a fresh cube with hl_op=0.68 so open curves keep fill_opacity=0 — no white fill artifacts!)
+        live_snap = _make_cube_with_synapses(0.68, hl_op=1.0, fill_op=0.07)
+        frozen = _make_cube_with_synapses(0.68, hl_op=0.68, fill_op=0.05)
+        self.remove(live_cube)
+        self.add(live_snap)
+        slate_frame = Rectangle(width=5.65, height=4.85, stroke_color=SLATE_BLK, stroke_width=3.2,
+                                fill_color=SLATE_BLK, fill_opacity=0.06).move_to(cube_center)
+        slate_frame.layout_ok = True
         self.play(
-            pulse_a.animate.move_to([0.8, 0.8, 0]),
-            pulse_b.animate.move_to([0.8, -0.8, 0]),
-            Create(wf_a), Create(wf_b),
-            run_time=1.8,
-            rate_func=linear,
+            ReplacementTransform(live_snap, frozen),
+            Create(slate_frame),
+            run_time=0.65,
         )
-        self.remove(pulse_a, pulse_b)
 
-        self.at("reconstructing that same")
-        same_lbl = T("same tissue", size=26, color=TEAL, weight=BOLD).move_to([0.0, 2.35, 0])
-        slice_bars = VGroup(*[
-            Line([x, 1.35, 0], [x, -1.35, 0], color=TISSUE_GRAY, stroke_width=2.5, stroke_opacity=0.65)
-            for x in np.linspace(-4.1, 0.4, 7)
-        ])
-        scan_line = Line([-4.4, 1.4, 0], [-4.4, -1.4, 0], color=TEAL, stroke_width=4)
-        scan_line.layout_ok = True
-        self.add(scan_line)
-        self.play(swap(rec_lbl, same_lbl, run_time=0.4),
-                  LaggedStart(*[Create(sb) for sb in slice_bars], lag_ratio=0.14),
-                  scan_line.animate.shift(RIGHT * 5.0),
-                  run_time=2.8,
-                  rate_func=linear)
-        self.remove(scan_line)
-
-        self.at("testing whether a path")
-        live_lbl = T("separate live test", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.35, 0])
-        self.play(FadeOut(slice_bars), swap(same_lbl, live_lbl, run_time=0.4), run_time=0.5)
-
-        self.at("blocking it")
-        # Dark SLATE bar with crisp white text (never RED!) — opaque plate hiding connectors behind
-        blk_bar = RoundedRectangle(corner_radius=0.12, width=3.1, height=0.68,
-                                   stroke_color=TEXT, stroke_width=2.5,
-                                   fill_color=SLATE_BLK, fill_opacity=1.0).move_to([-1.6, 0.0, 0])
-        blk_bar.set_z_index(10)
-        blk_txt = T("block path", size=26, color=TEXT, weight=BOLD).move_to(blk_bar)
-        blk_txt.set_z_index(11)
-        self.play(FadeIn(blk_bar), FadeIn(blk_txt), syns.animate.set_opacity(0.0), conns.animate.set_opacity(0.18), run_time=0.6)
-
-        self.at("see if that response")
-        wf_orig = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.52, color=TISSUE_GRAY, dashed=True)
-        wf_drop = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.20, color=GREEN_ACT)
-        drop_lbl = T("if needed: drops", size=24, color=GREEN_ACT).move_to([4.85, -1.1, 0])
-        unblk_lbl = T("no effect (unblocked)", size=22, color=TISSUE_GRAY).move_to([4.85, -0.5, 0])
-        self.play(
-            ReplacementTransform(wf_b, wf_drop),
-            FadeIn(wf_orig),
-            FadeIn(drop_lbl),
-            FadeIn(unblk_lbl),
-            run_time=0.9,
-        )
-        self.finish()
-
-
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        stack = build_mini_slice_stack([-4.3, -0.35, 0], n=5, w=1.55, h=1.2, dy=0.26)
-        self.add(badge, tag, stack)
-
-        xs = [-0.9, 2.0, 4.9]
-        arr = Arrow([-3.25, -0.35, 0], [xs[0] - 1.0, -0.35, 0], color=TISSUE_GRAY, stroke_width=2.5, buff=0.1)
-
-        # 1. whole-brain wiring maps: compact node-and-edge cube
-        nodes = VGroup(*[
-            Dot([xs[0] + dx, dy, 0], radius=0.11, color=TEAL if i % 2 == 0 else AMBER)
-            for i, (dx, dy) in enumerate([(-0.68, 0.56), (0.58, 0.66), (-0.58, -0.56), (0.68, -0.45), (0.0, 0.06)])
-        ])
-        edges = VGroup(*[
-            Line(nodes[a].get_center(), nodes[b].get_center(), color=TISSUE_GRAY, stroke_width=2.5)
-            for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
-        ])
-        obj1 = VGroup(edges, nodes)
-        lbl1 = T("whole-brain\nwiring maps", size=24, color=TEAL).move_to([xs[0], -1.6, 0])
-
-        # 2. cell-type catalogs: three distinct branching neuron silhouettes
-        n1 = VGroup(Line([xs[1] - 0.72, -0.68, 0], [xs[1] - 0.72, 0.58, 0], color=TEAL, stroke_width=5),
-                    Line([xs[1] - 0.72, 0.12, 0], [xs[1] - 1.0, 0.50, 0], color=TEAL, stroke_width=3.5),
-                    Line([xs[1] - 0.72, 0.12, 0], [xs[1] - 0.44, 0.50, 0], color=TEAL, stroke_width=3.5))
-        n2 = VGroup(Line([xs[1], -0.68, 0], [xs[1], 0.42, 0], color=AMBER, stroke_width=5),
-                    Circle(radius=0.22, stroke_color=AMBER, stroke_width=3.5).move_to([xs[1], 0.52, 0]))
-        n3 = VGroup(Line([xs[1] + 0.72, -0.68, 0], [xs[1] + 0.72, 0.48, 0], color=PURPLE, stroke_width=5),
-                    Line([xs[1] + 0.72, 0.30, 0], [xs[1] + 0.44, 0.64, 0], color=PURPLE, stroke_width=3.5),
-                    Line([xs[1] + 0.72, 0.30, 0], [xs[1] + 1.0, 0.64, 0], color=PURPLE, stroke_width=3.5),
-                    Line([xs[1] + 0.72, -0.06, 0], [xs[1] + 0.44, 0.14, 0], color=PURPLE, stroke_width=3.5),
-                    Line([xs[1] + 0.72, -0.06, 0], [xs[1] + 1.0, 0.14, 0], color=PURPLE, stroke_width=3.5))
-        obj2 = VGroup(n1, n2, n3)
-        lbl2 = T("cell-type\ncatalogs", size=24, color=TEXT).move_to([xs[1], -1.6, 0])
-
-        # 3. nanoscale cell maps: cutaway cell with internal membranes/vesicles in pale GRAY/BLUE (never GOLD)
-        outer = Circle(radius=0.82, stroke_color=MEMB_LINE, stroke_width=3, fill_color=DARK_EM, fill_opacity=0.88).move_to([xs[2], 0.0, 0])
-        inner = VGroup(
-            Arc(radius=0.44, start_angle=0.2, angle=2.4, color=NEUTRAL_BLU, stroke_width=3.5).move_to([xs[2] - 0.06, 0.10, 0]),
-            Arc(radius=0.28, start_angle=-2.5, angle=2.2, color=NEUTRAL_BLU, stroke_width=3.5).move_to([xs[2] + 0.10, -0.12, 0]),
-            Dot([xs[2] + 0.32, 0.34, 0], radius=0.075, color=TEXT),
-            Dot([xs[2] - 0.34, -0.30, 0], radius=0.065, color=TEXT),
-            Dot([xs[2] + 0.14, 0.42, 0], radius=0.065, color=NEUTRAL_BLU),
-        )
-        obj3 = VGroup(outer, inner)
-        lbl3 = T("nanoscale\ncell maps", size=24, color=NEUTRAL_BLU).move_to([xs[2], -1.6, 0])
-
-        self.at("whole brain")
-        self.play(GrowArrow(arr), Create(edges), LaggedStart(*[FadeIn(n, scale=0.5) for n in nodes], lag_ratio=0.1), FadeIn(lbl1), run_time=1.0)
-        self.at("cell type")
-        self.play(Create(n1), Create(n2), Create(n3), FadeIn(lbl2), run_time=1.1)
-        self.at("nanoscale")
-        self.play(Create(outer), Create(inner), FadeIn(lbl3), run_time=1.1)
+        # Crisp high-contrast phone-readable SLATE pill label centered below the cube
+        self.at("it maps wiring")
+        pill_box = RoundedRectangle(corner_radius=0.28, width=5.65, height=0.72,
+                                    stroke_color=TEXT, stroke_width=2.0,
+                                    fill_color=SLATE_BLK, fill_opacity=0.96).move_to([0.0, -2.90, 0])
+        pill_txt = T("wiring only — no live activity", size=28, color=TEXT, weight=BOLD).move_to(pill_box)
+        self.play(FadeIn(pill_box, shift=UP * 0.1), FadeIn(pill_txt, shift=UP * 0.1), run_time=0.55)
         self.finish()
 
 
@@ -1327,7 +1626,7 @@ class S13Close(SpokenScene):
             cube_center, scale=1.78, yaw=yaw.get_value(), pitch=0.30, fill_op=0.08
         ))
         self.add(badge, tag, cube)
-        self.play(ReplacementTransform(badge, lad), run_time=0.6)
+        self.play(FadeOut(badge, run_time=0.32), FadeIn(lad, run_time=0.45), run_time=0.6)
 
         self.at("serial")
         self.play(FadeIn(lad.fill(0, RUNG_TITLES[0]), shift=RIGHT * 0.12), yaw.animate.set_value(0.75), run_time=0.55)

@@ -466,7 +466,131 @@ def build_predict_picture():
     }
 
 
-def question_badge(text="Template 5' → 3'?", center=(0.9, -3.22, 0)):
+def dye_key_corner(pos=(4.75, 3.00, 0)):
+    """Compact top-right 4-swatch dye key matching across s04_hs_sort and s06_col_readout."""
+    tiles = VGroup()
+    for ch in ("A", "C", "G", "T"):
+        t = copy_tile(ch, w=0.58, h=0.58, stopped=True, font_size=28)
+        t.box.set_stroke(TEXT, width=2.4)
+        tiles.add(t)
+    tiles.arrange(RIGHT, buff=0.10).move_to(pos)
+    tiles.set_z_index(12)
+    return tiles
+
+
+def build_predict_picture_v2():
+    """Shared new-strand trace picture for s07_col_predict, s08_pause, and s09_col_answer."""
+    wb = workbench()
+
+    # Bold top-center 4-swatch dye key
+    dk_chips = VGroup()
+    for ch in ("A", "C", "G", "T"):
+        t = copy_tile(ch, w=0.78, h=0.66, stopped=True, font_size=30)
+        t.box.set_stroke(TEXT, width=2.6)
+        dk_chips.add(t)
+    dk_chips.arrange(RIGHT, buff=0.20)
+    dk_lbl = T("dye key", size=26, color=TEXT, weight=BOLD)
+    dye_key = VGroup(dk_lbl, dk_chips).arrange(RIGHT, buff=0.26).move_to([0.65, 2.55, 0])
+
+    # Recessed darker slate trace panel
+    plot_box = (-4.2, 4.4, -0.82, 1.48)
+    panel = RoundedRectangle(
+        corner_radius=0.16,
+        width=(plot_box[1] - plot_box[0]) + 0.56,
+        height=(plot_box[3] - plot_box[2]) + 0.44,
+        fill_color=TEMPLATE_FILL,
+        fill_opacity=0.92,
+        stroke_color=GEL_FRAME,
+        stroke_width=2.2,
+    ).move_to([(plot_box[0] + plot_box[1]) / 2, (plot_box[2] + plot_box[3]) / 2, 0])
+    panel.set_z_index(-4)
+    panel.layout_ok = True
+
+    P = Plot(
+        box=plot_box,
+        xr=(0.0, 5.4), yr=(0.0, 1.12),
+        xticks=(), yticks=(),
+        ylabel="dye signal",
+        color=TEXT, size=22, label_size=24, stroke=3,
+    )
+    # Faint horizontal grid lines inside panel
+    grid = VGroup()
+    for gy in (0.25, 0.50, 0.75, 1.00):
+        ln = Line(P.pt(0.0, gy), P.pt(5.4, gy), stroke_color=GEL_FRAME, stroke_width=1.2, stroke_opacity=0.26)
+        ln.layout_ok = True
+        grid.add(ln)
+
+    # Subtle baseline wiggle (fixed seed)
+    rng = np.random.default_rng(23)
+    bxs = np.linspace(0.02, 5.38, 120)
+    bys = 0.025 + 0.012 * np.sin(bxs * 8.0) + 0.010 * rng.uniform(-1, 1, len(bxs))
+    baseline = VMobject(stroke_color=GEL_FRAME, stroke_width=2.2, stroke_opacity=0.75, fill_opacity=0)
+    baseline.set_points_as_corners([P.pt(x, max(0.008, y)) for x, y in zip(bxs, bys)])
+    baseline.layout_ok = True
+
+    peak_defs = [
+        ("C", 1.2, 0.80, 0.28, BASE_C),
+        ("G", 2.7, 0.94, 0.28, BASE_G),
+        ("T", 4.2, 0.74, 0.28, BASE_T),
+    ]
+    curves = VGroup()
+    peak_labels = VGroup()
+    for ch, cx, chh, cs, col in peak_defs:
+        fn = lambda x, cx=cx, chh=chh, cs=cs: 0.02 + chh * np.exp(-0.5 * ((x - cx) / cs) ** 2)
+        c = P.curve(fn, x0=cx - 0.95, x1=cx + 0.95, color=col, width=7, n=90)
+        curves.add(c)
+        lbl = T(ch, size=34, color=col, font=MONO, weight=BOLD).move_to(P.pt(cx, chh) + UP * 0.34)
+        peak_labels.add(lbl)
+
+    slot_xs = [P.pt(cx, 0)[0] for _, cx, _, _, _ in peak_defs]
+
+    # X-axis arrow left to right
+    ax_y = -1.26
+    x_arrow = Arrow([plot_box[0] + 0.15, ax_y, 0], [plot_box[1] - 0.15, ax_y, 0],
+                    buff=0, color=TEXT, stroke_width=3.6, max_tip_length_to_length_ratio=0.05)
+    x_arrow.layout_ok = True
+    x_arrow_lbl = T("shortest → longest (first → last added)", size=24, color=TEXT, weight=BOLD).next_to(x_arrow, DOWN, buff=0.10)
+
+    # Pale white readout bar with three slots aligned under peaks
+    bar_y = -2.28
+    bar_box = RoundedRectangle(
+        corner_radius=0.12, width=8.6, height=0.66,
+        fill_color=ORDINARY_WHITE, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.0,
+    ).move_to([0.10, bar_y, 0])
+    slot_xs_adj = [sx + 1.05 for sx in slot_xs]
+    slot_qs = VGroup(*[
+        T("?", size=30, color=DARK_INK, font=MONO, weight=BOLD).move_to([sx, bar_y, 0])
+        for sx in slot_xs_adj
+    ])
+    bar_prefix = T("new strand:", size=26, color=DARK_INK, weight=BOLD).move_to([-2.95, bar_y, 0])
+    readout_bar = VGroup(bar_box, bar_prefix, slot_qs)
+
+    sc = scope_tag("schematic", size=24, color=TEXT)
+    sc.move_to([5.45, -3.15, 0])
+
+    return {
+        "wb": wb,
+        "dye_key": dye_key,
+        "panel": panel,
+        "grid": grid,
+        "plot": P,
+        "baseline": baseline,
+        "curves": curves,
+        "peak_labels": peak_labels,
+        "x_arrow": x_arrow,
+        "x_arrow_lbl": x_arrow_lbl,
+        "bar_box": bar_box,
+        "bar_prefix": bar_prefix,
+        "slot_qs": slot_qs,
+        "readout_bar": readout_bar,
+        "peak_xs": slot_xs,
+        "slot_xs": slot_xs_adj,
+        "bar_y": bar_y,
+        "scope": sc,
+    }
+
+
+def question_badge(text="New strand?", center=(0.1, -3.22, 0)):
     """Bottom question card with distinct gold border, clear of new-strand label."""
     t = T(text, size=28, color=GOLD, weight=BOLD)
     b = RoundedRectangle(
@@ -645,54 +769,49 @@ class S03HsStoppers(SpokenScene):
         self.add(workbench())
         badge = level_badge(0)  # start on Grade 7 so hop to High school is visible
         btag = blood_sample_tag()
+        btag.move_to([-4.95, 1.32, 0])
         self.add(badge, btag)
 
-        # Build stack of identical strands right away so frame is never empty
+        # Single TEAL-bordered dark-slate DNA strand across upper center (no 3'/5', no 'template')
         tpl_seq = "TGCATG"
-        stack = VGroup()
-        for row_i in range(4):
-            row = VGroup(*[template_tile(ch, w=0.72, h=0.64, font_size=26) for ch in tpl_seq])
-            row.arrange(RIGHT, buff=0.08)
-            row.move_to([0.9 + row_i * 0.14, 1.0 - row_i * 0.86, 0])
-            stack.add(row)
-        stack_lbl = T("many copies of one DNA region", size=28, color=TEMPLATE_BORDER, weight=BOLD).move_to([0.9, -2.25, 0])
-
-        self.add(stack[0])
-        self.at("start with many")
-        badge_hop(self, badge, 1, run_time=0.6)
-
-        self.at("many copies of one")
-        self.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.25) for r in stack[1:]], lag_ratio=0.14), FadeIn(stack_lbl), run_time=0.85)
-
-        # Zoom onto one single strand running across the top
-        main_tpl = VGroup(*[template_tile(ch, w=0.84, h=0.76, font_size=32) for ch in tpl_seq])
-        main_tpl.arrange(RIGHT, buff=0.12).move_to([1.35, 1.45, 0])
-        self.play(FadeOut(stack_lbl), FadeOut(stack[1:]), Transform(stack[0], main_tpl), run_time=0.85)
-        strand = stack[0]
-
-        # Primer pairs at the strand's left end
-        primer = primer_bar(w=1.42, h=0.70, label_text="primer")
-        primer_target = np.array([strand[0].get_center()[0] - 1.38, 0.35, 0])
-        primer.move_to(primer_target + LEFT * 1.8)
+        strand = VGroup(*[template_tile(ch, w=0.84, h=0.76, font_size=32) for ch in tpl_seq])
+        strand.arrange(RIGHT, buff=0.10).move_to([1.15, 0.90, 0])
+        # Template extended left so it runs under the whole primer (primer pairs at its left end)
+        ext = VGroup(*[template_tile(ch, w=0.84, h=0.76, font_size=32) for ch in "GC"])
+        ext.arrange(RIGHT, buff=0.10)
+        ext.next_to(strand, LEFT, buff=0.10, aligned_edge=DOWN)
+        self.add(ext, strand)
 
         self.at("primer")
-        self.play(primer.animate.move_to(primer_target), run_time=0.75, rate_func=smooth)
+        badge_hop(self, badge, 1, run_time=0.55)
 
-        # Copying enzyme sits cleanly to the RIGHT of the primer (no overlap!) and behind tiles
+        # ORANGE short bar labeled 'primer' pairs at left end
+        primer = primer_bar(w=1.45, h=0.68, label_text="primer")
+        primer_target = np.array([strand[0].get_left()[0] - 0.85, -0.25, 0])
+        primer.move_to(primer_target + LEFT * 1.9)
+        self.play(primer.animate.move_to(primer_target), run_time=0.75, rate_func=smooth)
+        pair_rungs = VGroup(*[
+            Line([x, primer.get_top()[1] + 0.03, 0], [x, ext.get_bottom()[1] - 0.03, 0], color=TEXT, stroke_width=4.0)
+            for x in np.linspace(primer.get_left()[0] + 0.3, primer.get_right()[0] - 0.3, 4)
+        ])
+        pair_rungs.layout_ok = True
+        self.play(Create(pair_rungs), run_time=0.35)
+
+        # PURPLE geometric block labeled 'copying enzyme' docks at primer's right end
         enz_rect = RoundedRectangle(
-            corner_radius=0.16, width=2.05, height=1.12,
+            corner_radius=0.16, width=2.05, height=1.10,
             stroke_color=TEXT, stroke_width=3.0,
             fill_color=ENZYME_PURPLE, fill_opacity=0.92,
         )
         enz_lbl = T("copying\nenzyme", size=24, color=TEXT, weight=BOLD, line_spacing=0.85).move_to(enz_rect)
         enzyme = VGroup(enz_rect, enz_lbl)
         enzyme.set_z_index(-2)
-        enz_start = np.array([primer.get_right()[0] + enz_rect.width / 2 + 0.22, 0.35, 0])
-        enzyme.move_to(enz_start + DOWN * 1.4)
+        enz_start = np.array([primer.get_right()[0] + enz_rect.width / 2 + 0.24, -0.25, 0])
+        enzyme.move_to(enz_start + DOWN * 1.35)
 
         dir_arrow = Arrow(
-            [primer.get_right()[0] + 0.14, -0.66, 0],
-            [primer.get_right()[0] + 2.55, -0.66, 0],
+            [primer.get_right()[0] + 0.14, -1.32, 0],
+            [primer.get_right()[0] + 2.55, -1.32, 0],
             buff=0, color=TEXT, stroke_width=4.0, max_tip_length_to_length_ratio=0.14,
         )
         dir_arrow.layout_ok = True
@@ -700,95 +819,102 @@ class S03HsStoppers(SpokenScene):
         self.at("copying enzyme")
         self.play(enzyme.animate.move_to(enz_start), GrowArrow(dir_arrow), run_time=0.75, rate_func=smooth)
 
-        # Add matching pale tiles one by one: opposite T, G, C -> A, C, G
-        copy_pos_x = [strand[i].get_center()[0] for i in range(4)]
+        # Pairing chip 'A–T, G–C' at top right
+        pair_txt = T("A–T, G–C", size=28, color=TEXT, font=MONO, weight=BOLD)
+        pair_box = RoundedRectangle(
+            corner_radius=0.12, width=pair_txt.width + 0.42, height=pair_txt.height + 0.26,
+            stroke_color=TEMPLATE_BORDER, stroke_width=2.6,
+            fill_color=TEMPLATE_FILL, fill_opacity=0.95,
+        )
+        pair_chip = VGroup(pair_box, pair_txt.move_to(pair_box)).move_to([4.65, 2.95, 0])
+
+        self.at("A with T")
+        self.play(FadeIn(pair_chip, scale=0.88), run_time=0.55)
+
+        # Pale ordinary tiles with front tab and back notch click in one after another
+        copy_pos_x = [strand[i].get_center()[0] for i in range(5)]
         t_a = notched_tile("A", w=0.80, h=0.70, stopper=False)
         t_c = notched_tile("C", w=0.80, h=0.70, stopper=False)
         t_g = notched_tile("G", w=0.80, h=0.70, stopper=False)
         for tt in (t_a, t_c, t_g):
             tt.set_z_index(2)
-        dna_lbl = T("DNA letters", size=26, color=ORDINARY_WHITE, weight=BOLD).move_to([copy_pos_x[1], -1.28, 0])
 
-        self.at("matching letters")
-        t_a.move_to([copy_pos_x[0], -0.95, 0])
-        enz_after_a = np.array([copy_pos_x[0] + 0.45 + enz_rect.width / 2 + 0.20, 0.35, 0])
-        self.play(
-            FadeIn(dna_lbl),
-            t_a.animate.move_to([copy_pos_x[0], 0.35, 0]),
-            enzyme.animate.move_to(enz_after_a),
-            run_time=0.6,
-        )
+        self.at("Ordinary letters")
+        for idx, tt in enumerate((t_a, t_c, t_g)):
+            tt.move_to([copy_pos_x[idx], -1.60, 0])
+            enz_next = np.array([copy_pos_x[idx] + 0.56 + enz_rect.width / 2 + 0.20, -0.25, 0])
+            self.play(
+                tt.animate.move_to([copy_pos_x[idx], -0.25, 0]),
+                enzyme.animate.move_to(enz_next),
+                dir_arrow.animate.shift(RIGHT * 0.45),
+                run_time=0.62,
+                rate_func=smooth,
+            )
 
-        # Pairing inset: A with T, G with C
-        inset_box = RoundedRectangle(
-            corner_radius=0.12, width=3.15, height=1.18,
-            stroke_color=TEMPLATE_BORDER, stroke_width=2.6,
-            fill_color=TEMPLATE_FILL, fill_opacity=0.95,
-        ).move_to([3.8, -2.55, 0])
-        inset_t1 = T("A – T", size=28, color=TEXT, font=MONO, weight=BOLD)
-        inset_t2 = T("G – C", size=28, color=TEXT, font=MONO, weight=BOLD)
-        inset_rows = VGroup(inset_t1, inset_t2).arrange(DOWN, buff=0.10).move_to(inset_box)
-        inset = VGroup(inset_box, inset_rows)
-
-        self.at("A with T")
-        self.play(FadeIn(inset_box), FadeIn(inset_t1), run_time=0.45)
-
-        self.at("G with C")
-        t_c.move_to([copy_pos_x[1], 0.35, 0])
-        t_g.move_to([copy_pos_x[2], 0.35, 0])
-        enz_after_g = np.array([copy_pos_x[2] + 0.45 + enz_rect.width / 2 + 0.20, 0.35, 0])
-        self.play(
-            FadeIn(inset_t2),
-            FadeIn(t_c, shift=UP * 0.35),
-            FadeIn(t_g, shift=UP * 0.35),
-            enzyme.animate.move_to(enz_after_g),
-            run_time=0.8,
-        )
-
-        # Rare dideoxynucleotide tile joins opposite A (slot 3 -> T stopper, flat back!)
+        # Rare chain stopper 'T' opposite 'A' (slot 3): flat back, no notch, external label 'chain stopper'
         stopper_x = copy_pos_x[3]
         stopper = notched_tile("T", w=0.80, h=0.70, stopper=True)
+        # Start pale white so the dye halo reveal on 'copying stops' contrasts sharply
+        stopper.body.set_fill(ORDINARY_WHITE, opacity=1.0)
+        stopper.body.set_stroke("#C0C8D4", width=2.8)
         stopper.set_z_index(2)
-        stopper.move_to([stopper_x, -0.95, 0])
-        stop_lbl = T("dideoxynucleotide", size=26, color=BASE_T, weight=BOLD).move_to([stopper_x - 0.1, -1.78, 0])
-        enz_after_t = np.array([stopper_x + 0.45 + enz_rect.width / 2 + 0.20, 0.35, 0])
+        stopper.move_to([stopper_x, -1.60, 0])
+        stopper_lbl = T("chain stopper", size=28, color=TEXT, weight=BOLD).move_to([stopper_x, -2.05, 0])
+        stopper_ptr = Line([stopper_x, -1.72, 0], [stopper_x, -0.68, 0], color=TEXT, stroke_width=2.6)
+        stopper_ptr.layout_ok = True
+        enz_at_stop = np.array([stopper_x + 1.55 + enz_rect.width / 2 + 0.16, -0.25, 0])
 
         self.at("dideoxynucleotides")
         self.play(
-            FadeOut(dna_lbl),
-            FadeIn(stop_lbl),
-            stopper.animate.move_to([stopper_x, 0.35, 0]),
-            enzyme.animate.move_to(enz_after_t),
-            run_time=0.85,
+            stopper.animate.move_to([stopper_x, -0.25, 0]),
+            enzyme.animate.move_to(enz_at_stop),
+            run_time=0.8,
+            rate_func=smooth,
         )
+        self.play(FadeOut(dir_arrow, run_time=0.2), FadeIn(stopper_lbl), Create(stopper_ptr), run_time=0.35)
 
-        # Flash missing notch (flat back), enzyme steps back, next pale tile bounces off cleanly!
+        # Flat back flashes white and next pale ordinary tile bounces off
         flat_back = Line(
             [stopper.get_right()[0], stopper.get_bottom()[1] + 0.04, 0],
             [stopper.get_right()[0], stopper.get_top()[1] - 0.04, 0],
-            color=TEXT, stroke_width=7.5,
+            color=TEXT, stroke_width=8.0,
         )
         next_tile = notched_tile("A", w=0.80, h=0.70, stopper=False)
         next_tile.set_z_index(4)
-        next_tile.move_to([stopper.get_right()[0] + 0.56, -0.82, 0])
+        next_tile.move_to([stopper.get_right()[0] + 0.56, -1.35, 0])
 
         self.at("attachment point")
         self.play(
             Create(flat_back),
             Indicate(flat_back, color=TEXT, scale_factor=1.35),
-            enzyme.animate.shift(RIGHT * 1.15),
-            run_time=0.55,
+            run_time=0.5,
         )
-        self.play(next_tile.animate.move_to([stopper.get_right()[0] + 0.56, 0.35, 0]), run_time=0.35)
-        self.play(next_tile.animate.shift(RIGHT * 0.25 + DOWN * 1.1).set_opacity(0.0), run_time=0.45)
+        self.play(next_tile.animate.move_to([stopper.get_right()[0] + 0.56, -0.25, 0]), run_time=0.35)
+        self.play(next_tile.animate.shift(RIGHT * 0.45 + DOWN * 1.15).set_opacity(0.0), run_time=0.45)
+
+        # Enzyme drifts away, arrow stops, crisp glowing CORAL halo lights up around 'T'
+        dye_halo = RoundedRectangle(
+            corner_radius=0.14, width=1.08, height=0.98,
+            stroke_color=BASE_T, stroke_width=5.5,
+            fill_color=BASE_T, fill_opacity=0.22,
+        ).move_to([stopper_x, -0.25, 0])
+        dye_halo.set_z_index(1)
+        dye_halo.layout_ok = True
+        dye_lbl = T("dye on stopper", size=28, color=BASE_T, weight=BOLD).move_to([stopper_x, -2.05, 0])
 
         self.at("copying stops")
         self.play(
-            FadeOut(dir_arrow),
-            enzyme.animate.shift(RIGHT * 0.85 + DOWN * 1.25).set_opacity(0.0),
-            FadeOut(inset),
-            run_time=0.85,
+            FadeOut(stopper_lbl),
+            FadeIn(dye_halo, scale=0.85),
+            stopper.body.animate.set_fill(BASE_T, opacity=1.0).set_stroke(TEXT, width=3.2),
+            run_time=0.35,
         )
+        self.play(
+            enzyme.animate.shift(RIGHT * 1.0 + DOWN * 1.2).set_opacity(0.0),
+            FadeIn(dye_lbl),
+            run_time=0.55,
+        )
+        self.play(Indicate(dye_halo, color=BASE_T, scale_factor=1.18), run_time=0.6)
         self.finish()
 
 
@@ -798,146 +924,89 @@ class S04HsSort(SpokenScene):
         self.add(workbench())
         badge = level_badge(1)
         btag = blood_sample_tag()
+        btag.move_to([-4.95, 1.32, 0])
         self.add(badge, btag)
 
         tpl_seq = "TGCA"
-        row_ys = [1.62, 0.56, -0.50, -1.56]
+        row_ys = [1.65, 0.65, -0.35, -1.35]
         copy_seqs = ["A", "AC", "ACG", "ACGT"]
         template_rows = VGroup()
         copies = VGroup()
 
         for y, cseq in zip(row_ys, copy_seqs):
             trow = VGroup(*[template_tile(ch, w=0.64, h=0.44, font_size=22) for ch in tpl_seq])
-            trow.arrange(RIGHT, buff=0.08).move_to([0.05, y + 0.28, 0])
+            trow.arrange(RIGHT, buff=0.08).move_to([0.35, y + 0.28, 0])
             template_rows.add(trow)
 
             parts = VGroup(primer_bar(w=0.92, h=0.44))
             for ch in cseq:
                 parts.add(copy_tile(ch, w=0.64, h=0.44, stopped=False, font_size=22))
             parts.arrange(RIGHT, buff=0.08)
-            parts.move_to([trow[0].get_left()[0] - (0.92 + 0.08) + parts.width / 2, y - 0.26, 0])
+            parts.move_to([trow[0].get_left()[0] - (0.92 + 0.08) + parts.width / 2, y - 0.24, 0])
             copies.add(parts)
         copies.set_z_index(5)
 
-        self.play(FadeIn(template_rows), run_time=0.5)
-        self.at("stop at random spots")
+        self.add(template_rows)
+        self.at("stoppers land")
         for c in copies:
             self.play(FadeIn(c, shift=RIGHT * 0.25), run_time=0.45)
 
-        self.at("covering every position")
-        pos_lbl = T("every position\ncovered", size=28, color=TEXT, weight=BOLD, line_spacing=0.95).move_to([4.15, 0.05, 0])
-        self.play(FadeIn(pos_lbl), run_time=0.45)
-
+        # Each letter's stopper lights up in its dye halo + top-right dye key pops in
         self.at("dye color")
+        dk = dye_key_corner()
+        halos = VGroup()
         color_anims = []
         for c, cseq in zip(copies, copy_seqs):
             end_ch = cseq[-1]
             old_t = c[-1]
             new_t = copy_tile(end_ch, w=0.64, h=0.44, stopped=True, font_size=22).move_to(old_t)
             color_anims.append(Transform(old_t, new_t))
-        self.play(*color_anims, FadeOut(pos_lbl), run_time=0.9)
+            h = RoundedRectangle(
+                corner_radius=0.10, width=0.80, height=0.60,
+                stroke_color=BASE_COLORS[end_ch], stroke_width=4.0,
+                fill_color=BASE_COLORS[end_ch], fill_opacity=0.20,
+            ).move_to(old_t)
+            h.set_z_index(4)
+            h.layout_ok = True
+            halos.add(h)
+        self.play(*color_anims, FadeIn(halos), FadeIn(dk, scale=0.85), run_time=0.85)
 
-        self.play(FadeOut(template_rows), run_time=0.5)
+        # Fade out dark-slate strands leaving only the four stopped copies
+        self.play(FadeOut(template_rows), FadeOut(halos), run_time=0.55)
 
-        # Horizontal gel-filled tube strictly behind copies (z_index = -5)
-        tube = gel_tube(x0=-5.2, x1=5.2, y=-0.15, h=3.25, n_mesh=18)
-        tube_lbl = T("gel-filled tube", size=28, color=TEXT, weight=BOLD).next_to(tube, UP, buff=0.18)
+        # Horizontal translucent gel-filled tube across center third (clear of blood sample tag!)
+        tube = gel_tube(x0=-5.2, x1=5.1, y=-0.56, h=2.82, n_mesh=18)
+        tube_lbl = T("gel-filled tube", size=28, color=TEXT, weight=BOLD).next_to(tube, UP, buff=0.22)
         plus_sign = T("+", size=48, color=TEXT, weight=BOLD).next_to(tube, RIGHT, buff=0.22)
-        field_arrow = Arrow([-3.0, -2.15, 0], [3.0, -2.15, 0], buff=0, color=TEXT, stroke_width=4.0)
+        field_arrow = Arrow([-3.1, -2.35, 0], [3.1, -2.35, 0], buff=0, color=TEXT, stroke_width=4.0)
         field_arrow.layout_ok = True
-        field_lbl = T("electric field", size=28, color=TEXT, weight=BOLD).next_to(field_arrow, DOWN, buff=0.14)
+        field_lbl = T("DNA moves", size=28, color=TEXT, weight=BOLD).next_to(field_arrow, DOWN, buff=0.14)
         sc = scope_tag("schematic", size=24, color=TEXT)
+        sc.move_to([5.45, -3.15, 0])
 
         self.at("electric field")
         self.play(
-            FadeIn(tube), FadeIn(tube_lbl), FadeIn(plus_sign),
+            FadeIn(tube), FadeIn(plus_sign),
             GrowArrow(field_arrow), FadeIn(field_lbl), FadeIn(sc),
-            run_time=0.75,
+            run_time=0.7,
         )
 
-        tube_ys = [0.90, 0.20, -0.50, -1.20]
+        tube_ys = [0.38, -0.25, -0.88, -1.51]
         align_anims = [c.animate.move_to([-4.78 + c.width / 2, ty, 0]) for c, ty in zip(copies, tube_ys)]
-        self.play(*align_anims, run_time=0.7)
+        self.play(*align_anims, run_time=0.65)
+        self.play(FadeIn(tube_lbl), run_time=0.25)
 
-        self.at("slows longer copies more")
+        self.at("slowing longer copies more")
         t_mig = ValueTracker(0.0)
         start_xs = [c.get_center()[0] for c in copies]
         lengths = [1, 2, 3, 4]
-        v0 = 1.65
+        v0 = 3.25
         for c, sx, L, ty in zip(copies, start_xs, lengths, tube_ys):
-            speed = v0 / (1.0 + 0.55 * L)
+            speed = v0 / (1.0 + 0.72 * L)
             c.add_updater(lambda m, dt, x0=sx, v=speed, y0=ty: m.move_to([x0 + v * t_mig.get_value(), y0, 0]))
         self.add(t_mig)
-        dur = max(1.8, self.narration_s - self.elapsed())
-        self.play(t_mig.animate.set_value(min(3.8, dur * 1.15)), run_time=dur - 0.15, rate_func=linear)
-        self.finish()
-
-
-# ------------------------------------------------------------------ SCENE 5: HIGH SCHOOL USES
-class S05HsUses(SpokenScene):
-    def construct(self):
-        self.add(workbench())
-        badge = level_badge(1)
-        btag = blood_sample_tag()
-        self.add(badge, btag)
-
-        # 1. Clinical report clip (lines stop cleanly above the highlighted DNA letter!)
-        clip_board = RoundedRectangle(
-            corner_radius=0.14, width=2.45, height=2.75,
-            stroke_color=TEXT, stroke_width=3.0, fill_color="#1D2430", fill_opacity=0.95,
-        )
-        clip_top = RoundedRectangle(
-            corner_radius=0.06, width=0.95, height=0.34,
-            stroke_color=GOLD, stroke_width=2.5, fill_color=GOLD, fill_opacity=0.85,
-        ).next_to(clip_board, UP, buff=-0.16)
-        rep_lines = VGroup(*[
-            Line([-0.85, 0.78 - i * 0.38, 0], [0.85, 0.78 - i * 0.38, 0], color=GEL_FRAME, stroke_width=3.5)
-            for i in range(3)
-        ])
-        hi_letter = copy_tile("A", w=0.66, h=0.66, stopped=True, font_size=28).move_to([0.0, -0.68, 0])
-        lbl1 = T("clinical technician", size=28, color=TEXT, weight=BOLD).next_to(clip_board, DOWN, buff=0.28)
-        icon1 = VGroup(clip_board, clip_top, rep_lines, hi_letter, lbl1).move_to([-4.15, -0.20, 0])
-
-        # 2. Plasmid ring with 'cloned gene' cleanly BELOW the ring beside microtube
-        plasmid = Circle(radius=0.72, stroke_color=TEMPLATE_BORDER, stroke_width=7.0, fill_opacity=0)
-        insert_arc = Arc(radius=0.72, start_angle=0.2, angle=1.35, color=BASE_C, stroke_width=9.5)
-        pl_lbl = T("cloned gene", size=22, color=TEMPLATE_BORDER, weight=BOLD).next_to(plasmid, DOWN, buff=0.16)
-        pl_g = VGroup(plasmid, insert_arc, pl_lbl).move_to([-0.65, 0.12, 0])
-        tube_body = Polygon(
-            [-0.32, 0.55, 0], [0.32, 0.55, 0], [0.22, -0.35, 0], [0.0, -0.78, 0], [-0.22, -0.35, 0],
-            stroke_color=TEXT, stroke_width=2.8, fill_color="#3E4C63", fill_opacity=0.6,
-        )
-        tube_cap = Rectangle(width=0.78, height=0.16, stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.7).next_to(tube_body, UP, buff=0)
-        mtube = VGroup(tube_body, tube_cap).move_to([0.85, 0.22, 0])
-        lbl2 = T("molecular biologist", size=28, color=TEXT, weight=BOLD).move_to([0.1, -1.72, 0])
-        icon2 = VGroup(pl_g, mtube, lbl2).move_to([0.05, -0.15, 0])
-
-        # 3. Sample vial with species tag
-        vial = RoundedRectangle(
-            corner_radius=0.12, width=0.92, height=1.85,
-            stroke_color=TEXT, stroke_width=3.0, fill_color="#3E4C63", fill_opacity=0.55,
-        )
-        vcap = RoundedRectangle(
-            corner_radius=0.05, width=1.08, height=0.26,
-            stroke_color=PRIMER_ORANGE, stroke_width=2.5, fill_color=PRIMER_ORANGE, fill_opacity=0.95,
-        ).next_to(vial, UP, buff=-0.04)
-        stag_box = RoundedRectangle(
-            corner_radius=0.08, width=1.22, height=0.64,
-            stroke_color=GOLD, stroke_width=2.5, fill_color=TEMPLATE_FILL, fill_opacity=0.95,
-        ).move_to([1.05, 0.15, 0])
-        stag_txt = T("sp.", size=24, color=GOLD, weight=BOLD).move_to(stag_box)
-        stag_line = Line(vial.get_right(), stag_box.get_left(), color=GOLD, stroke_width=2.4)
-        lbl3 = T("field biologist", size=28, color=TEXT, weight=BOLD).move_to([0.35, -1.60, 0])
-        icon3 = VGroup(vial, vcap, stag_line, stag_box, stag_txt, lbl3).move_to([4.15, -0.20, 0])
-
-        self.at("clinical technicians")
-        self.play(FadeIn(icon1, scale=0.82), run_time=0.65)
-        self.at("molecular biologists")
-        self.play(FadeIn(icon2, scale=0.82), run_time=0.65)
-        self.at("field biologists")
-        self.play(FadeIn(icon3, scale=0.82), run_time=0.65)
-
-        self.wait(0.8)
+        dur = max(1.6, self.narration_s - self.elapsed())
+        self.play(t_mig.animate.set_value(min(3.5, dur * 1.15)), run_time=dur - 0.15, rate_func=linear)
         self.finish()
 
 
@@ -947,142 +1016,159 @@ class S06ColReadout(SpokenScene):
         self.add(workbench())
         badge = level_badge(1)  # starts at High school so hop to College is seen
         btag = blood_sample_tag()
-        self.add(badge, btag)
+        btag.move_to([-4.95, 1.32, 0])
+        dk = dye_key_corner()
+        self.add(badge, btag, dk)
 
-        tube = gel_tube(x0=-3.2, x1=5.5, y=2.05, h=1.18, n_mesh=14)
-        beam_x = 3.55
-        beam = Line([beam_x, 2.86, 0], [beam_x, 1.24, 0], color=TEXT, stroke_width=4.0)
+        # Seamless horizontal gel-filled tube in upper third (clear of badge/tag & dye key)
+        tube = gel_tube(x0=-3.3, x1=5.6, y=1.80, h=1.18, n_mesh=14)
+        beam_x = 3.85
+        emitter = RoundedRectangle(
+            corner_radius=0.06, width=0.46, height=0.22,
+            stroke_color=TEXT, stroke_width=2.2, fill_color=ORDINARY_WHITE, fill_opacity=0.9,
+        ).move_to([beam_x, 2.52, 0])
+        sensor = RoundedRectangle(
+            corner_radius=0.06, width=0.46, height=0.22,
+            stroke_color=TEXT, stroke_width=2.2, fill_color=TEMPLATE_FILL, fill_opacity=0.95,
+        ).move_to([beam_x, 1.08, 0])
+        beam = Line([beam_x, 2.41, 0], [beam_x, 1.19, 0], color=TEXT, stroke_width=4.5)
         beam.layout_ok = True
-        det_lbl = T("detector", size=26, color=TEXT, weight=BOLD).next_to(beam, RIGHT, buff=0.14).shift(UP * 0.62)
+        beam_lbl = T("light beam", size=22, color=TEXT, weight=BOLD).next_to(emitter, LEFT, buff=0.14)
+        det_lbl = T("detector", size=22, color=TEXT, weight=BOLD).next_to(sensor, LEFT, buff=0.14)
+
+        # Recessed darker slate chromatogram panel in lower two-thirds
+        plot_box = (-3.2, 4.9, -2.02, 0.28)
+        panel = RoundedRectangle(
+            corner_radius=0.16,
+            width=(plot_box[1] - plot_box[0]) + 0.56,
+            height=(plot_box[3] - plot_box[2]) + 0.44,
+            fill_color=TEMPLATE_FILL, fill_opacity=0.92,
+            stroke_color=GEL_FRAME, stroke_width=2.2,
+        ).move_to([(plot_box[0] + plot_box[1]) / 2, (plot_box[2] + plot_box[3]) / 2, 0])
+        panel.set_z_index(-4)
+        panel.layout_ok = True
 
         P = Plot(
-            box=(-3.1, 4.9, -1.75, 0.35),
+            box=plot_box,
             xr=(0.0, 5.2), yr=(0.0, 1.15),
             xticks=(), yticks=(),
             xlabel="shortest to longest",
             ylabel="dye signal",
             color=TEXT, size=22, label_size=24, stroke=3,
         )
+        grid = VGroup()
+        for gy in (0.25, 0.50, 0.75, 1.00):
+            ln = Line(P.pt(0.0, gy), P.pt(5.2, gy), stroke_color=GEL_FRAME, stroke_width=1.2, stroke_opacity=0.25)
+            ln.layout_ok = True
+            grid.add(ln)
+
+        rng = np.random.default_rng(31)
+        bxs = np.linspace(0.02, 5.18, 120)
+        bys = 0.022 + 0.010 * np.sin(bxs * 8.0) + 0.008 * rng.uniform(-1, 1, len(bxs))
+        baseline = VMobject(stroke_color=GEL_FRAME, stroke_width=2.0, stroke_opacity=0.75, fill_opacity=0)
+        baseline.set_points_as_corners([P.pt(x, max(0.008, y)) for x, y in zip(bxs, bys)])
+        baseline.layout_ok = True
+
         sc = scope_tag("schematic", size=24, color=TEXT)
-        sc.move_to([5.65, -2.55, 0])
+        sc.move_to([5.45, -3.15, 0])
 
         peak_info = [
-            ("A", 1.15, 0.88, 0.25, BASE_A),
-            ("C", 2.25, 0.68, 0.25, BASE_C),
+            ("A", 1.05, 0.86, 0.25, BASE_A),
+            ("C", 2.20, 0.68, 0.25, BASE_C),
             ("G", 3.35, 0.94, 0.25, BASE_G),
-            ("T", 4.45, 0.76, 0.25, BASE_T),
+            ("T", 4.50, 0.76, 0.25, BASE_T),
         ]
 
-        # Four copies brought in one by one cleanly — zero overlapping tiles!
         copy_seqs = ["A", "AC", "ACG", "ACGT"]
         copies = []
         for cseq in copy_seqs:
-            st = copy_strip(cseq, tile_w=0.48, tile_h=0.44, gap=0.05, include_primer=True, primer_w=0.58, font_size=22)
-            st.move_to([-2.8 + st.width / 2, 2.05, 0])
+            st = copy_strip(cseq, tile_w=0.46, tile_h=0.42, gap=0.05, include_primer=True, primer_w=0.56, font_size=22)
+            st.move_to([-2.9 + st.width / 2, 1.80, 0])
             st.set_z_index(5)
             copies.append(st)
 
         self.at("a light beam")
-        self.play(FadeIn(tube), Create(beam), FadeIn(P), FadeIn(sc), FadeIn(copies[0]), run_time=0.5)
-        badge_hop(self, badge, 2, run_time=0.6)
+        self.play(
+            FadeIn(tube), FadeIn(emitter), FadeIn(sensor), Create(beam),
+            FadeIn(beam_lbl), FadeIn(panel), FadeIn(grid), FadeIn(P), FadeIn(baseline), FadeIn(sc),
+            FadeIn(copies[0]),
+            run_time=0.55,
+        )
+        badge_hop(self, badge, 2, run_time=0.55)
 
         self.at("detector")
         self.play(FadeIn(det_lbl), run_time=0.35)
 
-        x_prog = ValueTracker(0.0)
-        live_curves = VGroup()
-        for ch, cx, chh, cs, col in peak_info:
-            fn = lambda x, cx=cx, chh=chh, cs=cs: chh * np.exp(-0.5 * ((x - cx) / cs) ** 2)
-            live_curves.add(P.live_curve(fn, x_prog, color=col, width=6, x0=0.0))
-        self.add(live_curves)
-
-        self.at("plots the colors")
+        peak_lbls = []
         for idx, (c, (ch, cx, chh, cs, col)) in enumerate(zip(copies, peak_info)):
             if idx > 0:
-                self.play(FadeIn(c, shift=RIGHT * 0.25), run_time=0.22)
+                self.play(FadeIn(c, shift=RIGHT * 0.25), run_time=0.18)
             shift_x = beam_x - c[-1].get_center()[0]
-            self.play(
-                c.animate.shift(RIGHT * shift_x),
-                x_prog.animate.set_value(cx + 0.55),
-                run_time=0.82,
-                rate_func=linear,
-            )
-            flash = Circle(radius=0.34, stroke_color=col, stroke_width=5.0, fill_color=col, fill_opacity=0.35).move_to(c[-1])
+            fn = lambda x, cx=cx, chh=chh, cs=cs: 0.02 + chh * np.exp(-0.5 * ((x - cx) / cs) ** 2)
+            pk_curve = P.curve(fn, x0=cx - 0.8, x1=cx + 0.8, color=col, width=6, n=70)
+            self.play(c.animate.shift(RIGHT * shift_x), run_time=0.62, rate_func=linear)
+            flash = Circle(radius=0.34, stroke_color=col, stroke_width=5.0, fill_color=col, fill_opacity=0.38).move_to(c[-1])
             flash.layout_ok = True
-            lbl = T(ch, size=28, color=col, font=MONO, weight=BOLD).move_to(P.pt(cx, chh) + UP * 0.24)
+            lbl = T(ch, size=28, color=col, font=MONO, weight=BOLD).move_to(P.pt(cx, chh) + UP * 0.36)
+            peak_lbls.append(lbl)
             self.add(flash)
             self.play(
                 FadeOut(flash, scale=1.5),
+                Create(pk_curve),
                 FadeIn(lbl),
                 c.animate.shift(RIGHT * 1.15).set_opacity(0.0),
-                run_time=0.34,
+                run_time=0.45,
             )
 
-        self.play(x_prog.animate.set_value(5.15), run_time=0.35)
-
+        # Ring first peak (GREEN 'A') and tag '1st new base' clearly outside y-axis
         self.at("shortest copy ends")
-        mini_stack = VGroup(
-            copy_strip("A", tile_w=0.46, tile_h=0.42, gap=0.04, include_primer=True, primer_w=0.58, font_size=22),
-            copy_strip("AC", tile_w=0.46, tile_h=0.42, gap=0.04, include_primer=True, primer_w=0.58, font_size=22),
-            copy_strip("ACG", tile_w=0.46, tile_h=0.42, gap=0.04, include_primer=True, primer_w=0.58, font_size=22),
-        ).arrange(DOWN, buff=0.14, aligned_edge=LEFT).move_to([-4.6, 0.2, 0])
-        self.play(FadeOut(tube), FadeOut(beam), FadeOut(det_lbl), FadeIn(mini_stack, scale=0.85), run_time=0.65)
+        first_ring = Circle(radius=0.28, stroke_color=BASE_A, stroke_width=3.8, fill_opacity=0).move_to(peak_lbls[0])
+        first_ring.layout_ok = True
+        first_tag = T("1st new base", size=24, color=BASE_A, weight=BOLD).move_to([-4.68, -0.35, 0])
+        self.play(Create(first_ring), FadeIn(first_tag), run_time=0.6)
 
-        self.at("first new base")
-        self.play(Indicate(mini_stack[0][-1], color=BASE_A, scale_factor=1.35), run_time=0.65)
-
-        self.at("5' to 3'")
-        ns_bar = Rectangle(
-            width=6.9, height=0.22,
-            fill_color=ORDINARY_WHITE, fill_opacity=0.92, stroke_width=0,
-        ).move_to([0.9, -2.55, 0])
-        ns_bar_arrow = Arrow([-2.55, -2.90, 0], [4.35, -2.90, 0], buff=0, color=ORDINARY_WHITE, stroke_width=3.6)
-        ns_bar_lbl = T("new strand: 5' → 3'", size=26, color=ORDINARY_WHITE, weight=BOLD).next_to(ns_bar_arrow, DOWN, buff=0.10)
-        self.play(GrowFromEdge(ns_bar, LEFT), GrowArrow(ns_bar_arrow), FadeIn(ns_bar_lbl), run_time=0.95)
+        # Pale white bar beneath the peaks displaying 'new strand: A  C  G  T'
+        self.at("Shortest first")
+        ns_bar = RoundedRectangle(
+            corner_radius=0.10, width=7.2, height=0.58,
+            fill_color=ORDINARY_WHITE, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.0,
+        ).move_to([0.85, -3.02, 0])
+        ns_txt = T("new strand:   A    C    G    T", size=26, color=DARK_INK, font=MONO, weight=BOLD).move_to(ns_bar)
+        self.play(GrowFromEdge(ns_bar, LEFT), FadeIn(ns_txt), run_time=0.85)
         self.finish()
 
 
 # ------------------------------------------------------------------ SCENE 7: COLLEGE PREDICT
 class S07ColPredict(SpokenScene):
     def construct(self):
-        pic = build_predict_picture()
-        self.add(pic["wb"], level_badge(2))
-        self.add(pic["plot"], pic["curves"], pic["peak_labels"], pic["new_arrow"], pic["new_lbl"], pic["scope"])
-
-        self.at("template")
-        self.play(FadeIn(pic["tpl_slots"], shift=LEFT * 0.2), run_time=0.65)
-
-        self.at("opposite way")
-        self.play(
-            GrowArrow(pic["tpl_arrow"]),
-            FadeIn(pic["tpl_lbl"]),
-            FadeIn(pic["tpl_3p"]),
-            FadeIn(pic["tpl_5p"]),
-            run_time=0.75,
+        pic = build_predict_picture_v2()
+        self.add(
+            pic["wb"], level_badge(2), pic["dye_key"],
+            pic["panel"], pic["grid"], pic["plot"], pic["baseline"], pic["curves"],
+            pic["x_arrow"], pic["x_arrow_lbl"], pic["readout_bar"], pic["scope"],
         )
+        # Note: NO letters on the peaks!
+        self.at("Three clear peaks")
+        self.play(*[Indicate(c, scale_factor=1.06, color=c.get_color()) for c in pic["curves"]], run_time=0.85)
 
-        self.at("three clear peaks")
-        self.play(*[Indicate(lbl, scale_factor=1.25) for lbl in pic["peak_labels"]], run_time=0.85)
-
-        self.at("matching template bases")
-        qcard = question_badge("Template 5' → 3'?")
-        self.play(FadeIn(pic["pair_key"]), FadeIn(qcard, shift=UP * 0.15), run_time=0.65)
+        self.at("die key")
+        qcard = question_badge("New strand?", center=(0.1, -3.20, 0))
+        self.play(Indicate(pic["dye_key"], scale_factor=1.08), FadeIn(qcard, shift=UP * 0.15), run_time=0.7)
         self.finish()
 
 
 # ------------------------------------------------------------------ SCENE 8: SILENT PREDICT PAUSE
 class S08Pause(NarratedScene):
-    """Hold the exact predict picture still for 4.5 s with a thin sweeping bottom bar."""
+    """Hold the exact predict picture still for 4.5 s with a thin pale sweeping bottom bar."""
 
     def construct(self):
-        pic = build_predict_picture()
+        pic = build_predict_picture_v2()
         self.add(
-            pic["wb"],
-            pic["plot"], pic["curves"], pic["peak_labels"],
-            pic["tpl_slots"], pic["tpl_lbl"], pic["tpl_3p"], pic["tpl_5p"], pic["tpl_arrow"],
-            pic["new_arrow"], pic["new_lbl"],
-            pic["pair_key"], pic["scope"],
-            question_badge("Template 5' → 3'?"),
+            pic["wb"], level_badge(2),
+            pic["dye_key"],
+            pic["panel"], pic["grid"], pic["plot"], pic["baseline"], pic["curves"],
+            pic["x_arrow"], pic["x_arrow_lbl"], pic["readout_bar"], pic["scope"],
+            question_badge("New strand?", center=(0.1, -3.20, 0)),
         )
         bar_w = 12.2
         bar_bg = Line([-bar_w / 2, -3.72, 0], [bar_w / 2, -3.72, 0], color=GEL_FRAME, stroke_width=5.0)
@@ -1091,7 +1177,7 @@ class S08Pause(NarratedScene):
         bar_fg = always_redraw(lambda: Line(
             [-bar_w / 2, -3.72, 0],
             [-bar_w / 2 + bar_w * prog.get_value(), -3.72, 0],
-            color=GOLD, stroke_width=5.5,
+            color=ORDINARY_WHITE, stroke_width=5.5,
         ))
         self.add(bar_bg, bar_fg)
         self.play(prog.animate.set_value(1.0), run_time=4.5, rate_func=linear)
@@ -1101,70 +1187,75 @@ class S08Pause(NarratedScene):
 # ------------------------------------------------------------------ SCENE 9: COLLEGE ANSWER
 class S09ColAnswer(SpokenScene):
     def construct(self):
-        pic = build_predict_picture()
+        pic = build_predict_picture_v2()
         self.add(
-            pic["wb"],
-            level_badge(2),
-            pic["plot"], pic["curves"], pic["peak_labels"],
-            pic["tpl_slots"], pic["tpl_lbl"], pic["tpl_3p"], pic["tpl_5p"], pic["tpl_arrow"],
-            pic["new_arrow"], pic["new_lbl"],
-            pic["pair_key"], pic["scope"],
+            pic["wb"], level_badge(2),
+            pic["dye_key"],
+            pic["panel"], pic["grid"], pic["plot"], pic["baseline"], pic["curves"],
+            pic["x_arrow"], pic["x_arrow_lbl"], pic["readout_bar"], pic["scope"],
         )
-        qcard = question_badge("Template 5' → 3'?")
+        qcard = question_badge("New strand?", center=(0.1, -3.20, 0))
         self.add(qcard)
 
-        self.at("C, G, T")
-        ans_q = question_badge("Answer: 5'-CGT-3'")
-        self.play(swap(qcard, ans_q, run_time=0.6))
+        # On 'C' (first word: "C, G, T"): flip card, stamp C/G/T on peaks, fade out top dye key
+        self.at("C")
+        ans_q = question_badge("C  G  T", center=(0.1, -3.20, 0))
+        self.play(
+            swap(qcard, ans_q, run_time=0.5),
+            FadeIn(pic["peak_labels"], scale=1.2),
+            run_time=0.55,
+        )
+        self.play(FadeOut(pic["dye_key"]), run_time=0.4)
 
-        # Pale white new-strand bar cleanly BETWEEN peaks and template row, wide enough for all 3 letters!
-        nby = pic["new_bar_y"]
-        xs = pic["slot_positions"]
-        new_bar_box = RoundedRectangle(
-            corner_radius=0.10, width=6.2, height=0.64,
-            fill_color=ORDINARY_WHITE, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.0,
-        ).move_to([xs[1], nby, 0])
-        new_bar_box.set_z_index(-1)
-        new_letters = VGroup()
-        for ch, sx in zip(["A", "C", "G"], xs):
-            t = T(ch, size=32, color=DARK_INK, font=MONO, weight=BOLD).move_to([sx, nby, 0])
-            t.set_z_index(4)
-            new_letters.add(t)
-        lbl_5p_new = M("5'", size=26, color=ORDINARY_WHITE).next_to(new_bar_box, LEFT, buff=0.18)
-        lbl_3p_new = M("3'", size=26, color=ORDINARY_WHITE).next_to(new_bar_box, RIGHT, buff=0.18)
+        # Schematic stopped copies in freed upper band aligned above each peak
+        band_y = 2.28
+        pxs = pic["peak_xs"]
+        sxs = pic["slot_xs"]
+        by = pic["bar_y"]
 
-        self.at("copied bases")
-        self.play(FadeIn(new_bar_box), FadeIn(lbl_5p_new), FadeIn(lbl_3p_new), run_time=0.35)
-        for src_lbl, dst_lbl in zip(pic["peak_labels"], new_letters):
-            fly = src_lbl.copy().set_z_index(4)
-            self.play(ReplacementTransform(fly, dst_lbl), run_time=0.55)
+        c1 = copy_strip("C", tile_w=0.42, tile_h=0.40, gap=0.04, include_primer=True, primer_w=0.50, font_size=22).move_to([pxs[0], band_y, 0])
+        c1_lbl = T("1st", size=24, color=TEXT, weight=BOLD).next_to(c1, UP, buff=0.10)
+        c2 = copy_strip("CG", tile_w=0.42, tile_h=0.40, gap=0.04, include_primer=True, primer_w=0.50, font_size=22).move_to([pxs[1], band_y, 0])
+        c3 = copy_strip("CGT", tile_w=0.42, tile_h=0.40, gap=0.04, include_primer=True, primer_w=0.50, font_size=22).move_to([pxs[2], band_y, 0])
 
-        self.at("pairing gives")
-        fill_defs = [("T", BASE_T), ("G", BASE_G), ("C", BASE_C)]
-        for slot, (ch, col) in zip(pic["tpl_slots"], fill_defs):
-            new_l = T(ch, size=32, color=col, font=MONO, weight=BOLD).move_to(slot.box)
-            self.play(
-                FadeOut(slot.lab, run_time=0.18),
-                FadeIn(new_l, run_time=0.30),
-                slot.box.animate.set_stroke(col, width=3.5),
-            )
-            slot.lab = new_l
+        self.at("Shortest first")
+        dst_c = T("C", size=30, color=DARK_INK, font=MONO, weight=BOLD).move_to([sxs[0], by, 0])
+        self.play(FadeIn(c1, shift=DOWN * 0.25), FadeIn(c1_lbl), run_time=0.55)
+        self.play(
+            FadeOut(pic["slot_qs"][0], run_time=0.2),
+            TransformFromCopy(pic["peak_labels"][0], dst_c),
+            run_time=0.55,
+        )
 
-        # White reading cursor starts at template 5' end (right) and sweeps left
-        self.at("starting at its")
-        cursor = RoundedRectangle(
-            corner_radius=0.10, width=1.08, height=0.92,
-            stroke_color=TEXT, stroke_width=4.2, fill_opacity=0,
-        ).move_to(pic["tpl_slots"][-1].get_center())
-        cursor.layout_ok = True
-        ans_line = T("5' → 3' template:", size=24, color=TEXT, weight=BOLD).move_to([-5.0, -1.62, 0])
-        self.play(Create(cursor), FadeIn(ans_line), run_time=0.45)
+        self.at("then gold")
+        dst_g = T("G", size=30, color=DARK_INK, font=MONO, weight=BOLD).move_to([sxs[1], by, 0])
+        self.play(FadeIn(c2, shift=DOWN * 0.25), run_time=0.5)
+        self.play(
+            FadeOut(pic["slot_qs"][1], run_time=0.2),
+            TransformFromCopy(pic["peak_labels"][1], dst_g),
+            run_time=0.5,
+        )
 
-        self.at("5' end gives")
-        for idx, (slot_idx, ch, col) in enumerate([(2, "C", BASE_C), (1, "G", BASE_G), (0, "T", BASE_T)]):
-            self.play(cursor.animate.move_to(pic["tpl_slots"][slot_idx].get_center()), run_time=0.50)
-            ot = T(ch, size=32, color=col, font=MONO, weight=BOLD).move_to([-5.65 + idx * 0.65, -2.28, 0])
-            self.play(TransformFromCopy(pic["tpl_slots"][slot_idx].lab, ot), run_time=0.45)
+        self.at("then coral")
+        dst_t = T("T", size=30, color=DARK_INK, font=MONO, weight=BOLD).move_to([sxs[2], by, 0])
+        self.play(FadeIn(c3, shift=DOWN * 0.25), run_time=0.5)
+        self.play(
+            FadeOut(pic["slot_qs"][2], run_time=0.2),
+            TransformFromCopy(pic["peak_labels"][2], dst_t),
+            run_time=0.5,
+        )
+
+        # Soft white highlight sweeps left to right across completed pale white bar
+        self.at("Peaks left to right")
+        hi = RoundedRectangle(
+            corner_radius=0.12, width=1.4, height=0.66,
+            stroke_color=TEXT, stroke_width=4.0, fill_color=TEXT, fill_opacity=0.14,
+        ).move_to([pic["bar_box"].get_left()[0] + 0.7, by, 0])
+        hi.set_z_index(1)
+        hi.layout_ok = True
+        self.play(Create(hi), run_time=0.25)
+        self.play(hi.animate.move_to([pic["bar_box"].get_right()[0] - 0.7, by, 0]), run_time=1.0, rate_func=smooth)
+        self.play(FadeOut(hi), run_time=0.3)
         self.finish()
 
 
@@ -1286,14 +1377,16 @@ class S11GradLimits(SpokenScene):
         self.add(level_badge(3))
 
         sc = scope_tag("schematic", size=24, color=TEXT)
-        sc.move_to([5.65, -3.15, 0])
+        sc.move_to([5.45, -3.15, 0])
         self.add(sc)
 
-        # Slightly lower plot top (0.35) so brackets & labels sit cleanly above 'dye signal'
+        # Wide full-frame schematic four-color chromatogram (no empty pause frame)
         P = Plot(
-            box=(-5.9, 5.9, -1.75, 0.35),
-            xr=(0.0, 12.0), yr=(0.0, 1.15),
-            xticks=(), yticks=(),
+            box=(-5.4, 5.8, -1.75, 0.55),
+            xr=(0.0, 1300.0), yr=(0.0, 1.15),
+            xticks=((0, "0"), (200, "200"), (400, "400"), (600, "600"), (800, "800"), (1000, "1,000")),
+            yticks=(),
+            xlabel="bases along one region",
             ylabel="dye signal",
             color=TEXT, size=22, label_size=24, stroke=3,
         )
@@ -1303,87 +1396,42 @@ class S11GradLimits(SpokenScene):
         traces = VGroup()
         for ch_i, col in enumerate(colors_cycle):
             pts = []
-            for x in np.linspace(0.05, 11.9, 260):
-                y = 0.0
-                if x < 2.2:
-                    for c in [0.4, 0.85, 1.25, 1.7, 2.0]:
-                        y += 0.55 * np.exp(-0.5 * ((x - (c + 0.08 * ch_i)) / 0.24) ** 2)
-                elif x <= 9.2:
-                    for idx, c in enumerate(np.linspace(2.6, 8.9, 14)):
+            for x in np.linspace(5.0, 1290.0, 320):
+                y = 0.02 + 0.01 * np.sin(x * 0.08)
+                if x < 95:
+                    # Short low overlapping start stretch (no label, no bracket)
+                    for c in [18, 42, 66, 86]:
+                        y += 0.24 * np.exp(-0.5 * ((x - (c + 6 * ch_i)) / 18.0) ** 2)
+                elif x <= 1010:
+                    # Tall, crisp, cleanly separated peaks through ~800-1,000
+                    for idx, c in enumerate(np.linspace(125, 985, 22)):
                         if idx % 4 == ch_i:
-                            y += (0.72 + 0.16 * np.sin(idx * 1.7)) * np.exp(-0.5 * ((x - c) / 0.14) ** 2)
+                            y += (0.74 + 0.14 * np.sin(idx * 1.7)) * np.exp(-0.5 * ((x - c) / 14.0) ** 2)
                 else:
-                    for idx, c in enumerate(np.linspace(9.6, 11.6, 5)):
+                    # Beyond 1,000: progressively broaden, overlap, drop into low hazy baseline
+                    for idx, c in enumerate(np.linspace(1040, 1265, 6)):
                         if idx % 4 == ch_i:
-                            fade = max(0.18, 0.75 - 0.14 * idx)
-                            sig = 0.22 + 0.09 * idx
+                            fade = max(0.10, 0.56 - 0.10 * idx)
+                            sig = 26.0 + 10.0 * idx
                             y += fade * np.exp(-0.5 * ((x - c) / sig) ** 2)
-                pts.append(P.pt(x, np.clip(y + 0.02 * rng.uniform(0, 1), 0.01, 1.05)))
+                pts.append(P.pt(x, np.clip(y + 0.015 * rng.uniform(0, 1), 0.01, 1.05)))
             m = VMobject(stroke_color=col, stroke_width=4.0, fill_opacity=0)
             m.set_points_as_corners(pts)
             traces.add(m)
 
-        self.play(FadeIn(P), Create(traces), run_time=0.95)
+        self.add(P)
+        self.play(Create(traces), run_time=1.0)
 
-        self.at("first few dozen bases")
-        b1 = make_bracket_u(P.pt(0.1, 0)[0], P.pt(2.2, 0)[0], 1.12)
-        b1_lbl = T("First few dozen bases", size=24, color=TEXT, weight=BOLD).move_to([(P.pt(0.1, 0)[0] + P.pt(2.2, 0)[0]) / 2 + 0.25, 1.44, 0])
-        self.play(Create(b1), FadeIn(b1_lbl), run_time=0.65)
+        self.at("commonly")
+        b_x0 = P.pt(105, 0)[0]
+        b_x1 = P.pt(1000, 0)[0]
+        b_main = make_bracket_u(b_x0, b_x1, 1.32, height=0.24, color=TEXT)
+        b_lbl = T("Up to ~800–1,000 bases", size=28, color=TEXT, weight=BOLD).move_to([(b_x0 + b_x1) / 2, 1.66, 0])
+        self.play(Create(b_main), FadeIn(b_lbl), run_time=0.85)
 
-        self.at("800 to 1")
-        b2 = make_bracket_u(P.pt(2.4, 0)[0], P.pt(9.2, 0)[0], 1.12)
-        b2_lbl = T("Up to ~800–1,000 bases", size=28, color=TEXT, weight=BOLD).move_to([(P.pt(2.4, 0)[0] + P.pt(9.2, 0)[0]) / 2, 1.44, 0])
-        self.play(Create(b2), FadeIn(b2_lbl), run_time=0.7)
-
-        self.wait(1.0)
-        self.at("pieced into a genome")
-        self.play(FadeOut(VGroup(P, traces, b1, b1_lbl, b2, b2_lbl)), run_time=0.6)
-
-        genome_bar = RoundedRectangle(
-            corner_radius=0.10, width=11.4, height=0.95,
-            stroke_color=TEMPLATE_BORDER, stroke_width=3.2,
-            fill_color=TEMPLATE_FILL, fill_opacity=1.0,
-        ).move_to([0.0, -0.35, 0])
-        genome_lbl = T("genome", size=28, color=TEMPLATE_BORDER, weight=BOLD).next_to(genome_bar, UP, buff=1.05)
-
-        rep1 = Rectangle(width=2.6, height=0.91, stroke_color=TEXT, stroke_width=2.5, fill_color="#3B4B62", fill_opacity=0.85).move_to([-2.4, -0.35, 0])
-        rep2 = Rectangle(width=2.6, height=0.91, stroke_color=TEXT, stroke_width=2.5, fill_color="#3B4B62", fill_opacity=0.85).move_to([2.4, -0.35, 0])
-        hatches = VGroup()
-        for r in (rep1, rep2):
-            for k in range(-4, 5):
-                x0 = r.get_center()[0] + k * 0.25
-                ln = Line([x0 - 0.14, r.get_bottom()[1] + 0.04, 0], [x0 + 0.14, r.get_top()[1] - 0.04, 0],
-                          color=TEXT, stroke_width=1.6, stroke_opacity=0.45)
-                ln.layout_ok = True
-                hatches.add(ln)
-
-        flanks = VGroup(
-            T("AT", size=24, color=TEMPLATE_BORDER, font=MONO, weight=BOLD).move_to([-4.6, -0.35, 0]),
-            T("GG", size=24, color=TEMPLATE_BORDER, font=MONO, weight=BOLD).move_to([0.0, -0.35, 0]),
-            T("CA", size=24, color=TEMPLATE_BORDER, font=MONO, weight=BOLD).move_to([4.6, -0.35, 0]),
-        )
-        self.play(FadeIn(genome_bar), FadeIn(rep1), FadeIn(rep2), FadeIn(hatches), FadeIn(flanks), FadeIn(genome_lbl), run_time=0.85)
-
-        short_read = RoundedRectangle(
-            corner_radius=0.08, width=1.82, height=0.52,
-            fill_color=ORDINARY_WHITE, fill_opacity=0.96, stroke_color=TEXT, stroke_width=2.2,
-        )
-        sr_lbl = T("short read", size=22, color=DARK_INK, weight=BOLD).move_to(short_read)
-        read_g = VGroup(short_read, sr_lbl).move_to([0.0, -1.75, 0])
-        read_g.set_z_index(6)
-
-        self.at("two identical stretches")
-        self.play(FadeIn(read_g, shift=UP * 0.2), run_time=0.45)
-
-        q1 = T("?", size=44, color=TEXT, font=MONO, weight=BOLD).move_to([-2.4, 0.58, 0])
-        q2 = T("?", size=44, color=TEXT, font=MONO, weight=BOLD).move_to([2.4, 0.58, 0])
-
-        # Center cleanly INSIDE each repeated stretch (no straddling!)
-        self.play(read_g.animate.move_to([-2.4, -0.35, 0]), run_time=0.65)
-        self.play(FadeIn(q1), run_time=0.25)
-        self.at("cannot be placed")
-        self.play(read_g.animate.move_to([2.4, -0.35, 0]), run_time=0.65)
-        self.play(FadeIn(q2), run_time=0.25)
+        self.at("Beyond that")
+        fade_lbl = T("fading signal", size=26, color=TEXT, weight=BOLD).move_to([P.pt(1150, 0)[0], 0.92, 0])
+        self.play(FadeIn(fade_lbl), run_time=0.6)
         self.finish()
 
 
@@ -1393,47 +1441,59 @@ class S12GradEnabled(SpokenScene):
         self.add(workbench())
         self.add(level_badge(3))
 
-        # 1. Tiny genome bar assembled from overlapping short read tiles, with small visible gaps
-        g_bg = Line([-1.25, 0.0, 0], [1.25, 0.0, 0], color=TEMPLATE_BORDER, stroke_width=6.0)
+        # Left half: horizontal genome bar built from overlapping short read tiles with two small gaps
+        g_bg = Line([-2.05, 0.0, 0], [2.05, 0.0, 0], color=TEMPLATE_BORDER, stroke_width=7.0)
         reads = VGroup(
-            Rectangle(width=0.66, height=0.22, fill_color=ORDINARY_WHITE, fill_opacity=0.95, stroke_width=0).move_to([-0.92, 0.34, 0]),
-            Rectangle(width=0.66, height=0.22, fill_color=ORDINARY_WHITE, fill_opacity=0.95, stroke_width=0).move_to([-0.46, 0.62, 0]),
-            Rectangle(width=0.66, height=0.22, fill_color=ORDINARY_WHITE, fill_opacity=0.95, stroke_width=0).move_to([0.50, 0.34, 0]),
-            Rectangle(width=0.66, height=0.22, fill_color=ORDINARY_WHITE, fill_opacity=0.95, stroke_width=0).move_to([0.92, 0.62, 0]),
+            Rectangle(width=1.02, height=0.30, fill_color=BASE_A, fill_opacity=0.88, stroke_color=TEXT, stroke_width=1.6).move_to([-1.52, 0.42, 0]),
+            Rectangle(width=1.02, height=0.30, fill_color=BASE_C, fill_opacity=0.88, stroke_color=TEXT, stroke_width=1.6).move_to([-0.86, 0.80, 0]),
+            Rectangle(width=1.02, height=0.30, fill_color=BASE_G, fill_opacity=0.88, stroke_color=TEXT, stroke_width=1.6).move_to([0.22, 0.42, 0]),
+            Rectangle(width=1.02, height=0.30, fill_color=BASE_T, fill_opacity=0.88, stroke_color=TEXT, stroke_width=1.6).move_to([1.50, 0.80, 0]),
         )
-        lbl1 = T("human genome\ndrafts", size=26, color=TEXT, weight=BOLD, line_spacing=0.92).move_to([0.0, -0.95, 0])
-        icon1 = VGroup(g_bg, reads, lbl1).move_to([-4.35, -0.30, 0])
+        lbl1 = T("early human genome drafts", size=26, color=TEXT, weight=BOLD).move_to([0.0, -0.78, 0])
+        left_grp = VGroup(g_bg, reads, lbl1).move_to([-3.25, -0.35, 0])
 
-        # 2. Two aligned DNA strips with a single highlighted difference tick (behind tiles)
-        strip_a = VGroup(*[template_tile(ch, w=0.52, h=0.46, font_size=22) for ch in "ACGT"]).arrange(RIGHT, buff=0.06)
-        strip_b = VGroup(*[template_tile(ch, w=0.52, h=0.46, font_size=22) for ch in "ATGT"]).arrange(RIGHT, buff=0.06)
-        pair_g = VGroup(strip_a, strip_b).arrange(DOWN, buff=0.28)
-        diff_tick = SurroundingRectangle(VGroup(strip_a[1], strip_b[1]), color=GOLD, stroke_width=3.6, buff=0.08, corner_radius=0.08)
-        diff_tick.set_z_index(-1)
-        diff_tick.layout_ok = True
-        lbl2 = T("comparative\ngenomics", size=26, color=TEXT, weight=BOLD, line_spacing=0.92).next_to(pair_g, DOWN, buff=0.38)
-        icon2 = VGroup(diff_tick, pair_g, lbl2).move_to([0.0, -0.30, 0])
-
-        # 3. Small test tube labeled 'genetic testing'
-        t_body = RoundedRectangle(
-            corner_radius=0.22, width=0.82, height=1.85,
-            stroke_color=TEXT, stroke_width=3.0, fill_color="#3E4C63", fill_opacity=0.55,
+        # Right half: two paired compact lab icons sitting side by side
+        # 1) Clinical report clip with one highlighted base letter
+        clip_board = RoundedRectangle(
+            corner_radius=0.12, width=1.85, height=2.15,
+            stroke_color=TEXT, stroke_width=2.8, fill_color="#1D2430", fill_opacity=0.95,
         )
-        t_liq = RoundedRectangle(
-            corner_radius=0.16, width=0.68, height=0.72,
-            stroke_width=0, fill_color=BLOOD_CRIMSON, fill_opacity=0.85,
-        ).align_to(t_body, DOWN).shift(UP * 0.08)
-        t_cap = Rectangle(width=0.98, height=0.20, stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.85).next_to(t_body, UP, buff=0)
-        lbl3 = T("genetic\ntesting", size=26, color=TEXT, weight=BOLD, line_spacing=0.92).next_to(t_body, DOWN, buff=0.32)
-        icon3 = VGroup(t_body, t_liq, t_cap, lbl3).move_to([4.35, -0.30, 0])
+        clip_top = RoundedRectangle(
+            corner_radius=0.05, width=0.78, height=0.28,
+            stroke_color=GOLD, stroke_width=2.2, fill_color=GOLD, fill_opacity=0.88,
+        ).next_to(clip_board, UP, buff=-0.14)
+        rep_lines = VGroup(*[
+            Line([-0.62, 0.56 - i * 0.30, 0], [0.62, 0.56 - i * 0.30, 0], color=GEL_FRAME, stroke_width=3.2)
+            for i in range(3)
+        ])
+        hi_letter = copy_tile("A", w=0.58, h=0.58, stopped=True, font_size=26).move_to([0.0, -0.52, 0])
+        lbl_mut = T("confirm\nmutations", size=24, color=TEXT, weight=BOLD, line_spacing=0.92).next_to(clip_board, DOWN, buff=0.22)
+        icon_mut = VGroup(clip_board, clip_top, rep_lines, hi_letter, lbl_mut)
 
-        self.at("human genome drafts")
-        self.play(FadeIn(icon1, scale=0.82), run_time=0.65)
-        self.at("comparative genomics")
-        self.play(FadeIn(icon2, scale=0.82), run_time=0.65)
-        self.at("genetic testing")
-        self.play(FadeIn(icon3, scale=0.82), run_time=0.65)
-        self.wait(0.6)
+        # 2) Small plasmid ring labeled 'check cloned genes' (hollow center, NO fill!)
+        plasmid = Circle(radius=0.78, stroke_color=TEMPLATE_BORDER, stroke_width=7.5, fill_opacity=0)
+        insert_arc = Arc(radius=0.78, start_angle=0.25, angle=1.45, color=BASE_C, stroke_width=10.0, fill_opacity=0)
+        lbl_clone = T("check\ncloned genes", size=24, color=TEXT, weight=BOLD, line_spacing=0.92).next_to(plasmid, DOWN, buff=0.45)
+        icon_clone = VGroup(plasmid, insert_arc, lbl_clone)
+
+        right_grp = VGroup(icon_mut, icon_clone).arrange(RIGHT, buff=0.65, aligned_edge=DOWN).move_to([3.35, -0.35, 0])
+
+        # Dim overlays fade away in turn (preserves hollow strokes cleanly!)
+        dim_l = Rectangle(width=left_grp.width + 0.5, height=left_grp.height + 0.5,
+                          fill_color=WORKBENCH_BG, fill_opacity=0.62, stroke_width=0).move_to(left_grp)
+        dim_r = Rectangle(width=right_grp.width + 0.5, height=right_grp.height + 0.5,
+                          fill_color=WORKBENCH_BG, fill_opacity=0.62, stroke_width=0).move_to(right_grp)
+        dim_l.set_z_index(10)
+        dim_r.set_z_index(10)
+        dim_l.layout_ok = True
+        dim_r.layout_ok = True
+        self.add(left_grp, right_grp, dim_l, dim_r)
+
+        self.at("early human genome drafts")
+        self.play(FadeOut(dim_l), run_time=0.85)
+
+        self.at("confirm mutations")
+        self.play(FadeOut(dim_r), run_time=0.85)
         self.finish()
 
 
@@ -1444,7 +1504,7 @@ class S13Close(SpokenScene):
         badge = level_badge(3)
         self.add(badge)
 
-        # Full HopLadder at frame left (here=3, Graduate) with text_w=5.0 so all titles stay >= 22 pt
+        # Full HopLadder at frame left (here=3, Graduate)
         lad = HopLadder(
             [
                 dict(level="Grade 7"),
@@ -1452,68 +1512,74 @@ class S13Close(SpokenScene):
                 dict(level="College"),
                 dict(level="Graduate"),
             ],
-            here=3, x=-5.65, y_bottom=-2.45, spacing=1.42, text_w=5.0, hex_h=0.72,
+            here=3, x=-5.65, y_bottom=-2.45, spacing=1.42, text_w=4.9, hex_h=0.72,
             level_size=22, title_size=22, note_size=22,
         )
 
-        tpl_row = VGroup(*[template_tile("?", w=0.84, h=0.76, font_size=30) for _ in range(4)])
-        tpl_row.arrange(RIGHT, buff=0.14).move_to([3.35, 1.35, 0])
-        tpl_3p = M("3'", size=28, color=TEMPLATE_BORDER).next_to(tpl_row, LEFT, buff=0.18)
-        tpl_5p = M("5'", size=28, color=TEMPLATE_BORDER).next_to(tpl_row, RIGHT, buff=0.18)
-
+        # Four sorted stopped copies directly above compact matching 4-peak schematic trace
         copies = VGroup(
-            copy_strip("A", tile_w=0.66, tile_h=0.52, gap=0.06),
-            copy_strip("AC", tile_w=0.66, tile_h=0.52, gap=0.06),
-            copy_strip("ACG", tile_w=0.66, tile_h=0.52, gap=0.06),
-            copy_strip("ACGT", tile_w=0.66, tile_h=0.52, gap=0.06),
-        ).arrange(DOWN, buff=0.16, aligned_edge=LEFT).move_to([3.35, -0.75, 0])
+            copy_strip("A", tile_w=0.52, tile_h=0.44, gap=0.05, include_primer=True, primer_w=0.62, font_size=22),
+            copy_strip("AC", tile_w=0.52, tile_h=0.44, gap=0.05, include_primer=True, primer_w=0.62, font_size=22),
+            copy_strip("ACG", tile_w=0.52, tile_h=0.44, gap=0.05, include_primer=True, primer_w=0.62, font_size=22),
+            copy_strip("ACGT", tile_w=0.52, tile_h=0.44, gap=0.05, include_primer=True, primer_w=0.62, font_size=22),
+        ).arrange(DOWN, buff=0.14, aligned_edge=LEFT).move_to([3.05, 1.45, 0])
 
-        # Use ReplacementTransform so lad itself is on screen and lad.fill() moves lad.levels[i] upward!
+        P = Plot(
+            box=(0.75, 5.65, -1.68, -0.02),
+            xr=(0.0, 5.2), yr=(0.0, 1.15),
+            xticks=(), yticks=(),
+            color=TEXT, size=22, label_size=22, stroke=2.5,
+        )
+        peak_defs = [
+            ("A", 1.1, 0.84, BASE_A),
+            ("C", 2.2, 0.68, BASE_C),
+            ("G", 3.3, 0.92, BASE_G),
+            ("T", 4.4, 0.76, BASE_T),
+        ]
+        curves = VGroup(*[
+            P.curve(lambda x, c=c, h=h: h * np.exp(-0.5 * ((x - c) / 0.25) ** 2), x0=c - 0.8, x1=c + 0.8, color=col, width=5)
+            for _, c, h, col in peak_defs
+        ])
+        sc = scope_tag("schematic", size=22, color=TEXT).move_to([5.45, -3.22, 0])
+
+        readout_box = RoundedRectangle(
+            corner_radius=0.10, width=4.9, height=0.60,
+            fill_color=ORDINARY_WHITE, fill_opacity=0.25, stroke_color=TEXT, stroke_width=2.0,
+        ).move_to([3.20, -2.35, 0])
+        readout_txt = T("new strand: A  C  G  T", size=24, color=DARK_INK, font=MONO, weight=BOLD).move_to(readout_box)
+        readout_txt.set_opacity(0.0)
+
         self.at("sanger")
         r0 = lad.fill(0, "Stop copies; sort by length")
-        self.play(ReplacementTransform(badge, lad), FadeIn(tpl_row), FadeIn(tpl_3p), FadeIn(tpl_5p), FadeIn(copies), run_time=0.65)
-        self.play(FadeIn(r0, shift=RIGHT * 0.12), run_time=0.35)
+        self.play(ReplacementTransform(badge, lad), FadeIn(copies), FadeIn(P), FadeIn(curves), FadeIn(sc), FadeIn(readout_box), run_time=0.65)
+        self.play(FadeIn(r0, shift=RIGHT * 0.12), run_time=0.32)
 
         self.at("reads")
         r1 = lad.fill(1, "Chain stoppers and dye colors")
-        self.play(FadeIn(r1, shift=RIGHT * 0.12), run_time=0.4)
+        self.play(FadeIn(r1, shift=RIGHT * 0.12), run_time=0.35)
 
         self.at("by")
-        r2 = lad.fill(2, "Pair and reverse peak sequence")
-        self.play(FadeIn(r2, shift=RIGHT * 0.12), run_time=0.4)
+        r2 = lad.fill(2, "Read peaks as the new strand")
+        self.play(FadeIn(r2, shift=RIGHT * 0.12), run_time=0.35)
 
         self.at("stopped")
         r3 = lad.fill(3, "Check controls and read limits")
-        self.play(FadeIn(r3, shift=RIGHT * 0.12), run_time=0.4)
+        self.play(FadeIn(r3, shift=RIGHT * 0.12), run_time=0.35)
 
         self.at("reading their colored ends")
-        self.play(FadeOut(copies), run_time=0.25)
-        pair_defs = [("T", BASE_T), ("G", BASE_G), ("C", BASE_C), ("A", BASE_A)]
-        pair_anims = []
-        new_labs = []
-        for tile, (ch, col) in zip(tpl_row, pair_defs):
-            nl = T(ch, size=30, color=col, font=MONO, weight=BOLD).move_to(tile.box)
-            new_labs.append(nl)
-            pair_anims.append(
-                AnimationGroup(
-                    FadeOut(tile.lab, run_time=0.16),
-                    FadeIn(nl, run_time=0.20),
-                    tile.box.animate(run_time=0.20).set_stroke(col, width=3.5),
-                )
-            )
-        self.play(LaggedStart(*pair_anims, lag_ratio=0.35), run_time=0.55)
-        for tile, nl in zip(tpl_row, new_labs):
-            tile.remove(tile.lab)
-            tile.add(nl)
-            tile.lab = nl
-
-        cursor = RoundedRectangle(
-            corner_radius=0.10, width=0.98, height=0.92,
-            stroke_color=TEXT, stroke_width=4.0, fill_opacity=0,
-        ).move_to(tpl_row[-1].get_center())
-        cursor.layout_ok = True
-        self.play(Create(cursor), run_time=0.15)
-        self.play(cursor.animate.move_to(tpl_row[0].get_center()), run_time=0.62, rate_func=smooth)
+        sweep = RoundedRectangle(
+            corner_radius=0.12, width=0.9, height=4.4,
+            stroke_color=TEXT, stroke_width=3.6, fill_color=TEXT, fill_opacity=0.18,
+        ).move_to([copies[0][-1].get_center()[0], 0.35, 0])
+        sweep.layout_ok = True
+        self.play(
+            Create(sweep),
+            readout_box.animate.set_fill(ORDINARY_WHITE, opacity=0.96),
+            readout_txt.animate.set_opacity(1.0),
+            run_time=0.25,
+        )
+        self.play(sweep.animate.move_to([copies[-1][-1].get_center()[0] + 0.15, 0.35, 0]), run_time=0.85, rate_func=smooth)
+        self.play(FadeOut(sweep), run_time=0.22)
         self.finish()
 
 
