@@ -206,6 +206,19 @@ class Duo(Frame):
             for sy in (-1, 1):
                 g.add(Line(self.P(sx * 0.04, sy * gp), self.P(sx * 0.04, sy * h0), color=col, stroke_width=w,
                            stroke_opacity=v))
+        if gp > 0.01:
+            # fusion pore: the two cut ends on each side of the gap join in one smooth rounded rim
+            # (no free ends; both cytoplasms connect through the gap between the two rims)
+            dep = min(0.2, 0.9 * gp)
+            for sy in (-1, 1):
+                tt = np.linspace(0, 1, 16)
+                bz = [(-0.04 * (1 - u) ** 3 + -0.04 * 3 * (1 - u) ** 2 * u + 0.04 * 3 * (1 - u) * u ** 2 + 0.04 * u ** 3,
+                       sy * (gp * (1 - u) ** 3 + (gp - dep * 1.33) * 3 * (1 - u) ** 2 * u
+                             + (gp - dep * 1.33) * 3 * (1 - u) * u ** 2 + gp * u ** 3)) for u in tt]
+                rim = VMobject()
+                rim.set_points_smoothly([self.P(x, y) for x, y in bz])
+                rim.set_stroke(col, w, opacity=v).set_fill(opacity=0)
+                g.add(rim)
         return g
 
     def mobs(self):
@@ -533,16 +546,267 @@ def question_text():
 
 
 CARD = dict(y=-3.1, size=28, max_w=11.0, left=-6.2, color=TEXT)
-CH_X = (0.5, 1.75, 3.0)     # the three header chips after the strip is compacted
-CH_Y = 3.0
+CH_X = (-1.15, 0.05, 1.25)     # the three header chips after the strip is compacted
+CH_Y = 3.02
 
 
 def header_chips(lit=None):
-    cs = VGroup(*[boxed_label(t, TEXT, size=26, box=(1.0, 0.52), fill_opacity=0.0) for t in ("G1", "S", "G2")])
+    cs = VGroup(*[boxed_label(t, TEXT, size=26, box=(1.0, 0.50), fill_opacity=0.0) for t in ("G1", "S", "G2")])
     for c, x in zip(cs, CH_X):
         c.move_to([x, CH_Y, 0])
     cs.set_z_index(20)
     return cs
+
+
+# ======================================================================= schematic fluorescence helpers (s08-s15)
+FLUOR_BG = "#06080C"
+UNLIT_FILL = "#1F1430"
+UNLIT_RIM = "#B08BFF"       # visible lavender-purple rim on near-black ground for phone contrast
+FL_GREEN = "#39FF6A"
+FL_DIM_TEXT = "#AEB8C4"     # legible muted gray for excluded distractor tags
+
+
+def _blur2d(arr, k=5):
+    """Fast box-blur approximation of a Gaussian blur using pure numpy."""
+    out = arr.copy()
+    for _ in range(3):
+        p = np.pad(out, ((k, k), (k, k)), mode="edge")
+        c = np.cumsum(np.cumsum(p, axis=0), axis=1)
+        out = (c[2 * k:, 2 * k:] - c[:-2 * k, 2 * k:] - c[2 * k:, :-2 * k] + c[:-2 * k, :-2 * k]) / ((2 * k) ** 2)
+    return out
+
+
+_FLUOR_BG_CACHE = {}
+
+
+def make_fluor_backdrop(seed=108, w=480, h=270, extra_bg_cells=True):
+    """Near-black fluorescence microscope ground: radial vignette, faint sensor grain, dim blurred corner cells."""
+    key = (seed, w, h, extra_bg_cells)
+    if key not in _FLUOR_BG_CACHE:
+        rng = np.random.default_rng(seed)
+        yy, xx = np.mgrid[0:h, 0:w]
+        nx = (xx - w * 0.5) / (w * 0.5)
+        ny = (yy - h * 0.5) / (h * 0.5)
+        r2 = nx * nx + ny * ny
+        vig = np.clip(1.0 - 0.58 * r2, 0.22, 1.0)
+        img = np.zeros((h, w, 3), dtype=np.float32)
+        img[..., 0] = 5.0 + 7.0 * vig
+        img[..., 1] = 7.0 + 11.0 * vig
+        img[..., 2] = 11.0 + 16.0 * vig
+
+        if extra_bg_cells:
+            # 3 dim out-of-focus background cells near the outer corners
+            specs = [
+                (0.11 * w, 0.80 * h, 0.085 * h),
+                (0.90 * w, 0.78 * h, 0.095 * h),
+                (0.88 * w, 0.20 * h, 0.072 * h),
+            ]
+            c_layer = np.zeros((h, w), dtype=np.float32)
+            n_layer = np.zeros((h, w), dtype=np.float32)
+            for cx, cy, rad in specs:
+                dist = np.hypot(xx - cx, yy - cy)
+                c_layer += np.clip(1.0 - np.abs(dist - rad) / (rad * 0.16), 0.0, 1.0) * 0.65
+                c_layer += (dist < rad).astype(np.float32) * 0.18
+                n_layer += (dist < rad * 0.42).astype(np.float32) * 0.55
+            c_blur = _blur2d(c_layer, k=7)
+            n_blur = _blur2d(n_layer, k=7)
+            img[..., 0] += c_blur * 14.0 + n_blur * 28.0
+            img[..., 1] += c_blur * 42.0 + n_blur * 18.0
+            img[..., 2] += c_blur * 50.0 + n_blur * 46.0
+
+        # Faint sensor grain / speckle noise (static, deterministic)
+        grain = rng.normal(0.0, 2.6, (h, w, 1)).astype(np.float32)
+        img = np.clip(img + grain, 0, 255).astype(np.uint8)
+        _FLUOR_BG_CACHE[key] = img
+    mob = ImageMobject(_FLUOR_BG_CACHE[key])
+    mob.width = config.frame_width
+    mob.height = config.frame_height
+    mob.move_to(ORIGIN)
+    mob.set_z_index(-50)
+    mob.layout_ok = True
+    return mob
+
+
+_GLOW_CACHE = {}
+
+
+def make_green_glow_img(radius, seed=42, px=160):
+    """RGBA ImageMobject: bright fluorescent green nucleus with smooth Gaussian halo and subtle granular texture."""
+    key = (seed, px)
+    if key not in _GLOW_CACHE:
+        rng = np.random.default_rng(seed)
+        yy, xx = np.mgrid[0:px, 0:px]
+        c = (px - 1) * 0.5
+        r = np.hypot(xx - c, yy - c) / (px * 0.5)   # 0 at center, 1 at edge
+        r_nuc = 0.36
+        # Soft Gaussian outer halo
+        halo = np.exp(-((np.maximum(r - r_nuc * 0.65, 0.0)) / 0.30) ** 2) * 0.68
+        # Crisp bright nucleus interior with feathered edge
+        core = 1.0 / (1.0 + np.exp((r - r_nuc) * 26.0))
+        # Granular fluorescence speckle inside nucleus
+        noise = rng.normal(0.0, 0.16, (px, px)).astype(np.float32)
+        speck = np.clip(0.86 + _blur2d(noise, k=1) * 1.4 + noise * 0.55, 0.55, 1.15)
+        alpha = np.clip(core * 0.96 + halo * (1.0 - core * 0.45), 0.0, 1.0)
+        alpha *= np.clip(1.0 - (r - 0.85) / 0.15, 0.0, 1.0)
+        img = np.zeros((px, px, 4), dtype=np.uint8)
+        R = np.clip((core * (38.0 * speck) + halo * 22.0), 0, 255)
+        G = np.clip((core * (242.0 * speck) + halo * 205.0), 0, 255)
+        B = np.clip((core * (98.0 * speck) + halo * 78.0), 0, 255)
+        img[..., 0] = R.astype(np.uint8)
+        img[..., 1] = G.astype(np.uint8)
+        img[..., 2] = B.astype(np.uint8)
+        img[..., 3] = (alpha * 255.0).astype(np.uint8)
+        _GLOW_CACHE[key] = img
+    mob = ImageMobject(_GLOW_CACHE[key])
+    mob.width = radius / 0.36 * 2.0
+    mob.height = mob.width
+    mob.layout_ok = True
+    return mob
+
+
+def fluor_tag(text="schematic fluorescence", size=22):
+    """Top-right tag placed just left of the encode-time Hex mark corner."""
+    t = T(text, size, FL_DIM_TEXT)
+    t.move_to([5.45, 3.06, 0], aligned_edge=RIGHT)
+    t.set_z_index(20)
+    return t
+
+
+def fluor_nucleus_group(pos, radius, state="dark", yellow_ring=False, dna_sets=0, seed=42, rim_w=4.5):
+    """Build a fluorescence-view nucleus: 'green', 'dark', or 'question'. Returns a Group (supports ImageMobject)."""
+    g = Group()
+    if state == "green":
+        gl = make_green_glow_img(radius, seed=seed)
+        gl.move_to(pos)
+        g.add(gl)
+        rim = Circle(radius=radius, stroke_color="#A8FFC0", stroke_width=2.6, stroke_opacity=0.85, fill_opacity=0).move_to(pos)
+        rim.layout_ok = True
+        g.add(rim)
+    elif state == "dark":
+        circ = Circle(radius=radius, stroke_color=UNLIT_RIM, stroke_width=rim_w, stroke_opacity=0.95,
+                      fill_color=UNLIT_FILL, fill_opacity=0.92).move_to(pos)
+        g.add(circ)
+    elif state == "question":
+        bg_c = Circle(radius=radius, stroke_opacity=0, fill_color="#121822", fill_opacity=0.88).move_to(pos)
+        dash = DashedVMobject(Circle(radius=radius, stroke_color=WHITE_, stroke_width=4.5), num_dashes=20,
+                              dashed_ratio=0.58).move_to(pos)
+        qm = T("?", max(28, int(round(radius * 78))), WHITE_, weight=BOLD).move_to(pos)
+        qm.layout_ok = True
+        bg_c.layout_ok = True
+        dash.layout_ok = True
+        g.add(bg_c, dash, qm)
+    if dna_sets > 0 and state in ("dark",):
+        u = radius / 0.62
+        for xo, ln in ((-0.26, 0.28), (0.0, 0.36), (0.26, 0.25)):
+            g.add(Line(pos + np.array([xo * u, -ln * u, 0]), pos + np.array([xo * u, ln * u, 0]),
+                       color=LINEC, stroke_width=3.2, stroke_opacity=0.62))
+            if dna_sets >= 2:
+                off = 0.11 * u
+                g.add(Line(pos + np.array([xo * u + off, -ln * u, 0]), pos + np.array([xo * u + off, ln * u, 0]),
+                           color=LINEC, stroke_width=3.2, stroke_opacity=0.62))
+    if yellow_ring:
+        yr = Circle(radius=radius * 1.24, stroke_color=RING, stroke_width=6.0, fill_opacity=0).move_to(pos)
+        yr.layout_ok = True
+        g.add(yr)
+    return g
+
+
+def fused_outline_mob(center, R=2.15, a0=0.35, sc=1.0, edge=CYAN, sw=4.0, fo=0.10, dashed=False):
+    """One continuous fused heterokaryon membrane outline using peanut_pts."""
+    d = R * np.cos(a0) + 0.04
+    pts = [np.array([center[0] + sc * x, center[1] + sc * y, 0.0]) for x, y in peanut_pts(d, R, np.pi / 2, 48)]
+    g = VGroup()
+    fill_m = VMobject()
+    fill_m.set_points_as_corners(pts + [pts[0]])
+    fill_m.set_stroke(opacity=0).set_fill(CYTO, opacity=fo)
+    fill_m.layout_ok = True
+    g.add(fill_m)
+    out = VMobject()
+    out.set_points_as_corners(pts + [pts[0]])
+    out.set_stroke(edge, sw, opacity=0.92).set_fill(opacity=0)
+    if dashed:
+        out = DashedVMobject(out, num_dashes=72, dashed_ratio=0.55)
+        out.set_stroke(edge, sw, opacity=0.95)
+    out.layout_ok = True
+    g.add(out)
+    return g, d * sc
+
+
+def build_fluor_heterokaryon(center, sc=1.0, left_state="green", right_state="dark",
+                               left_ring=True, right_ring=False, left_dna=0, right_dna=0,
+                               edge=CYAN, sw=4.0, fo=0.09, dashed=False, seed=42,
+                               with_gold=False, gold_n=10, gold_seed=7, gold_drift=True,
+                               nuc_r=0.64, R=2.15, a0=0.35):
+    """Build a static/drifting fluorescence heterokaryon Group and return (group, d_sc, nL_pos, nR_pos, gold_group)."""
+    center = np.array([center[0], center[1], 0.0])
+    body, d_sc = fused_outline_mob(center, R=R, a0=a0, sc=sc, edge=edge, sw=sw, fo=fo, dashed=dashed)
+    nL_pos = center + np.array([-d_sc, 0.0, 0.0])
+    nR_pos = center + np.array([d_sc, 0.0, 0.0])
+    r_sc = nuc_r * sc
+    nL = fluor_nucleus_group(nL_pos, r_sc, state=left_state, yellow_ring=left_ring, dna_sets=left_dna, seed=seed)
+    nR = fluor_nucleus_group(nR_pos, r_sc, state=right_state, yellow_ring=right_ring, dna_sets=right_dna, seed=seed + 13)
+    gold_g = VGroup()
+    if with_gold:
+        rng = np.random.default_rng(gold_seed)
+        d_raw = R * np.cos(a0) + 0.04
+        pts_raw = []
+        tries = 0
+        while len(pts_raw) < gold_n and tries < 2000:
+            tries += 1
+            lx = rng.uniform(-(d_raw + R * 0.78), d_raw + R * 0.78)
+            ly = rng.uniform(-R * 0.78, R * 0.78)
+            if not (np.hypot(lx + d_raw, ly) < R - 0.25 or np.hypot(lx - d_raw, ly) < R - 0.25 or (abs(lx) < d_raw and abs(ly) < R - 0.25)):
+                continue
+            if np.hypot(lx + d_raw, ly) < nuc_r + 0.32 or np.hypot(lx - d_raw, ly) < nuc_r + 0.32:
+                continue
+            pts_raw.append((lx, ly))
+        for k, (lx, ly) in enumerate(pts_raw):
+            dot = Dot(center + np.array([sc * lx, sc * ly, 0.0]), radius=max(0.055, 0.095 * sc),
+                      color=GOLD, stroke_width=0).set_fill(GOLD, opacity=0.78)
+            dot.layout_ok = True
+            if gold_drift:
+                base = dot.get_center().copy()
+                ph = k * 1.37
+                amp = 0.09 * sc
+                dot.t_acc = 0.0
+                dot.prev_off = np.zeros(3)
+                def _dr(m, dt, ph=ph, amp=amp):
+                    m.t_acc += min(dt, 0.1)
+                    off = np.array([amp * np.cos(0.9 * m.t_acc + ph), amp * 0.7 * np.sin(0.75 * m.t_acc + ph), 0.0])
+                    m.shift(off - m.prev_off)
+                    m.prev_off = off
+                dot.add_updater(_dr)
+            gold_g.add(dot)
+    g = Group(body, gold_g, nL, nR)
+    return g, d_sc, nL_pos, nR_pos, gold_g
+
+
+def build_fluor_solo(center, R=1.65, nuc_r=0.66, state="dark", yellow_ring=False, dna_sets=0, seed=31,
+                     edge=CYAN, sw=4.0, fo=0.09, rim_w=4.5):
+    center = np.array([center[0], center[1], 0.0])
+    body = Circle(radius=R, stroke_color=edge, stroke_width=sw, stroke_opacity=0.88,
+                  fill_color=CYTO, fill_opacity=fo).move_to(center)
+    body.layout_ok = True
+    nuc = fluor_nucleus_group(center, nuc_r, state=state, yellow_ring=yellow_ring, dna_sets=dna_sets,
+                              seed=seed, rim_w=rim_w)
+    return Group(body, nuc)
+
+
+def red_x_mark(at, size=0.30, color=RED, sw=7):
+    d = np.array([size, size, 0.0])
+    e = np.array([size, -size, 0.0])
+    return VGroup(Line(at - d, at + d, color=color, stroke_width=sw),
+                  Line(at - e, at + e, color=color, stroke_width=sw))
+
+
+def panel_frame(center, w, h, edge=WHITE_, sw=2.5, dashed=False, dash_n=60):
+    rect = RoundedRectangle(corner_radius=0.14, width=w, height=h, stroke_color=edge, stroke_width=sw,
+                            fill_color=FLUOR_BG, fill_opacity=0.0).move_to(center)
+    if dashed:
+        rect = DashedVMobject(rect, num_dashes=dash_n, dashed_ratio=0.58)
+        rect.set_stroke(edge, sw, opacity=0.95)
+    rect.layout_ok = True
+    return rect
 
 
 # ======================================================================= scenes
@@ -728,55 +992,6 @@ class S05HsMark(Sc):
         self.finish()
 
 
-class S06HsUses(Sc):
-    def construct(self):
-        sp = Spine(mg=1.0, lines=1.0)
-        sp.L.ring.set_value(1.0)
-        badge = Badge(1)
-        self.add(*sp.mobs(), badge)
-        self.play(*sp.duo.go(x=-4.85, y=-0.5, sc=0.3), run_time=0.45)
-        LX = 2.3
-        # row 1: a cell pinching into two (neck angle computed from pi/2 down to 0)
-        self.at("cell biologists")
-        pc = Duo(x=0.0, y=1.8, sc=0.4)
-        pc.na.set_value(np.pi / 2)
-        l1 = T("cell biologist", 32, TEXT).move_to([LX, 1.8, 0], aligned_edge=LEFT)
-        self.add(*pc.mobs())
-        self.play(FadeIn(l1, shift=LEFT * 0.15), run_time=0.4)
-        self.play(pc.na.animate.set_value(0.0), run_time=1.5, rate_func=smooth)
-        self.play(pc.gap.animate.set_value(0.5), run_time=0.5)
-        # row 2: tumour dish, normal dish, fused cell between
-        self.at("cancer biologists")
-        dish1 = Circle(radius=0.78, color=TEXT, stroke_width=3).move_to([-2.4, -0.4, 0])
-        dish2 = Circle(radius=0.78, color=TEXT, stroke_width=3).move_to([0.7, -0.4, 0])
-        rng = np.random.default_rng(5)
-        cells = VGroup()
-        for dsh in (dish1, dish2):
-            for _ in range(5):
-                a = rng.uniform(0, 2 * np.pi)
-                rr = rng.uniform(0.0, 0.42)
-                cells.add(Circle(radius=0.13, color=CYAN, stroke_width=3).move_to(dsh.get_center() + [rr * np.cos(a), rr * np.sin(a), 0]))
-        tum = T("tumor", 30, TEXT).move_to([-2.4, 0.72, 0])
-        nor = T("normal", 30, TEXT).move_to([0.7, 0.72, 0])
-        l2 = T("cancer biologist", 32, TEXT).move_to([LX, -0.4, 0], aligned_edge=LEFT)
-        self.play(FadeIn(l2, shift=LEFT * 0.15), FadeIn(VGroup(dish1, dish2, cells), scale=0.7), run_time=0.6)
-        self.at("tumor and normal")
-        self.play(FadeIn(tum), FadeIn(nor), run_time=0.4)
-        fc = Duo(x=-0.85, y=-0.4, sc=0.13, mg=0.0)
-        self.add(*fc.mobs())
-        self.play(fc.mg.animate.set_value(1.0), run_time=1.4, rate_func=linear)
-        # row 3: chromosome pair with one band
-        self.at("geneticists")
-        c1 = RoundedRectangle(corner_radius=0.22, width=0.55, height=1.7, color=TEXT, stroke_width=4).move_to([-1.6, -2.55, 0])
-        c2 = RoundedRectangle(corner_radius=0.22, width=0.55, height=1.7, color=TEXT, stroke_width=4).move_to([-0.6, -2.55, 0])
-        l3 = T("geneticist", 32, TEXT).move_to([LX, -2.55, 0], aligned_edge=LEFT)
-        self.play(FadeIn(VGroup(c1, c2), scale=0.7), FadeIn(l3, shift=LEFT * 0.15), run_time=0.6)
-        self.at("map genes")
-        band2 = Rectangle(width=0.55, height=0.32, color=MAGENTA, stroke_width=0, fill_color=MAGENTA, fill_opacity=1).move_to([-1.6, -2.35, 0])
-        self.play(GrowFromCenter(band2), run_time=0.8)
-        self.finish()
-
-
 class S07ColPhases(Sc):
     def construct(self):
         badge = Badge(1)
@@ -827,104 +1042,118 @@ def strip_state_end():
 
 class S08ColReadout(Sc):
     def construct(self):
+        # Beat 1: compact s07 strip to chips; fuse S + G1 on near-black ground; brief GREEN DNA tag wash
+        bg = make_fluor_backdrop(seed=108, extra_bg_cells=False)
+        self.add(bg)
         badge = Badge(2)
         xs, boxes, arrows, ns, tags = strip_state_end()
         self.add(badge, *boxes, *arrows, *[n.mob() for n in ns], *tags)
-        sp = Spine(mg=0.0, vis=0.0, lines=1.0)
+
+        sp = Spine(y=-0.35, mg=0.0, vis=0.0, lines=1.0)
         sp.L.dup.set_value(0.5)
         sp.L.ring.set_value(1.0)
-        gold = sp.specks(12, GOLD, 7, init=lambda p: p[0] < -0.6, ymin=-1.0, ymax=1.0, sigma=0.5, vis=1.0)
-        gold.advance(2.0)
+        gold = sp.specks(10, GOLD, 7, init=lambda p: p[0] < -0.6, ymin=-1.0, ymax=1.0, sigma=0.45, vis=1.0, r=0.11)
+        gold.advance(1.5)
         self.add(*sp.mobs())
         chips = header_chips()
-        self.play(sp.duo.vis.animate.set_value(1), *[ReplacementTransform(b, c) for b, c in zip(boxes, chips)],
+        self.play(sp.duo.vis.animate.set_value(1),
+                  *[ReplacementTransform(b, c) for b, c in zip(boxes, chips)],
                   *[FadeOut(a) for a in arrows], *[FadeOut(t) for t in tags],
-                  *[n.vis.animate.set_value(0) for n in ns], run_time=0.9)
-        tg = [ftag(sp.duo, "S", -sp.d, -1.35, 32), ftag(sp.duo, "G1", sp.d, -1.35, 32)]
-        self.play(*[FadeIn(t, shift=UP * 0.1) for t in tg], run_time=0.4)
+                  *[n.vis.animate.set_value(0) for n in ns], run_time=0.85)
+        tg = [ftag(sp.duo, "S", -sp.d, -1.42, 32), ftag(sp.duo, "G1", sp.d, -1.42, 32)]
+        self.play(*[FadeIn(t, shift=UP * 0.08) for t in tg], run_time=0.35)
+
         self.at("fused cells")
-        orng = Specks(sp.duo, 8, ORANGE, 11, region=None, r=0.13, sigma=0.3, par=sp.duo)
-        for i in range(8):
-            orng.p[i] = np.array([(i % 4 - 1.5) * 0.25, 2.5 if i < 4 else -2.5])
+        orng = Specks(sp.duo, 10, ORANGE, 11, region=None, r=0.11, sigma=0.25, par=sp.duo)
+        for i in range(10):
+            orng.p[i] = np.array([(i % 5 - 2.0) * 0.22, 2.2 if i < 5 else -2.2])
         orng.set_goal_point(0.0, 0.0, 0.0)
-        orng.goal[:, 1] = np.linspace(-0.6, 0.6, 8)
-        orng.pull = 1.2
+        orng.goal[:, 1] = np.linspace(-0.7, 0.7, 10)
+        orng.pull = 1.4
         self.add(orng)
-        self.play(sp.duo.mg.animate.set_value(1.0), run_time=1.5, rate_func=linear)
-        self.play(orng.vis.animate.set_value(0), run_time=0.4)
-        self.at("a tagged dna building block")
-        rain = sp.specks(16, GREEN, 21, ymin=-1.05, ymax=1.5, sigma=0.4)
-        rain.region = lambda p: sp.duo.inside(p, 0.15) and -1.05 <= p[1] <= 1.5 or (1.4 < p[1] < 2.9 and abs(p[0]) < 2.4)
-        for i in range(16):
-            rain.p[i] = np.array([rain.rng.uniform(-2.3, 2.3), 2.3 + rain.rng.uniform(0, 0.4)])
-        rain.start = rain.t + np.linspace(0, 1.6, 16)
-        rain.drift = np.array([0.0, -0.8])
-        self.add(rain)
-        tl = T("tag", 34, GREEN).move_to([3.3, 2.3, 0])
-        self.play(FadeIn(tl, shift=DOWN * 0.1), run_time=0.4)
-        self.at("any nucleus copying dna")
-        rain.drift = np.zeros(2)
-        self.play(*[FadeOut(t) for t in tg], FadeOut(tl), run_time=0.3)
-        ov = Rectangle(width=14.0, height=6.15, fill_color=BG, fill_opacity=0.92, stroke_width=0).move_to([0, -0.4, 0])
-        ov.layout_ok = True
-        k1 = Solo(-3.0, -0.35, R=1.75)
-        k2 = Solo(3.0, -0.35, R=1.75)
-        ks = Nuc(k1, 0, 0, r=0.62, lines=1.0, dup=0.5)
-        kg = Nuc(k2, 0, 0, r=0.62, lines=1.0)
-        sS = Specks(k1, 12, GREEN, 31, region=k1.inside, r=0.13, sigma=0.45)
-        sG = Specks(k2, 12, GREEN, 32, region=k2.inside, r=0.13, sigma=0.45)
-        sS.excl = []
-        sG.excl = [(0.0, 0.0, 0.78)]
-        for s_ in (sS, sG):
-            s_.place(lambda p, s_=s_: np.hypot(*p) > 0.9)
-        sS.sinks = [(0.0, 0.0, 0.7)]
-        ks.fillfn = lambda: sS.frac()
-        tS = T("S", 34, TEXT).move_to([-3.0, 1.75, 0])
-        tG = T("G1", 34, TEXT).move_to([3.0, 1.75, 0])
-        self.add(ov)
-        self.add(*k1.mobs(), *k2.mobs(), ks.mob(), kg.mob(), sS, sG, tS, tG)
-        ov.set_opacity(0)
-        self.play(ov.animate.set_fill(BG, 0.92), FadeIn(VGroup(tS, tG)), run_time=0.5)
-        self.at("copying dna")
-        sS.set_goal_point(0.0, 0.0, 0.2)
-        sS.pull = 1.1
-        sS.start = sS.t + np.linspace(0, 1.4, 12)
-        sG.drift = np.array([0.7, 0.0])
-        self.at("takes it in")
-        self.wait(1.0)
-        self.play(FadeOut(VGroup(ov, tS, tG)), run_time=0.5)
-        self.remove(*k1.mobs(), *k2.mobs(), ks.mob(), kg.mob(), sS, sG)
+        self.play(sp.duo.mg.animate.set_value(1.0), run_time=1.35, rate_func=linear)
+        self.play(orng.vis.animate.set_value(0), run_time=0.35)
+
+        self.at("added a tagged dna building block")
+        rng = np.random.default_rng(21)
+        wash = VGroup(*[
+            Dot(np.array([rng.uniform(-5.8, 5.8), rng.uniform(-2.6, 2.3), 0.0]),
+                radius=rng.uniform(0.05, 0.095), color="#9DFFB2", stroke_width=0).set_fill("#9DFFB2", opacity=0.62)
+            for _ in range(36)
+        ])
+        for d in wash:
+            d.layout_ok = True
+        tag_lab = T("DNA tag", 32, FL_GREEN, weight=BOLD).move_to([3.55, 2.05, 0])
+        self.play(FadeIn(wash, shift=DOWN * 0.25), FadeIn(tag_lab, shift=DOWN * 0.08), run_time=0.7)
+        self.play(FadeOut(wash, shift=DOWN * 0.35), FadeOut(tag_lab), run_time=0.8)
+
+        # Beat 2: clear Beat 1 completely first, then bring in schematic fluorescence microscope readout key
+        self.at("shown here as a fluorescence view")
+        bg_fluor = make_fluor_backdrop(seed=108, extra_bg_cells=True)
+        ftag_lbl = fluor_tag("schematic fluorescence")
+        kL = build_fluor_solo([-3.15, -0.35, 0], R=1.68, nuc_r=0.68, state="green", yellow_ring=True, seed=31, sw=3.5)
+        kR = build_fluor_solo([3.15, -0.35, 0], R=1.68, nuc_r=0.68, state="dark", yellow_ring=False, seed=32, sw=3.5, rim_w=4.5)
+        hL = T("S (copying)", 32, TEXT, weight=BOLD).move_to([-3.15, 1.75, 0])
+        hR = T("G1 (not copying)", 32, TEXT, weight=BOLD).move_to([3.15, 1.75, 0])
+        cL = T("copied DNA: bright glow", 28, FL_GREEN).move_to([-3.15, -2.55, 0])
+        cR = T("no copying: dark", 28, UNLIT_RIM).move_to([3.15, -2.55, 0])
+
+        self.play(
+            FadeOut(VGroup(*tg)),
+            sp.duo.vis.animate.set_value(0),
+            sp.L.vis.animate.set_value(0),
+            sp.R.vis.animate.set_value(0),
+            gold.vis.animate.set_value(0),
+            run_time=0.35,
+        )
+        self.remove(*sp.mobs(), *tg)
+        self.play(
+            FadeIn(bg_fluor),
+            FadeIn(ftag_lbl),
+            FadeIn(kL), FadeIn(kR),
+            FadeIn(hL), FadeIn(hR),
+            run_time=0.6,
+        )
+        self.remove(bg)
+
+        self.at("glows bright green")
+        self.play(FadeIn(cL, shift=UP * 0.08), run_time=0.5)
+        self.at("dark means")
+        self.play(FadeIn(cR, shift=UP * 0.08), run_time=0.5)
         self.finish()
 
 
-def s09_world(animated=True, advance=0.0):
-    sp = Spine(mg=1.0, lines=1.0)
-    sp.L.ring.set_value(1.0)
-    sp.L.fill.set_value(1.0)
-    sp.L.dup.set_value(0.5)
-    gold = sp.specks(12, GOLD, 7, init=lambda p: True, ymin=-0.95, ymax=1.0, sigma=0.5)
-    green = sp.specks(14, GREEN, 21, init=lambda p: True, ymin=-1.05, ymax=1.5, sigma=0.45)
-    if advance:
-        gold.advance(advance)
-        green.advance(advance)
-    return sp, gold, green
+def s09_fluor_scene(gold_drift=True):
+    """Exact shared dark schematic fluorescence frame for s09_col_predict and s10_pause."""
+    bg = make_fluor_backdrop(seed=108, extra_bg_cells=True)
+    badge = Badge(2)
+    chips = header_chips()
+    ft = fluor_tag("schematic fluorescence")
+    het, d_sc, nL_pos, nR_pos, gold_g = build_fluor_heterokaryon(
+        [0.0, -0.25, 0.0], sc=1.05,
+        left_state="green", right_state="question",
+        left_ring=True, right_ring=False,
+        edge=CYAN, sw=4.2, fo=0.09, seed=42,
+        with_gold=True, gold_n=12, gold_seed=7, gold_drift=gold_drift,
+    )
+    tgS = T("S", 30, TEXT, weight=BOLD).move_to([nL_pos[0], nL_pos[1] - 1.38, 0])
+    tgG = T("G1", 30, TEXT, weight=BOLD).move_to([nR_pos[0], nR_pos[1] - 1.38, 0])
+    ptr = Arrow(nR_pos + np.array([0.0, 2.05, 0.0]), nR_pos + np.array([0.0, 0.90, 0.0]),
+                buff=0, color=WHITE_, stroke_width=6.5, max_tip_length_to_length_ratio=0.40)
+    ptr.layout_ok = True
+    return bg, badge, chips, ft, het, tgS, tgG, ptr, gold_g, nR_pos
 
 
 class S09ColPredict(Sc):
     def construct(self):
-        badge = Badge(2)
-        sp, gold, green = s09_world()
-        chips = header_chips()
-        tg = [ftag(sp.duo, "S", -sp.d, -1.35, 32), ftag(sp.duo, "G1", sp.d, -1.35, 32)]
-        self.add(badge, chips, *sp.mobs(), *tg)
+        bg, badge, chips, ft, het, tgS, tgG, ptr, gold_g, nR_pos = s09_fluor_scene(gold_drift=True)
+        self.add(bg, badge, chips, ft, het, tgS, tgG)
         self.at("does the g1 nucleus")
-        ptr = Arrow(sp.duo.P(sp.d, 2.6), sp.duo.P(sp.d, 1.05), buff=0, color=TEXT, stroke_width=7,
-                    max_tip_length_to_length_ratio=0.4)
-        ptr.shift(UP * 0.7)
+        ptr.shift(UP * 0.55)
         self.add(ptr)
-        self.play(ptr.animate.shift(DOWN * 0.7), run_time=0.6, rate_func=rush_from)
+        self.play(ptr.animate.shift(DOWN * 0.55), run_time=0.55, rate_func=rush_from)
         q = question_card(question_text(), **CARD)
-        self.play(FadeIn(q.question), run_time=0.6)
+        self.play(FadeIn(q.question), run_time=0.55)
         self.finish()
 
 
@@ -935,291 +1164,321 @@ class S10Pause(PredictPause):
     SECONDS = 4.5
 
     def backdrop(self):
-        sp, gold, green = s09_world(advance=3.0)
-        chips = header_chips()
-        tg = [ftag(sp.duo, "S", -sp.d, -1.35, 32), ftag(sp.duo, "G1", sp.d, -1.35, 32)]
-        ptr = Arrow(sp.duo.P(sp.d, 2.6), sp.duo.P(sp.d, 1.05), buff=0, color=TEXT, stroke_width=7,
-                    max_tip_length_to_length_ratio=0.4)
-        return VGroup(Badge(2), chips, sp.snap(), *tg, ptr)
+        bg, badge, chips, ft, het, tgS, tgG, ptr, gold_g, nR_pos = s09_fluor_scene(gold_drift=False)
+        return Group(bg, badge, chips, ft, het, tgS, tgG, ptr)
 
 
 class S11ColAnswer(Sc):
     def construct(self):
-        badge = Badge(2)
-        sp, gold, green = s09_world(advance=3.0)
-        chips = header_chips()
-        tg = [ftag(sp.duo, "S", -sp.d, -1.35, 32), ftag(sp.duo, "G1", sp.d, -1.35, 32)]
-        ptr = Arrow(sp.duo.P(sp.d, 2.6), sp.duo.P(sp.d, 1.05), buff=0, color=TEXT, stroke_width=7,
-                    max_tip_length_to_length_ratio=0.4)
-        self.add(badge, chips, *sp.mobs(), *tg, ptr)
-        green.excl = sp.excl(which="L")
-        sp.R.fillfn = lambda: green.frac()
-        self.at("both nuclei took in the tag")
-        green.sinks = [(sp.d, 0.0, 0.82)]
-        green.set_goal_point(sp.d, 0.0, 0.2)
-        green.pull = 0.9
-        green.start = green.t + np.linspace(0, 1.2, green.n)
-        self.play(FadeOut(ptr), *sp.duo.go(x=-1.0, sc=0.85), run_time=1.2)
+        # Start from the exact s09/s10 fluorescence frame
+        bg, badge, chips, ft, het, tgS, tgG, ptr, gold_g, nR_pos = s09_fluor_scene(gold_drift=True)
+        self.add(bg, badge, chips, ft, het, tgS, tgG, ptr)
+
+        # Build main heterokaryon in center-left target position (dark G1 first, then lights up green)
+        sc_t = 0.86
+        cx_t, cy_t = -1.65, -0.15
+        het_dark, d_t, nL_t, nR_t, gold_t = build_fluor_heterokaryon(
+            [cx_t, cy_t, 0.0], sc=sc_t,
+            left_state="green", right_state="dark",
+            left_ring=True, right_ring=False,
+            edge=CYAN, sw=4.2, fo=0.09, seed=42,
+            with_gold=True, gold_n=12, gold_seed=7, gold_drift=True,
+        )
+        nR_green = fluor_nucleus_group(nR_t, 0.64 * sc_t, state="green", yellow_ring=False, seed=55)
+        lbl_both = T("G1 + S: both glow", 30, FL_GREEN, weight=BOLD).move_to([cx_t, -2.42, 0])
+
+        self.at("early")
+        for d in gold_g:
+            d.clear_updaters()
+        self.play(
+            FadeOut(ptr), FadeOut(tgS), FadeOut(tgG),
+            het.animate.scale(sc_t / 1.05).move_to([cx_t, cy_t, 0.0]),
+            run_time=0.55,
+        )
+        # Replace aligned body/gold/S-nucleus seamlessly; swap G1 nucleus sequentially from '?' to dark purple
+        self.remove(het[0], het[1], het[2])
+        self.add(het_dark[0], het_dark[1], het_dark[2])
+        self.play(FadeOut(het[3]), run_time=0.15)
+        self.remove(het)
+        self.play(FadeIn(het_dark[3]), run_time=0.15)
+
+        self.at("both nuclei glow bright green")
+        # Smoothly light up G1 nucleus from dark PURPLE to bright GREEN fluorescent glow
+        self.play(FadeIn(nR_green), FadeIn(lbl_both, shift=UP * 0.08), run_time=0.95)
+
+        # Right third: crisp smaller square fluorescence inset of unfused G1 cell staying dark PURPLE + clock
         self.at("on its own")
-        un = Solo(4.75, -0.7, R=1.1)
-        un_n = Nuc(un, 0, 0, r=0.42, lines=1.0)
-        clock_c = np.array([4.75, 1.45, 0.0])
+        ix, iy = 4.35, -0.35
+        inset_box = panel_frame([ix, iy, 0.0], 3.15, 3.15, edge="#7C8D9E", sw=2.6)
+        unfused = build_fluor_solo([ix, iy + 0.05, 0.0], R=0.98, nuc_r=0.40, state="dark", seed=61, sw=3.2, rim_w=4.0)
+        clock_c = np.array([ix + 1.02, iy + 1.02, 0.0])
         ct = ValueTracker(0.0)
-        face = Circle(radius=0.42, color=TEXT, stroke_width=4).move_to(clock_c)
-        hand = always_redraw(lambda: Line(clock_c, clock_c + 0.34 * np.array([np.sin(ct.get_value()), np.cos(ct.get_value()), 0]),
-                                          color=TEXT, stroke_width=5))
-        own = T("on its own", 30, TEXT).move_to([4.75, -2.3, 0])
-        un_n.par = un
-        un.vis.set_value(0)
-        self.add(*un.mobs(), un_n.mob())
-        self.play(un.vis.animate.set_value(1), FadeIn(face), FadeIn(own), run_time=0.6)
-        self.add(hand)
-        self.at("the g1 nucleus would still be waiting")
-        self.play(ct.animate.set_value(2 * np.pi), run_time=2.6, rate_func=linear)
+        face = Circle(radius=0.28, color=TEXT, stroke_width=3.2).move_to(clock_c)
+        hand = always_redraw(lambda: Line(
+            clock_c,
+            clock_c + 0.21 * np.array([np.sin(ct.get_value()), np.cos(ct.get_value()), 0.0]),
+            color=TEXT, stroke_width=3.5,
+        ))
+        unfused_lbl = T("unfused G1: dark", 26, UNLIT_RIM, weight=BOLD).move_to([ix, iy - 1.98, 0])
+        self.play(FadeIn(inset_box), FadeIn(unfused), FadeIn(face), FadeIn(hand),
+                  FadeIn(unfused_lbl, shift=UP * 0.08), run_time=0.65)
+        self.play(ct.animate.set_value(2 * np.pi), run_time=2.4, rate_func=linear)
+
+        # Pulse GOLD dots with warm glow + 'start-copying signal (schematic)' + thin arrow from 'S' chip to gold dots
         self.at("s phase cytoplasm")
-        gold.set_goal_ring(sp.d, 0.0, 0.95, 1.2)
-        gold.pull = 0.5
-        gold.excl = sp.excl()
-        self.at("start copying signal")
-        S_chip = chips[1]
-        tgt = sp.duo.P(sp.d, 0.95)
-        arr = Arrow(S_chip.get_bottom() + DOWN * 0.08, tgt + UP * 0.2, buff=0, color=GOLD, stroke_width=6)
-        lab = T("start-copying signal (schematic)", 30, GOLD).move_to([-1.0, -2.95, 0])
-        self.play(gold.pulse.animate.set_value(1), Create(arr), FadeIn(lab, shift=UP * 0.1), run_time=0.9)
-        gold.pulse.set_value(0)
+        gold_pulse = VGroup(*[
+            Dot(d.get_center(), radius=0.14, color=GOLD, stroke_width=0).set_fill(GOLD, opacity=0.85)
+            for d in gold_t
+        ])
+        for d in gold_pulse:
+            d.layout_ok = True
+        sig_lbl = T("start-copying signal (schematic)", 26, GOLD, weight=BOLD).move_to([cx_t, -3.14, 0])
+        target_dot = gold_t[3].get_center()
+        s_arrow = Arrow(chips[1].get_bottom() + DOWN * 0.06,
+                        target_dot + np.array([0.16, 0.16, 0.0]),
+                        buff=0, color=GOLD, stroke_width=4.5, tip_length=0.28, max_tip_length_to_length_ratio=0.35)
+        s_arrow.layout_ok = True
+        self.play(FadeIn(gold_pulse), Create(s_arrow), FadeIn(sig_lbl, shift=UP * 0.08), run_time=0.65)
+        self.play(FadeOut(gold_pulse), run_time=0.6)
         self.finish()
 
 
 class S12ColG2(Sc):
     def construct(self):
+        bg = make_fluor_backdrop(seed=108, extra_bg_cells=True)
         badge = Badge(2)
-        sp1, gold1, green1 = s09_world(advance=3.0)
-        sp1.R.fill.set_value(1.0)
-        for s_ in (gold1, green1):
-            s_.excl = sp1.excl()
-        sp1.duo.x.set_value(-1.0)
-        sp1.duo.s.set_value(0.85)
-        green1.vis.set_value(0)
         chips = header_chips()
-        self.add(badge, chips, *sp1.mobs())
-        # second cell
-        sp2 = Spine(x=2.1, mg=1.0, sc=0.8, vis=0.0, lines=1.0)
-        sp2.L.ring.set_value(1.0)
-        sp2.L.fill.set_value(1.0)
-        sp2.L.dup.set_value(0.5)
-        sp2.R.dup.set_value(1.0)
-        gold = sp2.specks(9, GOLD, 41, init=lambda p: True, ymin=-1.0, ymax=0.5, sigma=0.45, vis=0.0)
-        green = sp2.specks(12, GREEN, 42, init=lambda p: True, ymin=-1.0, ymax=0.5, sigma=0.45, vis=0.0)
-        for s_ in (gold, green):
-            s_.excl = sp2.excl(which="R")
-            s_.set_goal_ring(sp2.d, 0.0, 0.95, 1.25)
-            s_.pull = 0.6
-            s_.advance(2.0)
-        self.add(*sp2.mobs())
-        self.play(*sp1.duo.go(x=-4.85, y=-0.4, sc=0.3), *sp2.duo.go(sc=1.0),
-                  sp2.duo.vis.animate.set_value(1), gold.vis.animate.set_value(1), green.vis.animate.set_value(1),
-                  run_time=1.2)
-        tg2 = [ftag(sp2.duo, "S", -sp2.d, -1.35, 32), ftag(sp2.duo, "G2", sp2.d, -1.35, 32)]
-        self.play(*[FadeIn(t, shift=UP * 0.1) for t in tg2], run_time=0.4)
-        self.at("did not copy again")
-        for s_ in (gold, green):
-            s_.goal = None
-            s_.pull = 0.0
-            s_.drift = np.array([1.4, 0.0])
+        ft = fluor_tag("schematic fluorescence")
+        self.add(bg, badge, chips, ft)
+
+        # Start left panel from s11 position, then slide smoothly to left half
+        sc_p = 0.64
+        lx, rx, py = -3.15, 3.15, -0.10
+        het_s11, _, _, _, _ = build_fluor_heterokaryon(
+            [-1.65, -0.35, 0.0], sc=0.88,
+            left_state="green", right_state="green",
+            left_ring=True, right_ring=False,
+            edge=CYAN, sw=4.0, fo=0.09, seed=42,
+            with_gold=True, gold_n=10, gold_seed=7, gold_drift=True,
+        )
+        het_L, _, _, _, _ = build_fluor_heterokaryon(
+            [lx, py, 0.0], sc=sc_p,
+            left_state="green", right_state="green",
+            left_ring=True, right_ring=False,
+            edge=CYAN, sw=3.8, fo=0.09, seed=42,
+            with_gold=True, gold_n=8, gold_seed=7, gold_drift=True,
+        )
+        hL = T("G1 + S", 32, TEXT, weight=BOLD).move_to([lx, 1.58, 0])
+        subL = T("both glow", 28, FL_GREEN).move_to([lx, -2.46, 0])
+        self.add(het_s11)
+
+        # Right panel: G2 + S heterokaryon (double purple lines in G2 nucleus matching s07)
+        het_R, dR, nLR, nRR, _ = build_fluor_heterokaryon(
+            [rx, py, 0.0], sc=sc_p,
+            left_state="green", right_state="dark",
+            left_ring=True, right_ring=False, right_dna=2,
+            edge=CYAN, sw=3.8, fo=0.09, seed=72,
+            with_gold=True, gold_n=8, gold_seed=41, gold_drift=True,
+        )
+        hR = T("G2 + S", 32, TEXT, weight=BOLD).move_to([rx, 1.58, 0])
+        subR = T("only S glows", 28, TEXT).move_to([rx, -2.46, 0])
+
+        self.at("in a g2")
+        self.play(het_s11.animate.scale(sc_p / 0.88).move_to([lx, py, 0]), FadeIn(hL), FadeIn(subL), run_time=0.8)
+        self.play(FadeIn(het_R), FadeIn(hR), run_time=0.75)
+
+        self.at("stayed dark")
+        self.play(FadeIn(subR, shift=UP * 0.08), run_time=0.45)
+
         self.at("under these conditions")
-        for s_ in (gold, green):
-            s_.drift = np.zeros(2)
-            s_.set_goal_ring(sp2.d, 0.0, 1.0, 1.9)
-            s_.pull = 0.3
-        uc = T("under these conditions", 32, TEXT).move_to([2.1, -3.05, 0])
-        self.play(FadeIn(uc, shift=UP * 0.1), run_time=0.5)
+        uc = T("under these conditions", 22, FL_DIM_TEXT).move_to([5.95, -3.14, 0], aligned_edge=RIGHT)
+        self.play(FadeIn(uc, shift=UP * 0.08), run_time=0.45)
+
         self.at("already copied")
-        ac = ftag(sp2.duo, "already copied", sp2.d, 1.42, 28)
-        self.play(chips[2][0].animate.scale(1.25), FadeIn(ac, shift=UP * 0.1), run_time=0.35)
-        self.play(chips[2][0].animate.scale(0.8), run_time=0.3)
-        self.at("ready to respond")
-        nr = ftag(sp2.duo, "not ready", sp2.d, 0.88, 28)
-        self.play(FadeIn(nr, shift=UP * 0.1), run_time=0.5)
+        ac = T("already copied", 24, UNLIT_RIM, weight=BOLD).move_to([nRR[0], -1.90, 0])
+        self.play(chips[2][0].animate.scale(1.22), FadeIn(ac, shift=UP * 0.08), run_time=0.35)
+        self.play(chips[2][0].animate.scale(1.0 / 1.22), run_time=0.3)
         self.finish()
-
-
-def control_panel(x, sc, red=False, seed=51, n=12):
-    sp = Spine(x=x, y=-0.5, sc=sc, mg=1.0, lines=1.0, edge=RED if red else CYAN, dashed=red)
-    green = sp.specks(n, GREEN, seed, init=lambda p: True, ymin=-1.05, ymax=1.3, sigma=0.5)
-    return sp, green
 
 
 class S13GradG1g1(Sc):
     def construct(self):
+        bg = make_fluor_backdrop(seed=108, extra_bg_cells=True)
         badge = Badge(2)
-        sp1, gold1, green1 = s09_world(advance=3.0)
-        sp1.duo.x.set_value(-1.0)
-        sp1.duo.s.set_value(0.85)
         chips = header_chips()
-        self.add(badge, chips, *sp1.mobs())
-        sp, green = control_panel(0.0, 1.0)
-        sp.duo.vis.set_value(0.0)
-        green.advance(2.0)
-        orng = Specks(sp.duo, 8, ORANGE, 11, region=None, r=0.13, sigma=0.3, par=sp.duo)
-        for i in range(8):
-            orng.p[i] = np.array([(i % 4 - 1.5) * 0.15, 0.7 - 1.4 * (i % 2) * 0.5 + 0.1 * i])
-        orng.p[:, 0] = np.linspace(-0.4, 0.4, 8)
-        orng.p[:, 1] = np.linspace(-0.8, 0.8, 8)
-        orng.sigma = 0.3
-        orng.goal = orng.p.copy()
-        orng.pull = 0.8
-        self.add(*sp.mobs(), orng)
+        ft = fluor_tag("schematic fluorescence")
+        self.add(bg, badge, chips, ft)
+
+        # Carry s12 two panels briefly, then shift into clean 3-panel row on Beat 1
+        sc_2, py_2 = 0.68, -0.35
+        het_L2, _, _, _, _ = build_fluor_heterokaryon(
+            [-3.15, py_2, 0.0], sc=sc_2, left_state="green", right_state="green",
+            left_ring=True, right_ring=False, edge=CYAN, sw=3.6, seed=42, with_gold=True, gold_n=8, gold_seed=7,
+        )
+        het_R2, _, _, _, _ = build_fluor_heterokaryon(
+            [3.15, py_2, 0.0], sc=sc_2, left_state="green", right_state="dark",
+            left_ring=True, right_ring=False, right_dna=2, edge=CYAN, sw=3.6, seed=72, with_gold=True, gold_n=8, gold_seed=41,
+        )
+        self.add(het_L2, het_R2)
+
+        # BEAT 1: Three equal panels side by side
+        sc_3, py_3 = 0.43, -0.35
+        xs_3 = (-4.3, 0.0, 4.3)
+        p3, _, _, _, _ = build_fluor_heterokaryon(
+            [xs_3[2], py_3, 0.0], sc=sc_3, left_state="dark", right_state="dark",
+            left_ring=True, right_ring=False, left_dna=1, right_dna=1, edge=CYAN, sw=3.5, seed=82, with_gold=False,
+        )
+        t1 = T("G1 + S", 28, TEXT, weight=BOLD).move_to([xs_3[0], 1.15, 0])
+        s1 = T("both glow", 24, FL_GREEN).move_to([xs_3[0], -1.85, 0])
+        t2 = T("G2 + S", 28, TEXT, weight=BOLD).move_to([xs_3[1], 1.15, 0])
+        s2 = T("only S glows", 24, TEXT).move_to([xs_3[1], -1.85, 0])
+        t3 = T("G1 + G1", 28, TEXT, weight=BOLD).move_to([xs_3[2], 1.15, 0])
+        s3 = T("both dark: none early", 22, UNLIT_RIM).move_to([xs_3[2], -1.85, 0])
+
         self.at("what could fool")
-        badge.hop(self, 3, extra=[FadeOut(chips), sp1.duo.vis.animate.set_value(0), gold1.vis.animate.set_value(0),
-                                  green1.vis.animate.set_value(0), sp1.L.vis.animate.set_value(0),
-                                  sp1.R.vis.animate.set_value(0)], run=0.7)
-        self.remove(*sp1.mobs())
-        tg = [ftag(sp.duo, "G1", -sp.d, -1.35, 32), ftag(sp.duo, "G1", sp.d, -1.35, 32)]
-        self.play(sp.duo.vis.animate.set_value(1), run_time=0.7)
-        self.play(*[FadeIn(t, shift=UP * 0.1) for t in tg], run_time=0.3)
-        self.at("fusion itself might")
-        self.play(orng.vis.animate.set_value(0), run_time=1.4)
-        self.at("so fuse g1 with g1")
-        self.at("neither nucleus should start early")
-        exp = ftag(sp.duo, "expected", 0, 2.55, 34, TEXT)
-        green.drift = np.array([1.3, 0.0])
-        self.play(FadeIn(exp, shift=DOWN * 0.1), run_time=0.5)
-        self.wait(1.0)
-        green.drift = np.zeros(2)
-        self.at("if they do")
-        ck = check_mark(np.array([0.0, 0.0, 0.0]))
-        # panel 1 moves left and shrinks; the red panel builds on the right
-        sp2, green2 = control_panel(3.2, 0.66, red=True, seed=52)
-        sp2.duo.vis.set_value(0.0)
-        green2.excl = sp2.excl()
-        green2.drift = np.zeros(2)
-        green2.advance(1.0)
-        self.add(*sp2.mobs())
-        exp.clear_updaters()
-        self.play(*sp.duo.go(x=-3.2, y=-0.5, sc=0.66), exp.animate.move_to([-3.2, 1.5, 0]),
-                  sp2.duo.vis.animate.set_value(1), run_time=0.9)
-        exp.add_updater(lambda m: m.move_to([-3.2, 1.5, 0]))
-        ck.move_to([-1.55, 1.5, 0])
-        self.play(Create(ck), run_time=0.4)
-        tg2 = [ftag(sp2.duo, "G1", -sp2.d, -1.35, 32), ftag(sp2.duo, "G1", sp2.d, -1.35, 32)]
-        self.add(*tg2)
-        green2.sinks = [(-sp2.d, 0.0, 0.82), (sp2.d, 0.0, 0.82)]
-        green2.excl = []
-        green2.start = green2.t + np.linspace(0, 0.8, 12)
-        green2.goal = np.array([[(-sp2.d if i % 2 == 0 else sp2.d), 0.0] for i in range(12)])
-        green2.pull = 1.6
-        sp2.L.fillfn = lambda: green2.frac_of(0, 6)
-        sp2.R.fillfn = lambda: green2.frac_of(1, 6)
-        self.at("fusion itself started it")
-        fe = ftag(sp2.duo, "fusion effect", 0, 2.55, 34, RED)
-        self.play(FadeIn(fe, shift=DOWN * 0.1), run_time=0.5)
-        self.finish()
+        badge.hop(self, 3, extra=[
+            FadeOut(chips),
+            het_L2.animate.scale(sc_3 / sc_2).move_to([xs_3[0], py_3, 0]),
+            het_R2.animate.scale(sc_3 / sc_2).move_to([xs_3[1], py_3, 0]),
+            FadeIn(VGroup(t1, s1, t2, s2)),
+        ], run=0.75)
 
+        self.at("fuse g1")
+        orng_rng = np.random.default_rng(13)
+        orng = VGroup(*[
+            Dot([xs_3[2] + orng_rng.normal(0.0, 0.14), py_3 + orng_rng.uniform(-0.62, 0.62), 0.0],
+                radius=orng_rng.uniform(0.045, 0.072), color=ORANGE, stroke_width=0)
+            .set_fill(ORANGE, opacity=orng_rng.uniform(0.45, 0.78))
+            for _ in range(8)
+        ])
+        for d in orng:
+            d.layout_ok = True
+        self.play(FadeIn(p3), FadeIn(orng), FadeIn(t3), FadeIn(s3), run_time=0.7)
+        self.play(FadeOut(orng, scale=1.18), run_time=0.9)
 
-class S14GradSs(Sc):
-    def construct(self):
-        badge = Badge(3)
-        spA, greenA = control_panel(-3.2, 0.66, seed=61)
-        goldA = spA.specks(8, GOLD, 62, init=lambda p: True, ymin=-1.0, ymax=1.0, sigma=0.45)
-        spA.L.lines.set_value(0)
-        spA.R.lines.set_value(0)
-        spB, greenB = control_panel(-3.2, 0.66, red=True, seed=63)
-        goldB = spB.specks(8, GOLD, 64, init=lambda p: True, ymin=-1.0, ymax=1.0, sigma=0.45)
-        spB.duo.vis.set_value(0.0)
-        spB.L.lines.set_value(0)
-        spB.R.lines.set_value(0)
-        greenB.excl = spB.excl()
-        greenB.drift = np.array([1.2, 0.0])
-        greenB.advance(1.0)
-        greenA.excl = []
-        greenA.sinks = [(-spA.d, 0.0, 0.82), (spA.d, 0.0, 0.82)]
-        greenA.goal = np.array([[(-spA.d if i % 2 == 0 else spA.d), 0.0] for i in range(12)])
-        greenA.pull = 0.0
-        spA.L.fillfn = lambda: greenA.frac_of(0, 6)
-        spA.R.fillfn = lambda: greenA.frac_of(1, 6)
-        tgA = [ftag(spA.duo, "S", -spA.d, -1.35, 32), ftag(spA.duo, "S", spA.d, -1.35, 32)]
-        self.add(badge, *spA.mobs(), *tgA)
-        self.add(*spB.mobs())
-        self.at("both should keep copying")
-        greenA.pull = 1.6
-        greenA.start = greenA.t + np.linspace(0, 0.8, 12)
-        self.wait(1.1)
-        ck = check_mark(np.array([-3.2, 1.45, 0.0]))
-        self.play(Create(ck), run_time=0.4)
-        self.at("is blocking it")
-        blk = T("fusion blocks copying", 30, RED).move_to([-3.2, -2.55, 0])
-        # swap panel A for the red dashed version
-        self.play(FadeOut(VGroup(ck)), spA.duo.vis.animate.set_value(0), spA.L.vis.animate.set_value(0),
-                  spA.R.vis.animate.set_value(0), goldA.vis.animate.set_value(0), greenA.vis.animate.set_value(0),
-                  spB.duo.vis.animate.set_value(1), run_time=0.6)
-        self.remove(*spA.mobs())
-        self.play(FadeIn(blk, shift=UP * 0.1), run_time=0.5)
-        self.at("unfused neighbors")
-        greenB.drift = np.zeros(2)
-        slide = RoundedRectangle(corner_radius=0.16, width=5.6, height=2.9, color=TEXT, stroke_width=3).move_to([3.45, -0.45, 0])
-        un = T("unfused neighbors", 32, TEXT).move_to([3.45, 1.4, 0])
-        cx = (1.75, 3.45, 5.15)
-        cells = []
-        for x, nm in zip(cx, ("G1", "S", "G2")):
-            c = Solo(x, -0.1, R=0.78, vis=0.0)
-            n = Nuc(c, 0, 0, par=c, r=0.3, lines=1.0, dup=(1.0 if nm == "G2" else 0.0), fill=(1.0 if nm == "S" else 0.0))
-            cells.append((c, n))
-        goldC = Specks(cells[1][0], 5, GOLD, 71, region=lambda p: cells[1][0].inside(p, 0.12), r=0.09, sigma=0.35,
-                       par=cells[1][0])
-        goldC.excl = [(0.0, 0.0, 0.4)]
-        goldC.place(lambda p: True)
-        for c, n in cells:
-            self.add(*c.mobs(), n.mob())
-        self.add(goldC)
-        for k, ((c, n), nm, x) in enumerate(zip(cells, ("G1", "S", "G2"), cx)):
-            tg = T(nm, 30, TEXT).move_to([x, -1.3, 0])
-            extra = [FadeIn(slide), FadeIn(un, shift=DOWN * 0.1)] if k == 0 else []
-            self.play(c.vis.animate.set_value(1), FadeIn(tg, shift=UP * 0.1), *extra, run_time=0.5)
-        self.at("normal timing")
+        # BEAT 2: Two large G1 + G1 panels side by side (EXPECTED vs FAILURE)
+        self.at("expected")
+        lx, rx, py_b = -3.15, 3.15, -0.32
+        fw, fh = 5.65, 3.65
+        sc_b = 0.60
+        exp_box = panel_frame([lx, py_b, 0.0], fw, fh, edge=GREEN, sw=3.2, dashed=False)
+        exp_het, _, _, _, _ = build_fluor_heterokaryon(
+            [lx, py_b, 0.0], sc=sc_b, left_state="dark", right_state="dark",
+            left_ring=True, right_ring=False, left_dna=1, right_dna=1, edge=CYAN, sw=3.8, seed=85, with_gold=False,
+        )
+        exp_hdr = T("EXPECTED", 30, GREEN, weight=BOLD).move_to([lx - 0.35, py_b + 2.18, 0])
+        exp_ck = check_mark(np.array([lx + 1.25, py_b + 2.18, 0.0]), size=0.22, color=GREEN)
+        exp_sub = T("both dark: none early", 26, TEXT).move_to([lx, -2.48, 0])
+
+        self.play(
+            FadeOut(het_L2), FadeOut(het_R2), FadeOut(p3),
+            FadeOut(VGroup(t1, s1, t2, s2, t3, s3)),
+            FadeIn(exp_box), FadeIn(exp_het), FadeIn(exp_hdr), Create(exp_ck), FadeIn(exp_sub),
+            run_time=0.85,
+        )
+
+        self.at("if both glow early")
+        fail_box = panel_frame([rx, py_b, 0.0], fw, fh, edge=RED, sw=4.0, dashed=True, dash_n=48)
+        fail_het, _, _, _, _ = build_fluor_heterokaryon(
+            [rx, py_b, 0.0], sc=sc_b, left_state="green", right_state="green",
+            left_ring=True, right_ring=False, edge=RED, sw=3.6, dashed=True, seed=91, with_gold=False,
+        )
+        fail_hdr = T("FAILURE", 30, RED, weight=BOLD).move_to([rx - 0.35, py_b + 2.18, 0])
+        fail_x = red_x_mark(np.array([rx + 1.15, py_b + 2.18, 0.0]), size=0.20, color=RED, sw=6)
+        fail_sub = T("both glow early", 26, FL_GREEN).move_to([rx, -2.48, 0])
+        self.play(FadeIn(fail_box), FadeIn(fail_het), FadeIn(fail_hdr), Create(fail_x), FadeIn(fail_sub), run_time=0.85)
+
+        self.at("not s")
+        chip_sp = boxed_label("S-phase cytoplasm", TEXT, size=22, box=(3.4, 0.46), fill_opacity=0.0).move_to([rx, -3.18, 0])
+        qmark = T("?", 60, TEXT, weight=BOLD).next_to(chip_sp, RIGHT, buff=0.2).set_y(-3.05)
+        self.play(FadeIn(chip_sp), run_time=0.3)
+        self.play(FadeIn(qmark, scale=1.3), run_time=0.45)
         self.finish()
 
 
 class S15GradLimit(Sc):
     def construct(self):
+        bg = make_fluor_backdrop(seed=115, extra_bg_cells=True)
         badge = Badge(3)
-        sc = 0.5
-        A = Spine(x=-3.3, y=0.55, sc=sc, mg=1.0, vis=0.0, lines=1.0)
-        A.L.ring.set_value(1.0)
-        B = Spine(x=3.3, y=0.55, sc=sc, mg=0.0, vis=0.0, lines=1.0)
-        C = Spine(x=0.0, y=-2.1, sc=sc, mg=1.0, vis=0.0, lines=1.0)
-        self.add(badge, *A.mobs(), *B.mobs(), *C.mobs())
-        self.at("score only cells")
-        self.play(*[s_.duo.vis.animate.set_value(1) for s_ in (A, B, C)], run_time=0.9)
-        self.at("a dyed and an undyed nucleus")
-        self.play(A.duo.glow.animate.set_value(1), run_time=0.5)
-        self.at("in one membrane")
-        ck = check_mark(np.array([-3.3, -0.95, 0.0]))
-        self.play(Create(ck), run_time=0.4)
-        self.at("proof the partners fused")
-        t1 = T("not fused", 30, TEXT).move_to([3.3, -0.95, 0])
-        t2 = T("partner unknown", 30, TEXT).move_to([4.3, -2.1, 0])
-        self.play(FadeIn(t1, shift=UP * 0.1), FadeIn(t2, shift=UP * 0.1), run_time=0.5)
-        # zoom on a G1 + S fused cell
-        Z = Spine(x=-1.8, y=-0.5, sc=0.78, mg=1.0, vis=0.0, lines=1.0)
-        Z.L.ring.set_value(1.0)
-        Z.L.fill.set_value(1.0)
-        Z.L.dup.set_value(0.5)
-        zg = Z.specks(12, GOLD, 81, init=lambda p: True, ymin=-1.0, ymax=1.0, sigma=0.5, vis=0.0)
-        zg.advance(1.0)
-        self.add(*Z.mobs())
-        self.wait(0.4)
-        self.play(*[s_.duo.vis.animate.set_value(0) for s_ in (A, B, C)], *[s_.L.vis.animate.set_value(0) for s_ in (A, B, C)],
-                  *[s_.R.vis.animate.set_value(0) for s_ in (A, B, C)], FadeOut(VGroup(ck, t1, t2)),
-                  Z.duo.vis.animate.set_value(1), zg.vis.animate.set_value(1), run_time=0.8)
-        self.remove(*A.mobs(), *B.mobs(), *C.mobs())
+        ft = fluor_tag("schematic fluorescence field")
+        self.add(bg, badge, ft)
+
+        # Wide field of cells seen from above
+        sc_f = 0.42
+        # True heterokaryon 1 (G1 + S: both green)
+        h1, _, _, _, _ = build_fluor_heterokaryon(
+            [-2.9, 0.85, 0.0], sc=sc_f, left_state="green", right_state="green",
+            left_ring=True, right_ring=False, edge=CYAN, sw=3.6, seed=42, with_gold=False,
+        )
+        # True heterokaryon 2 (G2 + S: S green, G2 dark)
+        h2, _, _, _, _ = build_fluor_heterokaryon(
+            [-2.3, -1.95, 0.0], sc=sc_f, left_state="green", right_state="dark",
+            left_ring=True, right_ring=False, right_dna=2, edge=CYAN, sw=3.6, seed=72, with_gold=False,
+        )
+        # Distractor 1: two touching SEPARATE cells (dyed + plain, NOT fused)
+        d1_L = build_fluor_solo([2.25, 0.85, 0.0], R=0.82, nuc_r=0.31, state="green", yellow_ring=True, seed=51, sw=3.2)
+        d1_R = build_fluor_solo([3.92, 0.85, 0.0], R=0.82, nuc_r=0.31, state="dark", yellow_ring=False, seed=52, sw=3.2)
+        d1 = Group(d1_L, d1_R)
+        # Distractor 2: one continuous outline around two PLAIN nuclei (no yellow ring)
+        d2, _, _, _, _ = build_fluor_heterokaryon(
+            [2.95, -1.95, 0.0], sc=sc_f, left_state="dark", right_state="dark",
+            left_ring=False, right_ring=False, edge=CYAN, sw=3.4, seed=63, with_gold=False,
+        )
+
+        field = Group(h1, h2, d1, d2)
+        self.at("score")
+        self.play(FadeIn(field), run_time=0.8)
+
+        self.at("a dyed and an undyed nucleus in one membrane")
+        ck1 = check_mark(np.array([-0.75, 0.85, 0.0]), size=0.25, color=GREEN)
+        sc_t1 = T("score", 26, GREEN, weight=BOLD).move_to([-2.9, -0.45, 0])
+        ck2 = check_mark(np.array([-0.15, -1.95, 0.0]), size=0.25, color=GREEN)
+        sc_t2 = T("score", 26, GREEN, weight=BOLD).move_to([-2.3, -3.14, 0])
+        nf = T("not fused", 26, FL_DIM_TEXT, weight=BOLD).move_to([3.08, -0.45, 0])
+        pu = T("partner unknown", 26, FL_DIM_TEXT, weight=BOLD).move_to([2.95, -3.14, 0])
+        # Semi-transparent dark dim masks reliably fade the two distractors (handles nested ImageMobject too)
+        dim1 = RoundedRectangle(corner_radius=0.2, width=3.55, height=1.85, stroke_opacity=0,
+                                fill_color=FLUOR_BG, fill_opacity=0.68).move_to([3.08, 0.85, 0])
+        dim2 = RoundedRectangle(corner_radius=0.2, width=3.75, height=2.0, stroke_opacity=0,
+                                fill_color=FLUOR_BG, fill_opacity=0.68).move_to([2.95, -1.95, 0])
+        dim1.layout_ok = True
+        dim2.layout_ok = True
+        self.play(
+            FadeIn(dim1), FadeIn(dim2),
+            Create(ck1), Create(ck2),
+            FadeIn(sc_t1), FadeIn(sc_t2),
+            FadeIn(nf), FadeIn(pu),
+            run_time=0.75,
+        )
+
+        # Smoothly zoom into shared cytoplasm of G1 + S heterokaryon: GOLD dots blur to soft warm haze + empty molecule? box
         self.at("a signal exists")
-        self.play(zg.blur.animate.set_value(1.0), run_time=1.2)
-        sg = T("signal", 36, GOLD).move_to([-1.8, 2.15, 0])
-        self.play(FadeIn(sg, shift=DOWN * 0.1), run_time=0.4)
+        Z, _, _, _, z_gold = build_fluor_heterokaryon(
+            [-1.75, -0.40, 0.0], sc=0.82, left_state="green", right_state="green",
+            left_ring=True, right_ring=False, edge=CYAN, sw=4.0, fo=0.10, seed=42,
+            with_gold=True, gold_n=12, gold_seed=81, gold_drift=True,
+        )
+        self.play(
+            FadeOut(field), FadeOut(dim1), FadeOut(dim2),
+            FadeOut(VGroup(ck1, ck2, sc_t1, sc_t2, nf, pu)),
+            FadeIn(Z),
+            run_time=0.7,
+        )
+        # Soft warm GOLD haze over shared cytoplasm
+        haze = VGroup(*[
+            Circle(radius=rr, stroke_opacity=0, fill_color=GOLD, fill_opacity=op).move_to([-1.75, -0.40, 0.0])
+            for rr, op in ((1.75, 0.08), (1.35, 0.12), (0.95, 0.16), (0.58, 0.18))
+        ])
+        for c in haze:
+            c.layout_ok = True
+        sig_lbl = T("signal", 34, GOLD, weight=BOLD).move_to([-1.75, 2.05, 0.0])
+        self.play(FadeIn(haze), z_gold.animate.set_opacity(0.28), FadeIn(sig_lbl, shift=DOWN * 0.08), run_time=0.85)
+
         self.at("not which molecule")
-        box = DashedVMobject(Rectangle(width=2.5, height=2.5, color=TEXT, stroke_width=4), num_dashes=40).move_to([4.5, -0.5, 0])
-        ml = T("molecule?", 34, TEXT).move_to([4.5, 1.2, 0])
-        self.play(Create(box), FadeIn(ml, shift=DOWN * 0.1), run_time=0.8)
+        box = DashedVMobject(RoundedRectangle(corner_radius=0.14, width=2.8, height=2.6, stroke_color=TEXT, stroke_width=4),
+                             num_dashes=42).move_to([4.15, -0.40, 0.0])
+        ml = T("molecule?", 32, TEXT, weight=BOLD).move_to([4.15, 1.35, 0.0])
+        self.play(Create(box), FadeIn(ml, shift=DOWN * 0.08), run_time=0.75)
         self.finish()
 
 
@@ -1289,66 +1548,17 @@ class Emit(VGroup):
         self._place()
 
 
-class S16GradEnabled(Sc):
-    def construct(self):
-        badge = Badge(3)
-        sp = Spine(mg=1.0, lines=1.0)
-        sp.L.ring.set_value(1.0)
-        sp.L.fill.set_value(1.0)
-        sp.L.dup.set_value(0.5)
-        sp.R.fill.set_value(1.0)
-        sp.duo.x.set_value(-4.85)
-        sp.duo.y.set_value(-0.4)
-        sp.duo.s.set_value(0.32)
-        self.add(badge, *sp.mobs())
-        self.at("helped show")
-        # row 1: membrane proteins drift
-        f1 = Duo(x=-1.3, y=2.0, sc=0.36, mg=1.0, vis=0.0)
-        rim = Rim(f1, 16, 91)
-        l1 = T("membrane proteins drift", 28, TEXT).move_to([1.2, 2.0, 0], aligned_edge=LEFT)
-        self.add(*f1.mobs())
-        self.play(f1.vis.animate.set_value(1), FadeIn(l1, shift=LEFT * 0.15), run_time=0.5)
-        self.add(rim)
-        # row 2: cycle wheel with a spark
-        self.at("find cell cycle signals")
-        cc = np.array([-1.3, -0.1, 0.0])
-        arcs = VGroup()
-        for k, (nm, a0) in enumerate((("G1", 90), ("S", -30), ("G2", 210))):
-            ar = Arc(radius=0.55, start_angle=np.radians(a0 - 5), angle=-np.radians(110), arc_center=cc, stroke_color=TEXT, stroke_width=6)
-            arcs.add(ar)
-        wl = VGroup()
-        for nm, ang in (("G1", 35), ("S", -85), ("G2", 155)):
-            wl.add(T(nm, 28, TEXT).move_to(cc + 1.05 * np.array([np.cos(np.radians(ang)), np.sin(np.radians(ang)), 0])))
-        th = ValueTracker(0.0)
-        th.add_updater(lambda m, dt: m.increment_value(2.3 * dt))
-        self.add(th)
-        spark = always_redraw(lambda: Dot(cc + 0.55 * np.array([np.cos(np.pi / 2 - th.get_value()), np.sin(np.pi / 2 - th.get_value()), 0]),
-                                          radius=0.12, color=GOLD))
-        l2 = T("cell-cycle signals", 28, TEXT).move_to([1.2, -0.1, 0], aligned_edge=LEFT)
-        self.add(spark)
-        self.play(FadeIn(VGroup(arcs, wl), scale=0.7), FadeIn(l2, shift=LEFT * 0.15), run_time=0.5)
-        self.wait(0.8)
-        # row 3: hybrid cell releasing antibodies
-        self.at("and make antibody")
-        f3 = Duo(x=-1.3, y=-2.3, sc=0.36, mg=1.0, vis=0.0)
-        wd = Emit(f3, 10, 95)
-        l3 = T("antibody-producing hybrid cells", 28, TEXT).move_to([1.2, -2.3, 0], aligned_edge=LEFT)
-        self.add(*f3.mobs(), wd)
-        self.play(f3.vis.animate.set_value(1), FadeIn(l3, shift=LEFT * 0.15), run_time=0.5)
-        self.finish()
-
-
 class S17Close(Sc):
     def construct(self):
         badge = Badge(3)
-        sp = Spine(x=3.5, y=-0.4, sc=0.55, mg=1.0, lines=1.0)
-        sp.L.ring.set_value(1.0)
-        sp.L.fill.set_value(1.0)
-        sp.L.dup.set_value(0.5)
-        sp.R.fill.set_value(1.0)
-        gold = sp.specks(8, GOLD, 7, init=lambda p: True, ymin=-1.0, ymax=1.0, sigma=0.5)
-        gold.advance(2.0)
-        self.add(*sp.mobs(), badge)
+        het, _, _, _, _ = build_fluor_heterokaryon(
+            [3.5, -0.4, 0.0], sc=0.58,
+            left_state="green", right_state="green",
+            left_ring=True, right_ring=False,
+            edge=CYAN, sw=4.0, fo=0.14, seed=42,
+            with_gold=True, gold_n=8, gold_seed=7, gold_drift=True,
+        )
+        self.add(het, badge)
         lad = HopLadder([dict(level=l) for l in LEV], here=3, x=-5.75, y_bottom=-2.6, spacing=1.45, text_w=5.4,
                         hex_h=0.9, title_size=24, note_size=22)
         titles = ["Two cells merge into one", "Two nuclei share one cytoplasm", "S-phase cytoplasm starts copying",
