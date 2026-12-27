@@ -1484,6 +1484,7 @@ import {
   RAIL,
   S11_SLOTS,
   railSlotX,
+  shuffleSeeded,
   type CameraState,
 } from "./data";
 import {
@@ -1707,6 +1708,7 @@ const s01: React.FC = () => {
       {labelExampleOp > 0.01 && (
         <div
           data-safe-check="true"
+          data-fixed-number="years of the real visit"
           style={{
             position: "absolute",
             left: 940,
@@ -1728,7 +1730,7 @@ const s01: React.FC = () => {
             pointerEvents: "none",
           }}
         >
-          An example, made up
+          A real visit, 2011–12
         </div>
       )}
 
@@ -1932,7 +1934,7 @@ const s03: React.FC = () => {
   const baseLineY = 708;
   const threshY = 608;
   const leftBarH = 130 * barRiseP;
-  const rightBarH = 130 * barRiseP + 58 * hispBoostP;
+  const rightBarH = 130 * barRiseP + 13 * hispBoostP;
 
   // Matching rental ad sheet icons beneath both portraits starting on "Both testers started"
   const adOp = fadeIn(frame, tBothStarted - 2, 14) * compareOut;
@@ -2250,7 +2252,7 @@ const s03: React.FC = () => {
         opacity={labelFinancesOp}
         fontSize={46}
       >
-        Hispanic tester had stronger finances on paper
+        Hispanic tester had slightly stronger finances on paper
       </Label>
 
       {/* Item 6: Both "1,775 pairs" and "100 pairs stand for 1,775" held under grid to end of s03 */}
@@ -2684,7 +2686,7 @@ const s10: React.FC = () => {
   const tNine = at("Nine fair coin flips");
   const tSplit = at("six to three");
   const tHundreds = at("hundreds of fair flips");
-  const tChecked = at("researchers checked");
+  const tChecked = at("uneven pairs");
   const tEvidence = at("strong evidence");
   const tAffected = at("ethnicity affected");
   const tFive = at("Over five visits");
@@ -2705,7 +2707,8 @@ const s10: React.FC = () => {
   const manyOut = fadeOut(frame, tEvidence - 14, 14);
   const manyOp = fadeIn(frame, tHundreds - 2, 12) * manyOut;
   const swarmReveal = progress(frame, tHundreds, 92);
-  const manyLabelOp = fadeIn(frame, tHundreds + 6, 12) * manyOut;
+  const manyLabelOp = fadeIn(frame, tHundreds + 6, 12) * fadeOut(frame, tChecked - 12, 10);
+  const eightLabelOp = fadeIn(frame, tChecked - 2, 12) * fadeOut(frame, tFive - 10, 12);
 
   // Beat 3: "Strong evidence, not motive" + crisp lift & rich gold fill on the 13 extra gold pairs (slots 16..28)
   const evidenceOp = fadeIn(frame, tEvidence, 12) * fadeOut(frame, tFive - 10, 12);
@@ -2889,6 +2892,17 @@ const s10: React.FC = () => {
       >
         Hundreds of fair flips usually split nearly evenly
       </Label>
+      <Label
+        x={RAIL.midX}
+        y={356}
+        align="center"
+        maxWidth={1450}
+        opacity={eightLabelOp}
+        fontSize={46}
+        fixedNumberReason="uneven pairs in the real study"
+      >
+        About 800 uneven pairs
+      </Label>
       <Label x={RAIL.x0} y={100} opacity={evidenceOp} fontSize={46}>
         Strong evidence, not motive
       </Label>
@@ -2910,6 +2924,15 @@ const s10: React.FC = () => {
 // NO dashed box or slashed apartments; below hero pair sit wrapped blocks:
 // Gold 29 pairs (10, 10, 9) above Teal 16 pairs (10, 6), ~26 px tags, strictly between window & man!
 // =========================================================================
+// Pre-sort interleaved grid for s11 (45 pairs in 5 rows: 10, 10, 10, 10, 5 strictly inside quiet sunlit wall)
+const S11_MIXED_POS: { x: number; y: number }[] = (() => {
+  const mixedSlots = Array.from({ length: S11_SLOTS.length }, (_, i) => ({
+    x: 768 + (i % 10) * 36,
+    y: 132 + Math.floor(i / 10) * 40,
+  }));
+  return shuffleSeeded(mixedSlots, 20261226);
+})();
+
 const s11: React.FC = () => {
   const { frame, at, mediaSrc } = useScene();
   const officeB = mediaSrc("office_b.jpg");
@@ -2919,6 +2942,7 @@ const s11: React.FC = () => {
   const tNothing = at("nothing was available");
   const tAcross = at("Across many offices");
   const tPattern = at("pattern");
+  const tWhite = at("White testers");
   const tLonger = at("longer list");
 
   // Visitor's hero pair stays large, dark-outlined, FULL opacity 1.0 to the very last frame!
@@ -2930,9 +2954,14 @@ const s11: React.FC = () => {
 
   // Crisp afternoon light shift returning to the office on "you still can't tell why"
   const returnLight = easeInOutCubic(progress(frame, tStill, 18));
-  // Subtle arrival of the 29 gold + 16 teal wrapped blocks across "Across many offices ... pattern ... longer list"
+  // Mixed 45 pairs arrive briskly on "Across many offices ... showed a pattern",
+  // then separate cleanly into the 29 gold block (10, 10, 9) above 16 teal block (10, 6)
+  // on "White testers more often came away with a longer list of choices".
   const blockStart = tAcross;
-  const blockSpan = Math.max(54, tLonger - tAcross + 16);
+  const blockSpan = Math.max(48, tPattern - tAcross - 4);
+  const sortP = easeInOutCubic(
+    progress(frame, tWhite + 6, Math.max(44, tLonger - tWhite - 10))
+  );
 
   return (
     <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
@@ -2944,16 +2973,20 @@ const s11: React.FC = () => {
       />
 
       {/* Two wrapped blocks of ~24 px stacked pairs strictly on quiet sunlit wall (x 756..1104, y 132..350):
-          Gold 29 pairs (10, 10, 9) ABOVE Teal 16 pairs (10, 6). Clear of hero, window, cabinet papers, man, and hand! */}
+          arrive mixed on "Across many offices", then gather into Gold 29 (10, 10, 9) ABOVE Teal 16 (10, 6)
+          on "White testers more often came away with a longer list of choices". */}
       {S11_SLOTS.map((slot, idx) => {
         const arriveF = blockStart + (idx / S11_SLOTS.length) * blockSpan;
         const arriveOp = fadeIn(frame, arriveF, 8);
         if (arriveOp <= 0.01) return null;
+        const startPos = S11_MIXED_POS[idx];
+        const x = lerp(startPos.x, slot.x, sortP);
+        const y = lerp(startPos.y, slot.y, sortP);
         return (
           <StackedTagPair
             key={`s11-${slot.outcome}-${slot.idx}`}
-            x={slot.x}
-            y={slot.y}
+            x={x}
+            y={y}
             tagD={24}
             stackGap={-10}
             showStem={false}
