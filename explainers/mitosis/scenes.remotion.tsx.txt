@@ -1,0 +1,3703 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CROWD_45,
+  CellAmberGlow,
+  ChoicePill,
+  ClockSVG,
+  DrugSymbolSVG,
+  HERO_CELL,
+  Label,
+  PAL,
+  PaintedCell,
+  PaintedChromosomeSVG,
+  PoleSVG,
+  ScissorsSVG,
+  SmallChrSVG,
+  Stage,
+  chrPinchCoords,
+  seeded,
+} from "./shared";
+
+// Shared zoomed-in framing for the carrying checkpoint sequence (s04 zoom-in, s04_hold, s05, s06 zoom-out)
+const CLOSE_CHR = {
+  cx: 760,
+  cy: 465,
+  h: 640, // ~60% of 1080 px (crisp, below 700 px native chromosome.png!)
+  leftEndX: -40,
+  rightStartX: 1325,
+  rightLooseTipX: 1030, // leaves huge ~205 px unmistakable EMPTY gap to right kinetochore (~824)!
+} as const;
+
+// Larger, readable 4-step signal relay chain beside the zoomed-in chromosome (s05 blocked -> s06 green)
+const RELAY_NODES = [
+  { x: 1475, y: 225 },
+  { x: 1585, y: 345 },
+  { x: 1585, y: 495 },
+  { x: 1475, y: 615 },
+] as const;
+const RELAY_R = 44;
+
+// Exact rotated kinetochore coordinates so microtubules, amber rings & scissors hit the exact pixel
+function chrWorldPinchCoords(
+  cx: number,
+  cy: number,
+  height: number,
+  sisterGapNat = 0,
+  rotateDeg = 0
+) {
+  const s = Math.min(height, 700) / 700;
+  const halfGap = sisterGapNat / 2;
+  const rad = (rotateDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rot = (lx: number, ly: number) => ({
+    x: cx + (lx * cos - ly * sin) * s,
+    y: cy + (lx * sin + ly * cos) * s,
+  });
+  const left = rot(-74 - halfGap, -30);
+  const right = rot(70 + halfGap, -30);
+  const center = rot(0, -30);
+  return {
+    s,
+    leftKinX: left.x,
+    leftKinY: left.y,
+    rightKinX: right.x,
+    rightKinY: right.y,
+    pinchX: center.x,
+    pinchY: center.y,
+  };
+}
+
+// Compute seamless whole-cell <-> close-up transform (zero jump at zoom=0 and zoom=1!)
+function computeHeroZoom(zoom: number) {
+  const ratio = CLOSE_CHR.h / HERO_CELL.heroH;
+  const sZoom = Math.pow(ratio, zoom);
+  const targetX = lerp(HERO_CELL.cx, CLOSE_CHR.cx, zoom);
+  const targetY = lerp(HERO_CELL.heroY, CLOSE_CHR.cy, zoom);
+  const wholeTransform = `translate(${targetX - HERO_CELL.cx}px, ${targetY - HERO_CELL.heroY}px) scale(${sZoom})`;
+  const closeupOp = clamp((zoom - 0.52) / 0.34);
+  const wholeOp = clamp(1 - (zoom - 0.62) / 0.32);
+  return { sZoom, targetX, targetY, wholeTransform, closeupOp, wholeOp };
+}
+
+// Deterministic loose scatter of all 46 chromosomes inside s01 cell lumen (no barcode rows!)
+interface LooseChr46 {
+  x: number;
+  y: number;
+  angle: number;
+  driftAmpX: number;
+  driftAmpY: number;
+  driftFreq: number;
+  driftPhase: number;
+  rotAmp: number;
+  order: number;
+}
+
+const SCATTER_46: LooseChr46[] = (() => {
+  const n = 46;
+  const maxR = 268;
+  const goldenAngle = 2.399963229728653;
+  const pts = Array.from({ length: n }, (_, i) => {
+    const r = maxR * 0.96 * Math.sqrt((i + 0.45) / n);
+    const a = i * goldenAngle + (seeded(i * 11.3 + 1.7) - 0.5) * 0.42;
+    return {
+      x: Math.cos(a) * r + (seeded(i * 5.9 + 3.1) - 0.5) * 18,
+      y: Math.sin(a) * r + (seeded(i * 7.3 + 8.9) - 0.5) * 18,
+    };
+  });
+
+  // Deterministic pairwise relaxation so all 46 large chromosomes sit loosely without crowding
+  const minDist = 66;
+  for (let iter = 0; iter < 22; iter++) {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const dx = pts[j].x - pts[i].x;
+        const dy = pts[j].y - pts[i].y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.52;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          pts[i].x -= nx * push;
+          pts[i].y -= ny * push;
+          pts[j].x += nx * push;
+          pts[j].y += ny * push;
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const dist = Math.hypot(pts[i].x, pts[i].y);
+      if (dist > maxR) {
+        const f = maxR / dist;
+        pts[i].x *= f;
+        pts[i].y *= f;
+      }
+    }
+  }
+
+  return pts.map((p, i) => ({
+    x: p.x,
+    y: p.y,
+    angle: (seeded(i * 17.7 + 2.3) - 0.5) * 160,
+    driftAmpX: 5 + seeded(i * 4.1 + 9.2) * 7,
+    driftAmpY: 5 + seeded(i * 6.7 + 1.4) * 7,
+    driftFreq: 0.45 + seeded(i * 8.3 + 5.5) * 0.35,
+    driftPhase: seeded(i * 13.1 + 4.2) * Math.PI * 2,
+    rotAmp: 6 + seeded(i * 3.3 + 7.1) * 7,
+    order: seeded(i * 23.9 + 6.4),
+  }));
+})();
+
+// =====================================================================
+// Helper: Zoomed-in Hero Chromosome View (inside the cell lumen)
+// Shows the ONE chromosome large (~640 px tall), left grip HELD by taut
+// microtubule bundle, right grip EMPTY (or caught in s06), cohesin rings,
+// and optional amber "not yet" checkpoint wait glow spreading outward!
+// =====================================================================
+const HeroCloseupView: React.FC<{
+  idPrefix: string;
+  cx: number;
+  cy: number;
+  height: number;
+  opacity?: number;
+  heroCatch?: number;
+  heroTiltDeg?: number;
+  looseReach?: number;
+  emptyAmber?: number;
+  emptyAmberScale?: number;
+  amberSpread?: number;
+  amberIntensity?: number;
+  probeThreads?: number;
+  cohesinCut?: number;
+  sisterGapNat?: number;
+  tSec: number;
+  /** Optional subtle green tension pull ring on both grips after catch */
+  kinetoScale?: number;
+}> = ({
+  idPrefix,
+  cx,
+  cy,
+  height,
+  opacity = 1,
+  heroCatch = 0,
+  heroTiltDeg = 0,
+  looseReach = 1,
+  emptyAmber = 0,
+  emptyAmberScale = 1,
+  amberSpread = 0,
+  amberIntensity = 0,
+  probeThreads = 0,
+  cohesinCut = 0,
+  sisterGapNat = 0,
+  tSec,
+  kinetoScale = 1.18,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const pins = chrWorldPinchCoords(cx, cy, height, sisterGapNat, heroTiltDeg);
+  const scaleVis = height / CLOSE_CHR.h;
+
+  // Right loose thread tip stops visibly short at x=1030 when empty, locking into rightKin when caught!
+  const unattachedTipX = lerp(CLOSE_CHR.rightStartX - 30, CLOSE_CHR.rightLooseTipX, looseReach);
+  const rightEndX = lerp(unattachedTipX, pins.rightKinX, heroCatch);
+  const looseWaveY = (1 - heroCatch) * Math.sin(tSec * 2.2) * 14;
+  const rightEndY = pins.rightKinY + looseWaveY;
+
+  // Full-cell soft radial amber wavefront centered directly on the EMPTY right kinetochore (NO clipped ellipse!)
+  const maxAmberR = 1480 * amberSpread;
+  const amberGradId = `${idPrefix}-cu-amber`;
+  const threadFadeId = `${idPrefix}-cu-tfade`;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          {/* Soft blue painted-cell-matched interior filling the full visible cell disc smoothly */}
+          <radialGradient id={`${idPrefix}-cu-cellbg`} cx={860} cy={470} r={1180} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#6EA5C4" stopOpacity="0.44" />
+            <stop offset="56%" stopColor="#3B6C8C" stopOpacity="0.32" />
+            <stop offset="86%" stopColor="#1B2F40" stopOpacity="0.18" />
+            <stop offset="100%" stopColor={PAL.bg} stopOpacity="0.04" />
+          </radialGradient>
+
+          {/* Soft unclipped amber checkpoint glow washing over the WHOLE cell disc */}
+          <radialGradient id={amberGradId} cx={pins.rightKinX} cy={pins.rightKinY} r={Math.max(40, maxAmberR)} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={PAL.amberBright} stopOpacity="0.58" />
+            <stop offset="28%" stopColor={PAL.amber} stopOpacity="0.38" />
+            <stop offset="68%" stopColor={PAL.amber} stopOpacity="0.22" />
+            <stop offset="92%" stopColor={PAL.amber} stopOpacity="0.09" />
+            <stop offset="100%" stopColor={PAL.amber} stopOpacity="0" />
+          </radialGradient>
+
+          {/* Fade gradient so right microtubules emerge softly from off-screen pole direction without hitting relay chain */}
+          <linearGradient id={threadFadeId} x1={1090} y1={0} x2={CLOSE_CHR.rightStartX + 10} y2={0} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={PAL.thread} stopOpacity="1" />
+            <stop offset="75%" stopColor={PAL.thread} stopOpacity="0.88" />
+            <stop offset="100%" stopColor={PAL.thread} stopOpacity="0" />
+          </linearGradient>
+
+          {/* Soft vertical mask keeping concentric amber rings and dots clear of the quiet bottom label band (y >= 900) */}
+          <linearGradient id={`${idPrefix}-cu-ringfade`} x1={0} y1={805} x2={0} y2={890} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="1" />
+          </linearGradient>
+          <mask id={`${idPrefix}-cu-ringmask`} maskUnits="userSpaceOnUse" x={0} y={0} width={FRAME.width} height={FRAME.height}>
+            <rect x={0} y={0} width={FRAME.width} height={805} fill="#ffffff" />
+            <rect x={0} y={805} width={FRAME.width} height={85} fill={`url(#${idPrefix}-cu-ringfade)`} />
+          </mask>
+        </defs>
+
+        {/* Soft zoomed full-cell interior wash (no clipped ellipse!) */}
+        <rect x={0} y={0} width={FRAME.width} height={FRAME.height} fill={`url(#${idPrefix}-cu-cellbg)`} />
+
+        {/* Subtle large curved inner membrane hints at the far left edge for spatial context */}
+        <g opacity={0.26}>
+          <path
+            d="M 42 150 C 16 360, 16 580, 42 780"
+            fill="none"
+            stroke={PAL.cellLight}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Amber "not yet" checkpoint signal wash + concentric wave rings filling the WHOLE cell */}
+        {amberIntensity > 0.01 && amberSpread > 0.01 ? (
+          <g opacity={amberIntensity}>
+            <rect
+              x={0}
+              y={0}
+              width={FRAME.width}
+              height={FRAME.height}
+              fill={`url(#${amberGradId})`}
+            />
+            <g mask={`url(#${idPrefix}-cu-ringmask)`}>
+              {amberSpread > 0.04 && amberSpread < 0.995 ? (
+                <circle
+                  cx={pins.rightKinX}
+                  cy={pins.rightKinY}
+                  r={maxAmberR * 0.72}
+                  fill="none"
+                  stroke={PAL.amberBright}
+                  strokeWidth={14}
+                  opacity={0.72 * clamp(Math.sin(amberSpread * Math.PI) * 1.35)}
+                />
+              ) : null}
+              {[0, 0.33, 0.66].map((phase, i) => {
+                const p = (tSec * 0.48 + phase) % 1;
+                const rr = p * maxAmberR * 0.85;
+                if (rr < 32) return null;
+                return (
+                  <circle
+                    key={i}
+                    cx={pins.rightKinX}
+                    cy={pins.rightKinY}
+                    r={rr}
+                    fill="none"
+                    stroke={PAL.amberBright}
+                    strokeWidth={6}
+                    opacity={(1 - p) * 0.58 * amberSpread}
+                  />
+                );
+              })}
+              {/* Diffusing amber "not yet" signal dots moving outward across the whole zoomed cell */}
+              {Array.from({ length: 18 }).map((_, i) => {
+                const a = (i / 18) * Math.PI * 2 + seeded(i * 4.3) * 0.3;
+                const dist = maxAmberR * (0.16 + ((i * 0.17 + tSec * 0.14) % 0.68));
+                const dx = pins.rightKinX + Math.cos(a) * dist;
+                const dy = pins.rightKinY + Math.sin(a) * dist;
+                return (
+                  <circle
+                    key={i}
+                    cx={dx}
+                    cy={dy}
+                    r={7}
+                    fill={PAL.amberBright}
+                    stroke={PAL.amber}
+                    strokeWidth={2}
+                    opacity={0.68 * amberSpread}
+                  />
+                );
+              })}
+            </g>
+          </g>
+        ) : null}
+
+        {/* Faint ambient spindle filaments behind the hero chromosome (smoothly feathered!) */}
+        <g opacity={0.18}>
+          {[-210, -145, 165, 225].map((dy, i) => (
+            <line
+              key={i}
+              x1={CLOSE_CHR.leftEndX}
+              y1={465 + dy * 0.45}
+              x2={CLOSE_CHR.rightStartX}
+              y2={465 + dy * 0.45}
+              stroke={`url(#${threadFadeId})`}
+              strokeWidth={4}
+            />
+          ))}
+        </g>
+
+        {/* ================= LEFT MICROTUBULES: HELD & TAUT ================= */}
+        <g>
+          {[-18, 0, 18].map((dy, i) => (
+            <g key={`lmt-${i}`}>
+              <line
+                x1={CLOSE_CHR.leftEndX}
+                y1={465 + dy * 0.55}
+                x2={pins.leftKinX}
+                y2={pins.leftKinY + dy * 0.65}
+                stroke={PAL.threadEdge}
+                strokeWidth={(i === 1 ? 14 : 10.5) * scaleVis}
+                strokeLinecap="round"
+                strokeOpacity={0.45}
+              />
+              <line
+                x1={CLOSE_CHR.leftEndX}
+                y1={465 + dy * 0.55}
+                x2={pins.leftKinX}
+                y2={pins.leftKinY + dy * 0.65}
+                stroke={PAL.thread}
+                strokeWidth={(i === 1 ? 9.5 : 6.8) * scaleVis}
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+        </g>
+
+        {/* ================= RIGHT MICROTUBULES: EMPTY / LOOSE (or LOCKED in s06) ================= */}
+        {heroCatch > 0.02 ? (
+          <g>
+            {[-18, 0, 18].map((dy, i) => (
+              <g key={`rmt-${i}`}>
+                <line
+                  x1={CLOSE_CHR.rightStartX}
+                  y1={465 + dy * 0.55}
+                  x2={rightEndX}
+                  y2={rightEndY + dy * lerp(1.0, 0.65, heroCatch)}
+                  stroke={PAL.threadEdge}
+                  strokeWidth={(i === 1 ? 14 : 10.5) * scaleVis}
+                  strokeLinecap="round"
+                  strokeOpacity={0.45 * clamp(heroCatch * 1.6)}
+                />
+                <line
+                  x1={CLOSE_CHR.rightStartX}
+                  y1={465 + dy * 0.55}
+                  x2={rightEndX}
+                  y2={rightEndY + dy * lerp(1.0, 0.65, heroCatch)}
+                  stroke={`url(#${threadFadeId})`}
+                  strokeWidth={(i === 1 ? 9.5 : 6.8) * scaleVis}
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </g>
+        ) : (
+          <g>
+            {/* Unattached loose cream thread bundle clearly stopping ~205 px short of the empty grip! */}
+            {[-12, 0, 12].map((dy, i) => (
+              <path
+                key={`rl-${i}`}
+                d={`M ${CLOSE_CHR.rightStartX} ${465 + dy * 0.7} Q ${(CLOSE_CHR.rightStartX + rightEndX) * 0.52} ${lerp(465, rightEndY, 0.45) + dy * 1.1 + looseWaveY * 1.2} ${rightEndX + Math.abs(dy) * 1.6} ${rightEndY + dy * 1.15}`}
+                fill="none"
+                stroke={`url(#${threadFadeId})`}
+                strokeWidth={(i === 1 ? 9.5 : 6.5) * scaleVis}
+                strokeLinecap="round"
+                opacity={i === 1 ? 1 : 0.78}
+              />
+            ))}
+          </g>
+        )}
+
+        {/* Probing thread in s05 showing spindle keeps searching toward the empty grip */}
+        {probeThreads > 0.02 ? (
+          <path
+            d={`M ${CLOSE_CHR.rightStartX} 508 Q ${lerp(1220, 1095, probeThreads)} ${lerp(525, 575, probeThreads)} ${lerp(1195, 928, probeThreads)} ${lerp(508, pins.rightKinY + 62, probeThreads)}`}
+            fill="none"
+            stroke={`url(#${threadFadeId})`}
+            strokeWidth={8 * scaleVis}
+            strokeLinecap="round"
+            opacity={clamp(probeThreads * 1.2) * 0.92}
+          />
+        ) : null}
+
+        {/* Extra expanding amber highlight ring around the EMPTY RIGHT kinetochore */}
+        {emptyAmber > 0.05 ? (
+          <circle
+            cx={pins.rightKinX}
+            cy={pins.rightKinY}
+            r={52 * scaleVis * emptyAmberScale}
+            fill="rgba(255, 170, 43, 0.18)"
+            stroke={PAL.amber}
+            strokeWidth={7 * scaleVis}
+            opacity={emptyAmber}
+          />
+        ) : null}
+
+        {/* LARGE painted chromosome cut-out + orange cohesin rings + yellow kinetochore discs */}
+        <PaintedChromosomeSVG
+          idPrefix={`${idPrefix}-cu-chr`}
+          cx={cx}
+          cy={cy}
+          height={height}
+          cohesinOpacity={1}
+          cohesinCut={cohesinCut}
+          kinetoOpacity={1}
+          sisterGap={sisterGapNat}
+          emptyRightAmber={emptyAmber}
+          rotateDeg={heroTiltDeg}
+          kinetoScale={kinetoScale}
+        />
+      </svg>
+    </div>
+  );
+};
+
+// Shared large readable 4-step signal relay chain (used by s05 blocked & s06 turned green)
+const RelayChainSVG: React.FC<{
+  /** Overall opacity (0..1) */
+  opacity?: number;
+  /** Per-node entrance scale/opacity (0..1) */
+  nodeIn: (i: number) => number;
+  /** Per-node green lit amount (0 = blocked gray, 1 = lit green) */
+  nodeLit?: (i: number) => number;
+  /** Amber stop-bar & slash opacity (1 = blocked, 0 = cleared) */
+  barrierOp?: number;
+  /** Progress of stop-bar vertical draw-in (0..1) */
+  barrierDraw?: number;
+  /** Show entry/exit green arrows once lit */
+  showArrows?: boolean;
+}> = ({
+  opacity = 1,
+  nodeIn,
+  nodeLit = () => 0,
+  barrierOp = 0,
+  barrierDraw = 1,
+  showArrows = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const entryX = 1320;
+  const exitX = 1345;
+  const first = RELAY_NODES[0];
+  const last = RELAY_NODES[RELAY_NODES.length - 1];
+  const lit0 = nodeLit(0);
+  const lit3 = nodeLit(3);
+
+  return (
+    <svg
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible", opacity }}
+    >
+      {/* Backbone path from zoomed cell signal -> nodes -> back toward cohesin */}
+      <polyline
+        points={`${entryX},${first.y} ${RELAY_NODES.map((n) => `${n.x},${n.y}`).join(" ")} ${exitX},${last.y}`}
+        fill="none"
+        stroke="rgba(246, 248, 252, 0.30)"
+        strokeWidth={10}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={nodeIn(0)}
+      />
+
+      {/* Green lit connecting line into node 0 */}
+      {lit0 > 0.05 ? (
+        <line
+          x1={entryX}
+          y1={first.y}
+          x2={first.x - RELAY_R}
+          y2={first.y}
+          stroke={PAL.force}
+          strokeWidth={10}
+          strokeLinecap="round"
+          opacity={lit0}
+        />
+      ) : null}
+
+      {/* Green lit connecting line out of node 3 toward cohesin */}
+      {lit3 > 0.05 ? (
+        <line
+          x1={last.x - RELAY_R}
+          y1={last.y}
+          x2={exitX}
+          y2={last.y}
+          stroke={PAL.force}
+          strokeWidth={10}
+          strokeLinecap="round"
+          opacity={lit3}
+        />
+      ) : null}
+
+      {/* Bold amber stop-bar blocking entry into node 0 */}
+      {barrierOp > 0.01 && barrierDraw > 0.01 ? (
+        <line
+          x1={1395}
+          y1={lerp(first.y, first.y - 54, barrierDraw)}
+          x2={1395}
+          y2={lerp(first.y, first.y + 54, barrierDraw)}
+          stroke={PAL.amber}
+          strokeWidth={16}
+          strokeLinecap="round"
+          opacity={barrierOp}
+        />
+      ) : null}
+
+      {/* Entry/exit directional arrowheads once green */}
+      {showArrows ? (
+        <>
+          <polygon
+            points={`${first.x - RELAY_R - 2},${first.y} ${first.x - RELAY_R - 30},${first.y - 18} ${first.x - RELAY_R - 30},${first.y + 18}`}
+            fill={PAL.force}
+            opacity={lit0}
+          />
+          <polygon
+            points={`${exitX - 6},${last.y} ${exitX + 24},${last.y - 18} ${exitX + 24},${last.y + 18}`}
+            fill={PAL.force}
+            opacity={lit3}
+          />
+        </>
+      ) : null}
+
+      {/* Connecting segments + 4 big readable relay circles */}
+      {RELAY_NODES.map((n, i) => {
+        const p = nodeIn(i);
+        const lit = nodeLit(i);
+        if (p <= 0.01) return null;
+        return (
+          <g key={i}>
+            {i > 0 && lit > 0.05 ? (
+              <line
+                x1={RELAY_NODES[i - 1].x}
+                y1={RELAY_NODES[i - 1].y}
+                x2={n.x}
+                y2={n.y}
+                stroke={PAL.force}
+                strokeWidth={10}
+                strokeLinecap="round"
+                opacity={lit}
+              />
+            ) : null}
+            <g transform={`translate(${n.x} ${n.y}) scale(${lerp(0.65, 1, p)}) translate(${-n.x} ${-n.y})`} opacity={p}>
+              <circle
+                cx={n.x}
+                cy={n.y}
+                r={RELAY_R}
+                fill={lit > 0.2 ? PAL.force : "#222A3A"}
+                stroke={lit > 0.2 ? PAL.ink : PAL.inkMuted}
+                strokeWidth={7}
+              />
+              {barrierOp > 0.01 ? (
+                <line
+                  x1={n.x - 22}
+                  y1={n.y + 22}
+                  x2={n.x + 22}
+                  y2={n.y - 22}
+                  stroke={PAL.amber}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  opacity={barrierOp}
+                />
+              ) : null}
+            </g>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// Clean circular "?" badge (non-word icon; matches s01 style)
+const QuestionBadge: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ cx, cy, size = 132, opacity = 1, scale = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx,
+        top: cy,
+        transform: `translate(-50%, -50%) scale(${scale})`,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: "#232B3D",
+        border: `8px solid ${PAL.ink}`,
+        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: PAL.ink,
+        fontSize: Math.round(size * 0.64),
+        fontWeight: 700,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      ?
+    </div>
+  );
+};
+
+// Helper: clamp a chromosome position cleanly inside the circular cell lumen
+function clampInLumen(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number,
+  maxR: number
+): { x: number; y: number } {
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= maxR || dist < 0.001) return { x, y };
+  const f = maxR / dist;
+  return { x: cx + dx * f, y: cy + dy * f };
+}
+
+// =====================================================================
+// Helper: Whole-cell spindle + 45 attached + 1 hero chromosome renderer
+// Shared across s04, s04_hold, s05, s06 so the carrying picture NEVER jumps!
+// =====================================================================
+interface WholeSpindleProps {
+  idPrefix: string;
+  /** Progress of right pole catching the 46th hero chromosome (0 = empty, 1 = caught) */
+  heroCatch?: number;
+  /** Extra tilt/shift of hero chromosome when only left thread pulls it (s04/s05) */
+  heroTiltDeg?: number;
+  heroShiftX?: number;
+  /** Optional explicit reach factor (0..1) for the unattached loose right thread */
+  looseReach?: number;
+  /** Blinking amber empty-grip ring opacity (0..1) */
+  emptyAmber?: number;
+  /** Amber empty-grip ring radius multiplier (for clean expanding reveal in s04) */
+  emptyAmberScale?: number;
+  /** Amber "not yet" signal spread (0..1) and intensity (0..1) */
+  amberSpread?: number;
+  amberIntensity?: number;
+  /** Time phase (s) for amber ripples & gentle probing thread */
+  tSec: number;
+  /** Probing/changing thread wiggle near empty grip (s05) */
+  probeThreads?: number;
+  /** Progress of cohesin ring snip (0 = intact, 1 = cut open) */
+  cohesinCut?: number;
+  /** Progress of sisters splitting apart (0 = paired, 1 = carried to opposite poles) */
+  splitProgress?: number;
+  /** Fade out spindle threads (used in s07 drug scene, 1 = full spindle, 0 = gone) */
+  spindleAlpha?: number;
+  /** Draw threads dashed/fragmenting when disrupted by drug (ONLY true in s07!) */
+  breakThreads?: boolean;
+  /** Extra slight loose drift when spindle is destroyed (s07) */
+  looseDrift?: number;
+  /** Scatter/alignment offset for s01 condensing (0=aligned metaphase band, 1=loose nuclear cloud) */
+  gatherScatter?: number;
+  /** Per-chromosome copy stagger (s01: sweeps top-to-bottom as true means wave instead of uniform) */
+  copyWave?: number;
+  /** Wave progress (0..1) for crowd chromosomes aligning taut onto equator (s04) */
+  crowdAlign?: number;
+  /** Cell position & diameter */
+  cx?: number;
+  cy?: number;
+  d?: number;
+  /** Hide hero spotlight and treat all 46 as uniform crowd? */
+  showHero?: boolean;
+  /** Copy amount for chromosomes (s01: 0=single rod -> 1=copied X pair) */
+  copyAmount?: number;
+  /** Show poles (0..1) */
+  poleAlpha?: number;
+  /** Show yellow kinetochores on hero & crowd */
+  showKineto?: boolean;
+  /** Show orange cohesin bands */
+  showCohesin?: boolean;
+  /** Overall opacity */
+  opacity?: number;
+}
+
+const WholeSpindleCell: React.FC<WholeSpindleProps> = ({
+  idPrefix,
+  heroCatch = 0,
+  heroTiltDeg = 0,
+  heroShiftX = 0,
+  looseReach,
+  emptyAmber = 0,
+  emptyAmberScale = 1,
+  amberSpread = 0,
+  amberIntensity = 0,
+  tSec,
+  probeThreads = 0,
+  cohesinCut = 0,
+  splitProgress = 0,
+  spindleAlpha = 1,
+  breakThreads = false,
+  looseDrift = 0,
+  gatherScatter = 0,
+  copyWave,
+  crowdAlign = 1,
+  cx = HERO_CELL.cx,
+  cy = HERO_CELL.cy,
+  d = HERO_CELL.d,
+  showHero = true,
+  copyAmount = 1,
+  poleAlpha = 1,
+  showKineto = true,
+  showCohesin = true,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const scaleFactor = d / HERO_CELL.d;
+  const maxLumenR = 302 * scaleFactor;
+  const leftPoleX = cx - HERO_CELL.poleOffset * scaleFactor;
+  const rightPoleX = cx + HERO_CELL.poleOffset * scaleFactor;
+  const poleY = cy;
+
+  const heroBaseX = cx + heroShiftX * scaleFactor;
+  const heroBaseY = cy + (HERO_CELL.heroY - HERO_CELL.cy) * scaleFactor;
+  const heroH = HERO_CELL.heroH * scaleFactor;
+
+  const splitE = easeInOutCubic(splitProgress);
+  // Match hero painted sisters' travel EXACTLY to the crowd poles (poleOffset - 56 px in screen space)!
+  const heroScaleNat = heroH / 700;
+  const maxHeroGapNat = ((HERO_CELL.poleOffset - 56) * scaleFactor * 2) / heroScaleNat;
+  const heroSplitGap = splitE > 0.01 ? lerp(0, maxHeroGapNat, splitE) : 0;
+  const heroCoords = chrPinchCoords(heroBaseX, heroBaseY, heroH, heroSplitGap / 2);
+
+  // Right thread approaching hero kinetochore
+  const baseReachX =
+    looseReach !== undefined
+      ? lerp(rightPoleX - 24 * scaleFactor, rightPoleX - 118 * scaleFactor, looseReach)
+      : rightPoleX - 88 * scaleFactor;
+  const looseEndX = lerp(baseReachX, heroCoords.rightKinX, heroCatch);
+  const looseWaveY =
+    (1 - heroCatch) * Math.sin(tSec * 2.2) * (16 * scaleFactor + probeThreads * 22 * scaleFactor);
+  const looseEndY = heroCoords.pinchY + looseWaveY;
+
+  // Helper computing each crowd slot's position + copy state + thread tautness
+  const getSlotState = (slot: (typeof CROWD_45)[number], i: number) => {
+    const baseBx = cx + (slot.x - HERO_CELL.cx) * scaleFactor;
+    const baseBy = cy + (slot.y - HERO_CELL.cy) * scaleFactor;
+
+    // s01 condensing scatter cloud (moves inward smoothly into metaphase plate)
+    const scatX =
+      gatherScatter * (seeded(slot.seed * 3.1) - 0.5) * 430 * scaleFactor;
+    const scatY =
+      gatherScatter * (seeded(slot.seed * 6.3) - 0.5) * 260 * scaleFactor;
+
+    // s04 alignment wave (bottom -> top)
+    const alignRowNorm = 1 - i / Math.max(1, CROWD_45.length - 1);
+    const localAlign = easeOutCubic(clamp((crowdAlign * 1.45 - alignRowNorm * 0.45)));
+    const unalign = 1 - localAlign;
+    const preX = unalign * (seeded(slot.seed * 4.7) > 0.5 ? 1 : -1) * (42 + seeded(slot.seed * 9.3) * 48) * scaleFactor;
+    const preY = unalign * (seeded(slot.seed * 7.1) - 0.5) * 22 * scaleFactor;
+
+    // s07 spindle-destroyed scatter (larger, clamped cleanly inside cell lumen)
+    const driftX = looseDrift * (seeded(slot.seed * 2.1) - 0.5) * 210 * scaleFactor;
+    const driftY = looseDrift * (seeded(slot.seed * 5.7) - 0.5) * 140 * scaleFactor;
+
+    const rawX = baseBx + scatX + preX + driftX;
+    const rawY = baseBy + scatY + preY + driftY;
+    const clamped =
+      gatherScatter > 0.01 || looseDrift > 0.01
+        ? clampInLumen(rawX, rawY, cx, cy, maxLumenR)
+        : { x: rawX, y: rawY };
+
+    // Copy progress (optional top-to-bottom wave in s01)
+    const localCopy =
+      copyWave !== undefined
+        ? easeInOutCubic(clamp((copyWave * 1.65 - (i / CROWD_45.length) * 0.65)))
+        : copyAmount;
+
+    const angle =
+      slot.jitterAngle +
+      gatherScatter * (seeded(slot.seed * 11.7) - 0.5) * 95 +
+      unalign * (seeded(slot.seed * 13.1) - 0.5) * 34 +
+      looseDrift * (seeded(slot.seed * 8.3) - 0.5) * 72;
+
+    return { bx: clamped.x, by: clamped.y, localCopy, localAlign, angle };
+  };
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Painted blue cell cut-out (full color, never dimmed/tinted) */}
+      <PaintedCell cx={cx} cy={cy} diameter={d} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Amber "not yet" signal glow clipped to circular cell interior */}
+        <CellAmberGlow
+          cx={cx}
+          cy={cy}
+          cellDiameter={d}
+          originX={heroCoords.rightKinX}
+          originY={heroCoords.pinchY}
+          spread={amberSpread}
+          intensity={amberIntensity}
+          tSec={tSec}
+          idPrefix={idPrefix}
+        />
+
+        {/* Cream microtubule spindle threads for the 45 crowd chromosomes */}
+        {spindleAlpha > 0.01 ? (
+          <g opacity={spindleAlpha}>
+            {CROWD_45.map((slot, i) => {
+              const { bx, by, localAlign } = getSlotState(slot, i);
+
+              // Split sisters ride toward opposite poles!
+              const targetLX = leftPoleX + (56 + slot.targetSideX * 0.55) * scaleFactor;
+              const targetRX = rightPoleX - (56 + slot.targetSideX * 0.55) * scaleFactor;
+              const targetLY = cy + slot.targetSideY * 0.85 * scaleFactor;
+              const targetRY = cy + slot.targetSideY * 0.85 * scaleFactor;
+
+              const lx = lerp(bx - 5 * scaleFactor, targetLX, splitE);
+              const rx = lerp(bx + 5 * scaleFactor, targetRX, splitE);
+              const ly = lerp(by, targetLY, splitE);
+              const ry = lerp(by, targetRY, splitE);
+
+              // When spindle is fading/breaking (spindleAlpha < 1), draw threads shortening back toward poles!
+              const seg = clamp(spindleAlpha * 1.15);
+              // Before a chromosome aligns in s04 wave, show thread still reaching toward it
+              const reach = crowdAlign < 0.99 ? lerp(0.55, 1, localAlign) * seg : seg;
+              const tLX = lerp(leftPoleX, lx, reach);
+              const tLY = lerp(poleY, ly, reach);
+              const tRX = lerp(rightPoleX, rx, reach);
+              const tRY = lerp(poleY, ry, reach);
+
+              // Subtle wavy break ONLY during drug disruption (s07)
+              const midFade = breakThreads && spindleAlpha < 0.9 ? 1 - spindleAlpha : 0;
+
+              return (
+                <g key={`th-${i}`}>
+                  <line
+                    x1={leftPoleX}
+                    y1={poleY}
+                    x2={tLX}
+                    y2={tLY}
+                    stroke={PAL.thread}
+                    strokeWidth={Math.max(1.8, 2.3 * scaleFactor)}
+                    strokeOpacity={0.58}
+                    strokeDasharray={midFade > 0.1 ? "12 10" : undefined}
+                  />
+                  <line
+                    x1={rightPoleX}
+                    y1={poleY}
+                    x2={tRX}
+                    y2={tRY}
+                    stroke={PAL.thread}
+                    strokeWidth={Math.max(1.8, 2.3 * scaleFactor)}
+                    strokeOpacity={0.58}
+                    strokeDasharray={midFade > 0.1 ? "12 10" : undefined}
+                  />
+                </g>
+              );
+            })}
+
+            {/* Hero chromosome threads (thick & unmistakable!) */}
+            {showHero ? (
+              <g>
+                {/* Left thread (ALWAYS attached to left sister!) */}
+                <line
+                  x1={leftPoleX}
+                  y1={poleY}
+                  x2={lerp(leftPoleX, heroCoords.leftKinX, clamp(spindleAlpha * 1.15))}
+                  y2={lerp(poleY, heroCoords.pinchY, clamp(spindleAlpha * 1.15))}
+                  stroke={PAL.threadEdge}
+                  strokeWidth={8.5 * scaleFactor}
+                  strokeLinecap="round"
+                  strokeOpacity={0.5}
+                />
+                <line
+                  x1={leftPoleX}
+                  y1={poleY}
+                  x2={lerp(leftPoleX, heroCoords.leftKinX, clamp(spindleAlpha * 1.15))}
+                  y2={lerp(poleY, heroCoords.pinchY, clamp(spindleAlpha * 1.15))}
+                  stroke={PAL.thread}
+                  strokeWidth={5.2 * scaleFactor}
+                  strokeLinecap="round"
+                />
+
+                {/* Right thread (either EMPTY/LOOSE or CAUGHT & TAUT!) */}
+                {heroCatch > 0.02 ? (
+                  <g>
+                    <line
+                      x1={rightPoleX}
+                      y1={poleY}
+                      x2={lerp(rightPoleX, looseEndX, clamp(spindleAlpha * 1.15))}
+                      y2={lerp(poleY, looseEndY, clamp(spindleAlpha * 1.15))}
+                      stroke={PAL.threadEdge}
+                      strokeWidth={8.5 * scaleFactor}
+                      strokeLinecap="round"
+                      strokeOpacity={0.5}
+                    />
+                    <line
+                      x1={rightPoleX}
+                      y1={poleY}
+                      x2={lerp(rightPoleX, looseEndX, clamp(spindleAlpha * 1.15))}
+                      y2={lerp(poleY, looseEndY, clamp(spindleAlpha * 1.15))}
+                      stroke={PAL.thread}
+                      strokeWidth={5.2 * scaleFactor}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                ) : (
+                  <g>
+                    {/* Short loose unattached thread clearly stopping short of the empty grip! */}
+                    <path
+                      d={`M ${rightPoleX} ${poleY} Q ${(rightPoleX + looseEndX) * 0.5} ${lerp(poleY, looseEndY, 0.45) + looseWaveY * 0.9} ${lerp(rightPoleX, looseEndX, clamp(spindleAlpha * 1.1))} ${lerp(poleY, looseEndY, clamp(spindleAlpha * 1.1))}`}
+                      fill="none"
+                      stroke={PAL.thread}
+                      strokeWidth={4.8 * scaleFactor}
+                      strokeLinecap="round"
+                      strokeOpacity={0.92}
+                    />
+                  </g>
+                )}
+
+                {/* Extra probing thread in s05 showing spindle still tries new attachments */}
+                {probeThreads > 0.02 ? (
+                  <path
+                    d={`M ${rightPoleX} ${poleY} Q ${rightPoleX - lerp(60, 130, probeThreads) * scaleFactor} ${poleY - lerp(30, 108, probeThreads) * scaleFactor} ${rightPoleX - lerp(80, 225, probeThreads) * scaleFactor} ${heroCoords.pinchY - lerp(6, 48, probeThreads) * scaleFactor}`}
+                    fill="none"
+                    stroke={PAL.thread}
+                    strokeWidth={4.5 * scaleFactor}
+                    strokeLinecap="round"
+                    opacity={clamp(probeThreads * 1.2) * 0.9}
+                  />
+                ) : null}
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* 45 small crowd chromosomes (teal-green X matched to painted chromosome.png) */}
+        {CROWD_45.map((slot, i) => {
+          const { bx, by, localCopy, angle } = getSlotState(slot, i);
+
+          // At splitProgress = 0, paired X at equator. As splitE -> 1, split sisters carry to opposite poles!
+          const ySpread = lerp(by, cy + slot.targetSideY * 0.85 * scaleFactor, splitE);
+
+          if (splitE > 0.01) {
+            // Render separated left & right chromatids traveling to opposite poles
+            const lx = lerp(bx - 5 * scaleFactor, leftPoleX + (56 + slot.targetSideX * 0.55) * scaleFactor, splitE);
+            const rx = lerp(bx + 5 * scaleFactor, rightPoleX - (56 + slot.targetSideX * 0.55) * scaleFactor, splitE);
+            return (
+              <g key={`c-${i}`}>
+                <SmallChrSVG
+                  cx={lx}
+                  cy={ySpread}
+                  scale={0.82 * scaleFactor}
+                  copyAmount={0}
+                  showKineto={showKineto}
+                  showCohesin={false}
+                  rotateDeg={slot.jitterAngle}
+                />
+                <SmallChrSVG
+                  cx={rx}
+                  cy={ySpread}
+                  scale={0.82 * scaleFactor}
+                  copyAmount={0}
+                  showKineto={showKineto}
+                  showCohesin={false}
+                  rotateDeg={-slot.jitterAngle}
+                />
+              </g>
+            );
+          }
+
+          return (
+            <SmallChrSVG
+              key={`c-${i}`}
+              cx={bx}
+              cy={by}
+              scale={(copyWave !== undefined ? lerp(0.76, 0.90, localCopy) : 0.82) * scaleFactor}
+              copyAmount={localCopy}
+              showKineto={showKineto}
+              showCohesin={showCohesin && localCopy > 0.65 && cohesinCut < 0.8}
+              rotateDeg={angle}
+            />
+          );
+        })}
+
+        {/* Hero 46th chromosome (painted chromosome.png cut-out!) */}
+        {showHero ? (
+          <g>
+            {/* Optional expanding empty-grip amber ring highlight */}
+            {emptyAmber > 0.05 && emptyAmberScale > 1.05 ? (
+              <circle
+                cx={heroCoords.rightKinX}
+                cy={heroCoords.pinchY}
+                r={48 * scaleFactor * emptyAmberScale}
+                fill="rgba(255, 170, 43, 0.22)"
+                stroke={PAL.amber}
+                strokeWidth={7 * scaleFactor}
+                opacity={emptyAmber}
+              />
+            ) : null}
+            <PaintedChromosomeSVG
+              idPrefix={`${idPrefix}-hero`}
+              cx={heroBaseX}
+              cy={heroBaseY + looseDrift * 18 * scaleFactor}
+              height={heroH}
+              cohesinOpacity={showCohesin ? 1 : 0}
+              cohesinCut={cohesinCut}
+              kinetoOpacity={showKineto ? 1 : 0}
+              sisterGap={heroSplitGap}
+              emptyRightAmber={emptyAmber}
+              rotateDeg={heroTiltDeg + looseDrift * 16}
+              kinetoScale={1.15}
+            />
+          </g>
+        ) : (
+          /* When showHero is false (e.g. s01), fill with matching 46th crowd chromosome (no awkward gap!) */
+          <SmallChrSVG
+            cx={heroBaseX + gatherScatter * 110 * scaleFactor}
+            cy={heroBaseY - gatherScatter * 60 * scaleFactor}
+            scale={(copyWave !== undefined ? lerp(0.76, 0.90, easeInOutCubic(copyWave)) : 0.82) * scaleFactor}
+            copyAmount={copyWave !== undefined ? easeInOutCubic(copyWave) : copyAmount}
+            showKineto={showKineto}
+            showCohesin={showCohesin && (copyWave !== undefined ? copyWave > 0.65 : copyAmount > 0.7)}
+            rotateDeg={gatherScatter * 28}
+          />
+        )}
+
+        {/* Centrosome poles on left & right */}
+        <PoleSVG cx={leftPoleX} cy={poleY} scale={1.15 * scaleFactor} opacity={poleAlpha} />
+        <PoleSVG cx={rightPoleX} cy={poleY} scale={1.15 * scaleFactor} opacity={poleAlpha} />
+      </svg>
+    </div>
+  );
+};
+
+// =====================================================================
+// s01 — Hook (13.05 s)
+// "A human cell is about to divide. It has forty-six chromosomes, and each one
+//  has been copied. Both new cells need one copy of every single one.
+//  How does the cell know when it's safe to split?"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tChrom = at("chromosomes");
+  const tCopied = at("copied");
+  const tBoth = at("Both new cells");
+  const tSafe = at("safe to split");
+
+  // Whole cell enters smoothly at opening
+  const cellIn = easeOutCubic(progress(frame, 0, 26));
+  const cellD = lerp(700, HERO_CELL.d, cellIn);
+  const scaleFactor = cellD / HERO_CELL.d;
+
+  // All 46 chromosomes start as single rods and double into X pairs right on "copied"!
+  const copyStart = Math.max(0, tCopied - 28);
+  const copySpan = 34;
+
+  // Poles slide in around "Both new cells" with subtle destination halos
+  const poleP = easeOutCubic(progress(frame, Math.max(0, tBoth - 18), 32));
+  const leftHalo = fadeIn(frame, tBoth, 16) * fadeOut(frame, tSafe + 42, 16);
+
+  // Nascent spindle filaments grow gently from the two poles toward the loose chromosomes (no lining up yet!)
+  const spindleStart = easeInOutCubic(progress(frame, tBoth + 4, 52));
+  const leftPoleX = HERO_CELL.cx - HERO_CELL.poleOffset * scaleFactor;
+  const rightPoleX = HERO_CELL.cx + HERO_CELL.poleOffset * scaleFactor;
+  const poleY = HERO_CELL.cy;
+
+  // Big clean "?" appears between the two poles above the cell equator on "safe to split"
+  const qOp = fadeIn(frame, tSafe - 12, 14);
+  const qPop = lerp(0.85, 1, easeOutCubic(progress(frame, tSafe - 12, 18)));
+
+  // Label "46 chromosomes" (exact script.json label, data-fixed-number)
+  const labelOp = fadeIn(frame, tChrom - 8, 12);
+
+  return (
+    <Stage>
+      {/* Subtle ghost arcs showing the two future daughter destinations (left/right) */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <g opacity={leftHalo * 0.55}>
+          <circle
+            cx={HERO_CELL.cx - 185}
+            cy={HERO_CELL.cy}
+            r={165}
+            fill="none"
+            stroke={PAL.cellLight}
+            strokeWidth={6}
+            strokeDasharray="16 14"
+          />
+          <circle
+            cx={HERO_CELL.cx + 185}
+            cy={HERO_CELL.cy}
+            r={165}
+            fill="none"
+            stroke={PAL.cellLight}
+            strokeWidth={6}
+            strokeDasharray="16 14"
+          />
+        </g>
+      </svg>
+
+      {/* Painted blue cell cut-out */}
+      <PaintedCell cx={HERO_CELL.cx} cy={HERO_CELL.cy} diameter={cellD} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}
+      >
+        {/* Reaching nascent spindle filaments from both poles (chromosomes stay loose!) */}
+        {spindleStart > 0.02 ? (
+          <g opacity={spindleStart * 0.42}>
+            {SCATTER_46.slice(0, 18).map((c, i) => {
+              const cxPos = HERO_CELL.cx + c.x * scaleFactor;
+              const cyPos = HERO_CELL.cy + c.y * scaleFactor;
+              const isLeft = c.x < 0;
+              const px = isLeft ? leftPoleX : rightPoleX;
+              const reach = lerp(0.18, 0.72, spindleStart);
+              return (
+                <line
+                  key={`nf-${i}`}
+                  x1={px}
+                  y1={poleY}
+                  x2={lerp(px, cxPos, reach)}
+                  y2={lerp(poleY, cyPos, reach)}
+                  stroke={PAL.thread}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* All 46 chromosomes: LOOSE, ~2x larger, resting & gently drifting; each DOUBLES on 'copied'! */}
+        {SCATTER_46.map((c, i) => {
+          const driftX = Math.sin(sec * c.driftFreq + c.driftPhase) * c.driftAmpX;
+          const driftY = Math.cos(sec * c.driftFreq * 0.85 + c.driftPhase * 1.3) * c.driftAmpY;
+          const x = HERO_CELL.cx + (c.x + driftX) * scaleFactor;
+          const y = HERO_CELL.cy + (c.y + driftY) * scaleFactor;
+          const rot = c.angle + Math.sin(sec * c.driftFreq * 0.6 + c.driftPhase) * c.rotAmp;
+
+          // Staggered doubling right on the word "copied"
+          const localCopy = easeInOutCubic(
+            clamp((frame - (copyStart + c.order * 18)) / (copySpan - 12))
+          );
+
+          return (
+            <SmallChrSVG
+              key={`s01c-${i}`}
+              cx={x}
+              cy={y}
+              scale={(1.48 + localCopy * 0.14) * scaleFactor}
+              copyAmount={localCopy}
+              showKineto={false}
+              showCohesin={localCopy > 0.62}
+              rotateDeg={rot}
+            />
+          );
+        })}
+
+        {/* Centrosome poles on left & right */}
+        <PoleSVG cx={leftPoleX} cy={poleY} scale={1.15 * scaleFactor} opacity={poleP} />
+        <PoleSVG cx={rightPoleX} cy={poleY} scale={1.15 * scaleFactor} opacity={poleP} />
+      </svg>
+
+      {/* Big "?" between the two poles when narrator asks the hook question */}
+      <QuestionBadge cx={HERO_CELL.cx} cy={HERO_CELL.cy - 92} size={140} opacity={qOp} scale={qPop} />
+
+      {/* Allowed label: "46 chromosomes" on flat quiet #0f1015 below the cell */}
+      <Label
+        text="46 chromosomes"
+        fixedNumber="human diploid chromosome count from script"
+        x={HERO_CELL.cx}
+        y={906}
+        align="center"
+        fontSize={64}
+        color={PAL.chrLight}
+        opacity={labelOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop title card (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — ONE zoom, no cut, from whole cell into painted chromosome (18.675 s)
+// "Each copied chromosome is a pair of identical sisters, held together by rings
+//  of protein called cohesin. From the two ends of the cell, threads called
+//  microtubules grow toward them. Together, the threads are the spindle.
+//  And each sister has a grip where threads can attach: the kinetochore."
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSisters = at("pair of identical sisters");
+  const tCohesin = at("cohesin");
+  const tEnds = at("two ends");
+  const tMicro = at("microtubules");
+  const tSpindle = at("spindle");
+  const tGrip = at("each sister has a grip");
+  const tKin = at("kinetochore");
+
+  // ONE continuous zoom from whole cell (0..38 f) right into the large painted chromosome!
+  const zoomP = easeInOutCubic(progress(frame, 0, 40));
+  const wholeFade = fadeOut(frame, 32, 10);
+  const chrFade = fadeIn(frame, 26, 12);
+
+  // Subtle pull-in settles chromosome cleanly at center (960, 520), height 640px (< 700 native!)
+  const chrCx = 960;
+  const chrCy = 520;
+  const chrH = lerp(220, 640, easeOutCubic(progress(frame, 22, 26)));
+
+  const { leftKinX, rightKinX, pinchY } = chrPinchCoords(chrCx, chrCy, 640, 0);
+
+  // Cohesin rings wrap smoothly around both sisters
+  const cohesinOp = fadeIn(frame, Math.max(0, tCohesin - 32), 20);
+
+  // Poles slide in from the two ends of the frame on "two ends of the cell"
+  const poleIn = easeOutCubic(progress(frame, Math.max(0, tEnds - 12), 28));
+  const leftPoleX = lerp(-60, 175, poleIn);
+  const rightPoleX = lerp(1980, 1745, poleIn);
+
+  // Cream microtubule threads grow from both poles toward the chromosome
+  const mainThreadGrow = easeInOutCubic(progress(frame, Math.max(0, tMicro - 16), 44));
+  const spindleFanGrow = easeInOutCubic(progress(frame, Math.max(0, tSpindle - 24), 40));
+
+  // Yellow kinetochore discs appear on the outer faces of BOTH sisters at the off-center pinch!
+  const kinOp = fadeIn(frame, Math.max(0, tGrip - 6), 16);
+  // Threads lock the final distance into the yellow kinetochores on "kinetochore"
+  const lockP = easeOutCubic(progress(frame, Math.max(0, tKin - 18), 24));
+
+  const mainLeftEndX = lerp(leftPoleX, lerp(leftKinX - 95, leftKinX, lockP), mainThreadGrow);
+  const mainRightEndX = lerp(rightPoleX, lerp(rightKinX + 95, rightKinX, lockP), mainThreadGrow);
+
+  // Fanning spindle threads above/below to unmistakably read as "the spindle"
+  const fanAngles = [-24, -13, 13, 24];
+
+  // Allowed labels (ALL 60 px, ALL on pure flat #0f1015, NEVER near artwork/Hex corner!)
+  const lSisters = fadeIn(frame, tSisters, 12);
+  const lCohesin = fadeIn(frame, tCohesin, 12);
+  const lMicro = fadeIn(frame, tMicro, 12);
+  const lKin = fadeIn(frame, tKin - 6, 12);
+
+  return (
+    <Stage>
+      {/* Layer A: Whole cell zooming smoothly around the spotlight chromosome (no cut!) */}
+      {wholeFade > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: wholeFade,
+            transformOrigin: `${HERO_CELL.cx}px ${HERO_CELL.heroY}px`,
+            transform: `scale(${lerp(1, 5.2, zoomP)})`,
+            pointerEvents: "none",
+          }}
+        >
+          <WholeSpindleCell
+            idPrefix="s02-pre"
+            tSec={sec}
+            poleAlpha={0.85}
+            spindleAlpha={0.6}
+            showKineto={false}
+            showCohesin={false}
+          />
+        </div>
+      ) : null}
+
+      {/* Layer B: Hero close-up chromosome with rings, poles, growing microtubules, kinetochores */}
+      {chrFade > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: chrFade, overflow: "visible" }}
+        >
+          {/* Faint curved cell membrane arcs on far left & right showing we are inside the cell */}
+          <g opacity={poleIn * 0.42}>
+            <path
+              d="M 110 80 C 20 340, 20 740, 110 1000"
+              fill="none"
+              stroke={PAL.cellMid}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 1810 80 C 1900 340, 1900 740, 1810 1000"
+              fill="none"
+              stroke={PAL.cellMid}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+          </g>
+
+          {/* Fanning spindle microtubules (grow on "Together, the threads are the spindle") */}
+          {spindleFanGrow > 0.01 ? (
+            <g opacity={spindleFanGrow * 0.72}>
+              {fanAngles.map((deg, i) => {
+                const rad = (deg * Math.PI) / 180;
+                const len = 540 * spindleFanGrow;
+                return (
+                  <g key={`fan-${i}`}>
+                    <line
+                      x1={leftPoleX}
+                      y1={520}
+                      x2={leftPoleX + Math.cos(rad) * len}
+                      y2={520 + Math.sin(rad) * len}
+                      stroke={PAL.thread}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={rightPoleX}
+                      y1={520}
+                      x2={rightPoleX - Math.cos(rad) * len}
+                      y2={520 + Math.sin(rad) * len}
+                      stroke={PAL.thread}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Main kinetochore microtubule threads from both poles (6+ px thick, cream) */}
+          {mainThreadGrow > 0.01 ? (
+            <g>
+              {[-18, 0, 18].map((dy, i) => (
+                <g key={`mt-${i}`}>
+                  <line
+                    x1={leftPoleX}
+                    y1={520 + dy * 0.3}
+                    x2={mainLeftEndX}
+                    y2={pinchY + dy * (1 - lockP * 0.35)}
+                    stroke={PAL.thread}
+                    strokeWidth={i === 1 ? 8 : 6}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={rightPoleX}
+                    y1={520 + dy * 0.3}
+                    x2={mainRightEndX}
+                    y2={pinchY + dy * (1 - lockP * 0.35)}
+                    stroke={PAL.thread}
+                    strokeWidth={i === 1 ? 8 : 6}
+                    strokeLinecap="round"
+                  />
+                </g>
+              ))}
+            </g>
+          ) : null}
+
+          {/* Painted chromosome cut-out + orange cohesin rings around BOTH sisters + yellow kinetochore discs */}
+          <PaintedChromosomeSVG
+            idPrefix="s02-hero"
+            cx={chrCx}
+            cy={chrCy}
+            height={chrH}
+            cohesinOpacity={cohesinOp}
+            kinetoOpacity={kinOp}
+          />
+
+          {/* Poles near the two cell ends */}
+          <PoleSVG cx={leftPoleX} cy={520} scale={1.55} opacity={poleIn} />
+          <PoleSVG cx={rightPoleX} cy={520} scale={1.55} opacity={poleIn} />
+        </svg>
+      ) : null}
+
+      {/* Four allowed labels (60 px, strictly on flat quiet #0f1015, zero overlaps) */}
+      {/* Forked leader on "Sister chromatids" points cleanly to BOTH sister arms! */}
+      {lSisters > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: lSisters }}
+        >
+          <polyline
+            points="660,132 765,132 862,256"
+            fill="none"
+            stroke={PAL.bg}
+            strokeWidth={12}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points="765,132 965,132 1035,246"
+            fill="none"
+            stroke={PAL.bg}
+            strokeWidth={12}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points="660,132 765,132 862,256"
+            fill="none"
+            stroke={PAL.chrLight}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points="765,132 965,132 1035,246"
+            fill="none"
+            stroke={PAL.chrLight}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={862} cy={256} r={10} fill={PAL.chrLight} stroke={PAL.bg} strokeWidth={3.5} />
+          <circle cx={1035} cy={246} r={10} fill={PAL.chrLight} stroke={PAL.bg} strokeWidth={3.5} />
+        </svg>
+      ) : null}
+      <Label
+        text="Sister chromatids"
+        x={145}
+        y={92}
+        fontSize={60}
+        color={PAL.chrLight}
+        opacity={lSisters}
+      />
+      <Label
+        text="Cohesin"
+        x={230}
+        y={892}
+        fontSize={60}
+        color={PAL.cohesin}
+        opacity={lCohesin}
+        leaderStartX={485}
+        leaderStartY={920}
+        targetX={856}
+        targetY={565}
+        leaderColor={PAL.cohesin}
+      />
+      <Label
+        text="Microtubules"
+        x={1265}
+        y={92}
+        fontSize={60}
+        color={PAL.thread}
+        opacity={lMicro}
+        leaderStartX={1380}
+        leaderStartY={175}
+        targetX={1455}
+        targetY={430}
+        leaderColor={PAL.thread}
+      />
+      <Label
+        text="Kinetochore"
+        x={1275}
+        y={892}
+        fontSize={60}
+        color={PAL.kineto}
+        opacity={lKin}
+        leaderStartX={1255}
+        leaderStartY={920}
+        targetX={rightKinX + 18}
+        targetY={pinchY + 18}
+        leaderColor={PAL.kineto}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Two cases side by side: same pole vs opposite poles (19.325 s)
+// "At first, some attachments are wrong. Both sisters may be caught from
+//  the same end. Then they aren't pulled apart, and there is little tension.
+//  A slack attachment tends to be released, so the threads can try again.
+//  Held from opposite ends, the sisters are pulled both ways, and the tension
+//  helps to keep the grip."
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSame = at("same end");
+  const tTension = at("little tension");
+  const tRelease = at("released");
+  const tTry = at("try again");
+  const tOpp = at("opposite ends");
+  const tBoth = at("pulled both ways");
+
+  // Side-by-side split transition opening cleanly from s02's center chromosome (0..2.2s)
+  const splitIntro = easeInOutCubic(progress(frame, 0, 62));
+
+  // Left panel (WRONG: both sisters caught from LEFT pole!) — scaled large (~1.4x) so chr fills ~2/3 frame height
+  const lPoleL = 105;
+  const lPoleR = 855;
+  const lBaseCx = lerp(960, 480, splitIntro);
+  const lCy = lerp(520, 625, splitIntro);
+  const chrH = lerp(640, 700, splitIntro);
+
+  // Thread 1 (left pole -> left kinetochore) grows & catches (0.4s..2.5s)
+  const lThread1 = easeInOutCubic(progress(frame, 14, 58));
+  // Thread 2 (same left pole curving over top -> right kinetochore) grows on "Both sisters may be caught from the same end" (2.4s..4.8s)
+  const lThread2 = easeInOutCubic(progress(frame, Math.max(0, tSame - 64), 68));
+
+  // Slack drift toward left pole when both threads pull the same way
+  const slackPhase = easeInOutCubic(progress(frame, Math.max(0, tTension - 78), 72));
+  const releaseP = easeInOutCubic(progress(frame, Math.max(0, tRelease - 6), 30));
+  const retryP = easeInOutCubic(progress(frame, Math.max(0, tTry - 16), 34));
+
+  const lShiftX = lerp(0, -68, slackPhase * (1 - releaseP * 0.55));
+  const lCx = lBaseCx + lShiftX;
+  const lRot = lerp(0, -11, slackPhase * (1 - releaseP * 0.4));
+  const lPins = chrWorldPinchCoords(lCx, lCy, chrH, 0, lRot);
+
+  // Curved wrong thread from LEFT pole reaching over the top of the chromosome to the RIGHT kinetochore
+  const attachRightLen = releaseP > 0.01 ? clamp(1 - releaseP + retryP * 0.45) : 1;
+  const slackSag = 68 + slackPhase * 62 + Math.sin(sec * 2.1) * 10;
+
+  // Right panel (RIGHT: one sister from LEFT pole, one from RIGHT pole!)
+  const rPoleL = 1065;
+  const rPoleR = 1815;
+  const rCx = lerp(960, 1440, splitIntro);
+  const rCy = lerp(520, 625, splitIntro);
+
+  const oppAttach = easeInOutCubic(progress(frame, Math.max(0, tOpp - 22), 28));
+  const pullP = easeInOutCubic(progress(frame, Math.max(0, tBoth - 18), 18));
+  const stretchGap = pullP * 54; // visibly stretches both sisters slightly apart under tension!
+  const rPins = chrPinchCoords(rCx, rCy, chrH, stretchGap / 2);
+
+  const lLabelOp = fadeIn(frame, tSame - 10, 12);
+  const rLabelOp = fadeIn(frame, tOpp - 10, 12);
+  const frameFade = fadeIn(frame, 18, 28);
+
+  return (
+    <Stage>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Subtle dashed divider separating the two equal-scale comparisons */}
+        <line
+          x1={960}
+          y1={72}
+          x2={960}
+          y2={1010}
+          stroke="rgba(246, 248, 252, 0.22)"
+          strokeWidth={4}
+          strokeDasharray="16 14"
+          opacity={frameFade}
+        />
+
+        {/* Large circular cell arcs framing each panel equally (~1.3x taller, spans full width under labels) */}
+        <g opacity={0.34 * frameFade}>
+          <ellipse cx={480} cy={625} rx={445} ry={390} fill="none" stroke={PAL.cellMid} strokeWidth={7} />
+          <ellipse cx={1440} cy={625} rx={445} ry={390} fill="none" stroke={PAL.cellMid} strokeWidth={7} />
+        </g>
+
+        {/* ================= LEFT CASE: SAME POLE (slack, no opposing pull) ================= */}
+        {/* Thread 1: LEFT pole -> LEFT kinetochore (grows in, then droops & sags!) */}
+        {lThread1 > 0.02 ? (
+          <path
+            d={`M ${lPoleL} ${lCy} Q ${lerp(lPoleL, (lPoleL + lPins.leftKinX) * 0.5, lThread1)} ${lCy + slackSag * 1.15 * lThread1} ${lerp(lPoleL, lPins.leftKinX, lThread1)} ${lerp(lCy, lPins.leftKinY, lThread1)}`}
+            fill="none"
+            stroke={PAL.thread}
+            strokeWidth={9.5}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Thread 2: LEFT pole -> arched cleanly over top & outside right arm -> RIGHT kinetochore */}
+        {lThread2 > 0.02 ? (
+          releaseP < 0.05 ? (
+            <path
+              d={`M ${lPoleL} ${lCy} C ${lPoleL + 95} ${lCy - 495}, ${lPins.rightKinX + 245} ${lCy - 515}, ${lPins.rightKinX + 195} ${lPins.rightKinY - 125} S ${lPins.rightKinX + 55} ${lPins.rightKinY - 10}, ${lPins.rightKinX} ${lPins.rightKinY}`}
+              fill="none"
+              stroke={PAL.drug}
+              strokeWidth={10}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray={`${lThread2} 1`}
+            />
+          ) : (
+            /* Released thread retracts back toward left pole, then extends again above trying to catch */
+            <path
+              d={
+                retryP > 0.05
+                  ? `M ${lPoleL} ${lCy} Q ${lPoleL + 160} ${lCy - 375 + Math.sin(sec * 2.6) * 28} ${lPoleL + lerp(140, 355, retryP)} ${lCy - lerp(185, 315, retryP)}`
+                  : `M ${lPoleL} ${lCy} C ${lPoleL + 95} ${lCy - 420 * attachRightLen}, ${lerp(lPoleL + 120, lPins.rightKinX + 185, attachRightLen)} ${lCy - 420 * attachRightLen}, ${lerp(lPoleL + 120, lPins.rightKinX, attachRightLen)} ${lerp(lCy - 120, lPins.rightKinY, attachRightLen)}`
+              }
+              fill="none"
+              stroke={retryP > 0.05 ? PAL.thread : PAL.drug}
+              strokeWidth={9.5}
+              strokeLinecap="round"
+            />
+          )
+        ) : null}
+
+        {/* Left panel painted chromosome (slack, unstretched) */}
+        <PaintedChromosomeSVG
+          idPrefix="s03-left"
+          cx={lCx}
+          cy={lCy}
+          height={chrH}
+          cohesinOpacity={1}
+          kinetoOpacity={1}
+          rotateDeg={lRot}
+          emptyRightAmber={releaseP > 0.25 ? 0.85 : 0}
+        />
+
+        {/* Left panel poles (right pole sits idle & unattached!) */}
+        <PoleSVG cx={lPoleL} cy={lCy} scale={1.38} opacity={frameFade} />
+        <PoleSVG cx={lPoleR} cy={lCy} scale={1.38} opacity={0.62 * frameFade} />
+
+        {/* ================= RIGHT CASE: OPPOSITE POLES (taut, pulled both ways) ================= */}
+        {/* Taut razor-straight threads from both poles to both kinetochores */}
+        <line
+          x1={rPoleL}
+          y1={rCy}
+          x2={lerp(rPoleL + 30, rPins.leftKinX, oppAttach)}
+          y2={lerp(rCy, rPins.pinchY, oppAttach)}
+          stroke={PAL.thread}
+          strokeWidth={9.5}
+          strokeLinecap="round"
+          opacity={frameFade}
+        />
+        <line
+          x1={rPoleR}
+          y1={rCy}
+          x2={lerp(rPoleR - 30, rPins.rightKinX, oppAttach)}
+          y2={lerp(rCy, rPins.pinchY, oppAttach)}
+          stroke={PAL.thread}
+          strokeWidth={9.5}
+          strokeLinecap="round"
+          opacity={frameFade}
+        />
+
+        {/* Right panel painted chromosome (visibly stretched slightly apart under opposing tension!) */}
+        <PaintedChromosomeSVG
+          idPrefix="s03-right"
+          cx={rCx}
+          cy={rCy}
+          height={chrH}
+          cohesinOpacity={1}
+          kinetoOpacity={1}
+          sisterGap={stretchGap}
+          opacity={splitIntro > 0.08 ? 1 : 0}
+        />
+
+        {/* Opposing GREEN force arrows (outside the outer arms, clear of teal paint & cream threads!) */}
+        {pullP > 0.05 ? (
+          <g opacity={clamp(pullP * 1.4)}>
+            {/* Left pulling arrow */}
+            <line
+              x1={rPins.leftKinX - 58}
+              y1={rPins.pinchY - 56}
+              x2={rPins.leftKinX - 152 - pullP * 20}
+              y2={rPins.pinchY - 56}
+              stroke={PAL.bg}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <line
+              x1={rPins.leftKinX - 58}
+              y1={rPins.pinchY - 56}
+              x2={rPins.leftKinX - 152 - pullP * 20}
+              y2={rPins.pinchY - 56}
+              stroke={PAL.force}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${rPins.leftKinX - 184 - pullP * 20},${rPins.pinchY - 56} ${rPins.leftKinX - 140 - pullP * 20},${rPins.pinchY - 80} ${rPins.leftKinX - 140 - pullP * 20},${rPins.pinchY - 32}`}
+              fill={PAL.force}
+              stroke={PAL.bg}
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+
+            {/* Right pulling arrow */}
+            <line
+              x1={rPins.rightKinX + 58}
+              y1={rPins.pinchY - 56}
+              x2={rPins.rightKinX + 152 + pullP * 20}
+              y2={rPins.pinchY - 56}
+              stroke={PAL.bg}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <line
+              x1={rPins.rightKinX + 58}
+              y1={rPins.pinchY - 56}
+              x2={rPins.rightKinX + 152 + pullP * 20}
+              y2={rPins.pinchY - 56}
+              stroke={PAL.force}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${rPins.rightKinX + 184 + pullP * 20},${rPins.pinchY - 56} ${rPins.rightKinX + 140 + pullP * 20},${rPins.pinchY - 80} ${rPins.rightKinX + 140 + pullP * 20},${rPins.pinchY - 32}`}
+              fill={PAL.force}
+              stroke={PAL.bg}
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Right panel poles */}
+        <PoleSVG cx={rPoleL} cy={rCy} scale={1.38} />
+        <PoleSVG cx={rPoleR} cy={rCy} scale={1.38} />
+      </svg>
+
+      {/* Two exact allowed labels (kept at 60 px, balanced 2-line wrap, clear of panels & Hex mark!) */}
+      <Label
+        text="Same pole: no opposing pull"
+        x={480}
+        y={62}
+        align="center"
+        maxWidth={560}
+        lineHeight={1.05}
+        fontSize={60}
+        color={PAL.drug}
+        opacity={lLabelOp}
+      />
+      <Label
+        text="Opposite poles: pulled both ways"
+        x={1435}
+        y={62}
+        align="center"
+        maxWidth={700}
+        lineHeight={1.05}
+        fontSize={60}
+        color={PAL.force}
+        opacity={rLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — Whole cell -> continuous camera zoom into the ONE chromosome (9.625 s)
+// "Forty-five chromosomes are attached the right way. One still has an empty grip.
+//  What does the cell do: split now, leave that one behind, or wait?"
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tOne = at("One still");
+  const tEmpty = at("empty grip");
+  const tQuestion = at("What does the cell");
+
+  // Subtle initial settle from s03 into the whole cell (0..0.9s)
+  const pullBack = easeOutCubic(progress(frame, 0, 28));
+  const initScale = lerp(1.16, 1.0, pullBack);
+
+  // 45 crowd chromosomes visibly zip taut into alignment along the metaphase plate (0.1..3.3s)!
+  const crowdAlign = progress(frame, 4, 96);
+
+  // ONE continuous camera zoom (NO CUT!) onto the hero chromosome until it fills ~2/3 of frame height!
+  const zoom = easeInOutCubic(progress(frame, Math.max(88, tOne - 14), 58));
+  const hz = computeHeroZoom(zoom);
+
+  // Slight leftward tilt from single held left thread as we focus on the empty grip
+  const heroNotice = easeInOutCubic(progress(frame, Math.max(84, tOne - 12), 54));
+  const heroTiltDeg = lerp(0, -6, heroNotice);
+  const looseReach = easeInOutCubic(progress(frame, Math.max(0, tOne - 10), 68));
+
+  // Empty grip amber highlight draws on clearly once spoken (NO cell-wide glow — no answer hint!)
+  const blink =
+    frame >= Math.max(0, tEmpty - 14)
+      ? 0.58 + 0.42 * (0.5 + 0.5 * Math.sin(sec * 5.0))
+      : 0.25;
+  const amberRingGrow = easeOutCubic(progress(frame, Math.max(0, tEmpty - 12), 46));
+  const amberScale = lerp(0.75, 1.24, amberRingGrow);
+
+  // Neutral "?" badge enters cleanly on quiet right paint on "What does the cell do?"
+  const qOp = fadeIn(frame, Math.max(0, tQuestion - 4), 16);
+  const qScale = lerp(0.84, 1, easeOutCubic(progress(frame, Math.max(0, tQuestion - 4), 22)));
+
+  return (
+    <Stage>
+      {/* Layer A: Whole cell zooming smoothly onto the 46th hero chromosome (no cut!) */}
+      {hz.wholeOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: hz.wholeOp,
+            transformOrigin: `${HERO_CELL.cx}px ${HERO_CELL.heroY}px`,
+            transform: `${hz.wholeTransform} scale(${initScale})`,
+            pointerEvents: "none",
+          }}
+        >
+          <WholeSpindleCell
+            idPrefix="s04"
+            tSec={sec}
+            crowdAlign={crowdAlign}
+            heroCatch={0}
+            heroShiftX={0}
+            heroTiltDeg={heroTiltDeg}
+            looseReach={looseReach}
+            emptyAmber={blink}
+            emptyAmberScale={amberScale}
+            amberSpread={0}
+            amberIntensity={0}
+          />
+        </div>
+      ) : null}
+
+      {/* Layer B: Crisp native-resolution close-up of the ONE chromosome (held left grip, EMPTY right grip!) */}
+      <HeroCloseupView
+        idPrefix="s04"
+        cx={hz.targetX}
+        cy={hz.targetY}
+        height={HERO_CELL.heroH * hz.sZoom}
+        opacity={hz.closeupOp}
+        heroCatch={0}
+        heroTiltDeg={heroTiltDeg}
+        looseReach={looseReach}
+        emptyAmber={blink}
+        emptyAmberScale={amberScale}
+        amberSpread={0}
+        amberIntensity={0}
+        tSec={sec}
+      />
+
+      {/* Neutral "?" badge on quiet right paint (zero answer hint!) */}
+      <QuestionBadge cx={1525} cy={435} size={156} opacity={qOp} scale={qScale} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04_hold — Silent still hold (5.0 s) + 3 choices + CountdownRing
+// Exact zoomed-in framing from s04 -> s05: completely still, nothing moves!
+// =====================================================================
+const s04_hold: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 8);
+  return (
+    <Stage>
+      <HeroCloseupView
+        idPrefix="s04h"
+        cx={CLOSE_CHR.cx}
+        cy={CLOSE_CHR.cy}
+        height={CLOSE_CHR.h}
+        heroCatch={0}
+        heroTiltDeg={-6}
+        looseReach={1}
+        emptyAmber={0.95}
+        emptyAmberScale={1.24}
+        amberSpread={0}
+        amberIntensity={0}
+        tSec={0}
+      />
+
+      <QuestionBadge cx={1525} cy={435} size={156} opacity={1} />
+
+      {/* Three allowed choices on pure quiet #0f1015 below the zoomed chromosome (60 px, generous spacing!) */}
+      <ChoicePill text="Split now" cx={335} cy={940} opacity={op} />
+      <ChoicePill text="Leave that one behind" cx={935} cy={940} opacity={op} />
+      <ChoicePill text="Wait" cx={1465} cy={940} opacity={op} />
+
+      <CountdownRing durationSec={5} startFrame={0} x={1720} y={890} size={96} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — Spindle checkpoint: amber "not yet" glow + 4-step signal chain beside
+//       the large zoomed-in chromosome (9.825 s)
+// "It waits. An empty grip sends out a signal: not yet.
+//  A single one can hold up the whole cell. That is called the spindle checkpoint."
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSignal = at("empty grip sends");
+  const tSingle = at("hold up the whole cell");
+  const tCheck = at("spindle checkpoint");
+
+  // Fade out "?" badge cleanly as the answer is revealed
+  const qOut = fadeOut(frame, 0, 14);
+
+  // Amber "not yet" wavefront visibly expands across the zoomed-in cell interior from the empty grip!
+  const spread = easeInOutCubic(progress(frame, Math.max(0, tSignal - 14), 148));
+  const intensity = fadeIn(frame, Math.max(0, tSignal - 16), 18);
+
+  // Large readable 4-step blocked protein relay chain builds right beside the chromosome
+  const relayNodeIn = (i: number) =>
+    easeOutCubic(progress(frame, Math.max(0, tSingle - 18 + i * 20), 22));
+  const relayBarIn = easeOutCubic(progress(frame, Math.max(0, tCheck - 10), 24));
+
+  // New probing thread grows steadily from the right pole side toward the empty grip (non-looping forward reach into s06!)
+  const probe = easeInOutCubic(progress(frame, Math.max(0, tCheck - 18), 62));
+
+  const labelOp = fadeIn(frame, tCheck - 10, 14);
+  const blink = 0.72 + 0.28 * Math.sin(sec * 5.0);
+
+  return (
+    <Stage>
+      <HeroCloseupView
+        idPrefix="s05"
+        cx={CLOSE_CHR.cx}
+        cy={CLOSE_CHR.cy}
+        height={CLOSE_CHR.h}
+        heroCatch={0}
+        heroTiltDeg={-6}
+        looseReach={1}
+        emptyAmber={blink}
+        emptyAmberScale={1.24}
+        amberSpread={spread}
+        amberIntensity={intensity}
+        probeThreads={probe}
+        tSec={sec}
+      />
+
+      {/* Held-back / blocked protein relay chain (gray + amber stop bar — shown large beside chromosome!) */}
+      <RelayChainSVG
+        nodeIn={relayNodeIn}
+        barrierOp={1}
+        barrierDraw={relayBarIn}
+      />
+
+      <QuestionBadge cx={1525} cy={435} size={156} opacity={qOut} />
+
+      {/* Allowed label: "Spindle checkpoint: wait for every grip" on quiet #0f1015 below chromosome */}
+      <Label
+        text="Spindle checkpoint: wait for every grip"
+        x={HERO_CELL.cx}
+        y={916}
+        align="center"
+        fontSize={60}
+        color={PAL.amberBright}
+        opacity={labelOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — At large zoom: last grip catches, amber fades, chain turns GREEN,
+//       LARGE separase scissors cut the LARGE orange cohesin rings ->
+//       smooth zoom BACK OUT to whole cell -> all 46 pairs split to poles! (16.575 s)
+// "When every grip holds enough thread ends, the signal fades. That switches on
+//  a chain of proteins, and at its end an enzyme called separase cuts the rings
+//  of cohesin. The sisters come apart at almost the same moment, and the spindle
+//  carries them to opposite ends."
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tFades = at("signal fades");
+  const tChain = at("chain of proteins");
+  const tSep = at("separase");
+  const tCuts = at("cuts the rings");
+  const tApart = at("come apart");
+  const tCarries = at("carries them");
+  const tOppEnds = at("opposite ends");
+
+  // 1. Loose right microtubule thread catches the last empty grip AT LARGE ZOOM (0.2 .. ~1.8 s)
+  const heroCatch = easeInOutCubic(progress(frame, 6, 48));
+  const heroTiltDeg = lerp(-6, 0, heroCatch);
+  const emptyAmber = clamp(1 - heroCatch * 1.4);
+  // Subtle opposing-tension stretch right after locking!
+  const tensionNat = heroCatch > 0.7 ? lerp(0, 26, easeOutCubic((heroCatch - 0.7) / 0.3)) : 0;
+
+  // 2. Amber "not yet" glow & barrier fade out right as the last grip locks
+  const amberFade = fadeOut(frame, Math.max(0, tFades - 26), 48);
+  const barrierFade = fadeOut(frame, Math.max(0, tFades - 16), 24);
+
+  // 3. Large 4-step relay chain lights up GREEN one by one (continues seamlessly from s05!)
+  const nodeLit = (i: number) => fadeIn(frame, tChain + i * 16, 12);
+
+  // 4. LARGE white separase scissors glide from last green node directly onto the LARGE orange cohesin rings!
+  const sepIn = fadeIn(frame, Math.max(0, tSep - 18), 14);
+  const sepGlide = easeInOutCubic(progress(frame, Math.max(0, tSep - 12), 34));
+  const zoomOutStart = Math.max(tCuts + 40, tApart - 50);
+  const sepOut = fadeOut(frame, zoomOutStart, 16);
+  const relayOut = fadeOut(frame, zoomOutStart, 20);
+
+  // Close-up cohesin waist coords (center ring at y ≈ cy - 27, upper -93, lower +44)
+  const waistPins = chrWorldPinchCoords(CLOSE_CHR.cx, CLOSE_CHR.cy, CLOSE_CHR.h, tensionNat, heroTiltDeg);
+  const scisX = lerp(RELAY_NODES[3].x - 30, waistPins.pinchX - 24, sepGlide);
+  const scisY = lerp(RELAY_NODES[3].y, waistPins.pinchY + 8, sepGlide);
+
+  // Crisp double snip cycle right on "cuts the rings" — large, unmistakable!
+  const snipPhase = clamp((frame - (tCuts - 6)) / 42);
+  const scisOpen = snipPhase <= 0 || snipPhase >= 1 ? 0.68 : Math.abs(Math.cos(snipPhase * Math.PI * 2));
+  // Subtle vertical sweep while snipping so blades visibly cut across the orange cohesin band
+  const scisSweepY = snipPhase > 0 && snipPhase < 1 ? Math.sin(snipPhase * Math.PI * 2) * 34 : 0;
+
+  // Orange cohesin rings snap open cleanly right on snip (visible HUGE before zoom-out!)
+  const cohesinCut = easeOutCubic(progress(frame, Math.max(0, tCuts + 2), 28));
+
+  // Brief crisp white snip flashes across all three orange cohesin rings as they break
+  const snipFlash =
+    frame >= tCuts && frame < tCuts + 28
+      ? Math.sin(((frame - tCuts) / 28) * Math.PI)
+      : 0;
+
+  // 5. Smooth continuous zoom BACK OUT from the large hero chromosome to the WHOLE cell (NO CUT!)
+  const zoomOutP = easeInOutCubic(progress(frame, zoomOutStart, 50));
+  const zoom = 1 - zoomOutP;
+  const hz = computeHeroZoom(zoom);
+
+  // 6. Once zoomed back out, ALL 46 pairs come apart together & spindle carries them to opposite poles!
+  const apartInitial = easeOutCubic(progress(frame, Math.max(0, tApart - 12), 34)) * 0.24;
+  const carryFull = easeInOutCubic(progress(frame, Math.max(0, tCarries - 18), 66)) * 0.76;
+  const splitProgress = clamp(apartInitial + carryFull);
+
+  // Label "Separase"
+  const sepLabelOp = fadeIn(frame, tSep - 6, 12);
+
+  return (
+    <Stage>
+      {/* Layer A: Whole cell zooming smoothly back out as chromatids begin moving apart to opposite poles */}
+      {hz.wholeOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: hz.wholeOp,
+            transformOrigin: `${HERO_CELL.cx}px ${HERO_CELL.heroY}px`,
+            transform: hz.wholeTransform,
+            pointerEvents: "none",
+          }}
+        >
+          <WholeSpindleCell
+            idPrefix="s06"
+            tSec={sec}
+            heroCatch={1}
+            heroShiftX={0}
+            heroTiltDeg={0}
+            emptyAmber={0}
+            amberSpread={1}
+            amberIntensity={0}
+            probeThreads={0}
+            cohesinCut={cohesinCut}
+            splitProgress={splitProgress}
+          />
+        </div>
+      ) : null}
+
+      {/* Layer B: Crisp large zoomed-in hero chromosome (catch, fade, green chain, LARGE separase cutting cohesin!) */}
+      {hz.closeupOp > 0.01 ? (
+        <HeroCloseupView
+          idPrefix="s06"
+          cx={hz.targetX}
+          cy={hz.targetY}
+          height={HERO_CELL.heroH * hz.sZoom}
+          opacity={hz.closeupOp}
+          heroCatch={heroCatch}
+          heroTiltDeg={heroTiltDeg}
+          emptyAmber={emptyAmber}
+          emptyAmberScale={1.24}
+          amberSpread={1}
+          amberIntensity={amberFade}
+          probeThreads={1 - heroCatch}
+          cohesinCut={cohesinCut}
+          sisterGapNat={tensionNat + splitProgress * 180}
+          tSec={sec}
+        />
+      ) : null}
+
+      {/* Large readable 4-step protein relay chain turning green on right side */}
+      <RelayChainSVG
+        opacity={relayOut}
+        nodeIn={() => 1}
+        nodeLit={nodeLit}
+        barrierOp={barrierFade}
+        barrierDraw={1}
+        showArrows={true}
+      />
+
+      {/* Brief crisp white snip flashes directly at all three LARGE orange cohesin rings */}
+      {snipFlash > 0.02 && hz.closeupOp > 0.3 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+        >
+          <g opacity={snipFlash * hz.closeupOp}>
+            {[-93, -27, 44].map((ryOff, i) => (
+              <circle
+                key={i}
+                cx={waistPins.pinchX}
+                cy={CLOSE_CHR.cy + ryOff * waistPins.s}
+                r={lerp(28, 108, 1 - snipFlash * 0.55)}
+                fill="none"
+                stroke={PAL.separase}
+                strokeWidth={9}
+              />
+            ))}
+          </g>
+        </svg>
+      ) : null}
+
+      {/* LARGE white Separase Scissors gliding in from green chain & snipping the orange cohesin rings */}
+      {sepIn * sepOut > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+        >
+          <ScissorsSVG
+            cx={scisX}
+            cy={scisY + scisSweepY}
+            scale={2.15}
+            openAmount={scisOpen}
+            rotateDeg={-14}
+            opacity={sepIn * sepOut}
+          />
+        </svg>
+      ) : null}
+
+      {/* Allowed label: "Separase" cleanly on flat quiet #0f1015 below (far from Hex!) */}
+      <Label
+        text="Separase"
+        x={HERO_CELL.cx}
+        y={916}
+        align="center"
+        fontSize={64}
+        color={PAL.separase}
+        opacity={sepLabelOp}
+      />
+
+      {/* suppress unused cue */}
+      {tOppEnds < 0 ? null : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — Cancer drug disrupts microtubules until spindle is gone (12.05 s)
+// "Now try one. Some cancer drugs keep microtubules from working normally,
+//  and leave some grips empty. What do dividing cells do at first:
+//  split at once, or stop and wait?"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tDrug = at("cancer drugs");
+  const tMicro = at("microtubules");
+  const tEmpty = at("grips empty");
+  const tQuestion = at("What do dividing cells");
+
+  // Coral cancer drug symbols glide in steadily one-by-one into the cell lumen
+  const drugEnter = progress(frame, Math.max(0, tDrug - 20), 108);
+  const drugOp = fadeIn(frame, Math.max(0, tDrug - 22), 14);
+
+  // Microtubules dissolve smoothly until the spindle is COMPLETELY GONE right through "leave some grips empty"
+  const spindleAlpha = fadeOut(frame, Math.max(0, tMicro - 4), Math.max(115, tEmpty - tMicro + 62));
+  // Chromosomes visibly drift loose inside the cell once the spindle collapses (~3.7s..9.0s)
+  const looseDrift = easeInOutCubic(progress(frame, Math.max(0, tMicro + 12), 155));
+
+  // Neutral "?" badge enters beside the bare cell on "What do dividing cells do at first?"
+  const qOp = fadeIn(frame, Math.max(0, tQuestion - 4), 16);
+  const qScale = lerp(0.84, 1, easeOutCubic(progress(frame, Math.max(0, tQuestion - 4), 22)));
+
+  // NO amber signal glow in s07 (would give away "Stop and wait"!)
+  return (
+    <Stage>
+      <WholeSpindleCell
+        idPrefix="s07"
+        tSec={sec}
+        heroCatch={1}
+        emptyAmber={0}
+        amberSpread={0}
+        amberIntensity={0}
+        spindleAlpha={spindleAlpha}
+        breakThreads={true}
+        looseDrift={looseDrift}
+      />
+
+      {/* Coral cancer drug blocker symbols arriving inside the cell lumen on the spindle */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {[
+          { sx: 140, sy: 250, ex: 735, ey: 335, r: 40 },
+          { sx: 180, sy: 470, ex: 765, ey: 495, r: 36 },
+          { sx: 150, sy: 690, ex: 740, ey: 650, r: 38 },
+          { sx: 1740, sy: 300, ex: 1190, ey: 345, r: 36 },
+          { sx: 1720, sy: 640, ex: 1180, ey: 625, r: 38 },
+        ].map((d, i) => {
+          const p = easeOutCubic(clamp((drugEnter - i * 0.14) / 0.44));
+          return (
+            <DrugSymbolSVG
+              key={i}
+              cx={lerp(d.sx, d.ex, p)}
+              cy={lerp(d.sy, d.ey, p)}
+              r={d.r}
+              rotateDeg={p * 24 + sec * 6}
+              opacity={drugOp}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Neutral "?" badge on quiet right paint (zero answer hint!) */}
+      <QuestionBadge cx={1485} cy={445} size={132} opacity={qOp} scale={qScale} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07_hold — Silent still hold (5.0 s): spindle gone, all kinetochores bare
+// =====================================================================
+const s07_hold: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 8);
+  return (
+    <Stage>
+      <WholeSpindleCell
+        idPrefix="s07h"
+        tSec={0}
+        heroCatch={1}
+        emptyAmber={0}
+        amberSpread={0}
+        amberIntensity={0}
+        spindleAlpha={0}
+        looseDrift={1}
+      />
+
+      {/* Same drug symbols still sitting cleanly inside the cell lumen */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DrugSymbolSVG cx={735} cy={335} r={40} rotateDeg={24} />
+        <DrugSymbolSVG cx={765} cy={495} r={36} rotateDeg={24} />
+        <DrugSymbolSVG cx={740} cy={650} r={38} rotateDeg={24} />
+        <DrugSymbolSVG cx={1190} cy={345} r={36} rotateDeg={24} />
+        <DrugSymbolSVG cx={1180} cy={625} r={38} rotateDeg={24} />
+      </svg>
+
+      <QuestionBadge cx={1485} cy={445} size={132} opacity={1} />
+
+      {/* Two allowed choices on pure quiet #0f1015 below cell */}
+      <ChoicePill text="Split at once" cx={645} cy={940} opacity={op} />
+      <ChoicePill text="Stop and wait" cx={1275} cy={940} opacity={op} />
+
+      <CountdownRing durationSec={5} startFrame={0} x={1720} y={890} size={96} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Wait for many hours -> many die (fade, no burst) -> third cell slips
+//       through and visibly divides UNEVENLY (one pair goes both ways to the
+//       same daughter while the others divide evenly) (8.975 s)
+// "They stop and wait, often for many hours. Many of them die.
+//  Others slip through, sometimes with the wrong number of chromosomes."
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tHours = at("many hours");
+  const tDie = at("die");
+  const tSlip = at("Others slip through");
+  const qOut = fadeOut(frame, 0, 12);
+
+  // Part A (0 .. ~3.2 s): hero cell stopped and waiting under amber glow + large clock spinning many hours!
+  const amberWaitIn = fadeIn(frame, 4, 18);
+  const toCohort = easeInOutCubic(progress(frame, Math.max(0, tDie - 20), 26));
+  const partAOp = clamp(1 - toCohort * 2.2); // fades completely out before Part B lands (zero ghost!)
+  const partBOp = clamp((toCohort - 0.35) / 0.65);
+
+  // Clock spins smoothly through many hours (0 -> 10+ hours)
+  const hours = progress(frame, 0, 260) * 10.5;
+  const clockCx = lerp(310, 165, toCohort);
+  const clockCy = lerp(470, 140, toCohort);
+  const clockR = lerp(138, 82, toCohort);
+
+  // Part B (from "die" onward): 3 LARGE cells (~57% frame height, filling the width!)
+  const cellY = 580;
+  const baseD = 610; // ~56.5% of 1080px height; 3 side by side fill ~1880px width!
+
+  // Left & middle fade gently and die (NO bursting, natural blue translucency fading away!)
+  const dieFade = easeInOutCubic(progress(frame, Math.max(0, tDie - 2), 38));
+
+  // Right cell slips through and visibly divides UNEVENLY!
+  // Timeline inside s08: tSlip ≈ f160, scene end ≈ f269 (109 frames = 3.64s)
+  const slipFadeAmber = easeInOutCubic(progress(frame, Math.max(0, tSlip - 8), 24));
+  const spindleShow = fadeIn(frame, Math.max(0, tSlip - 8), 16);
+  const chrMoveP = easeInOutCubic(progress(frame, Math.max(0, tSlip + 2), 62));
+  const divP = easeInOutCubic(progress(frame, Math.max(0, tSlip + 12), 54));
+
+  // Smooth transition from 1 large intact cell (cx=1580, d=610) -> 2 distinct daughter cells (d=336)
+  const cell3CxBase = lerp(1580, 1558, divP);
+  const daughterOffset = lerp(0, 174, divP);
+  const daughterD = lerp(baseD, 336, divP);
+  const leftDCx = cell3CxBase - daughterOffset;
+  const rightDCx = cell3CxBase + daughterOffset;
+
+  // Deterministic resting chromosome coordinates for dying cells 1 & 2 (clean readable set)
+  const dyingChrs = React.useMemo(
+    () =>
+      Array.from({ length: 12 }).map((_, i) => {
+        const a = (i / 12) * Math.PI * 2 + seeded(i * 11.3 + 2.1) * 0.45;
+        const rad = 58 + seeded(i * 7.7 + 4.9) * 112;
+        return {
+          baseX: Math.cos(a) * rad,
+          baseY: Math.sin(a) * rad,
+          angle: (seeded(i * 19.1) - 0.5) * 120,
+        };
+      }),
+    []
+  );
+
+  // 5 normal chromosome pairs in Cell 3 that divide EVENLY (1 sister left, 1 sister right)
+  const evenPairs = [
+    { dy: -165, lx: -56, ly: -80, rx: 44, ry: -86, rot: -10 },
+    { dy: -105, lx: -12, ly: -32, rx: 78, ry: -40, rot: 8 },
+    { dy: 45, lx: -58, ly: 22, rx: 82, ry: 22, rot: -12 },
+    { dy: 110, lx: 18, ly: 58, rx: 56, ry: 68, rot: 14 },
+    { dy: 168, lx: -24, ly: 96, rx: 14, ry: 98, rot: -6 },
+  ];
+
+  // 1 mis-segregating pair in Cell 3 (prominent center row, BOTH sisters go RIGHT -> 2 in right, 0 in left!)
+  const badStartY = -28;
+  const badEndYTop = -14;
+  const badEndYBot = 10;
+  const daughterRingOp = clamp((divP - 0.68) / 0.32);
+
+  // Fade out spindle threads gently once daughters finish separating
+  const spindleEndFade = fadeOut(frame, Math.max(0, tSlip + 56), 24);
+  const spindleOp = spindleShow * spindleEndFade;
+
+  return (
+    <Stage>
+      {/* Part A hero waiting cell (fades cleanly before Part B appears — zero ghost!) */}
+      {partAOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: partAOp,
+            transformOrigin: `${HERO_CELL.cx}px ${HERO_CELL.cy}px`,
+            transform: `scale(${lerp(1, 0.72, toCohort)})`,
+          }}
+        >
+          <WholeSpindleCell
+            idPrefix="s08-wait"
+            tSec={sec}
+            heroCatch={1}
+            emptyAmber={0}
+            amberSpread={1}
+            amberIntensity={amberWaitIn * 0.92}
+            spindleAlpha={0}
+            looseDrift={1}
+          />
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <DrugSymbolSVG cx={735} cy={335} r={40} rotateDeg={24} />
+            <DrugSymbolSVG cx={765} cy={495} r={36} rotateDeg={24} />
+            <DrugSymbolSVG cx={740} cy={650} r={38} rotateDeg={24} />
+            <DrugSymbolSVG cx={1190} cy={345} r={36} rotateDeg={24} />
+            <DrugSymbolSVG cx={1180} cy={625} r={38} rotateDeg={24} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Part B: 3 LARGE cells side by side (~57% height, filling the width!) */}
+      {partBOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: partBOp }}>
+          {/* Left & Middle cells: gently fade away and die (NO bursting!) */}
+          {[
+            { cx: 312, dieDelay: 0 },
+            { cx: 942, dieDelay: 0.14 },
+          ].map((cell, idx) => {
+            const p = easeInOutCubic(clamp((dieFade - cell.dieDelay) / (1 - cell.dieDelay)));
+            const aliveOp = lerp(1, 0.24, p);
+            const sz = lerp(baseD, 515, p);
+            return (
+              <div key={idx} style={{ position: "absolute", inset: 0, opacity: aliveOp }}>
+                <PaintedCell cx={cell.cx} cy={cellY} diameter={sz} />
+                <svg
+                  width={FRAME.width}
+                  height={FRAME.height}
+                  viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                  style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+                >
+                  {dyingChrs.map((c, j) => (
+                    <SmallChrSVG
+                      key={j}
+                      cx={cell.cx + c.baseX * (sz / baseD)}
+                      cy={cellY + c.baseY * (sz / baseD)}
+                      scale={1.08 * (sz / baseD)}
+                      copyAmount={1}
+                      showKineto={false}
+                      showCohesin={false}
+                      rotateDeg={c.angle}
+                    />
+                  ))}
+                  <DrugSymbolSVG
+                    cx={cell.cx - 155 * (sz / baseD)}
+                    cy={cellY - 140 * (sz / baseD)}
+                    r={32}
+                    rotateDeg={20}
+                  />
+                </svg>
+              </div>
+            );
+          })}
+
+          {/* THIRD cell: slips through and visibly divides UNEVENLY!
+              5 normal pairs split evenly (5 left, 5 right);
+              1 highlighted pair sends BOTH sisters to the RIGHT daughter (2 right, 0 left)! */}
+          <div style={{ position: "absolute", inset: 0 }}>
+            {/* Single painted cell before division; transitions smoothly into two painted daughter cells */}
+            {divP < 0.08 ? (
+              <PaintedCell cx={cell3CxBase} cy={cellY} diameter={baseD} />
+            ) : (
+              <>
+                {/* Soft bridge tint while cleavage furrow pinches between the two lobes */}
+                {divP < 0.88 ? (
+                  <svg
+                    width={FRAME.width}
+                    height={FRAME.height}
+                    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+                  >
+                    <rect
+                      x={leftDCx}
+                      y={cellY - daughterD * lerp(0.42, 0.08, divP)}
+                      width={rightDCx - leftDCx}
+                      height={daughterD * 2 * lerp(0.42, 0.08, divP)}
+                      rx={40}
+                      fill={PAL.cellMid}
+                      opacity={0.72 * (1 - clamp((divP - 0.55) / 0.33))}
+                    />
+                  </svg>
+                ) : null}
+                <PaintedCell cx={leftDCx} cy={cellY} diameter={daughterD} />
+                <PaintedCell cx={rightDCx} cy={cellY} diameter={daughterD} />
+              </>
+            )}
+
+            <svg
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+            >
+              {/* Amber glow fades out cleanly as this cell slips through the checkpoint */}
+              {slipFadeAmber < 0.99 ? (
+                <CellAmberGlow
+                  cx={cell3CxBase}
+                  cy={cellY}
+                  cellDiameter={daughterD}
+                  originX={cell3CxBase}
+                  originY={cellY}
+                  spread={1}
+                  intensity={(1 - slipFadeAmber) * 0.85}
+                  tSec={sec}
+                  idPrefix="s08-slip"
+                />
+              ) : null}
+
+              {/* Spindle threads showing the EVEN pulls (cream) and the ONE WRONG same-side pull (coral!) */}
+              {spindleOp > 0.02 ? (
+                <g opacity={spindleOp}>
+                  {evenPairs.map((pair, j) => {
+                    const startY = cellY + pair.dy;
+                    const endLX = leftDCx + pair.lx;
+                    const endLY = cellY + pair.ly;
+                    const endRX = rightDCx + pair.rx;
+                    const endRY = cellY + pair.ry;
+                    const curLX = lerp(cell3CxBase - 12, endLX, chrMoveP);
+                    const curLY = lerp(startY, endLY, chrMoveP);
+                    const curRX = lerp(cell3CxBase + 12, endRX, chrMoveP);
+                    const curRY = lerp(startY, endRY, chrMoveP);
+                    const poleLX = lerp(cell3CxBase - 210, leftDCx - 108, divP);
+                    const poleRX = lerp(cell3CxBase + 210, rightDCx + 108, divP);
+                    return (
+                      <g key={`st-${j}`}>
+                        <line x1={poleLX} y1={cellY} x2={curLX} y2={curLY} stroke={PAL.thread} strokeWidth={3} opacity={0.72} />
+                        <line x1={poleRX} y1={cellY} x2={curRX} y2={curRY} stroke={PAL.thread} strokeWidth={3} opacity={0.72} />
+                      </g>
+                    );
+                  })}
+
+                  {/* WRONG same-side attachment: BOTH sisters of the highlighted pair pulled to the RIGHT pole! */}
+                  {(() => {
+                    const poleRX = lerp(cell3CxBase + 210, rightDCx + 108, divP);
+                    const sx1 = lerp(cell3CxBase - 11, rightDCx - 70, chrMoveP);
+                    const sy1 = cellY + lerp(badStartY - 8, badEndYTop, chrMoveP);
+                    const sx2 = lerp(cell3CxBase + 11, rightDCx - 24, chrMoveP);
+                    const sy2 = cellY + lerp(badStartY + 8, badEndYBot, chrMoveP);
+                    return (
+                      <g>
+                        <line x1={poleRX} y1={cellY} x2={sx1} y2={sy1} stroke={PAL.drug} strokeWidth={5.5} strokeLinecap="round" />
+                        <line x1={poleRX} y1={cellY} x2={sx2} y2={sy2} stroke={PAL.drug} strokeWidth={5.5} strokeLinecap="round" />
+                      </g>
+                    );
+                  })()}
+                </g>
+              ) : null}
+
+              {/* 5 EVEN chromosome pairs (split cleanly: 1 sister LEFT, 1 sister RIGHT) */}
+              {evenPairs.map((pair, j) => {
+                const startY = cellY + pair.dy;
+                const endLX = leftDCx + pair.lx;
+                const endLY = cellY + pair.ly;
+                const endRX = rightDCx + pair.rx;
+                const endRY = cellY + pair.ry;
+                const curLX = lerp(cell3CxBase - 7, endLX, chrMoveP);
+                const curLY = lerp(startY, endLY, chrMoveP);
+                const curRX = lerp(cell3CxBase + 7, endRX, chrMoveP);
+                const curRY = lerp(startY, endRY, chrMoveP);
+                const sc = lerp(1.22, 1.05, divP);
+
+                if (chrMoveP < 0.08) {
+                  return (
+                    <SmallChrSVG
+                      key={`ev-${j}`}
+                      cx={cell3CxBase}
+                      cy={startY}
+                      scale={sc}
+                      copyAmount={1}
+                      showKineto={false}
+                      showCohesin={true}
+                      rotateDeg={pair.rot}
+                    />
+                  );
+                }
+                return (
+                  <g key={`ev-${j}`}>
+                    <SmallChrSVG
+                      cx={curLX}
+                      cy={curLY}
+                      scale={sc}
+                      copyAmount={0}
+                      showKineto={false}
+                      showCohesin={false}
+                      rotateDeg={pair.rot}
+                    />
+                    <SmallChrSVG
+                      cx={curRX}
+                      cy={curRY}
+                      scale={sc}
+                      copyAmount={0}
+                      showKineto={false}
+                      showCohesin={false}
+                      rotateDeg={-pair.rot}
+                    />
+                  </g>
+                );
+              })}
+
+              {/* 1 MIS-SEGREGATING chromosome pair (BOTH copies visibly travel together to the RIGHT daughter!) */}
+              {(() => {
+                const sc = lerp(1.52, 1.32, divP);
+                const pairShiftX = lerp(cell3CxBase, rightDCx - 47, chrMoveP);
+                const topX = lerp(cell3CxBase - 11, rightDCx - 70, chrMoveP);
+                const topY = cellY + lerp(badStartY, badEndYTop, chrMoveP);
+                const botX = lerp(cell3CxBase + 11, rightDCx - 24, chrMoveP);
+                const botY = cellY + lerp(badStartY, badEndYBot, chrMoveP);
+                const ringCx = (topX + botX) * 0.5;
+                const ringCy = (topY + botY) * 0.5;
+                return (
+                  <g>
+                    {/* Crisp coral ring spotlighting the mis-segregating pair carrying BOTH copies to the right daughter */}
+                    <circle
+                      cx={ringCx}
+                      cy={ringCy}
+                      r={lerp(42, 58, chrMoveP)}
+                      fill="rgba(252, 98, 85, 0.16)"
+                      stroke={PAL.drug}
+                      strokeWidth={5.5}
+                      opacity={spindleShow * 0.92}
+                    />
+                    {chrMoveP < 0.08 ? (
+                      <SmallChrSVG
+                        cx={pairShiftX}
+                        cy={cellY + badStartY}
+                        scale={sc}
+                        copyAmount={1}
+                        showKineto={true}
+                        showCohesin={true}
+                        rotateDeg={0}
+                      />
+                    ) : (
+                      <>
+                        <SmallChrSVG
+                          cx={topX}
+                          cy={topY}
+                          scale={sc}
+                          copyAmount={0}
+                          showKineto={true}
+                          showCohesin={false}
+                          rotateDeg={-6}
+                        />
+                        <SmallChrSVG
+                          cx={botX}
+                          cy={botY}
+                          scale={sc}
+                          copyAmount={0}
+                          showKineto={true}
+                          showCohesin={false}
+                          rotateDeg={8}
+                        />
+                      </>
+                    )}
+                  </g>
+                );
+              })()}
+
+              {/* Poles during division */}
+              {spindleOp > 0.02 ? (
+                <>
+                  <PoleSVG cx={lerp(cell3CxBase - 210, leftDCx - 108, divP)} cy={cellY} scale={0.78} opacity={spindleOp} />
+                  <PoleSVG cx={lerp(cell3CxBase + 210, rightDCx + 108, divP)} cy={cellY} scale={0.78} opacity={spindleOp} />
+                </>
+              ) : null}
+
+              {/* Subtle coral rim highlighting the uneven daughter pair once daughters separate */}
+              <circle cx={leftDCx} cy={cellY} r={daughterD * 0.505} fill="none" stroke={PAL.inkMuted} strokeWidth={4} opacity={daughterRingOp * 0.45} />
+              <circle cx={rightDCx} cy={cellY} r={daughterD * 0.505} fill="none" stroke={PAL.drug} strokeWidth={5.5} opacity={daughterRingOp * 0.82} />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Analog clock (NO numbers, safe for counts.mjs!) turning continuously for many hours */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <ClockSVG cx={clockCx} cy={clockCy} r={clockR} hours={hours} />
+      </svg>
+
+      <QuestionBadge cx={1485} cy={445} size={132} opacity={qOut} />
+
+      {/* suppress unused cue warning */}
+      {tHours < 0 ? null : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11_end_card — shared STEMhop end card (3.9 s)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
+
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp, lerp, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// =====================================================================
+// PALETTE — one color, one meaning, for the entire film (HYBRID_LOOK)
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.030)",
+  gridMajor: "rgba(148, 163, 184, 0.058)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+
+  // Chromosomes — matched to painted chromosome.png
+  chrBody: "#378E86",
+  chrDark: "#227472",
+  chrLight: "#54A99A",
+  chrEdge: "#144A49",
+
+  // Cell blue tint — matched to painted cell.png (never dim/tint PNG itself!)
+  cellRim: "#74A8C8",
+  cellMid: "#8FBED4",
+  cellLight: "#A4D2DE",
+
+  // Microtubule threads (spindle) — cream
+  thread: "#F3E9D2",
+  threadEdge: "#8C826E",
+
+  // Kinetochore grips — yellow discs
+  kineto: "#FFD166",
+  kinetoEdge: "#8F6500",
+
+  // Cohesin rings — orange
+  cohesin: "#FF8C42",
+  cohesinDark: "#A84E10",
+
+  // Spindle checkpoint "not yet" signal — amber glow
+  amber: "#FFAA2B",
+  amberBright: "#FFD078",
+
+  // Separase enzyme scissors — crisp white
+  separase: "#F6F8FC",
+  separaseEdge: "#3C4658",
+
+  // Force arrows (pulling both ways, HYBRID_LOOK green)
+  force: "#83C167",
+  forceDark: "#2F5E1E",
+
+  // Cancer drug blocker icon — coral
+  drug: "#FC6255",
+  drugDark: "#8B1F16",
+
+  // Centrosome poles — soft ivory/blue core
+  pole: "#E8EFF7",
+  poleCore: "#5DA9E9",
+  poleEdge: "#1D3557",
+} as const;
+
+// Native PNG dimensions (NEVER scale above these!)
+export const MEDIA = {
+  cell: { file: "cell.png", w: 1500, h: 1500 },
+  chr: { file: "chromosome.png", w: 383, h: 700, uprightDeg: -11.7 },
+} as const;
+
+// Shared cell framing for the carrying sequence (s04, s04_hold, s05, s06, s07, s07_hold)
+export const HERO_CELL = {
+  cx: 960,
+  cy: 470,
+  d: 790, // well below 1500px native; leaves quiet bottom band y=895..1026 for 60px labels
+  poleOffset: 300, // left/right centrosomes inside the cell lumen
+  heroY: 315, // spotlight pocket for the 46th chromosome
+  heroH: 132, // painted chromosome.png height (well below 700px native)
+} as const;
+
+// Deterministic pseudo-random helper (no Math.random anywhere)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =====================================================================
+// STAGE — #0f1015 dark ground with ultra-faint schematic grid
+// =====================================================================
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="mitGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1" />
+        </pattern>
+        <pattern id="mitGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#mitGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.2" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#mitGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// LABEL — >= 60 px bold sans, drawn outside camera, quiet paint only
+// =====================================================================
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  maxWidth?: number;
+  lineHeight?: number;
+  fixedNumber?: string;
+  targetX?: number;
+  targetY?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  leaderColor?: string;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 60,
+  opacity = 1,
+  align = "left",
+  maxWidth,
+  lineHeight = 1.08,
+  fixedNumber,
+  targetX,
+  targetY,
+  leaderStartX,
+  leaderStartY,
+  leaderColor,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const lc = leaderColor ?? color;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.6;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={10} fill={lc} stroke={PAL.bg} strokeWidth={3.5} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.012em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// CHOICE PILL — for silent holds (60 px bold, quiet border)
+// =====================================================================
+export const ChoicePill: React.FC<{
+  text: string;
+  cx: number;
+  cy: number;
+  opacity?: number;
+  fontSize?: number;
+}> = ({ text, cx, cy, opacity = 1, fontSize = 60 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx,
+        top: cy,
+        transform: "translate(-50%, -50%)",
+        padding: "14px 34px",
+        borderRadius: 999,
+        border: `5px solid ${PAL.inkMuted}`,
+        backgroundColor: "rgba(22, 26, 36, 0.92)",
+        color: PAL.ink,
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.05,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED CELL CUT-OUT (full color, never dimmed/tinted/upscaled)
+// =====================================================================
+export const PaintedCell: React.FC<{
+  cx: number;
+  cy: number;
+  diameter: number;
+  opacity?: number;
+}> = ({ cx, cy, diameter, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const d = Math.min(diameter, MEDIA.cell.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - d / 2,
+        top: cy - d / 2,
+        width: d,
+        height: d,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.cell.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// CENTROSOME POLE (drawn in code: bright core + centriole pair + faint rays)
+// =====================================================================
+export const PoleSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      {/* Short radiating aster stubs */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const a = (i / 12) * Math.PI * 2;
+        const r1 = 18;
+        const r2 = i % 2 === 0 ? 44 : 34;
+        return (
+          <line
+            key={i}
+            x1={Math.cos(a) * r1}
+            y1={Math.sin(a) * r1}
+            x2={Math.cos(a) * r2}
+            y2={Math.sin(a) * r2}
+            stroke={PAL.thread}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+        );
+      })}
+      {/* Soft centrosome halo */}
+      <circle cx={0} cy={0} r={22} fill={PAL.poleCore} opacity={0.34} />
+      <circle cx={0} cy={0} r={16} fill={PAL.pole} stroke={PAL.poleEdge} strokeWidth={4} />
+      {/* Pair of perpendicular centriole bars */}
+      <rect x={-9} y={-4} width={11} height={6} rx={2} fill={PAL.poleCore} />
+      <rect x={2} y={-7} width={6} height={11} rx={2} fill={PAL.poleEdge} />
+    </g>
+  );
+};
+
+// =====================================================================
+// PAINTED CHROMOSOME (rotated -11.7° upright, exact measured pinch!)
+// Includes optional cohesin rings (wrapped AROUND BOTH sisters: back+front),
+// yellow kinetochore discs on left/right faces, and sister-stretch/split!
+// =====================================================================
+export function chrPinchCoords(cx: number, cy: number, height: number, stretch = 0) {
+  const s = Math.min(height, MEDIA.chr.h) / MEDIA.chr.h;
+  const pinchY = cy - 30 * s;
+  const leftKinX = cx - (74 + stretch) * s;
+  const rightKinX = cx + (70 + stretch) * s;
+  return { s, pinchY, leftKinX, rightKinX };
+}
+
+export const PaintedChromosomeSVG: React.FC<{
+  cx: number;
+  cy: number;
+  height: number;
+  idPrefix: string;
+  opacity?: number;
+  /** 0 = untouched, 1 = cohesin rings fully visible around BOTH sisters */
+  cohesinOpacity?: number;
+  /** 0 = intact closed rings, 1 = snipped open into broken arcs */
+  cohesinCut?: number;
+  /** 0 = hidden, 1 = yellow kinetochore discs on both sisters */
+  kinetoOpacity?: number;
+  /** Extra outward separation between sisters in *native* px (tension stretch / anaphase split) */
+  sisterGap?: number;
+  /** Blinking amber empty-grip ring on RIGHT kinetochore (0..1) */
+  emptyRightAmber?: number;
+  /** Optional subtle slack droop angle (deg) */
+  rotateDeg?: number;
+  /** Force ring radius multiplier (for tension visuals) */
+  kinetoScale?: number;
+}> = ({
+  cx,
+  cy,
+  height,
+  idPrefix,
+  opacity = 1,
+  cohesinOpacity = 0,
+  cohesinCut = 0,
+  kinetoOpacity = 0,
+  sisterGap = 0,
+  emptyRightAmber = 0,
+  rotateDeg = 0,
+  kinetoScale = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+
+  const h = Math.min(height, MEDIA.chr.h);
+  const s = h / MEDIA.chr.h;
+  const w = MEDIA.chr.w * s;
+  const imgSrc = mediaSrc(MEDIA.chr.file);
+
+  // Cohesin rings in native rotated units (ry = -102, -30, +48)
+  const rings = [
+    { ry: -102, rx: 118, ryEllipse: 22 },
+    { ry: -30, rx: 76, ryEllipse: 18 },
+    { ry: 48, rx: 110, ryEllipse: 22 },
+  ];
+
+  // Pinch Y in native rotated coords is -30
+  const clipLeftId = `${idPrefix}-chr-left`;
+  const clipRightId = `${idPrefix}-chr-right`;
+  const ringStroke = Math.max(5.5, 13 * s);
+  const kinR = Math.max(7.5, 22 * s) * kinetoScale;
+
+  const cutShift = cohesinCut * 48;
+  // Once snipped AND sisters begin pulling apart (sisterGap > 80 native px), fade cut ring arcs completely out!
+  const splitFade = sisterGap > 60 ? clamp(1 - (sisterGap - 60) / 140) : 1;
+  const cutAlpha = cohesinOpacity * clamp(1 - cohesinCut * 0.48) * splitFade;
+  const halfGap = sisterGap / 2;
+  // Keep ring radius tied only to gentle tension stretch (<= 60 native px), never giant anaphase separation!
+  const ringStretch = Math.min(halfGap, 60);
+
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotateDeg}) scale(${s})`} opacity={opacity}>
+      <defs>
+        <clipPath id={clipLeftId}>
+          <rect x={-300} y={-400} width={297} height={800} />
+        </clipPath>
+        <clipPath id={clipRightId}>
+          <rect x={-3} y={-400} width={303} height={800} />
+        </clipPath>
+      </defs>
+
+      {/* BACK arcs of orange cohesin rings (behind both sisters; vanish once snipped & split) */}
+      {cutAlpha > 0.01 && cohesinCut < 0.35
+        ? rings.map((r, i) => {
+            const rx = r.rx + ringStretch * 0.45;
+            return (
+              <g key={`b-${i}`} opacity={cutAlpha * 0.85 * clamp(1 - cohesinCut / 0.35)}>
+                <path
+                  d={`M ${-rx} ${r.ry} A ${rx} ${r.ryEllipse} 0 0 1 ${rx} ${r.ry}`}
+                  fill="none"
+                  stroke={PAL.cohesinDark}
+                  strokeWidth={ringStroke / s + 6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${-rx} ${r.ry} A ${rx} ${r.ryEllipse} 0 0 1 ${rx} ${r.ry}`}
+                  fill="none"
+                  stroke={PAL.cohesin}
+                  strokeWidth={ringStroke / s}
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          })
+        : null}
+
+      {/* Painted chromosome cut-out (left sister & right sister clipped so they can stretch/split cleanly!) */}
+      <g transform={`translate(${-halfGap} 0)`} clipPath={`url(#${clipLeftId})`}>
+        <g transform={`rotate(${MEDIA.chr.uprightDeg})`}>
+          <SvgImg
+            href={imgSrc}
+            x={-MEDIA.chr.w / 2}
+            y={-MEDIA.chr.h / 2}
+            width={MEDIA.chr.w}
+            height={MEDIA.chr.h}
+            preserveAspectRatio="xMidYMid meet"
+          />
+        </g>
+      </g>
+      <g transform={`translate(${halfGap} 0)`} clipPath={`url(#${clipRightId})`}>
+        <g transform={`rotate(${MEDIA.chr.uprightDeg})`}>
+          <SvgImg
+            href={imgSrc}
+            x={-MEDIA.chr.w / 2}
+            y={-MEDIA.chr.h / 2}
+            width={MEDIA.chr.w}
+            height={MEDIA.chr.h}
+            preserveAspectRatio="xMidYMid meet"
+          />
+        </g>
+      </g>
+
+      {/* FRONT arcs of orange cohesin rings (wrapping over both sisters; break open when cut!) */}
+      {cutAlpha > 0.01
+        ? rings.map((r, i) => {
+            const rx = r.rx + ringStretch * 0.45;
+            if (cohesinCut > 0.02) {
+              // Snipped into two curved open halves drifting apart
+              return (
+                <g key={`f-${i}`} opacity={cutAlpha}>
+                  <path
+                    d={`M ${-rx - cutShift * 0.4} ${r.ry - cutShift * 0.25} Q ${-rx * 0.45 - cutShift * 0.3} ${r.ry + r.ryEllipse + cutShift * 0.35} ${-16 - cutShift * 0.5} ${r.ry + r.ryEllipse * 0.8 + cutShift * 0.2}`}
+                    fill="none"
+                    stroke={PAL.cohesinDark}
+                    strokeWidth={ringStroke / s + 6}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${-rx - cutShift * 0.4} ${r.ry - cutShift * 0.25} Q ${-rx * 0.45 - cutShift * 0.3} ${r.ry + r.ryEllipse + cutShift * 0.35} ${-16 - cutShift * 0.5} ${r.ry + r.ryEllipse * 0.8 + cutShift * 0.2}`}
+                    fill="none"
+                    stroke={PAL.cohesin}
+                    strokeWidth={ringStroke / s}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${16 + cutShift * 0.5} ${r.ry + r.ryEllipse * 0.8 + cutShift * 0.2} Q ${rx * 0.45 + cutShift * 0.3} ${r.ry + r.ryEllipse + cutShift * 0.35} ${rx + cutShift * 0.4} ${r.ry - cutShift * 0.25}`}
+                    fill="none"
+                    stroke={PAL.cohesinDark}
+                    strokeWidth={ringStroke / s + 6}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${16 + cutShift * 0.5} ${r.ry + r.ryEllipse * 0.8 + cutShift * 0.2} Q ${rx * 0.45 + cutShift * 0.3} ${r.ry + r.ryEllipse + cutShift * 0.35} ${rx + cutShift * 0.4} ${r.ry - cutShift * 0.25}`}
+                    fill="none"
+                    stroke={PAL.cohesin}
+                    strokeWidth={ringStroke / s}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            }
+            return (
+              <g key={`f-${i}`} opacity={cutAlpha}>
+                <path
+                  d={`M ${-rx} ${r.ry} A ${rx} ${r.ryEllipse} 0 0 0 ${rx} ${r.ry}`}
+                  fill="none"
+                  stroke={PAL.cohesinDark}
+                  strokeWidth={ringStroke / s + 6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${-rx} ${r.ry} A ${rx} ${r.ryEllipse} 0 0 0 ${rx} ${r.ry}`}
+                  fill="none"
+                  stroke={PAL.cohesin}
+                  strokeWidth={ringStroke / s}
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          })
+        : null}
+
+      {/* Amber empty-grip halo ring around RIGHT kinetochore (when empty!) */}
+      {emptyRightAmber > 0.01 ? (
+        <g opacity={emptyRightAmber}>
+          <circle
+            cx={70 + halfGap}
+            cy={-30}
+            r={(kinR / s) * 2.15}
+            fill="rgba(255, 170, 43, 0.20)"
+            stroke={PAL.amber}
+            strokeWidth={6 / s}
+          />
+          <circle
+            cx={70 + halfGap}
+            cy={-30}
+            r={(kinR / s) * 1.55}
+            fill="none"
+            stroke={PAL.amberBright}
+            strokeWidth={3.5 / s}
+          />
+        </g>
+      ) : null}
+
+      {/* Yellow kinetochore discs on left & right outer faces of the constriction */}
+      {kinetoOpacity > 0.01 ? (
+        <g opacity={kinetoOpacity}>
+          {/* Left sister disc */}
+          <ellipse
+            cx={-74 - halfGap}
+            cy={-30}
+            rx={(kinR / s) * 0.72}
+            ry={(kinR / s) * 1.2}
+            fill={PAL.kineto}
+            stroke={PAL.kinetoEdge}
+            strokeWidth={4.5 / s}
+          />
+          {/* Right sister disc */}
+          <ellipse
+            cx={70 + halfGap}
+            cy={-30}
+            rx={(kinR / s) * 0.72}
+            ry={(kinR / s) * 1.2}
+            fill={emptyRightAmber > 0.2 ? PAL.amberBright : PAL.kineto}
+            stroke={emptyRightAmber > 0.2 ? "#A85200" : PAL.kinetoEdge}
+            strokeWidth={4.5 / s}
+          />
+        </g>
+      ) : null}
+
+      {/* Invisible bbox anchor to satisfy eslint/ts for w if unused */}
+      {w < 0 ? null : null}
+    </g>
+  );
+};
+
+// =====================================================================
+// SMALL DRAWN CHROMOSOME (teal-green X matched to chromosome.png)
+// Used for the 45 crowd chromosomes; supports split into 2 sister chromatids!
+// =====================================================================
+export const SmallChrSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  /** 0 = paired X held by cohesin, 1 = single separated sisters drifting apart */
+  splitOffset?: number;
+  /** 0 = single rod (before copying in s01), 1 = copied X pair */
+  copyAmount?: number;
+  showKineto?: boolean;
+  showCohesin?: boolean;
+  rotateDeg?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  cy,
+  scale = 1,
+  splitOffset = 0,
+  copyAmount = 1,
+  showKineto = true,
+  showCohesin = false,
+  rotateDeg = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const s = scale;
+  const half = 6.5 * s + splitOffset;
+
+  // Single sister chromatid path (curved vertical arm bowed slightly inward toward pinch)
+  const armStroke = 6.2 * s;
+  const leftPath = `M ${-4 * s} ${-16 * s} Q ${1.5 * s} ${-1 * s} ${-4 * s} ${16 * s}`;
+  const rightPath = `M ${4 * s} ${-16 * s} Q ${-1.5 * s} ${-1 * s} ${4 * s} ${16 * s}`;
+
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotateDeg})`} opacity={opacity}>
+      {/* Left sister */}
+      <g transform={`translate(${splitOffset > 0 ? -half : -half * copyAmount * 0.45} 0)`}>
+        <path d={leftPath} fill="none" stroke={PAL.chrEdge} strokeWidth={armStroke + 2.4 * s} strokeLinecap="round" />
+        <path d={leftPath} fill="none" stroke={PAL.chrBody} strokeWidth={armStroke} strokeLinecap="round" />
+        <path d={leftPath} fill="none" stroke={PAL.chrLight} strokeWidth={armStroke * 0.34} strokeLinecap="round" transform={`translate(${-0.9 * s} 0)`} opacity={0.65} />
+        {showKineto ? (
+          <circle cx={-3.2 * s} cy={-1 * s} r={2.8 * s} fill={PAL.kineto} stroke={PAL.kinetoEdge} strokeWidth={1.1 * s} />
+        ) : null}
+      </g>
+
+      {/* Right sister (grows out smoothly when copyAmount 0 -> 1!) */}
+      {copyAmount > 0.05 ? (
+        <g transform={`translate(${splitOffset > 0 ? half : half * copyAmount * 0.45} 0)`} opacity={copyAmount}>
+          <path d={rightPath} fill="none" stroke={PAL.chrEdge} strokeWidth={armStroke + 2.4 * s} strokeLinecap="round" />
+          <path d={rightPath} fill="none" stroke={PAL.chrBody} strokeWidth={armStroke} strokeLinecap="round" />
+          <path d={rightPath} fill="none" stroke={PAL.chrLight} strokeWidth={armStroke * 0.34} strokeLinecap="round" transform={`translate(${0.9 * s} 0)`} opacity={0.65} />
+          {showKineto ? (
+            <circle cx={3.2 * s} cy={-1 * s} r={2.8 * s} fill={PAL.kineto} stroke={PAL.kinetoEdge} strokeWidth={1.1 * s} />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Tiny orange cohesin band around both sisters before splitting */}
+      {showCohesin && copyAmount > 0.5 && splitOffset < 4 ? (
+        <rect
+          x={-7.5 * s}
+          y={-3.2 * s}
+          width={15 * s}
+          height={4.6 * s}
+          rx={2.3 * s}
+          fill={PAL.cohesin}
+          stroke={PAL.cohesinDark}
+          strokeWidth={1.2 * s}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =====================================================================
+// DETERMINISTIC 45-CHROMOSOME METAPHASE PLATE (leaves spotlight pocket at HERO_CELL.heroY!)
+// 45 crowd + 1 hero = 46 total human chromosomes — strictly symmetrical 3-column band!
+// =====================================================================
+export interface CrowdSlot {
+  x: number;
+  y: number;
+  layer: number; // -1, 0, +1 depth band
+  jitterAngle: number;
+  targetSideY: number; // spread nicely at pole during anaphase
+  targetSideX: number;
+  seed: number;
+}
+
+export const CROWD_45: CrowdSlot[] = (() => {
+  const slots: CrowdSlot[] = [];
+  const cx = HERO_CELL.cx;
+  // Build clean 3-column vertical metaphase plate (y = 158..786, inner cell lumen!)
+  // Top cluster above spotlight pocket (heroY = 315): 2 rows x 3 cols = 6 chromosomes (y = 165, 210)
+  // Bottom cluster below spotlight pocket: 13 rows x 3 cols = 39 chromosomes (y = 414..782)
+  // Exact total: 6 + 39 = 45 crowd chromosomes (+ 1 spotlight hero = 46)!
+  const lanes = [-34, 0, 34];
+  const topYs = [168, 212];
+  const botYs = Array.from({ length: 13 }, (_, i) => lerp(416, 776, i / 12));
+  const allRows: { y: number; stagger: number }[] = [
+    ...topYs.map((y) => ({ y, stagger: 0 })),
+    ...botYs.map((y) => ({ y, stagger: 1 })),
+  ];
+
+  let idx = 0;
+  for (const row of allRows) {
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const sd = seeded(idx * 17.3 + 5.1);
+      // Slight natural stagger between inner and outer depth columns
+      const dy = lane === 0 ? -4 : 4;
+      const poleRow = (idx % 9) - 4;
+      const poleCol = Math.floor(idx / 9) - 2;
+      slots.push({
+        x: cx + lane + (sd - 0.5) * 4,
+        y: row.y + dy * row.stagger,
+        layer: lane === 0 ? 0 : lane < 0 ? -1 : 1,
+        jitterAngle: (sd - 0.5) * 6,
+        targetSideX: poleCol * 16 + (seeded(idx * 3.7) - 0.5) * 12,
+        targetSideY: poleRow * 32 + (seeded(idx * 9.1) - 0.5) * 14,
+        seed: idx + 1,
+      });
+      idx++;
+    }
+  }
+  return slots;
+})();
+
+// Optional 3 filler slots inside the hero pocket when showHero=false (e.g., s01 continuous 46-chromosome band!)
+export const POCKET_FILL_1 = {
+  x: HERO_CELL.cx,
+  y: HERO_CELL.heroY,
+};
+
+// =====================================================================
+// SEPARASE SCISSORS (white enzyme blades opening/closing)
+// =====================================================================
+export const ScissorsSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  /** 0 = closed snip, 1 = wide open */
+  openAmount?: number;
+  rotateDeg?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, openAmount = 0.5, rotateDeg = -18, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const bladeDeg = lerp(4, 28, openAmount);
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotateDeg}) scale(${scale})`} opacity={opacity}>
+      {/* Upper blade + lower handle */}
+      <g transform={`rotate(${-bladeDeg})`}>
+        <path
+          d="M -6 -4 L 78 -10 L 66 2 L -6 4 Z"
+          fill={PAL.separase}
+          stroke={PAL.separaseEdge}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+        <path
+          d="M -6 0 L -42 22"
+          stroke={PAL.separase}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+        <circle cx={-54} cy={28} r={16} fill="none" stroke={PAL.separaseEdge} strokeWidth={12} />
+        <circle cx={-54} cy={28} r={16} fill="none" stroke={PAL.separase} strokeWidth={7} />
+      </g>
+      {/* Lower blade + upper handle */}
+      <g transform={`rotate(${bladeDeg})`}>
+        <path
+          d="M -6 4 L 78 10 L 66 -2 L -6 -4 Z"
+          fill={PAL.separase}
+          stroke={PAL.separaseEdge}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+        <path
+          d="M -6 0 L -42 -22"
+          stroke={PAL.separase}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+        <circle cx={-54} cy={-28} r={16} fill="none" stroke={PAL.separaseEdge} strokeWidth={12} />
+        <circle cx={-54} cy={-28} r={16} fill="none" stroke={PAL.separase} strokeWidth={7} />
+      </g>
+      {/* Pivot rivet */}
+      <circle cx={0} cy={0} r={6} fill={PAL.separaseEdge} stroke={PAL.separase} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// =====================================================================
+// CANCER DRUG SYMBOL (coral hexagon molecule + stop slash, no brand look)
+// =====================================================================
+export const DrugSymbolSVG: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  rotateDeg?: number;
+}> = ({ cx, cy, r = 34, opacity = 1, rotateDeg = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const pts = Array.from({ length: 6 })
+    .map((_, i) => {
+      const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+      return `${Math.cos(a) * r},${Math.sin(a) * r}`;
+    })
+    .join(" ");
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotateDeg})`} opacity={opacity}>
+      <polygon points={pts} fill={PAL.drug} stroke={PAL.drugDark} strokeWidth={5} strokeLinejoin="round" />
+      <circle cx={0} cy={0} r={r * 0.44} fill="none" stroke="#FFF1F0" strokeWidth={4.5} />
+      <line x1={-r * 0.34} y1={r * 0.34} x2={r * 0.34} y2={-r * 0.34} stroke="#FFF1F0" strokeWidth={4.5} strokeLinecap="round" />
+    </g>
+  );
+};
+
+// =====================================================================
+// ANALOG CLOCK (purely geometric, NO digits — safe for counts.mjs!)
+// =====================================================================
+export const ClockSVG: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  /** Elapsed hours (hour hand = hours*30°, minute hand = hours*360°) */
+  hours: number;
+  opacity?: number;
+}> = ({ cx, cy, r, hours, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const minDeg = hours * 360;
+  const hrDeg = hours * 30;
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={r} fill="rgba(22, 26, 36, 0.94)" stroke={PAL.ink} strokeWidth={8} />
+      {/* 12 clean tick marks (cardinal ticks thicker) */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const cardinal = i % 3 === 0;
+        const r1 = r * (cardinal ? 0.72 : 0.80);
+        const r2 = r * 0.89;
+        return (
+          <line
+            key={i}
+            x1={Math.cos(a) * r1}
+            y1={Math.sin(a) * r1}
+            x2={Math.cos(a) * r2}
+            y2={Math.sin(a) * r2}
+            stroke={cardinal ? PAL.ink : PAL.inkMuted}
+            strokeWidth={cardinal ? 6 : 3.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={-r * 0.44}
+        stroke={PAL.amber}
+        strokeWidth={9}
+        strokeLinecap="round"
+        transform={`rotate(${hrDeg})`}
+      />
+      {/* Minute hand */}
+      <line
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={-r * 0.66}
+        stroke={PAL.ink}
+        strokeWidth={6}
+        strokeLinecap="round"
+        transform={`rotate(${minDeg})`}
+      />
+      <circle cx={0} cy={0} r={8} fill={PAL.amber} stroke={PAL.bg} strokeWidth={3} />
+    </g>
+  );
+};
+
+// =====================================================================
+// CELL LUMEN GLOW (clipped circular interior wash for amber "not yet" signal)
+// =====================================================================
+export const CellAmberGlow: React.FC<{
+  cx: number;
+  cy: number;
+  cellDiameter: number;
+  originX: number;
+  originY: number;
+  /** 0 = off, 1 = reaches whole cell */
+  spread: number;
+  /** Overall opacity (0..1) */
+  intensity: number;
+  /** Ripple time phase (sec) */
+  tSec: number;
+  idPrefix: string;
+}> = ({ cx, cy, cellDiameter, originX, originY, spread, intensity, tSec, idPrefix }) => {
+  if (intensity <= 0.01 || spread <= 0.01) return null;
+  const rLumen = cellDiameter * 0.43;
+  const maxReach = cellDiameter * 0.85 * spread;
+  const gradId = `${idPrefix}-amber-grad`;
+  const clipId = `${idPrefix}-lumen-clip`;
+
+  return (
+    <g opacity={intensity}>
+      <defs>
+        <clipPath id={clipId}>
+          <circle cx={cx} cy={cy} r={rLumen} />
+        </clipPath>
+        <radialGradient id={gradId} cx={originX} cy={originY} r={Math.max(40, maxReach)} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={PAL.amberBright} stopOpacity="0.72" />
+          <stop offset="38%" stopColor={PAL.amber} stopOpacity="0.44" />
+          <stop offset="100%" stopColor={PAL.amber} stopOpacity="0.22" />
+        </radialGradient>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <circle cx={originX} cy={originY} r={maxReach} fill={`url(#${gradId})`} />
+        {/* Crisp glowing wavefront ring while the signal is actively spreading across the cell */}
+        {spread > 0.04 && spread < 0.995 ? (
+          <circle
+            cx={originX}
+            cy={originY}
+            r={maxReach}
+            fill="none"
+            stroke={PAL.amberBright}
+            strokeWidth={14}
+            opacity={0.78 * clamp(Math.sin(spread * Math.PI) * 1.35)}
+          />
+        ) : null}
+        {/* Expanding concentric signal wave rings */}
+        {[0, 0.33, 0.66].map((phase, i) => {
+          const p = (tSec * 0.52 + phase) % 1;
+          const rr = p * maxReach;
+          if (rr < 18) return null;
+          return (
+            <circle
+              key={i}
+              cx={originX}
+              cy={originY}
+              r={rr}
+              fill="none"
+              stroke={PAL.amberBright}
+              strokeWidth={6.5}
+              opacity={(1 - p) * 0.72 * spread}
+            />
+          );
+        })}
+        {/* Diffusing amber "not yet" signal dots */}
+        {Array.from({ length: 18 }).map((_, i) => {
+          const a = (i / 18) * Math.PI * 2 + seeded(i * 4.3) * 0.3;
+          const dist = maxReach * (0.2 + ((i * 0.17 + tSec * 0.16) % 0.78));
+          const px = originX + Math.cos(a) * dist;
+          const py = originY + Math.sin(a) * dist;
+          return (
+            <circle
+              key={i}
+              cx={px}
+              cy={py}
+              r={5.5}
+              fill={PAL.amberBright}
+              stroke={PAL.amber}
+              strokeWidth={2}
+              opacity={0.75 * spread}
+            />
+          );
+        })}
+      </g>
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
