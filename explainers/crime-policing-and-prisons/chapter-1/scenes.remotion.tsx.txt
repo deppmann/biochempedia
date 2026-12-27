@@ -1,0 +1,3995 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== theme.ts =====
+import type React from "react";
+
+/**
+ * Color key — ONE color, ONE meaning, across the entire film:
+ *   Blue      = water and water level (people inside prison)
+ *   Orange    = more people sent in (tap side, s06 lower band)
+ *   Teal      = people let out (drain side, half-open gate, s06 upper band)
+ *   Ink-brown = neutral (reference dashes, brackets, leader lines, ?, chart, marks, tags)
+ *   Cream tag = matte paper tag keeping dark ink crisp over tile or wood
+ */
+export const PAL = {
+  paper: "#FBF6EC",
+  paperTag: "rgba(251, 246, 236, 0.94)",
+  paperBorder: "rgba(43, 37, 32, 0.16)",
+  paperShadow: "0 4px 18px rgba(43, 37, 32, 0.10)",
+
+  ink: "#2B2520",
+  inkMuted: "#6B5F54",
+  inkSoft: "#8D8074",
+
+  blue: "#2C7DB8",
+  blueDeep: "#1B5884",
+  blueLight: "#69B3E3",
+  blueWater: "rgba(44, 125, 184, 0.72)",
+  blueWaterDeep: "rgba(27, 88, 132, 0.80)",
+  blueStream: "rgba(46, 134, 196, 0.86)",
+  blueStreamEdge: "rgba(155, 214, 248, 0.78)",
+
+  orange: "#CC5A29",
+  orangeDeep: "#A34117",
+  orangeBand: "rgba(214, 102, 50, 0.62)",
+  orangeBandBorder: "rgba(176, 68, 24, 0.75)",
+
+  teal: "#1B8A82",
+  tealDeep: "#11635D",
+  tealBand: "rgba(38, 158, 149, 0.60)",
+  tealBandBorder: "rgba(17, 99, 93, 0.78)",
+
+  creamDash: "rgba(255, 252, 244, 0.92)",
+  inkDash: "rgba(43, 37, 32, 0.78)",
+} as const;
+
+export const FONT_FAMILY =
+  "'Avenir Next', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, sans-serif";
+
+export interface Cam {
+  scale: number;
+  tx: number;
+  ty: number;
+}
+
+/** Standard minimum scale (>= 1.06) so painted plate edges never show. */
+export const CAM_BASE: Cam = {
+  scale: 1.06,
+  tx: -58,
+  ty: -32,
+};
+
+/** Slight horizontal shift on two_tubs.jpg for s02 to give upper-right chart breathing room. */
+export const CAM_TWO_TUBS_S02: Cam = {
+  scale: 1.06,
+  tx: -72,
+  ty: -32,
+};
+
+/**
+ * Drain-hiding camera framing on tub.jpg for s04, s04_hold, s08, s08_hold.
+ * Top pinned at y = 0, scale = 1.45:
+ *   drain top rim (y_img = 772) -> y_screen = 772 * 1.45 = 1119 px (strictly BELOW 1080!)
+ *   zero cream band, zero vignette, zero plate edges.
+ */
+export const CAM_HIDE_DRAIN: Cam = {
+  scale: 1.45,
+  tx: -350,
+  ty: 0,
+};
+
+export function lerpCam(a: Cam, b: Cam, t: number): Cam {
+  return {
+    scale: a.scale + (b.scale - a.scale) * t,
+    tx: a.tx + (b.tx - a.tx) * t,
+    ty: a.ty + (b.ty - a.ty) * t,
+  };
+}
+
+export function plateToScreen(x: number, y: number, cam: Cam): { x: number; y: number } {
+  return { x: cam.tx + x * cam.scale, y: cam.ty + y * cam.scale };
+}
+
+// ---------------------------------------------------------------------------
+// Exact cavity polygon-area math (single source of truth for clipPath + level)
+// ---------------------------------------------------------------------------
+export interface CavitySlice {
+  y: number;
+  xL: number;
+  xR: number;
+}
+
+/** Convert sorted horizontal interior slices into a closed SVG path string. */
+export function slicesToPath(slices: readonly CavitySlice[]): string {
+  const left = slices.map((s, i) => `${i === 0 ? "M" : "L"} ${s.xL} ${s.y}`);
+  const right = [...slices].reverse().map((s) => `L ${s.xR} ${s.y}`);
+  return [...left, ...right, "Z"].join(" ");
+}
+
+function widthAtSlice(a: CavitySlice, b: CavitySlice, y: number): number {
+  const span = b.y - a.y;
+  if (span <= 0) return Math.max(0, a.xR - a.xL);
+  const t = (y - a.y) / span;
+  return Math.max(0, a.xR + (b.xR - a.xR) * t - (a.xL + (b.xL - a.xL) * t));
+}
+
+/** Exact cross-section area of the cavity polygon below water level yTop. */
+export function cavityAreaBelow(slices: readonly CavitySlice[], yTop: number): number {
+  let area = 0;
+  for (let i = 0; i < slices.length - 1; i++) {
+    const a = slices[i];
+    const b = slices[i + 1];
+    if (b.y <= yTop) continue;
+    const y0 = Math.max(a.y, yTop);
+    const y1 = b.y;
+    area += 0.5 * (widthAtSlice(a, b, y0) + widthAtSlice(a, b, y1)) * (y1 - y0);
+  }
+  return area;
+}
+
+/** Bisection solver returning the water surface y giving targetArea inside slices. */
+export function solveWaterLevel(slices: readonly CavitySlice[], targetArea: number): number {
+  const yMin = slices[0].y;
+  const yMax = slices[slices.length - 1].y;
+  const maxArea = cavityAreaBelow(slices, yMin);
+  if (targetArea <= 0) return yMax;
+  if (targetArea >= maxArea) return yMin;
+  let lo = yMin;
+  let hi = yMax;
+  for (let i = 0; i < 64; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (cavityAreaBelow(slices, mid) > targetArea) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+// ---------------------------------------------------------------------------
+// Measured geometry on two_tubs.jpg (1920 x 1080)
+// Solved by exact cross-section AREA: area2009 = 5.4 * area1972 (504 / 93)
+// ---------------------------------------------------------------------------
+const TWO_TUBS_LEFT_SLICES: readonly CavitySlice[] = [
+  { y: 443, xL: 215, xR: 848 },
+  { y: 452, xL: 186, xR: 868 },
+  { y: 468, xL: 152, xR: 882 },
+  { y: 492, xL: 132, xR: 874 },
+  { y: 520, xL: 135, xR: 866 },
+  { y: 560, xL: 147, xR: 853 },
+  { y: 600, xL: 159, xR: 842 },
+  { y: 640, xL: 169, xR: 832 },
+  { y: 680, xL: 179, xR: 821 },
+  { y: 720, xL: 192, xR: 809 },
+  { y: 745, xL: 205, xR: 798 },
+  { y: 760, xL: 220, xR: 785 },
+  { y: 772, xL: 245, xR: 766 },
+  { y: 777, xL: 266, xR: 750 },
+  { y: 780, xL: 286, xR: 734 },
+];
+
+const TWO_TUBS_RIGHT_SLICES: readonly CavitySlice[] = [
+  { y: 443, xL: 1072, xR: 1708 },
+  { y: 452, xL: 1048, xR: 1732 },
+  { y: 468, xL: 1028, xR: 1765 },
+  { y: 492, xL: 1038, xR: 1785 },
+  { y: 520, xL: 1052, xR: 1787 },
+  { y: 560, xL: 1067, xR: 1774 },
+  { y: 600, xL: 1077, xR: 1763 },
+  { y: 640, xL: 1087, xR: 1752 },
+  { y: 680, xL: 1097, xR: 1740 },
+  { y: 720, xL: 1108, xR: 1727 },
+  { y: 745, xL: 1121, xR: 1715 },
+  { y: 760, xL: 1134, xR: 1702 },
+  { y: 772, xL: 1158, xR: 1682 },
+  { y: 777, xL: 1178, xR: 1668 },
+  { y: 780, xL: 1196, xR: 1652 },
+];
+
+const TT_Y_FLOOR = 780;
+const TT_Y_1972 = 722; // h1972 = 58 px (clear band inside the tub floor)
+const TT_AREA_1972 = cavityAreaBelow(TWO_TUBS_LEFT_SLICES, TT_Y_1972);
+const TT_RATIO_2009 = 5.4; // 504 / 93 = 5.419 ("a little more than five times")
+const TT_Y_2009 = solveWaterLevel(TWO_TUBS_RIGHT_SLICES, TT_AREA_1972 * TT_RATIO_2009);
+const TT_AREA_2009 = cavityAreaBelow(TWO_TUBS_RIGHT_SLICES, TT_Y_2009);
+if (Math.abs(TT_AREA_2009 / TT_AREA_1972 - TT_RATIO_2009) > 0.005) {
+  throw new Error(`two_tubs area ratio mismatch: ${TT_AREA_2009 / TT_AREA_1972}`);
+}
+const TT_AREA_TICKS = [1, 2, 3, 4, 5].map((k) =>
+  solveWaterLevel(TWO_TUBS_RIGHT_SLICES, TT_AREA_1972 * k),
+);
+
+export const TWO_TUBS = {
+  yRim: 439,
+  yFloor: TT_Y_FLOOR,
+  h1972: TT_Y_FLOOR - TT_Y_1972,
+  h2009: TT_Y_FLOOR - TT_Y_2009,
+  y1972: TT_Y_1972,
+  y2009: TT_Y_2009,
+  area1972: TT_AREA_1972,
+  area2009: TT_AREA_2009,
+  areaTicks: TT_AREA_TICKS,
+  left: {
+    spoutX: 266,
+    spoutY: 419,
+    landX: 318,
+    pipeCx: 649,
+    pipeW: 44,
+    drainTopY: 777,
+    cavityPath: slicesToPath(TWO_TUBS_LEFT_SLICES),
+  },
+  right: {
+    spoutX: 1144,
+    spoutY: 419,
+    landX: 1196,
+    pipeCx: 1561,
+    pipeW: 44,
+    drainTopY: 763,
+    cavityPath: slicesToPath(TWO_TUBS_RIGHT_SLICES),
+  },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Measured geometry on tub.jpg (1920 x 1080)
+// Exact interior cavity slices used for s05 (2x area) & s06 (equal-area bands)
+// ---------------------------------------------------------------------------
+const SINGLE_TUB_SLICES: readonly CavitySlice[] = [
+  { y: 342, xL: 382, xR: 1538 },
+  { y: 370, xL: 326, xR: 1590 },
+  { y: 408, xL: 310, xR: 1598 },
+  { y: 450, xL: 318, xR: 1590 },
+  { y: 490, xL: 328, xR: 1578 },
+  { y: 530, xL: 337, xR: 1564 },
+  { y: 570, xL: 346, xR: 1550 },
+  { y: 610, xL: 355, xR: 1535 },
+  { y: 650, xL: 366, xR: 1518 },
+  { y: 690, xL: 376, xR: 1502 },
+  { y: 720, xL: 388, xR: 1486 },
+  { y: 745, xL: 406, xR: 1466 },
+  { y: 765, xL: 438, xR: 1435 },
+  { y: 780, xL: 486, xR: 1388 },
+];
+
+const ST_Y_1X = 605;
+const ST_AREA_1X = cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_1X);
+const ST_Y_2X = solveWaterLevel(SINGLE_TUB_SLICES, ST_AREA_1X * 2);
+if (Math.abs(cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_2X) / ST_AREA_1X - 2) > 0.005) {
+  throw new Error("single_tub s05 2x area mismatch");
+}
+
+const ST_Y_1980 = 626;
+const ST_Y_BAND_TOP = 386;
+const ST_AREA_1980 = cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_1980);
+const ST_AREA_TOP = cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_BAND_TOP);
+const ST_Y_BAND_MID = solveWaterLevel(SINGLE_TUB_SLICES, ST_AREA_1980 + 0.5 * (ST_AREA_TOP - ST_AREA_1980));
+const ST_ORANGE_A = cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_BAND_MID) - ST_AREA_1980;
+const ST_TEAL_A = ST_AREA_TOP - cavityAreaBelow(SINGLE_TUB_SLICES, ST_Y_BAND_MID);
+if (Math.abs(ST_ORANGE_A / ST_TEAL_A - 1) > 0.005) {
+  throw new Error("single_tub s06 equal-area band mismatch");
+}
+
+export const SINGLE_TUB = {
+  spoutX: 421,
+  spoutY: 310,
+  landX: 486,
+  yRim: 336,
+  yFloor: 780,
+  drainCx: 1189,
+  drainTopY: 772,
+  drainBottomY: 816,
+  pipeCx: 1189,
+  pipeW: 52,
+  cavityPath: slicesToPath(SINGLE_TUB_SLICES),
+  // Water levels (s05 2x and s06 two equal bands computed by exact cavity area)
+  h1x: 175,
+  y1x: ST_Y_1X,
+  h2x: 780 - ST_Y_2X,
+  y2x: ST_Y_2X,
+  y1980: ST_Y_1980,
+  yBandMid: ST_Y_BAND_MID,
+  yBandTop: ST_Y_BAND_TOP,
+  yHigh: 450,
+  yDrop: 470,
+  // Stream widths
+  wBase: 26,
+  wWide: 42,
+  wS08: [28, 20, 13, 9] as const,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Measured geometry on tub_and_basin.jpg (1920 x 1080)
+// Solved by exact cross-section AREA:
+//   Before law (Sep 2011): 160,700 -> A0
+//   Tub loses 27,000 / 160,700 = 16.8015% of A0
+//   Basin gains 1/3 of lost area (9,000 / 27,000)
+// ---------------------------------------------------------------------------
+const TB_TUB_SLICES: readonly CavitySlice[] = [
+  { y: 346, xL: 248, xR: 1148 },
+  { y: 362, xL: 205, xR: 1185 },
+  { y: 386, xL: 175, xR: 1200 },
+  { y: 420, xL: 173, xR: 1196 },
+  { y: 460, xL: 184, xR: 1180 },
+  { y: 500, xL: 195, xR: 1165 },
+  { y: 540, xL: 205, xR: 1153 },
+  { y: 580, xL: 215, xR: 1142 },
+  { y: 620, xL: 223, xR: 1130 },
+  { y: 660, xL: 235, xR: 1116 },
+  { y: 700, xL: 248, xR: 1102 },
+  { y: 730, xL: 262, xR: 1085 },
+  { y: 750, xL: 274, xR: 1070 },
+  { y: 766, xL: 292, xR: 1050 },
+  { y: 777, xL: 312, xR: 1026 },
+  { y: 785, xL: 342, xR: 1002 },
+  { y: 788, xL: 368, xR: 984 },
+];
+
+const TB_BASIN_SLICES: readonly CavitySlice[] = [
+  { y: 533, xL: 1308, xR: 1770 },
+  { y: 548, xL: 1280, xR: 1796 },
+  { y: 572, xL: 1286, xR: 1802 },
+  { y: 600, xL: 1296, xR: 1792 },
+  { y: 640, xL: 1306, xR: 1780 },
+  { y: 680, xL: 1316, xR: 1769 },
+  { y: 720, xL: 1327, xR: 1757 },
+  { y: 745, xL: 1337, xR: 1746 },
+  { y: 765, xL: 1356, xR: 1728 },
+  { y: 778, xL: 1378, xR: 1710 },
+  { y: 786, xL: 1396, xR: 1694 },
+  { y: 791, xL: 1418, xR: 1676 },
+];
+
+const TB_START_Y = 412; // right at the lip height (crowded prisons)
+const TB_LOST_FRAC = 27 / 160.7; // 16.8015%
+const TB_A0 = cavityAreaBelow(TB_TUB_SLICES, TB_START_Y);
+const TB_LOST_AREA = TB_A0 * TB_LOST_FRAC;
+const TB_END_Y = solveWaterLevel(TB_TUB_SLICES, TB_A0 - TB_LOST_AREA);
+const TB_BASIN_GAIN = TB_LOST_AREA / 3; // 9,000 of 27,000
+const TB_BASIN_END_Y = solveWaterLevel(TB_BASIN_SLICES, TB_BASIN_GAIN);
+
+const actualLost = TB_A0 - cavityAreaBelow(TB_TUB_SLICES, TB_END_Y);
+const actualBasin = cavityAreaBelow(TB_BASIN_SLICES, TB_BASIN_END_Y);
+if (Math.abs(actualLost / TB_A0 - TB_LOST_FRAC) > 0.001) {
+  throw new Error(`tub_and_basin lost fraction mismatch: ${actualLost / TB_A0}`);
+}
+if (Math.abs(actualBasin / actualLost - 1 / 3) > 0.001) {
+  throw new Error(`tub_and_basin basin ratio mismatch: ${actualBasin / actualLost}`);
+}
+
+export const TUB_BASIN = {
+  spoutX: 285,
+  spoutY: 332,
+  landX: 352,
+  pipeCx: 848,
+  pipeW: 48,
+  drainTopY: 750,
+  tubRimY: 342,
+  tubFloorY: 788,
+  tubStartY: TB_START_Y,
+  tubEndY: TB_END_Y,
+  tubLostArea: TB_LOST_AREA,
+  tubA0: TB_A0,
+  tubLipX: 1266,
+  tubLipY: 412,
+  tubCavityPath: slicesToPath(TB_TUB_SLICES),
+
+  basinRimY: 529,
+  basinFloorY: 791,
+  basinEndY: TB_BASIN_END_Y,
+  basinGainArea: TB_BASIN_GAIN,
+  pourLandX: 1350, // clears basin inner left rim (x=1308) and drops straight down inside
+  basinCavityPath: slicesToPath(TB_BASIN_SLICES),
+} as const;
+
+/** Normalized clamp helper. */
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+/** Documentary ease-out-cubic ramp between frame start and frame end. */
+export function ramp(frame: number, start: number, end: number): number {
+  if (end <= start) return frame >= start ? 1 : 0;
+  return clamp01((frame - start) / (end - start));
+}
+
+export function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+/** Gentle fade in over fadeFrames (default 10) and optional fade out before exitFrame. */
+export function fadeWindow(
+  frame: number,
+  enterFrame: number,
+  exitFrame?: number,
+  fadeFrames = 10,
+): number {
+  const aIn = ramp(frame, enterFrame, enterFrame + fadeFrames);
+  if (exitFrame === undefined) return easeOutCubic(aIn);
+  const aOut = 1 - ramp(frame, exitFrame - fadeFrames, exitFrame);
+  return easeOutCubic(aIn) * easeOutCubic(aOut);
+}
+
+/** Deterministic PRNG (never Math.random). */
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+export type AccentKey = "ink" | "blue" | "orange" | "teal";
+
+export const ACCENT_HEX: Record<AccentKey, string> = {
+  ink: PAL.ink,
+  blue: PAL.blue,
+  orange: PAL.orange,
+  teal: PAL.teal,
+};
+
+/** Standard cream paper tag style — 46 px font minimum, readable on a phone. */
+export function tagStyle(accent: AccentKey = "ink"): React.CSSProperties {
+  return {
+    fontFamily: FONT_FAMILY,
+    fontSize: 46,
+    fontWeight: 600,
+    lineHeight: 1.15,
+    color: PAL.ink,
+    backgroundColor: PAL.paperTag,
+    border: `2px solid ${accent === "ink" ? PAL.paperBorder : ACCENT_HEX[accent]}`,
+    borderLeft: accent === "ink" ? `2px solid ${PAL.paperBorder}` : `7px solid ${ACCENT_HEX[accent]}`,
+    borderRadius: 10,
+    padding: "10px 20px",
+    boxShadow: PAL.paperShadow,
+    whiteSpace: "pre-line",
+    boxSizing: "border-box",
+  };
+}
+
+// ===== tubWorld.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  type AccentKey,
+  ACCENT_HEX,
+  type Cam,
+  CAM_BASE,
+  PAL,
+  SINGLE_TUB,
+  TUB_BASIN,
+  TWO_TUBS,
+  seeded,
+  tagStyle,
+} from "./theme";
+
+/** Subtle deterministic downward flow ripple lines inside a vertical/curved water column. */
+const FlowStreaks: React.FC<{
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+  width: number;
+  frame: number;
+  seedBase: number;
+  opacity?: number;
+}> = ({ x1, x2, y1, y2, width, frame, seedBase, opacity = 0.55 }) => {
+  const n = Math.max(2, Math.round(width / 10));
+  const dy = Math.max(10, y2 - y1);
+  return (
+    <g opacity={opacity}>
+      {Array.from({ length: n }, (_, i) => {
+        const u = (i + 0.5) / n - 0.5;
+        const speed = 9 + seeded(seedBase + i * 7) * 5;
+        const segLen = 28 + seeded(seedBase + i * 13) * 24;
+        const phase = ((frame * speed + seeded(seedBase + i * 19) * 240) % (dy + segLen)) - segLen;
+        const t0 = Math.max(0, phase / dy);
+        const t1 = Math.min(1, (phase + segLen) / dy);
+        if (t1 <= t0) return null;
+        const mx = (x1 + x2) / 2 + u * width * 0.65;
+        return (
+          <line
+            key={i}
+            x1={mx}
+            y1={y1 + t0 * dy}
+            x2={mx}
+            y2={y1 + t1 * dy}
+            stroke={PAL.blueStreamEdge}
+            strokeWidth={Math.max(1.8, width * 0.08)}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/**
+ * Curved incoming tap stream starting squarely at the brass spout nozzle
+ * and arcing gently rightward into the tub cavity.
+ */
+export const TapStream: React.FC<{
+  spoutX: number;
+  spoutY: number;
+  landX: number;
+  landY: number;
+  width: number;
+  frame: number;
+  opacity?: number;
+  seedBase?: number;
+}> = ({ spoutX, spoutY, landX, landY, width, frame, opacity = 1, seedBase = 11 }) => {
+  if (width <= 0.5 || opacity <= 0.005) return null;
+  const cx1 = spoutX + (landX - spoutX) * 0.68;
+  const cy1 = spoutY + 42;
+  const cx2 = landX;
+  const cy2 = spoutY + 120;
+  const d = `M ${spoutX} ${spoutY} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${landX} ${landY}`;
+  const rippleR = width * 0.95 + Math.sin(frame * 0.25 + seedBase) * 3.5;
+
+  return (
+    <g opacity={opacity}>
+      {/* Soft edge glow/thickness */}
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.blueDeep}
+        strokeOpacity={0.28}
+        strokeWidth={width + 3}
+        strokeLinecap="round"
+      />
+      <path d={d} fill="none" stroke={PAL.blueStream} strokeWidth={width} strokeLinecap="round" />
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.blueStreamEdge}
+        strokeWidth={Math.max(2, width * 0.24)}
+        strokeLinecap="round"
+        strokeDasharray="34 26"
+        strokeDashoffset={-frame * 8.5}
+        opacity={0.78}
+      />
+      {/* Landing ellipse ripple */}
+      <ellipse
+        cx={landX}
+        cy={landY}
+        rx={rippleR}
+        ry={Math.max(4, width * 0.26)}
+        fill="rgba(206, 236, 255, 0.55)"
+        stroke={PAL.blueStreamEdge}
+        strokeWidth={2}
+      />
+    </g>
+  );
+};
+
+/**
+ * Straight vertical outgoing drain stream inside the chrome pipe,
+ * extending below y = 1080. Optionally shows the teal half-open gate collar.
+ */
+export const DrainStream: React.FC<{
+  pipeCx: number;
+  topY: number;
+  width: number;
+  frame: number;
+  opacity?: number;
+  gateFrac?: number; // 1 = wide open (no gate visible), 0.5 = half-closed teal collar
+  gateOpacity?: number;
+}> = ({ pipeCx, topY, width, frame, opacity = 1, gateFrac = 1, gateOpacity = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const collarW = 68;
+  const collarH = 14;
+  const closeW = Math.max(0, (1 - gateFrac) * collarW);
+
+  return (
+    <g opacity={opacity}>
+      {width > 0.5 && (
+        <>
+          <rect
+            x={pipeCx - width / 2}
+            y={topY}
+            width={width}
+            height={1140 - topY}
+            fill={PAL.blueStream}
+            rx={width / 4}
+          />
+          <FlowStreaks
+            x1={pipeCx}
+            x2={pipeCx}
+            y1={topY + 10}
+            y2={1120}
+            width={width}
+            frame={frame}
+            seedBase={71}
+            opacity={0.72}
+          />
+          <rect
+            x={pipeCx - width / 2}
+            y={topY}
+            width={width}
+            height={1140 - topY}
+            fill="none"
+            stroke={PAL.blueDeep}
+            strokeOpacity={0.3}
+            strokeWidth={1.5}
+          />
+        </>
+      )}
+
+      {/* Teal gate collar closing across the drain flange */}
+      {gateOpacity > 0.01 && (
+        <g opacity={gateOpacity}>
+          {/* Track rim */}
+          <rect
+            x={pipeCx - collarW / 2 - 4}
+            y={topY - 8}
+            width={collarW + 8}
+            height={collarH + 6}
+            rx={6}
+            fill="rgba(251, 246, 236, 0.90)"
+            stroke={PAL.tealDeep}
+            strokeWidth={2.5}
+          />
+          {/* Left & right sliding teal gate leaves */}
+          {closeW > 1 && (
+            <>
+              <rect
+                x={pipeCx - collarW / 2}
+                y={topY - 5}
+                width={closeW * 0.5}
+                height={collarH}
+                rx={3}
+                fill={PAL.teal}
+              />
+              <rect
+                x={pipeCx + collarW / 2 - closeW * 0.5}
+                y={topY - 5}
+                width={closeW * 0.5}
+                height={collarH}
+                rx={3}
+                fill={PAL.teal}
+              />
+            </>
+          )}
+        </g>
+      )}
+    </g>
+  );
+};
+
+/** Arched pour stream over the right lip of the tub into the lower county-jail basin (s07). */
+export const PourStream: React.FC<{
+  lipX: number;
+  lipY: number;
+  landX: number;
+  landY: number;
+  width: number;
+  frame: number;
+  opacity?: number;
+}> = ({ lipX, lipY, landX, landY, width, frame, opacity = 1 }) => {
+  if (width <= 0.5 || opacity <= 0.005) return null;
+  // Crest directly over the tub's right lip and drop straight down inside the basin
+  const d = `M ${lipX - 42} ${lipY + 2} L ${lipX - 4} ${lipY} Q ${landX - 4} ${lipY - 2}, ${landX} ${lipY + 62} L ${landX} ${landY}`;
+  const rippleR = width * 1.15 + Math.sin(frame * 0.24) * 4;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.blueDeep}
+        strokeOpacity={0.28}
+        strokeWidth={width + 3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.blueStream}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.blueStreamEdge}
+        strokeWidth={Math.max(2, width * 0.24)}
+        strokeLinecap="round"
+        strokeDasharray="30 22"
+        strokeDashoffset={-frame * 9.2}
+        opacity={0.82}
+      />
+      <ellipse
+        cx={landX}
+        cy={landY}
+        rx={rippleR}
+        ry={Math.max(4, width * 0.28)}
+        fill="rgba(206, 236, 255, 0.58)"
+        stroke={PAL.blueStreamEdge}
+        strokeWidth={2}
+      />
+    </g>
+  );
+};
+
+/** Clipped blue water fill with soft translucent shading and lighter top meniscus edge. */
+const WaterFill: React.FC<{
+  clipId: string;
+  yTop: number;
+  yBottom: number;
+  xLeft: number;
+  xRight: number;
+  frame: number;
+  gradId: string;
+  opacity?: number;
+}> = ({ clipId, yTop, yBottom, xLeft, xRight, frame, gradId, opacity = 1 }) => {
+  const h = yBottom - yTop;
+  if (h <= 1 || opacity <= 0.005) return null;
+  const wave = Math.sin(frame * 0.08) * 1.2;
+  return (
+    <g clipPath={`url(#${clipId})`} opacity={opacity}>
+      <rect x={xLeft} y={yTop} width={xRight - xLeft} height={h + 12} fill={`url(#${gradId})`} />
+      {/* Soft curved lighter meniscus across the water surface */}
+      <line
+        x1={xLeft}
+        y1={yTop + wave * 0.5}
+        x2={xRight}
+        y2={yTop - wave * 0.5}
+        stroke={PAL.blueLight}
+        strokeWidth={6}
+        opacity={0.78}
+      />
+      <line
+        x1={xLeft}
+        y1={yTop + wave * 0.5 + 1.5}
+        x2={xRight}
+        y2={yTop - wave * 0.5 + 1.5}
+        stroke="rgba(235, 248, 255, 0.85)"
+        strokeWidth={2.5}
+      />
+    </g>
+  );
+};
+
+/** Clean painted-world arrow pointing down/inward next to a tap or drain stream. */
+export const FlowArrow: React.FC<{
+  x: number;
+  y: number;
+  len: number;
+  color: string;
+  scale?: number;
+  opacity?: number;
+  angleDeg?: number;
+}> = ({ x, y, len, color, scale = 1, opacity = 1, angleDeg = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const w = 13 * scale;
+  const hw = 24 * scale;
+  const hl = 26 * scale;
+  const body = Math.max(12, len - hl);
+  return (
+    <g transform={`translate(${x}, ${y}) rotate(${angleDeg})`} opacity={opacity}>
+      <line
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={body}
+        stroke={color}
+        strokeWidth={w}
+        strokeLinecap="round"
+      />
+      <polygon
+        points={`${-hw},${body - 2} ${hw},${body - 2} 0,${len}`}
+        fill={color}
+        stroke="rgba(255,255,255,0.65)"
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** Drifting abstract ink-brown capsule marks inside the blue water (s05 only — NEVER faces/people!). */
+export const DriftingMarks: React.FC<{
+  clipId: string;
+  waterTopY: number;
+  waterBottomY: number;
+  frame: number;
+  enterProg: number; // 0 -> 1 as count grows from ~6 to ~12
+  opacity?: number;
+}> = ({ clipId, waterTopY, waterBottomY, frame, enterProg, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const total = 14;
+  return (
+    <g clipPath={`url(#${clipId})`} opacity={opacity}>
+      {Array.from({ length: total }, (_, i) => {
+        // First 6 are already inside; next 8 drift in smoothly from the tap side as enterProg goes 0->1
+        const threshold = i < 6 ? -1 : (i - 5.5) / 8.5;
+        const localA = i < 6 ? 1 : Math.max(0, Math.min(1, (enterProg - threshold + 0.14) / 0.18));
+        if (localA <= 0.01) return null;
+
+        const baseX = 480 + seeded(i * 17 + 3) * 860;
+        const speedX = 0.7 + seeded(i * 23 + 11) * 0.65;
+        // Slow drift from tap side toward drain side, wrapping cleanly so density stays doubled
+        const rawX = baseX + frame * speedX * (i < 6 ? 0.55 : 0.9);
+        const span = 960;
+        const x = 440 + (((rawX - 440) % span) + span) % span;
+
+        const yFrac = 0.16 + seeded(i * 31 + 5) * 0.68;
+        const y =
+          waterTopY +
+          yFrac * Math.max(24, waterBottomY - waterTopY) +
+          Math.sin(frame * 0.07 + i * 1.9) * 5;
+        const rot = (seeded(i * 41 + 9) - 0.5) * 40 + Math.sin(frame * 0.05 + i) * 6;
+
+        return (
+          <g key={i} transform={`translate(${x}, ${y}) rotate(${rot})`} opacity={localA}>
+            <rect
+              x={-11}
+              y={-5.5}
+              width={22}
+              height={11}
+              rx={5.5}
+              fill={PAL.ink}
+              fillOpacity={0.78}
+              stroke="rgba(255, 252, 244, 0.55)"
+              strokeWidth={1.6}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// WORLD 1: Two equal cut-away tubs side by side (s01, s02, handover to s03)
+// ---------------------------------------------------------------------------
+export interface TwoTubsWorldProps {
+  cam?: Cam;
+  leftWaterY: number;
+  rightWaterY: number;
+  leftTapWidth?: number;
+  rightTapWidth?: number;
+  leftDrainWidth?: number;
+  rightDrainWidth?: number;
+  showRefLine?: number; // 0..1 dashed line at y1972 across both tubs
+  showBracketTicks?: number; // 0..1 5-tick vertical bracket beside right tub
+  showS02GapBracket?: number; // 0..1 bold gap bracket from y1972 -> y2009 on right tub
+  opacity?: number;
+  children?: React.ReactNode;
+}
+
+export const TwoTubsWorld: React.FC<TwoTubsWorldProps> = ({
+  cam = CAM_BASE,
+  leftWaterY,
+  rightWaterY,
+  leftTapWidth = 12,
+  rightTapWidth = 12,
+  leftDrainWidth = 0,
+  rightDrainWidth = 0,
+  showRefLine = 0,
+  showBracketTicks = 0,
+  showS02GapBracket = 0,
+  opacity = 1,
+  children,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  const src = mediaSrc("two_tubs.jpg");
+  const { yFloor, y1972, y2009, areaTicks, left, right } = TWO_TUBS;
+
+  return (
+    <AbsoluteFill style={{ opacity, overflow: "hidden", backgroundColor: PAL.paper }}>
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="tt-left-clip">
+            <path d={left.cavityPath} />
+          </clipPath>
+          <clipPath id="tt-right-clip">
+            <path d={right.cavityPath} />
+          </clipPath>
+          <linearGradient id="tt-water-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PAL.blueWater} />
+            <stop offset="100%" stopColor={PAL.blueWaterDeep} />
+          </linearGradient>
+        </defs>
+
+        <g transform={`translate(${cam.tx}, ${cam.ty}) scale(${cam.scale})`}>
+          <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+
+          {/* Left tub water */}
+          <WaterFill
+            clipId="tt-left-clip"
+            yTop={leftWaterY}
+            yBottom={yFloor + 2}
+            xLeft={120}
+            xRight={885}
+            frame={frame}
+            gradId="tt-water-grad"
+          />
+
+          {/* Right tub water */}
+          <WaterFill
+            clipId="tt-right-clip"
+            yTop={rightWaterY}
+            yBottom={yFloor + 2}
+            xLeft={1030}
+            xRight={1800}
+            frame={frame}
+            gradId="tt-water-grad"
+          />
+
+          {/* Dashed 1972 reference line across both tubs */}
+          {showRefLine > 0.01 && (
+            <g opacity={showRefLine}>
+              <line
+                x1={190}
+                y1={y1972}
+                x2={1720}
+                y2={y1972}
+                stroke={PAL.creamDash}
+                strokeWidth={5.5}
+                strokeDasharray="11 9"
+                opacity={0.78}
+              />
+              <line
+                x1={190}
+                y1={y1972}
+                x2={1720}
+                y2={y1972}
+                stroke={PAL.inkDash}
+                strokeWidth={3}
+                strokeDasharray="11 9"
+              />
+            </g>
+          )}
+
+          {/* 5 equal-AREA ticks stepping along the right tub (1x..5x area, 2009 sits at 5.4x) */}
+          {showBracketTicks > 0.01 && (
+            <g opacity={showBracketTicks}>
+              <line
+                x1={1630}
+                y1={yFloor}
+                x2={1630}
+                y2={y2009}
+                stroke={PAL.creamDash}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <line
+                x1={1630}
+                y1={yFloor}
+                x2={1630}
+                y2={y2009}
+                stroke={PAL.ink}
+                strokeWidth={3.2}
+                strokeLinecap="round"
+              />
+              {/* Bottom zero tick */}
+              <line x1={1614} y1={yFloor} x2={1640} y2={yFloor} stroke={PAL.creamDash} strokeWidth={6} />
+              <line x1={1614} y1={yFloor} x2={1640} y2={yFloor} stroke={PAL.ink} strokeWidth={3} />
+              {areaTicks.map((ty, idx) => {
+                const a = Math.max(0, Math.min(1, showBracketTicks * 6 - (idx + 1)));
+                if (a <= 0) return null;
+                return (
+                  <g key={idx} opacity={a}>
+                    <line
+                      x1={1614}
+                      y1={ty}
+                      x2={1640}
+                      y2={ty}
+                      stroke={PAL.creamDash}
+                      strokeWidth={6}
+                    />
+                    <line x1={1614} y1={ty} x2={1640} y2={ty} stroke={PAL.ink} strokeWidth={3} />
+                  </g>
+                );
+              })}
+              {/* Top cap at y2009 showing extra overshoot above 5th equal-area tick */}
+              <line x1={1612} y1={y2009} x2={1642} y2={y2009} stroke={PAL.creamDash} strokeWidth={6} />
+              <line x1={1612} y1={y2009} x2={1642} y2={y2009} stroke={PAL.ink} strokeWidth={3.2} />
+            </g>
+          )}
+
+          {/* s02 vertical gap bracket highlighting excess height above 1972 line */}
+          {showS02GapBracket > 0.01 && (
+            <g opacity={showS02GapBracket}>
+              <path
+                d={`M 1648 ${y2009} L 1666 ${y2009} L 1666 ${y1972} L 1648 ${y1972}`}
+                fill="none"
+                stroke={PAL.creamDash}
+                strokeWidth={7}
+                strokeLinejoin="round"
+              />
+              <path
+                d={`M 1648 ${y2009} L 1666 ${y2009} L 1666 ${y1972} L 1648 ${y1972}`}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={3.5}
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Tap streams */}
+          <TapStream
+            spoutX={left.spoutX}
+            spoutY={left.spoutY}
+            landX={left.landX}
+            landY={Math.min(yFloor - 2, leftWaterY)}
+            width={leftTapWidth}
+            frame={frame}
+            seedBase={11}
+          />
+          <TapStream
+            spoutX={right.spoutX}
+            spoutY={right.spoutY}
+            landX={right.landX}
+            landY={Math.min(yFloor - 2, rightWaterY)}
+            width={rightTapWidth}
+            frame={frame}
+            seedBase={37}
+          />
+
+          {/* Optional drain streams */}
+          <DrainStream
+            pipeCx={left.pipeCx}
+            topY={left.drainTopY}
+            width={leftDrainWidth}
+            frame={frame}
+          />
+          <DrainStream
+            pipeCx={right.pipeCx}
+            topY={right.drainTopY}
+            width={rightDrainWidth}
+            frame={frame}
+          />
+
+          {children}
+        </g>
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// WORLD 2: Single cut-away tub (s03, s04, s04_hold, s05, s06, s08, s08_hold, s09)
+// ---------------------------------------------------------------------------
+export interface SingleTubWorldProps {
+  cam?: Cam;
+  waterY: number;
+  tapWidth: number;
+  drainWidth: number;
+  gateFrac?: number;
+  gateOpacity?: number;
+  refLineY?: number | null;
+  refLineOpacity?: number;
+  // s06 stacked bands above 1980 base
+  orangeBandTopY?: number | null;
+  tealBandTopY?: number | null;
+  bandDividerOpacity?: number;
+  // Arrows
+  tapArrowOpacity?: number;
+  tapArrowScale?: number;
+  drainArrowOpacity?: number;
+  // s05 abstract drifting marks
+  marksOpacity?: number;
+  marksEnterProg?: number;
+  // Extra world-space SVG overlays (brackets, ticks, question marks)
+  opacity?: number;
+  children?: React.ReactNode;
+}
+
+export const SingleTubWorld: React.FC<SingleTubWorldProps> = ({
+  cam = CAM_BASE,
+  waterY,
+  tapWidth,
+  drainWidth,
+  gateFrac = 1,
+  gateOpacity = 0,
+  refLineY = null,
+  refLineOpacity = 0,
+  orangeBandTopY = null,
+  tealBandTopY = null,
+  bandDividerOpacity = 0,
+  tapArrowOpacity = 0,
+  tapArrowScale = 1,
+  drainArrowOpacity = 0,
+  marksOpacity = 0,
+  marksEnterProg = 0,
+  opacity = 1,
+  children,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  const src = mediaSrc("tub.jpg");
+  const { spoutX, spoutY, landX, yFloor, drainTopY, pipeCx, y1980, yBandMid, cavityPath } =
+    SINGLE_TUB;
+
+  const topVisibleWaterY =
+    tealBandTopY !== null
+      ? tealBandTopY
+      : orangeBandTopY !== null
+        ? orangeBandTopY
+        : waterY;
+
+  return (
+    <AbsoluteFill style={{ opacity, overflow: "hidden", backgroundColor: PAL.paper }}>
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="st-clip">
+            <path d={cavityPath} />
+          </clipPath>
+          <linearGradient id="st-water-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PAL.blueWater} />
+            <stop offset="100%" stopColor={PAL.blueWaterDeep} />
+          </linearGradient>
+        </defs>
+
+        <g transform={`translate(${cam.tx}, ${cam.ty}) scale(${cam.scale})`}>
+          <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+
+          {/* Base blue water fill */}
+          <WaterFill
+            clipId="st-clip"
+            yTop={waterY}
+            yBottom={yFloor + 2}
+            xLeft={300}
+            xRight={1590}
+            frame={frame}
+            gradId="st-water-grad"
+          />
+
+          {/* s06 lower orange-tinted band (more prison sentences per adult arrest) */}
+          {orangeBandTopY !== null && orangeBandTopY < y1980 - 0.5 && (
+            <g clipPath="url(#st-clip)">
+              <rect
+                x={300}
+                y={orangeBandTopY}
+                width={1290}
+                height={y1980 - orangeBandTopY}
+                fill={PAL.orangeBand}
+              />
+              <line
+                x1={300}
+                y1={orangeBandTopY}
+                x2={1590}
+                y2={orangeBandTopY}
+                stroke={PAL.creamDash}
+                strokeWidth={3.5}
+              />
+            </g>
+          )}
+
+          {/* s06 upper teal-tinted band (longer stays) */}
+          {tealBandTopY !== null && tealBandTopY < yBandMid - 0.5 && (
+            <g clipPath="url(#st-clip)">
+              <rect
+                x={300}
+                y={tealBandTopY}
+                width={1290}
+                height={yBandMid - tealBandTopY}
+                fill={PAL.tealBand}
+              />
+              <line
+                x1={300}
+                y1={tealBandTopY}
+                x2={1590}
+                y2={tealBandTopY}
+                stroke={PAL.blueLight}
+                strokeWidth={5}
+                opacity={0.85}
+              />
+              <line
+                x1={300}
+                y1={tealBandTopY + 1.5}
+                x2={1590}
+                y2={tealBandTopY + 1.5}
+                stroke="rgba(235, 248, 255, 0.9)"
+                strokeWidth={2}
+              />
+            </g>
+          )}
+
+          {/* Crisp divider between orange and teal bands */}
+          {bandDividerOpacity > 0.01 && (
+            <line
+              clipPath="url(#st-clip)"
+              x1={300}
+              y1={yBandMid}
+              x2={1590}
+              y2={yBandMid}
+              stroke={PAL.creamDash}
+              strokeWidth={4}
+              opacity={bandDividerOpacity}
+            />
+          )}
+
+          {/* Abstract drifting ink-brown marks (s05 only — NEVER faces/people) */}
+          {marksOpacity > 0.01 && (
+            <DriftingMarks
+              clipId="st-clip"
+              waterTopY={waterY + 12}
+              waterBottomY={yFloor - 16}
+              frame={frame}
+              enterProg={marksEnterProg}
+              opacity={marksOpacity}
+            />
+          )}
+
+          {/* Dashed starting-level reference line */}
+          {refLineY !== null && refLineOpacity > 0.01 && (
+            <g opacity={refLineOpacity} clipPath="url(#st-clip)">
+              <line
+                x1={300}
+                y1={refLineY}
+                x2={1590}
+                y2={refLineY}
+                stroke={PAL.creamDash}
+                strokeWidth={6}
+                strokeDasharray="13 10"
+                opacity={0.92}
+              />
+              <line
+                x1={300}
+                y1={refLineY}
+                x2={1590}
+                y2={refLineY}
+                stroke={PAL.inkDash}
+                strokeWidth={3}
+                strokeDasharray="13 10"
+              />
+            </g>
+          )}
+
+          {/* Incoming tap stream */}
+          <TapStream
+            spoutX={spoutX}
+            spoutY={spoutY}
+            landX={landX}
+            landY={Math.min(yFloor - 2, topVisibleWaterY)}
+            width={tapWidth}
+            frame={frame}
+            seedBase={17}
+          />
+
+          {/* Outgoing drain stream & teal gate collar (strictly below y=1080 in s04/s08 via cam!) */}
+          <DrainStream
+            pipeCx={pipeCx}
+            topY={drainTopY}
+            width={drainWidth}
+            frame={frame}
+            gateFrac={gateFrac}
+            gateOpacity={gateOpacity}
+          />
+
+          {/* Orange tap arrow */}
+          <FlowArrow
+            x={spoutX - 38}
+            y={spoutY + 38}
+            len={92}
+            color={PAL.orange}
+            scale={tapArrowScale}
+            opacity={tapArrowOpacity}
+            angleDeg={-22}
+          />
+
+          {/* Teal drain arrow */}
+          <FlowArrow
+            x={pipeCx - 66}
+            y={drainTopY + 76}
+            len={102}
+            color={PAL.teal}
+            scale={0.96}
+            opacity={drainArrowOpacity}
+          />
+
+          {children}
+        </g>
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// WORLD 3: Tub pouring into county-jail basin + California silhouette (s07)
+// ---------------------------------------------------------------------------
+export interface TubAndBasinWorldProps {
+  cam?: Cam;
+  tubWaterY: number;
+  basinWaterY: number;
+  tapWidth: number;
+  drainWidth: number;
+  pourOpacity: number;
+  pourWidth?: number;
+  californiaOpacity: number;
+  californiaReveal?: number; // 0..1 smooth bottom-to-top wipe
+  showRefLine?: number;
+  showBrackets?: number;
+  opacity?: number;
+  children?: React.ReactNode;
+}
+
+export const TubAndBasinWorld: React.FC<TubAndBasinWorldProps> = ({
+  cam = CAM_BASE,
+  tubWaterY,
+  basinWaterY,
+  tapWidth,
+  drainWidth,
+  pourOpacity,
+  pourWidth = 18,
+  californiaOpacity,
+  californiaReveal = 1,
+  showRefLine = 0,
+  showBrackets = 0,
+  opacity = 1,
+  children,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  const roomSrc = mediaSrc("tub_and_basin.jpg");
+  const caSrc = mediaSrc("california.jpg");
+  const {
+    spoutX,
+    spoutY,
+    landX,
+    pipeCx,
+    drainTopY,
+    tubFloorY,
+    tubStartY,
+    tubEndY,
+    tubLipX,
+    tubLipY,
+    tubCavityPath,
+    basinFloorY,
+    basinEndY,
+    pourLandX,
+    basinCavityPath,
+  } = TUB_BASIN;
+
+  return (
+    <AbsoluteFill style={{ opacity, overflow: "hidden", backgroundColor: PAL.paper }}>
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          {/* Color balance filter matching warmer tub_and_basin.jpg wall/wood tones to tub.jpg */}
+          <filter id="tb-match-tone" colorInterpolationFilters="sRGB">
+            <feColorMatrix
+              type="matrix"
+              values="0.985 0 0 0 0.008  0 1.045 0 0 0.005  0 0 1.125 0 0.008  0 0 0 1 0"
+            />
+            <feColorMatrix type="saturate" values="0.86" />
+          </filter>
+          <clipPath id="tb-tub-clip">
+            <path d={tubCavityPath} />
+          </clipPath>
+          <clipPath id="tb-basin-clip">
+            <path d={basinCavityPath} />
+          </clipPath>
+          <clipPath id="tb-ca-clip">
+            <rect
+              x={362}
+              y={64 + (1 - californiaReveal) * 228}
+              width={202}
+              height={228 * californiaReveal + 4}
+            />
+          </clipPath>
+          <linearGradient id="tb-water-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PAL.blueWater} />
+            <stop offset="100%" stopColor={PAL.blueWaterDeep} />
+          </linearGradient>
+        </defs>
+
+        <g transform={`translate(${cam.tx}, ${cam.ty}) scale(${cam.scale})`}>
+          {/* Color-graded tub_and_basin.jpg plate */}
+          <SvgImg
+            href={roomSrc}
+            x={0}
+            y={0}
+            width={1920}
+            height={1080}
+            filter="url(#tb-match-tone)"
+          />
+
+          {/* Small muted green California watercolor silhouette on quiet upper-left tile wall */}
+          {californiaOpacity > 0.01 && californiaReveal > 0.01 && (
+            <g opacity={californiaOpacity} clipPath="url(#tb-ca-clip)" style={{ mixBlendMode: "multiply" }}>
+              <svg
+                x={366}
+                y={64}
+                width={196}
+                height={224}
+                viewBox="520 50 860 980"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <SvgImg href={caSrc} x={0} y={0} width={1920} height={1080} />
+              </svg>
+            </g>
+          )}
+
+          {/* Left tub water */}
+          <WaterFill
+            clipId="tb-tub-clip"
+            yTop={tubWaterY}
+            yBottom={tubFloorY + 2}
+            xLeft={160}
+            xRight={1200}
+            frame={frame}
+            gradId="tb-water-grad"
+          />
+
+          {/* Right basin water (hidden completely until overflow water arrives) */}
+          <WaterFill
+            clipId="tb-basin-clip"
+            yTop={basinWaterY}
+            yBottom={basinFloorY + 2}
+            xLeft={1285}
+            xRight={1810}
+            frame={frame}
+            gradId="tb-water-grad"
+            opacity={basinWaterY < basinFloorY - 0.5 ? 1 : 0}
+          />
+
+          {/* Dashed starting line across the tub */}
+          {showRefLine > 0.01 && (
+            <g opacity={showRefLine} clipPath="url(#tb-tub-clip)">
+              <line
+                x1={160}
+                y1={tubStartY}
+                x2={1200}
+                y2={tubStartY}
+                stroke={PAL.creamDash}
+                strokeWidth={5.5}
+                strokeDasharray="12 9"
+              />
+              <line
+                x1={160}
+                y1={tubStartY}
+                x2={1200}
+                y2={tubStartY}
+                stroke={PAL.inkDash}
+                strokeWidth={2.8}
+                strokeDasharray="12 9"
+              />
+            </g>
+          )}
+
+          {/* Area-honest vertical drop & rise brackets (-16.8% of A0, basin = +1/3 of lost area) */}
+          {showBrackets > 0.01 && (
+            <g opacity={showBrackets}>
+              {/* Tub drop bracket between old (tubStartY) and new (tubEndY) levels */}
+              <path
+                d={`M 1012 ${tubStartY} L 1038 ${tubStartY} L 1038 ${tubEndY} L 1012 ${tubEndY}`}
+                fill="none"
+                stroke={PAL.creamDash}
+                strokeWidth={7.5}
+                strokeLinejoin="round"
+              />
+              <path
+                d={`M 1012 ${tubStartY} L 1038 ${tubStartY} L 1038 ${tubEndY} L 1012 ${tubEndY}`}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={3.6}
+                strokeLinejoin="round"
+              />
+
+              {/* Basin rise bracket (area = exactly 1/3 of tub lost area) */}
+              <path
+                d={`M 1712 ${basinEndY} L 1732 ${basinEndY} L 1732 ${basinFloorY} L 1712 ${basinFloorY}`}
+                fill="none"
+                stroke={PAL.creamDash}
+                strokeWidth={7.5}
+                strokeLinejoin="round"
+              />
+              <path
+                d={`M 1712 ${basinEndY} L 1732 ${basinEndY} L 1732 ${basinFloorY} L 1712 ${basinFloorY}`}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={3.6}
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Left tub tap stream */}
+          <TapStream
+            spoutX={spoutX}
+            spoutY={spoutY}
+            landX={landX}
+            landY={Math.min(tubFloorY - 2, tubWaterY)}
+            width={tapWidth}
+            frame={frame}
+            seedBase={23}
+          />
+
+          {/* Drain stream inside chrome pipe */}
+          <DrainStream pipeCx={pipeCx} topY={drainTopY} width={drainWidth} frame={frame} />
+
+          {/* Lip pour stream arcing cleanly into the basin */}
+          <PourStream
+            lipX={tubLipX}
+            lipY={tubLipY}
+            landX={pourLandX}
+            landY={Math.min(basinFloorY - 2, basinWaterY)}
+            width={pourWidth}
+            frame={frame}
+            opacity={pourOpacity}
+          />
+
+          {children}
+        </g>
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Screen-space UI (rendered OUTSIDE camera transform — never scaled below size!)
+// ---------------------------------------------------------------------------
+
+/** Clean cream paper tag placed in safe screen coordinates (1920 x 1080). */
+export const PaperTag: React.FC<{
+  x: number;
+  y: number;
+  text: string;
+  accent?: AccentKey;
+  opacity?: number;
+  maxWidth?: number;
+  fixedNumberReason?: string;
+  textAlign?: "left" | "center" | "right";
+  width?: number;
+  fontSize?: number;
+  borderColorOverride?: string;
+}> = ({
+  x,
+  y,
+  text,
+  accent = "ink",
+  opacity = 1,
+  maxWidth,
+  fixedNumberReason,
+  textAlign = "left",
+  width,
+  fontSize = 46,
+  borderColorOverride,
+}) => {
+  if (opacity <= 0.005) return null;
+  const base = tagStyle(accent);
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        ...base,
+        fontSize,
+        position: "absolute",
+        left: x,
+        top: y,
+        maxWidth,
+        width,
+        textAlign,
+        opacity,
+        borderColor: borderColorOverride ?? base.borderColor,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Thin crisp ink-brown leader line with anchor dot (always rendered outside labels). */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  dot?: boolean;
+}> = ({ x1, y1, x2, y2, color = PAL.ink, opacity = 1, dot = true }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={PAL.creamDash} strokeWidth={5.5} />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.6} />
+      {dot && (
+        <>
+          <circle cx={x2} cy={y2} r={7} fill={PAL.creamDash} />
+          <circle cx={x2} cy={y2} r={5} fill={color} />
+        </>
+      )}
+    </svg>
+  );
+};
+
+/**
+ * Crisp vector SVG "?" glyph that draws smoothly along its path (works both
+ * inside world SVG or screen-space overlay, readable on a phone, no card/box).
+ */
+export const VectorQuestion: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  progress?: number; // 0..1 stroke draw progress
+  opacity?: number;
+  color?: string;
+  halo?: boolean;
+}> = ({ x, y, size = 136, progress = 1, opacity = 1, color = PAL.ink, halo = true }) => {
+  if (opacity <= 0.005 || progress <= 0.005) return null;
+  const s = size / 100;
+  // Classic bold geometric "?" in 100x100 local space centered around (50, 50)
+  const hookD = "M 30 32 C 30 14, 70 14, 70 33 C 70 46, 50 48, 50 63";
+  const hookProg = Math.max(0, Math.min(1, progress / 0.78));
+  const dotProg = Math.max(0, Math.min(1, (progress - 0.74) / 0.26));
+  return (
+    <g
+      transform={`translate(${x - 50 * s}, ${y - 50 * s}) scale(${s})`}
+      opacity={opacity}
+    >
+      {halo && (
+        <>
+          <path
+            d={hookD}
+            fill="none"
+            stroke="rgba(251, 246, 236, 0.94)"
+            strokeWidth={24}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - hookProg}
+          />
+          {dotProg > 0.01 && (
+            <circle cx={50} cy={82} r={12.5 * dotProg} fill="rgba(251, 246, 236, 0.94)" />
+          )}
+        </>
+      )}
+      <path
+        d={hookD}
+        fill="none"
+        stroke={color}
+        strokeWidth={14}
+        strokeLinecap="round"
+        pathLength={1}
+        strokeDasharray="1"
+        strokeDashoffset={1 - hookProg}
+      />
+      {dotProg > 0.01 && <circle cx={50} cy={82} r={8.2 * dotProg} fill={color} />}
+    </g>
+  );
+};
+
+/**
+ * Plain bold ink-brown "?" screen-space overlay (uses crisp vector SVG path
+ * with optional cream halo so there is zero card/box and crisp phone legibility).
+ */
+export const QuestionGlyph: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  progress?: number;
+  color?: string;
+  halo?: boolean;
+}> = ({ x, y, size = 112, opacity = 1, progress = 1, color = PAL.ink, halo = true }) => {
+  if (opacity <= 0.005 || progress <= 0.005) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <VectorQuestion
+        x={x}
+        y={y}
+        size={size}
+        progress={progress}
+        opacity={opacity}
+        color={color}
+        halo={halo}
+      />
+    </svg>
+  );
+};
+
+/** Minimal neutral ink-brown mini-tub level silhouette for s04/s04_hold choice icons. */
+export const MiniTubChoiceIcon: React.FC<{
+  cx: number;
+  y: number;
+  levelFrac: number; // e.g. 0.45 ("same"), 0.22 ("half"), 0.88 ("twice")
+  opacity?: number;
+  accent?: string;
+}> = ({ cx, y, levelFrac, opacity = 1, accent = PAL.ink }) => {
+  if (opacity <= 0.005) return null;
+  const w = 136;
+  const h = 58;
+  const x = cx - w / 2;
+  const innerY = y + 8;
+  const innerH = h - 14;
+  const waterH = Math.max(8, innerH * levelFrac);
+  const waterTop = innerY + innerH - waterH;
+  const refY = innerY + innerH - innerH * 0.45;
+  return (
+    <svg
+      width={w + 16}
+      height={h + 12}
+      viewBox={`-8 -6 ${w + 16} ${h + 12}`}
+      style={{
+        position: "absolute",
+        left: x - 8,
+        top: y - 6,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Quiet cream backing plate matching paper tags */}
+      <rect
+        x={-4}
+        y={-2}
+        width={w + 8}
+        height={h + 4}
+        rx={10}
+        fill={PAL.paperTag}
+        stroke={PAL.paperBorder}
+        strokeWidth={2}
+      />
+      {/* Cutaway tub interior outline (no drain, identical neutral stroke for all 3) */}
+      <path
+        d={`M 14 8 L 22 ${h - 6} Q 24 ${h - 3} 32 ${h - 3} L ${w - 32} ${h - 3} Q ${w - 24} ${h - 3} ${w - 22} ${h - 6} L ${w - 14} 8`}
+        fill="rgba(255, 252, 244, 0.85)"
+        stroke={accent}
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      {/* Blue water fill matching levelFrac */}
+      <clipPath id={`mtc-${Math.round(levelFrac * 100)}`}>
+        <path
+          d={`M 16 8 L 24 ${h - 7} Q 26 ${h - 4} 33 ${h - 4} L ${w - 33} ${h - 4} Q ${w - 26} ${h - 4} ${w - 24} ${h - 7} L ${w - 16} 8 Z`}
+        />
+      </clipPath>
+      <g clipPath={`url(#mtc-${Math.round(levelFrac * 100)})`}>
+        <rect x={10} y={waterTop} width={w - 20} height={waterH + 4} fill={PAL.blueWater} />
+        <line
+          x1={10}
+          y1={waterTop}
+          x2={w - 10}
+          y2={waterTop}
+          stroke={PAL.blueDeep}
+          strokeWidth={2.5}
+        />
+      </g>
+      {/* Dashed 1x baseline reference across all three icons */}
+      <line
+        x1={18}
+        y1={refY}
+        x2={w - 18}
+        y2={refY}
+        stroke={PAL.inkDash}
+        strokeWidth={2}
+        strokeDasharray="5 4"
+      />
+    </svg>
+  );
+};
+
+/**
+ * Unnumbered horizontal flow/stay ribbon (used on quiet wall above tub in s04/s08).
+ * Zero words, zero digits, pure visual length meaning.
+ */
+export const DurationRibbon: React.FC<{
+  x: number;
+  y: number;
+  unitWidth: number;
+  lengthFrac: number; // e.g. 1.0 = steady, 1.0->2.0 = doubles horizontally, 1.0->0.5 = narrows
+  color: string;
+  opacity?: number;
+  showDoubleTick?: number; // 0..1 midpoint tick when stretched to 2x
+}> = ({ x, y, unitWidth, lengthFrac, color, opacity = 1, showDoubleTick = 0 }) => {
+  if (opacity <= 0.005 || lengthFrac <= 0.01) return null;
+  const h = 26;
+  const totalW = unitWidth * lengthFrac;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {/* Soft cream halo plate */}
+      <rect
+        x={x - 10}
+        y={y - 10}
+        width={totalW + 28}
+        height={h + 20}
+        rx={12}
+        fill={PAL.paperTag}
+        stroke={PAL.paperBorder}
+        strokeWidth={2}
+      />
+      {/* Solid filled bar */}
+      <rect x={x} y={y} width={Math.max(8, totalW)} height={h} rx={6} fill={color} />
+      {/* End arrow tip */}
+      <polygon
+        points={`${x + totalW - 2},${y - 5} ${x + totalW + 14},${y + h / 2} ${x + totalW - 2},${y + h + 5}`}
+        fill={color}
+      />
+      {/* Left start anchor tick */}
+      <line x1={x} y1={y - 6} x2={x} y2={y + h + 6} stroke={PAL.ink} strokeWidth={3.5} strokeLinecap="round" />
+      {/* Optional midpoint 1x divider tick when showing 1x -> 2x */}
+      {showDoubleTick > 0.01 && (
+        <line
+          x1={x + unitWidth}
+          y1={y - 6}
+          x2={x + unitWidth}
+          y2={y + h + 6}
+          stroke={PAL.creamDash}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          opacity={showDoubleTick}
+        />
+      )}
+    </svg>
+  );
+};
+
+/** Neutral ink-brown mini directional badge for s08/s08_hold choice tags (NO drain, NO color hint!). */
+export const NeutralChoiceIcon: React.FC<{
+  cx: number;
+  y: number;
+  kind: "stay-longer" | "more-in";
+  opacity?: number;
+}> = ({ cx, y, kind, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const w = 160;
+  const h = 54;
+  return (
+    <svg
+      width={w + 16}
+      height={h + 12}
+      viewBox={`-8 -6 ${w + 16} ${h + 12}`}
+      style={{
+        position: "absolute",
+        left: cx - w / 2 - 8,
+        top: y - 6,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <rect
+        x={-4}
+        y={-2}
+        width={w + 8}
+        height={h + 4}
+        rx={10}
+        fill={PAL.paperTag}
+        stroke={PAL.paperBorder}
+        strokeWidth={2}
+      />
+      {kind === "stay-longer" ? (
+        <g>
+          {/* Horizontal extended duration bar (1x -> 2x neutral ink-brown) */}
+          <line x1={22} y1={13} x2={22} y2={41} stroke={PAL.ink} strokeWidth={3.5} strokeLinecap="round" />
+          <rect x={24} y={17} width={96} height={20} rx={5} fill={PAL.inkMuted} />
+          <polygon points="116,12 138,27 116,42" fill={PAL.ink} />
+          <line x1={72} y1={14} x2={72} y2={40} stroke={PAL.creamDash} strokeWidth={3} />
+        </g>
+      ) : (
+        <g>
+          {/* Downward inflow chevrons (neutral ink-brown, zero drain/orange hint) */}
+          <rect x={65} y={8} width={30} height={20} rx={4} fill={PAL.inkMuted} />
+          <polygon points="50,26 110,26 80,46" fill={PAL.ink} />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+/** Screen-space small helper to show subtle colored accent dot/badge if needed */
+export const ACCENT_COLORS = ACCENT_HEX;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, type SceneMap, useScene } from "../../engine/src";
+import {
+  CAM_BASE,
+  CAM_HIDE_DRAIN,
+  CAM_TWO_TUBS_S02,
+  FONT_FAMILY,
+  PAL,
+  SINGLE_TUB,
+  TUB_BASIN,
+  TWO_TUBS,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeWindow,
+  lerpCam,
+  plateToScreen,
+  ramp,
+} from "./theme";
+import {
+  DurationRibbon,
+  LeaderLine,
+  MiniTubChoiceIcon,
+  NeutralChoiceIcon,
+  PaperTag,
+  QuestionGlyph,
+  SingleTubWorld,
+  TubAndBasinWorld,
+  TwoTubsWorld,
+  VectorQuestion,
+} from "./tubWorld";
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: two equal tubs, 1972 low vs 2009 over 5x higher
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const t1972 = at("1972");
+  const t2009 = at("2009");
+  const tShare = at("the share of Americans");
+  const tFive = at("more than five times");
+  const tCrime = at("Did violent crime");
+
+  const leftFill = easeInOutCubic(ramp(frame, Math.max(4, t1972), t2009 + 18));
+  const rightFill = easeInOutCubic(ramp(frame, t2009, tFive + 24));
+
+  const leftWaterY = TWO_TUBS.yFloor - leftFill * TWO_TUBS.h1972;
+  const rightWaterY = TWO_TUBS.yFloor - rightFill * TWO_TUBS.h2009;
+
+  const tapOn = easeOutCubic(ramp(frame, 0, 14));
+  const refLine = easeOutCubic(ramp(frame, tShare + 10, tShare + 34));
+  const bracketTicks = easeInOutCubic(ramp(frame, tFive - 6, tFive + 38));
+
+  const label1972 = fadeWindow(frame, t1972);
+  const label2009 = fadeWindow(frame, t2009);
+  const labelMain = fadeWindow(frame, tShare + 6);
+  const qMark = fadeWindow(frame, tCrime);
+
+  // Screen positions beneath each tub's front legs / quiet lower wood
+  const leftTagPos = plateToScreen(410, 868, CAM_BASE);
+  const rightTagPos = plateToScreen(1320, 868, CAM_BASE);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <TwoTubsWorld
+        cam={CAM_BASE}
+        leftWaterY={leftWaterY}
+        rightWaterY={rightWaterY}
+        leftTapWidth={12 * tapOn}
+        rightTapWidth={12 * tapOn}
+        showRefLine={refLine}
+        showBracketTicks={bracketTicks}
+      />
+
+      {/* Top centered script label on wide pale tiled wall (clear of top-right Hex) */}
+      <PaperTag
+        x={440}
+        y={78}
+        width={1040}
+        textAlign="center"
+        text="1972 to 2009: prison share, over 5 times"
+        accent="blue"
+        opacity={labelMain}
+        fixedNumberReason="years and ratio from script label"
+      />
+
+      {/* Year tags below left and right tubs */}
+      <PaperTag
+        x={leftTagPos.x}
+        y={leftTagPos.y}
+        text="1972"
+        opacity={label1972}
+        fixedNumberReason="year from script label and voice"
+      />
+      <PaperTag
+        x={rightTagPos.x}
+        y={rightTagPos.y}
+        text="2009"
+        opacity={label2009}
+        fixedNumberReason="year from script label and voice"
+      />
+
+      {/* Plain neutral ink-brown "?" over right tub upper zone */}
+      <QuestionGlyph x={1358} y={248} size={116} opacity={qMark} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Two tubs carry over + quiet cream-tag line chart (~8% higher)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tEvery = at("every hundred thousand");
+  const tPolice = at("police records");
+  const tEight = at("about eight percent");
+  const tRisen = at("risen a lot");
+  const tBack = at("come back down");
+  const tWhy = at("So why were");
+
+  // Gentle camera drift left on open; stays quiet while chart draws
+  const drift = easeInOutCubic(ramp(frame, 0, Math.min(48, durationInFrames)));
+  const cam = lerpCam(CAM_BASE, CAM_TWO_TUBS_S02, drift);
+
+  const chartAlpha = fadeWindow(frame, tEvery - 4);
+  const dotLeft = easeOutCubic(ramp(frame, tPolice, tPolice + 12));
+  const dotRight = easeOutCubic(ramp(frame, tEight, tEight + 14));
+
+  // Quiet tinted baseline reference band sweeps left->right on "about eight percent"
+  const baseBandProg = easeInOutCubic(ramp(frame, tEight - 4, tRisen - 2));
+
+  // Schematic unnumbered rise-and-fall curve + soft area fill (end exact +8% above baseline!)
+  const curveUp = easeInOutCubic(ramp(frame, tRisen - 6, tRisen + 32));
+  const curveDown = easeInOutCubic(ramp(frame, tBack - 8, tBack + 30));
+  const curveProg = Math.min(1, curveUp * 0.55 + curveDown * 0.45);
+
+  const labelCrime = fadeWindow(frame, tEight + 6);
+  const qAlpha = fadeWindow(frame, tWhy - 4);
+  const qDraw = easeOutCubic(ramp(frame, tWhy - 4, Math.min(durationInFrames - 6, tWhy + 44)));
+  const gapBracket = easeOutCubic(ramp(frame, tWhy - 8, tWhy + 26));
+  const excessWash = easeInOutCubic(ramp(frame, tWhy - 6, Math.min(durationInFrames - 6, tWhy + 42)));
+
+  // Chart box on upper-right quiet tiled wall (clear of brass tap at x~1140 and Hex at x>1800)
+  const cx = 1230;
+  const cy = 66;
+  const cw = 528;
+  const ch = 176;
+  const baseY = cy + 146;
+  const startX = cx + 44;
+  const endX = cx + cw - 44;
+  const startY = cy + 96; // 1972 start value (50 px above baseline)
+  const endY = cy + 92; // exact +8% higher than start (54 px above baseline)
+  const peakY = cy + 20; // rose a lot in between
+
+  const curvePath = `M ${startX} ${startY} C ${cx + 170} ${startY - 22}, ${cx + 215} ${peakY}, ${cx + 295} ${peakY + 4} C ${cx + 375} ${peakY + 8}, ${cx + 420} ${endY - 14}, ${endX} ${endY}`;
+  const curveAreaPath = `${curvePath} L ${endX} ${baseY} L ${startX} ${baseY} Z`;
+  const chartRevealX = startX + (endX - startX) * curveProg;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <TwoTubsWorld
+        cam={cam}
+        leftWaterY={TWO_TUBS.y1972}
+        rightWaterY={TWO_TUBS.y2009}
+        leftTapWidth={12}
+        rightTapWidth={12}
+        showRefLine={1}
+        showS02GapBracket={gapBracket}
+      >
+        {/* Subtle deeper-blue excess-height wash inside 2009 tub gap (y1972 -> y2009) */}
+        {excessWash > 0.01 && (
+          <g clipPath="url(#tt-right-clip)">
+            <rect
+              x={1030}
+              y={TWO_TUBS.y1972 - (TWO_TUBS.y1972 - TWO_TUBS.y2009) * excessWash}
+              width={770}
+              height={(TWO_TUBS.y1972 - TWO_TUBS.y2009) * excessWash}
+              fill="rgba(18, 62, 98, 0.34)"
+            />
+          </g>
+        )}
+      </TwoTubsWorld>
+
+      {/* Keep 1972-2009 comparison label on upper-left quiet tiled wall */}
+      <PaperTag
+        x={108}
+        y={84}
+        maxWidth={900}
+        text="1972 to 2009: prison share, over 5 times"
+        accent="blue"
+        opacity={1}
+        fixedNumberReason="years and ratio from script label"
+      />
+
+      {/* Quiet unnumbered cream-tag line chart (NO numbers, NO bars) */}
+      {chartAlpha > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: cx,
+            top: cy,
+            width: cw,
+            height: ch,
+            borderRadius: 12,
+            backgroundColor: PAL.paperTag,
+            border: `2px solid ${PAL.paperBorder}`,
+            boxShadow: PAL.paperShadow,
+            opacity: chartAlpha,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={cw} height={ch} viewBox={`${cx} ${cy} ${cw} ${ch}`}>
+            <defs>
+              <clipPath id="s02-curve-clip">
+                <rect x={startX - 4} y={cy} width={Math.max(0, chartRevealX - startX + 8)} height={ch} />
+              </clipPath>
+            </defs>
+
+            {/* Quiet shaded baseline band from 1972 level across to 2009 ("about 8% higher") */}
+            {baseBandProg > 0.01 && (
+              <rect
+                x={startX}
+                y={startY}
+                width={(endX - startX) * baseBandProg}
+                height={baseY - startY}
+                fill="rgba(43, 37, 32, 0.11)"
+              />
+            )}
+
+            {/* Soft translucent area fill under the rise-and-fall curve */}
+            {curveProg > 0.005 && (
+              <path
+                d={curveAreaPath}
+                fill="rgba(43, 37, 32, 0.14)"
+                clipPath="url(#s02-curve-clip)"
+              />
+            )}
+
+            {/* Bare horizontal baseline */}
+            <line
+              x1={cx + 28}
+              y1={baseY}
+              x2={cx + cw - 28}
+              y2={baseY}
+              stroke={PAL.inkMuted}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+            />
+            {/* Thin vertical reference tick at zero-start and end */}
+            <line
+              x1={startX}
+              y1={baseY}
+              x2={startX}
+              y2={baseY + 9}
+              stroke={PAL.inkMuted}
+              strokeWidth={2.2}
+            />
+            <line
+              x1={endX}
+              y1={baseY}
+              x2={endX}
+              y2={baseY + 9}
+              stroke={PAL.inkMuted}
+              strokeWidth={2.2}
+            />
+
+            {/* Subtle dashed level reference from start dot across */}
+            {dotRight > 0.05 && (
+              <line
+                x1={startX}
+                y1={startY}
+                x2={startX + (endX - startX) * Math.max(dotRight, baseBandProg)}
+                y2={startY}
+                stroke={PAL.inkSoft}
+                strokeWidth={2.2}
+                strokeDasharray="6 6"
+                opacity={0.85}
+              />
+            )}
+
+            {/* Rise-and-fall curve drawn left to right */}
+            {curveProg > 0.005 && (
+              <path
+                d={curvePath}
+                fill="none"
+                stroke={PAL.ink}
+                strokeWidth={5.2}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - curveProg}
+              />
+            )}
+
+            {/* 1972 start dot */}
+            {dotLeft > 0.01 && (
+              <circle
+                cx={startX}
+                cy={startY}
+                r={8.5 * dotLeft}
+                fill={PAL.ink}
+                stroke={PAL.paper}
+                strokeWidth={2.5}
+              />
+            )}
+
+            {/* 2009 end dot (~8% higher than start) */}
+            {dotRight > 0.01 && (
+              <circle
+                cx={endX}
+                cy={endY}
+                r={9 * dotRight}
+                fill={PAL.ink}
+                stroke={PAL.paper}
+                strokeWidth={2.5}
+              />
+            )}
+          </svg>
+        </div>
+      )}
+
+      {/* Leader line from crime label to 2009 end dot */}
+      <LeaderLine
+        x1={endX}
+        y1={258}
+        x2={endX}
+        y2={endY + 10}
+        color={PAL.ink}
+        opacity={labelCrime}
+      />
+
+      {/* Recorded violent crime label cleanly beneath chart, above right tub rim */}
+      <PaperTag
+        x={1180}
+        y={258}
+        maxWidth={620}
+        fontSize={44}
+        text={"Recorded violent crime rate:\nabout 8% higher"}
+        opacity={labelCrime}
+        fixedNumberReason="percentage from script label and voice"
+      />
+
+      {/* Plain neutral vector "?" prominently inside the 2009 tub excess gap */}
+      <QuestionGlyph x={1398} y={602} size={156} progress={qDraw} opacity={qAlpha} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Handover from two_tubs left tub into dry tub.jpg -> bathtub model
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const tTapIn = at("Water comes in");
+  const tTap = at("tap");
+  const tDrainIn = at("Water leaves");
+  const tDrain = at("drain");
+  const tLevel = at("The level is");
+  const tCompare = at("To compare years");
+  const tCount = at("count the people");
+  const tEvery100 = at("for every");
+  const tRate = at("That's the imprisonment rate");
+
+  // Smooth handover crossfade from two_tubs.jpg zoomed onto left tub -> dry tub.jpg
+  const hand = easeInOutCubic(ramp(frame, 0, 26));
+  const twoTubsZoomCam = lerpCam(
+    CAM_TWO_TUBS_S02,
+    { scale: 1.72, tx: -34, ty: -430 },
+    hand,
+  );
+  const singleAlpha = hand;
+
+  // Tap stream starts at "Water comes in"
+  const tapWidth = SINGLE_TUB.wBase * easeOutCubic(ramp(frame, tTapIn, tTapIn + 14));
+  const tapArrow = fadeWindow(frame, tTap - 2);
+  const labelTap = fadeWindow(frame, tTap);
+
+  // Drain stream starts at "Water leaves"
+  const drainWidth = SINGLE_TUB.wBase * easeOutCubic(ramp(frame, tDrainIn, tDrainIn + 14));
+  const drainArrow = fadeWindow(frame, tDrain - 2);
+  const labelDrain = fadeWindow(frame, tDrain);
+
+  // Water fills to equilibrium level y1x
+  const fillProg = easeInOutCubic(ramp(frame, tLevel, tLevel + 44));
+  const waterY = SINGLE_TUB.yFloor - fillProg * SINGLE_TUB.h1x;
+  const refLine = easeOutCubic(ramp(frame, tLevel + 24, tLevel + 46));
+  const labelLevel = fadeWindow(frame, tLevel + 8);
+
+  // Measuring sequence inside the water column (no numbers, no side panel!):
+  // 1) Right-side vertical height gauge + ticks ("To compare years")
+  const gaugeProg = easeInOutCubic(ramp(frame, tCompare - 4, tCount + 6));
+  // 2) Sweeping deep-blue counting band + 14 abstract ink-brown capsule marks ("count the people...")
+  const sweepProg = easeInOutCubic(ramp(frame, tCount, tEvery100 - 2));
+  // 3) Left-side matching bracket + 4 quiet equal stratum lines ("for every 100,000 residents")
+  const frameProg = easeInOutCubic(ramp(frame, tEvery100 - 2, tRate + 20));
+  const labelRate = fadeWindow(frame, tRate - 4);
+
+  const levelDot = plateToScreen(1210, SINGLE_TUB.y1x, CAM_BASE);
+  const tapDot = plateToScreen(SINGLE_TUB.landX + 10, 415, CAM_BASE);
+  const drainDot = plateToScreen(SINGLE_TUB.pipeCx + 36, 945, CAM_BASE);
+  const rateAnchor = plateToScreen(980, SINGLE_TUB.y1x - 4, CAM_BASE);
+
+  const sweepRightX = 365 + sweepProg * 1110;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      {/* Outgoing zoom into left tub of two_tubs.jpg (fades smoothly into single tub) */}
+      {hand < 0.999 && (
+        <TwoTubsWorld
+          cam={twoTubsZoomCam}
+          leftWaterY={TWO_TUBS.y1972 + (TWO_TUBS.yFloor - TWO_TUBS.y1972) * hand}
+          rightWaterY={TWO_TUBS.y2009}
+          leftTapWidth={12 * (1 - hand)}
+          rightTapWidth={12 * (1 - hand)}
+          opacity={1 - hand}
+        />
+      )}
+
+      {/* Main single dry tub world */}
+      <SingleTubWorld
+        cam={CAM_BASE}
+        waterY={waterY}
+        tapWidth={tapWidth}
+        drainWidth={drainWidth}
+        refLineY={SINGLE_TUB.y1x}
+        refLineOpacity={refLine}
+        tapArrowOpacity={tapArrow}
+        drainArrowOpacity={drainArrow}
+        opacity={singleAlpha}
+      >
+        {/* 1) Right-side deep-blue height gauge + quiet translucent sweep (no digits!) */}
+        {gaugeProg > 0.01 && (
+          <g clipPath="url(#st-clip)" opacity={Math.min(1, gaugeProg * 1.8)}>
+            {/* Subtle deep-blue measured water tint sweeping left->right */}
+            {sweepProg > 0.01 && (
+              <rect
+                x={300}
+                y={SINGLE_TUB.y1x}
+                width={Math.max(0, sweepRightX - 300)}
+                height={SINGLE_TUB.h1x + 4}
+                fill="rgba(18, 62, 98, 0.30)"
+              />
+            )}
+
+            {/* Leading vertical scan line during count sweep */}
+            {sweepProg > 0.02 && sweepProg < 0.98 && (
+              <line
+                x1={sweepRightX}
+                y1={SINGLE_TUB.y1x}
+                x2={sweepRightX}
+                y2={SINGLE_TUB.yFloor}
+                stroke={PAL.creamDash}
+                strokeWidth={5}
+                opacity={0.75}
+              />
+            )}
+
+            {/* Four quiet equal stratum reference dashes across the water column */}
+            {frameProg > 0.02 &&
+              [0.25, 0.5, 0.75].map((f, idx) => {
+                const ty = SINGLE_TUB.yFloor - SINGLE_TUB.h1x * f;
+                const a = Math.max(0, Math.min(1, frameProg * 3 - idx * 0.6));
+                if (a <= 0) return null;
+                return (
+                  <line
+                    key={idx}
+                    x1={420}
+                    y1={ty}
+                    x2={420 + 960 * a}
+                    y2={ty}
+                    stroke="rgba(255, 252, 244, 0.42)"
+                    strokeWidth={2.5}
+                    strokeDasharray="10 10"
+                  />
+                );
+              })}
+
+            {/* Right vertical caliper bracket + ticks */}
+            <line
+              x1={1378}
+              y1={SINGLE_TUB.yFloor}
+              x2={1378}
+              y2={SINGLE_TUB.yFloor - SINGLE_TUB.h1x * gaugeProg}
+              stroke={PAL.creamDash}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            <line
+              x1={1378}
+              y1={SINGLE_TUB.yFloor}
+              x2={1378}
+              y2={SINGLE_TUB.yFloor - SINGLE_TUB.h1x * gaugeProg}
+              stroke={PAL.blueDeep}
+              strokeWidth={4.2}
+              strokeLinecap="round"
+            />
+            {[0, 0.25, 0.5, 0.75, 1].map((f, idx) => {
+              if (gaugeProg < f - 0.02) return null;
+              const ty = SINGLE_TUB.yFloor - SINGLE_TUB.h1x * f;
+              return (
+                <g key={idx}>
+                  <line x1={1358} y1={ty} x2={1394} y2={ty} stroke={PAL.creamDash} strokeWidth={7} />
+                  <line x1={1358} y1={ty} x2={1394} y2={ty} stroke={PAL.blueDeep} strokeWidth={3.6} />
+                </g>
+              );
+            })}
+
+            {/* Left matching caliper bracket locking in on "for every 100,000 residents" */}
+            {frameProg > 0.02 && (
+              <g opacity={Math.min(1, frameProg * 1.8)}>
+                <line
+                  x1={422}
+                  y1={SINGLE_TUB.yFloor}
+                  x2={422}
+                  y2={SINGLE_TUB.yFloor - SINGLE_TUB.h1x * frameProg}
+                  stroke={PAL.creamDash}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={422}
+                  y1={SINGLE_TUB.yFloor}
+                  x2={422}
+                  y2={SINGLE_TUB.yFloor - SINGLE_TUB.h1x * frameProg}
+                  stroke={PAL.blueDeep}
+                  strokeWidth={4.2}
+                  strokeLinecap="round"
+                />
+                {[0, 0.5, 1].map((f, idx) => {
+                  if (frameProg < f - 0.02) return null;
+                  const ty = SINGLE_TUB.yFloor - SINGLE_TUB.h1x * f;
+                  return (
+                    <g key={idx}>
+                      <line x1={408} y1={ty} x2={442} y2={ty} stroke={PAL.creamDash} strokeWidth={7} />
+                      <line x1={408} y1={ty} x2={442} y2={ty} stroke={PAL.blueDeep} strokeWidth={3.6} />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+          </g>
+        )}
+      </SingleTubWorld>
+
+      {/* Leader lines */}
+      <LeaderLine x1={502} y1={282} x2={tapDot.x} y2={tapDot.y} color={PAL.orange} opacity={labelTap} />
+      <LeaderLine x1={1285} y1={940} x2={drainDot.x} y2={drainDot.y} color={PAL.teal} opacity={labelDrain} />
+      <LeaderLine x1={1315} y1={542} x2={levelDot.x} y2={levelDot.y} color={PAL.blue} opacity={labelLevel} />
+      <LeaderLine
+        x1={rateAnchor.x}
+        y1={154}
+        x2={rateAnchor.x}
+        y2={rateAnchor.y - 6}
+        color={PAL.blueDeep}
+        opacity={labelRate}
+      />
+
+      {/* Labels (all exact script.json labels, max 4) */}
+      <PaperTag
+        x={476}
+        y={192}
+        text="Tap: people sent to prison"
+        accent="orange"
+        opacity={labelTap}
+      />
+      <PaperTag
+        x={1290}
+        y={892}
+        text="Drain: people let out"
+        accent="teal"
+        opacity={labelDrain}
+      />
+      <PaperTag
+        x={1240}
+        y={464}
+        text="Level: people inside"
+        accent="blue"
+        opacity={labelLevel}
+      />
+      <PaperTag
+        x={476}
+        y={68}
+        maxWidth={1180}
+        text="Imprisonment rate: prisoners per 100,000 residents"
+        accent="blue"
+        opacity={labelRate}
+        fixedNumberReason="rate definition rule from script label"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Question 1: same tap, twice as long inside (drain pushed BELOW y=1080!)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tSent = at("sent in");
+  const tYearAfter = at("year after year");
+  const tTwiceLong = at("each one stays");
+  const tLong = at("long");
+  const tHowMany = at("how many are inside");
+  const tChoice1 = at("The same number");
+  const tChoice2 = at("half as many");
+  const tChoice3 = at("or twice as many");
+
+  // Camera glides DOWN to hidden-drain framing, then drifts gently (~1.5% zoom in)
+  // ending EXACTLY at CAM_HIDE_DRAIN so the seam into s04_hold is seamless.
+  const camDriftStart = { scale: 1.428, tx: -330, ty: 0 };
+  const camT = easeInOutCubic(ramp(frame, 0, 26));
+  const driftT = easeInOutCubic(ramp(frame, 26, Math.max(27, durationInFrames - 1)));
+  const cam =
+    frame < 26
+      ? lerpCam(CAM_BASE, camDriftStart, camT)
+      : lerpCam(camDriftStart, CAM_HIDE_DRAIN, driftT);
+
+  // s03 outgoing labels fade out cleanly over first 10 frames
+  const oldFade = 1 - easeOutCubic(ramp(frame, 0, 10));
+
+  const labelSent = fadeWindow(frame, tSent - 2);
+  const labelTwiceLong = fadeWindow(frame, tTwiceLong - 2);
+
+  // Left steady orange inflow ribbon (1x constant width!)
+  const inflowAlpha = fadeWindow(frame, tSent);
+  const inflowLen = easeOutCubic(ramp(frame, tSent, tYearAfter + 18));
+
+  // Right neutral stay-duration ribbon: first draws 1x, then doubles horizontally to 2x!
+  const stayAlpha = fadeWindow(frame, tTwiceLong - 2);
+  const stayFirst = easeOutCubic(ramp(frame, tTwiceLong - 2, tTwiceLong + 20));
+  const stayDouble = easeInOutCubic(ramp(frame, tTwiceLong + 20, Math.max(tLong + 14, tTwiceLong + 52)));
+  const stayLen = stayFirst + stayDouble;
+
+  const qAlpha = fadeWindow(frame, tHowMany - 4);
+  const qDraw = easeOutCubic(ramp(frame, tHowMany - 4, tHowMany + 38));
+  const c1 = fadeWindow(frame, tChoice1);
+  const c2 = fadeWindow(frame, tChoice2);
+  const c3 = fadeWindow(frame, tChoice3);
+
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 385, cam);
+
+  // Ambient flow along the tap stream and gentle water ripples (level stays fixed at y1x!)
+  const waterY = SINGLE_TUB.y1x;
+  const rippleFade = easeOutCubic(ramp(frame, 10, 34));
+  const streamP0x = SINGLE_TUB.spoutX;
+  const streamP0y = SINGLE_TUB.spoutY;
+  const streamP1x = SINGLE_TUB.spoutX + (SINGLE_TUB.landX - SINGLE_TUB.spoutX) * 0.68;
+  const streamP1y = SINGLE_TUB.spoutY + 42;
+  const streamP2x = SINGLE_TUB.landX;
+  const streamP2y = SINGLE_TUB.spoutY + 120;
+  const streamP3x = SINGLE_TUB.landX;
+  const streamP3y = waterY;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <SingleTubWorld
+        cam={cam}
+        waterY={waterY}
+        tapWidth={SINGLE_TUB.wBase}
+        drainWidth={SINGLE_TUB.wBase}
+        refLineY={SINGLE_TUB.y1x}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+        drainArrowOpacity={oldFade}
+      >
+        {/* Gentle living watercolor ripples traveling outward from tap (no level change, no hint) */}
+        {rippleFade > 0.01 && (
+          <g clipPath="url(#st-clip)" opacity={rippleFade}>
+            <defs>
+              <radialGradient id="s04-wave-light" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="rgb(232, 249, 255)" stopOpacity="0.46" />
+                <stop offset="55%" stopColor="rgb(218, 244, 255)" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="rgb(218, 244, 255)" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="s04-wave-deep" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="rgb(18, 64, 104)" stopOpacity="0.30" />
+                <stop offset="60%" stopColor="rgb(22, 74, 118)" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="rgb(22, 74, 118)" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {/* Continuous full-width soft undulating watercolor wave ribbons */}
+            {[
+              { yOff: 30, amp: 8, len: 520, speed: 0.029, thick: 22, fill: "rgba(224, 247, 255, 0.28)" },
+              { yOff: 68, amp: 9, len: 640, speed: 0.024, thick: 26, fill: "rgba(18, 64, 104, 0.20)" },
+              { yOff: 108, amp: 8, len: 560, speed: 0.032, thick: 24, fill: "rgba(224, 247, 255, 0.25)" },
+            ].map((w, idx) => {
+              const ph = frame * w.speed + idx * 2.1;
+              const ptsTop: string[] = [];
+              const ptsBot: string[] = [];
+              for (let x = 290; x <= 1610; x += 60) {
+                const s = Math.sin((x / w.len) * Math.PI * 2 - ph);
+                const s2 = Math.sin((x / (w.len * 0.62)) * Math.PI * 2 - ph * 1.13 + idx);
+                const yc = waterY + w.yOff + s * w.amp + s2 * 2.5;
+                const ht = w.thick * (0.52 + 0.16 * s2);
+                ptsTop.push(`${x === 290 ? "M" : "L"} ${x} ${(yc - ht).toFixed(1)}`);
+                ptsBot.unshift(`L ${x} ${(yc + ht).toFixed(1)}`);
+              }
+              return <path key={idx} d={`${ptsTop.join(" ")} ${ptsBot.join(" ")} Z`} fill={w.fill} />;
+            })}
+
+            {/* Soft feathered caustic swells drifting smoothly rightward from the tap */}
+            {[
+              { yOff: 36, speed: 2.35, rx: 220, ry: 34, phase: 0, url: "url(#s04-wave-light)" },
+              { yOff: 84, speed: 1.85, rx: 260, ry: 38, phase: 430, url: "url(#s04-wave-deep)" },
+              { yOff: 112, speed: 2.15, rx: 230, ry: 34, phase: 860, url: "url(#s04-wave-light)" },
+              { yOff: 56, speed: 1.65, rx: 250, ry: 36, phase: 1120, url: "url(#s04-wave-deep)" },
+            ].map((b, i) => {
+              const span = 1760;
+              const cx = 140 + ((frame * b.speed + b.phase) % span);
+              const cy = waterY + b.yOff + Math.sin(frame * 0.036 + i * 1.9) * 8;
+              return <ellipse key={i} cx={cx} cy={cy} rx={b.rx} ry={b.ry} fill={b.url} />;
+            })}
+
+            {/* Expanding concentric surface ripples radiating from the tap landing point */}
+            {[0, 0.33, 0.66].map((offset, i) => {
+              const cycle = ((frame / 140) + offset) % 1;
+              const rx = 22 + cycle * 270;
+              const ry = 4 + cycle * 11;
+              const a = (1 - cycle) * 0.58;
+              return (
+                <ellipse
+                  key={i}
+                  cx={SINGLE_TUB.landX + cycle * 18}
+                  cy={waterY + 4}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke="rgba(235, 249, 255, 0.88)"
+                  strokeWidth={3.2}
+                  opacity={a}
+                />
+              );
+            })}
+          </g>
+        )}
+
+        {/* Moving water drops/ripples traveling cleanly down the curved tap stream */}
+        {rippleFade > 0.01 && (
+          <g opacity={rippleFade}>
+            {[0, 0.2, 0.4, 0.6, 0.8].map((offset, i) => {
+              const t = ((frame * 0.031 + offset) % 1);
+              const mt = 1 - t;
+              const dx =
+                mt * mt * mt * streamP0x +
+                3 * mt * mt * t * streamP1x +
+                3 * mt * t * t * streamP2x +
+                t * t * t * streamP3x;
+              const dy =
+                mt * mt * mt * streamP0y +
+                3 * mt * mt * t * streamP1y +
+                3 * mt * t * t * streamP2y +
+                t * t * t * streamP3y;
+              const r = 4.2 + (i % 2) * 1.4;
+              return (
+                <ellipse
+                  key={i}
+                  cx={dx}
+                  cy={dy}
+                  rx={r * 0.75}
+                  ry={r * 1.9}
+                  fill="rgba(235, 249, 255, 0.82)"
+                  opacity={Math.sin(t * Math.PI)}
+                />
+              );
+            })}
+          </g>
+        )}
+      </SingleTubWorld>
+
+      {/* Carry-over fade of s03 labels for seamless transition */}
+      {oldFade > 0.01 && (
+        <>
+          <PaperTag x={476} y={192} text="Tap: people sent to prison" accent="orange" opacity={oldFade} />
+          <PaperTag x={1290} y={892} text="Drain: people let out" accent="teal" opacity={oldFade} />
+          <PaperTag x={1240} y={464} text="Level: people inside" accent="blue" opacity={oldFade} />
+          <PaperTag
+            x={476}
+            y={68}
+            maxWidth={1180}
+            text="Imprisonment rate: prisoners per 100,000 residents"
+            accent="blue"
+            opacity={oldFade}
+            fixedNumberReason="rate definition rule from script label"
+          />
+        </>
+      )}
+
+      {/* Leader line from "Same number sent in" down to tap stream */}
+      <LeaderLine x1={372} y1={324} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={labelSent} />
+
+      {/* Neutral choice row (top quiet wall, identical ink-brown styling — ZERO hint!) */}
+      <PaperTag x={340} y={66} text="The same" opacity={c1} />
+      <PaperTag x={675} y={66} text="Half as many" opacity={c2} />
+      <PaperTag x={1095} y={66} text="Twice as many" opacity={c3} />
+
+      {/* Matching neutral mini-tub icons directly below each choice tag (no drain, zero hint) */}
+      <MiniTubChoiceIcon cx={462} y={158} levelFrac={0.45} opacity={c1} />
+      <MiniTubChoiceIcon cx={832} y={158} levelFrac={0.225} opacity={c2} />
+      <MiniTubChoiceIcon cx={1268} y={158} levelFrac={0.88} opacity={c3} />
+
+      {/* Condition tags (middle quiet wall) */}
+      <PaperTag x={340} y={250} text="Same number sent in" accent="orange" opacity={labelSent} />
+      <PaperTag x={1020} y={250} text="Each stays twice as long" accent="ink" opacity={labelTwiceLong} />
+
+      {/* Visual comparison ribbons on quiet tiled wall above the tub rim (sound-off readable!) */}
+      <DurationRibbon
+        x={426}
+        y={368}
+        unitWidth={170}
+        lengthFrac={inflowLen}
+        color={PAL.orange}
+        opacity={inflowAlpha}
+      />
+      <DurationRibbon
+        x={1044}
+        y={368}
+        unitWidth={170}
+        lengthFrac={stayLen}
+        color={PAL.inkMuted}
+        opacity={stayAlpha}
+        showDoubleTick={stayDouble}
+      />
+
+      {/* Neutral vector "?" centered on dry inner porcelain wall above water */}
+      <QuestionGlyph x={960} y={695} size={156} progress={qDraw} opacity={qAlpha} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04_hold — 5.0 s silent hold (exact match of s04 end, CountdownRing only)
+// ---------------------------------------------------------------------------
+const s04_hold: React.FC = () => {
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 385, CAM_HIDE_DRAIN);
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <SingleTubWorld
+        cam={CAM_HIDE_DRAIN}
+        waterY={SINGLE_TUB.y1x}
+        tapWidth={SINGLE_TUB.wBase}
+        drainWidth={SINGLE_TUB.wBase}
+        refLineY={SINGLE_TUB.y1x}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+      />
+
+      <LeaderLine x1={372} y1={324} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={1} />
+      <PaperTag x={340} y={66} text="The same" opacity={1} />
+      <PaperTag x={675} y={66} text="Half as many" opacity={1} />
+      <PaperTag x={1095} y={66} text="Twice as many" opacity={1} />
+      <MiniTubChoiceIcon cx={462} y={158} levelFrac={0.45} opacity={1} />
+      <MiniTubChoiceIcon cx={832} y={158} levelFrac={0.225} opacity={1} />
+      <MiniTubChoiceIcon cx={1268} y={158} levelFrac={0.88} opacity={1} />
+      <PaperTag x={340} y={250} text="Same number sent in" accent="orange" opacity={1} />
+      <PaperTag x={1020} y={250} text="Each stays twice as long" accent="ink" opacity={1} />
+      <DurationRibbon x={426} y={368} unitWidth={170} lengthFrac={1} color={PAL.orange} opacity={1} />
+      <DurationRibbon
+        x={1044}
+        y={368}
+        unitWidth={170}
+        lengthFrac={2}
+        color={PAL.inkMuted}
+        opacity={1}
+        showDoubleTick={1}
+      />
+      <QuestionGlyph x={960} y={695} size={156} progress={1} opacity={1} />
+
+      <CountdownRing color={PAL.ink} trackColor="rgba(43, 37, 32, 0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — THE SHOT THAT CARRIES THE IDEA: drain half-open, water DOUBLES!
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const tLeave = at("They just leave later");
+
+  // Camera smoothly pulls back UP/OUT to reveal the half-open drain and chrome pipe!
+  const camT = easeInOutCubic(ramp(frame, 0, 24));
+  const cam = lerpCam(CAM_HIDE_DRAIN, CAM_BASE, camT);
+
+  // Wrong choices & prompt fade cleanly over 10 frames
+  const fadeOut = 1 - easeOutCubic(ramp(frame, 0, 10));
+
+  // Teal gate collar closes halfway across drain; outgoing stream runs at exact 0.5x width
+  const gateProg = easeInOutCubic(ramp(frame, 6, 30));
+  const gateFrac = 1 - 0.5 * gateProg;
+  const drainWidth = SINGLE_TUB.wBase * (1 - 0.5 * gateProg);
+
+  // Water climbs smoothly from y1x to exact 2x-area level y2x
+  const riseProg = easeInOutCubic(ramp(frame, 12, 86));
+  const waterY = SINGLE_TUB.y1x - riseProg * (SINGLE_TUB.y1x - SINGLE_TUB.y2x);
+
+  // Two equal-area bracket segments locking beside the doubled water column
+  const bracketA = easeOutCubic(ramp(frame, 48, 86));
+
+  const labelLeave = fadeWindow(frame, tLeave - 2);
+  const drainDot = plateToScreen(SINGLE_TUB.pipeCx + 36, 940, CAM_BASE);
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 405, cam);
+
+  // Smoothly settle surviving labels from s04_hold position to s05 position
+  const sentX = 340 + (486 - 340) * camT;
+  const sentY = 250 + (192 - 250) * camT;
+  const twiceX = 1095 + (1250 - 1095) * camT;
+  const twiceY = 66 + (88 - 66) * camT;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <SingleTubWorld
+        cam={cam}
+        waterY={waterY}
+        tapWidth={SINGLE_TUB.wBase}
+        drainWidth={drainWidth}
+        gateFrac={gateFrac}
+        gateOpacity={easeOutCubic(ramp(frame, 4, 18))}
+        refLineY={SINGLE_TUB.y1x}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+        drainArrowOpacity={easeOutCubic(ramp(frame, 8, 26))}
+      >
+        {/* Two equal-height vertical bracket segments (175 px + 175 px, NO digits!) */}
+        {bracketA > 0.01 && (
+          <g opacity={bracketA}>
+            {/* Lower original height bracket (yFloor -> y1x) */}
+            <path
+              d={`M 1368 ${SINGLE_TUB.yFloor} L 1392 ${SINGLE_TUB.yFloor} L 1392 ${SINGLE_TUB.y1x} L 1368 ${SINGLE_TUB.y1x}`}
+              fill="none"
+              stroke={PAL.creamDash}
+              strokeWidth={7}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 1368 ${SINGLE_TUB.yFloor} L 1392 ${SINGLE_TUB.yFloor} L 1392 ${SINGLE_TUB.y1x} L 1368 ${SINGLE_TUB.y1x}`}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={3.2}
+              strokeLinejoin="round"
+            />
+            {/* Upper added equal height bracket (y1x -> y2x) */}
+            <path
+              d={`M 1368 ${SINGLE_TUB.y1x} L 1392 ${SINGLE_TUB.y1x} L 1392 ${SINGLE_TUB.y2x} L 1368 ${SINGLE_TUB.y2x}`}
+              fill="none"
+              stroke={PAL.creamDash}
+              strokeWidth={7}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 1368 ${SINGLE_TUB.y1x} L 1392 ${SINGLE_TUB.y1x} L 1392 ${SINGLE_TUB.y2x} L 1368 ${SINGLE_TUB.y2x}`}
+              fill="none"
+              stroke={PAL.blueDeep}
+              strokeWidth={3.4}
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
+      </SingleTubWorld>
+
+      {/* Outgoing fades */}
+      {fadeOut > 0.01 && (
+        <>
+          <PaperTag x={340} y={66} text="The same" opacity={fadeOut} />
+          <PaperTag x={675} y={66} text="Half as many" opacity={fadeOut} />
+          <MiniTubChoiceIcon cx={462} y={158} levelFrac={0.45} opacity={fadeOut} />
+          <MiniTubChoiceIcon cx={832} y={158} levelFrac={0.225} opacity={fadeOut} />
+          <MiniTubChoiceIcon cx={1268} y={158} levelFrac={0.88} opacity={fadeOut} />
+          <PaperTag x={1020} y={250} text="Each stays twice as long" accent="ink" opacity={fadeOut} />
+          <DurationRibbon x={426} y={368} unitWidth={170} lengthFrac={1} color={PAL.orange} opacity={fadeOut} />
+          <DurationRibbon
+            x={1044}
+            y={368}
+            unitWidth={170}
+            lengthFrac={2}
+            color={PAL.inkMuted}
+            opacity={fadeOut}
+            showDoubleTick={1}
+          />
+          <QuestionGlyph x={960} y={695} size={156} progress={1} opacity={fadeOut} />
+        </>
+      )}
+
+      {/* Leader lines */}
+      <LeaderLine x1={sentX + 42} y1={sentY + 80} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={1} />
+      <LeaderLine x1={1285} y1={938} x2={drainDot.x} y2={drainDot.y} color={PAL.teal} opacity={labelLeave} />
+
+      {/* Surviving labels (max 3) */}
+      <PaperTag x={sentX} y={sentY} text="Same number sent in" accent="orange" opacity={1} />
+      <PaperTag
+        x={twiceX}
+        y={twiceY}
+        text="Twice as many"
+        accent="blue"
+        opacity={1}
+        borderColorOverride={PAL.blue}
+      />
+      <PaperTag x={1290} y={890} text="They just leave later" accent="teal" opacity={labelLeave} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Same tub: two equal stacked bands (1980 to 2010), NO bars/boxes
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const tSix = at("six kinds of crime");
+  const tWhy = at("Why did the state");
+  const tSentences = at("more prison sentences");
+  const tLonger = at("longer stays");
+  const tLaws = at("Laws");
+  const tPros = at("prosecutors");
+  const tJudges = at("judges");
+  const tParole = at("parole boards");
+
+  // Smooth crossfade from s05 end state -> s06 1980 baseline
+  const xfade = easeInOutCubic(ramp(frame, 0, 14));
+
+  const refLine = easeOutCubic(ramp(frame, 10, 32));
+  const baseShadeProg = easeInOutCubic(ramp(frame, tSix - 2, tSix + 78));
+  const labelSix = fadeWindow(frame, tSix - 2);
+  const labelEst = fadeWindow(frame, tWhy);
+
+  // Empty unfilled rise zone + "?" on "Why did the state imprisonment rate rise?"
+  const riseZoneProg = easeInOutCubic(ramp(frame, tWhy - 8, tWhy + 32));
+  const riseQDraw = easeOutCubic(ramp(frame, tWhy, tWhy + 34));
+  const riseZoneFadeOut = 1 - easeOutCubic(ramp(frame, tSentences - 6, tSentences + 26));
+
+  // Lower orange-tinted band (more prison sentences per adult arrest)
+  const orangeProg = easeInOutCubic(ramp(frame, tSentences - 10, tSentences + 56));
+  const orangeBandTopY = SINGLE_TUB.y1980 - orangeProg * (SINGLE_TUB.y1980 - SINGLE_TUB.yBandMid);
+  const tapWidth = 24 + (SINGLE_TUB.wWide - 24) * orangeProg;
+  const tapArrowScale = 1 + 0.34 * orangeProg;
+  const labelOrange = fadeWindow(frame, tSentences - 8);
+
+  // Upper teal-tinted band (longer stays — exact 1:1 equal AREA!)
+  const tealProg = easeInOutCubic(ramp(frame, tLonger - 10, tLonger + 42));
+  const tealBandTopY = SINGLE_TUB.yBandMid - tealProg * (SINGLE_TUB.yBandMid - SINGLE_TUB.yBandTop);
+  const drainWidth = 24 - 12 * tealProg;
+  const gateFrac = 1 - 0.5 * tealProg;
+  const labelTeal = fadeWindow(frame, tLonger - 8);
+
+  // Unifying vertical bracket stepping across both bands on spoken nouns
+  const bracketSteps =
+    (frame >= tLaws ? 0.25 : 0) +
+    (frame >= tPros ? 0.25 : 0) +
+    (frame >= tJudges ? 0.25 : 0) +
+    (frame >= tParole ? 0.25 : 0);
+  const bracketAlpha = easeOutCubic(ramp(frame, tLaws - 4, tParole + 16)) * Math.max(0.25, bracketSteps);
+
+  const orangePt = plateToScreen(740, (SINGLE_TUB.y1980 + SINGLE_TUB.yBandMid) * 0.5, CAM_BASE);
+  const tealPt = plateToScreen(1375, (SINGLE_TUB.yBandMid + SINGLE_TUB.yBandTop) * 0.5, CAM_BASE);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      {/* Brief outgoing dissolve from s05 closing frame */}
+      {xfade < 0.999 && (
+        <SingleTubWorld
+          cam={CAM_BASE}
+          waterY={SINGLE_TUB.y2x}
+          tapWidth={SINGLE_TUB.wBase}
+          drainWidth={SINGLE_TUB.wBase * 0.5}
+          gateFrac={0.5}
+          gateOpacity={1}
+          refLineY={SINGLE_TUB.y1x}
+          refLineOpacity={1}
+          tapArrowOpacity={1}
+          drainArrowOpacity={1}
+          opacity={1 - xfade}
+        />
+      )}
+
+      <SingleTubWorld
+        cam={CAM_BASE}
+        waterY={SINGLE_TUB.y1980}
+        tapWidth={tapWidth}
+        drainWidth={drainWidth}
+        gateFrac={gateFrac}
+        gateOpacity={easeOutCubic(ramp(frame, tLonger - 10, tLonger + 12))}
+        refLineY={SINGLE_TUB.y1980}
+        refLineOpacity={refLine}
+        orangeBandTopY={orangeProg > 0.005 ? orangeBandTopY : null}
+        tealBandTopY={tealProg > 0.005 ? tealBandTopY : null}
+        bandDividerOpacity={tealProg > 0.02 ? 1 : 0}
+        tapArrowOpacity={0.95}
+        tapArrowScale={tapArrowScale}
+        drainArrowOpacity={0.95}
+        opacity={xfade}
+      >
+        {/* Subtle left-to-right 1980 base shading as six crime types lock in */}
+        {baseShadeProg > 0.01 && (
+          <g clipPath="url(#st-clip)" opacity={1 - easeOutCubic(ramp(frame, tLonger + 20, tLonger + 50))}>
+            <rect
+              x={300}
+              y={SINGLE_TUB.y1980}
+              width={1290 * baseShadeProg}
+              height={SINGLE_TUB.yFloor - SINGLE_TUB.y1980 + 4}
+              fill="rgba(18, 62, 98, 0.24)"
+            />
+          </g>
+        )}
+
+        {/* Unfilled rise zone + bold vector "?" ("Why did the state imprisonment rate rise?") */}
+        {riseZoneProg > 0.01 && riseZoneFadeOut > 0.01 && (
+          <g opacity={riseZoneFadeOut}>
+            <g clipPath="url(#st-clip)">
+              <rect
+                x={300}
+                y={SINGLE_TUB.y1980 - 240 * riseZoneProg}
+                width={1290}
+                height={240 * riseZoneProg}
+                fill="rgba(43, 37, 32, 0.10)"
+              />
+              <line
+                x1={300}
+                y1={SINGLE_TUB.y1980 - 240 * riseZoneProg}
+                x2={1590}
+                y2={SINGLE_TUB.y1980 - 240 * riseZoneProg}
+                stroke={PAL.creamDash}
+                strokeWidth={6}
+                strokeDasharray="14 10"
+              />
+              <line
+                x1={300}
+                y1={SINGLE_TUB.y1980 - 240 * riseZoneProg}
+                x2={1590}
+                y2={SINGLE_TUB.y1980 - 240 * riseZoneProg}
+                stroke={PAL.inkDash}
+                strokeWidth={3.4}
+                strokeDasharray="14 10"
+              />
+            </g>
+            <VectorQuestion
+              x={950}
+              y={SINGLE_TUB.yBandMid}
+              size={132}
+              progress={riseQDraw}
+              opacity={riseZoneFadeOut}
+              halo
+            />
+          </g>
+        )}
+
+        {/* Unifying vertical ink-brown bracket joining both equal bands (626 -> 386) */}
+        {bracketAlpha > 0.01 && (
+          <g opacity={bracketAlpha}>
+            <path
+              d={`M 1410 ${SINGLE_TUB.y1980} L 1446 ${SINGLE_TUB.y1980} L 1446 ${SINGLE_TUB.yBandTop} L 1410 ${SINGLE_TUB.yBandTop}`}
+              fill="none"
+              stroke={PAL.creamDash}
+              strokeWidth={9}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 1410 ${SINGLE_TUB.y1980} L 1446 ${SINGLE_TUB.y1980} L 1446 ${SINGLE_TUB.yBandTop} L 1410 ${SINGLE_TUB.yBandTop}`}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+            />
+            <line
+              x1={1418}
+              y1={SINGLE_TUB.yBandMid}
+              x2={1446}
+              y2={SINGLE_TUB.yBandMid}
+              stroke={PAL.ink}
+              strokeWidth={4}
+            />
+          </g>
+        )}
+      </SingleTubWorld>
+
+      {/* Leader lines to orange & teal bands */}
+      <LeaderLine x1={740} y1={284} x2={orangePt.x} y2={orangePt.y} color={PAL.orange} opacity={labelOrange} />
+      <LeaderLine x1={1402} y1={246} x2={tealPt.x} y2={tealPt.y} color={PAL.teal} opacity={labelTeal} />
+
+      {/* Labels (all exact script.json strings, max 4) */}
+      <PaperTag
+        x={468}
+        y={68}
+        text="Six crime types, 1980 to 2010"
+        opacity={labelSix}
+        fixedNumberReason="count and year range from script label"
+      />
+      <PaperTag x={1265} y={68} text="Estimate" opacity={labelEst} />
+
+      <PaperTag
+        x={468}
+        y={166}
+        maxWidth={710}
+        fontSize={42}
+        text={"About half: more prison\nsentences per adult arrest"}
+        accent="orange"
+        opacity={labelOrange}
+      />
+      <PaperTag
+        x={1225}
+        y={166}
+        maxWidth={560}
+        fontSize={42}
+        text="About half: longer stays"
+        accent="teal"
+        opacity={labelTeal}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — California 2011 law: branch pipe + lever AT THE TAP diverts new inflow
+// ---------------------------------------------------------------------------
+// Horizontal run along the tiled wall sits on the painted grout line (y=300),
+// clear below California (bottom y~281) and clear above the big tub rim (y=342),
+// then drops down cleanly above the basin interior center (x=1540).
+const BRANCH_PIPE_PATH =
+  "M 254 294 C 266 294, 274 300, 290 300 L 1514 300 Q 1540 300, 1540 326 L 1540 474";
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const t2011 = at("2011");
+  const tCA = at("California");
+  const tSend = at("began to send");
+  const tFewer = at("27");
+  const tMore = at("County jails held");
+
+  // Smooth crossfade from s06 end frame -> color-graded tub_and_basin.jpg
+  const xfade = easeInOutCubic(ramp(frame, 0, 14));
+
+  const caAlpha = fadeWindow(frame, t2011 - 4);
+  const caReveal = easeInOutCubic(ramp(frame, t2011 - 4, tCA + 12));
+  const labelCA = fadeWindow(frame, tCA - 2);
+  const refLine = easeOutCubic(ramp(frame, tCA + 2, tCA + 26));
+
+  // On "California had to make its crowded prisons less full", the brass bypass
+  // pipe smoothly extends from the tap across the wall to a spout over the basin,
+  // with mounting brackets and the flared spout seating in place as it arrives.
+  const pipeStart = tCA + 26;
+  const pipeEnd = pipeStart + 28; // brisk ~0.93s draw so the motion reads clearly
+  const pipeProg = ramp(frame, pipeStart, pipeEnd);
+  const valveAlpha = fadeWindow(frame, pipeStart - 10, undefined, 10);
+  const pipeDash = pipeProg < 0.999 ? "1000 1000" : undefined;
+  const pipeOffset = pipeProg < 0.999 ? 1000 * (1 - pipeProg) : 0;
+  const spoutAlpha = easeOutCubic(ramp(pipeProg, 0.90, 1.0));
+  const spoutScale = 0.88 + 0.12 * spoutAlpha;
+  const vBracketAlpha = easeOutCubic(ramp(pipeProg, 0.90, 0.98));
+
+  // On "began to send", the small brass lever at the tap branch visibly turns
+  // from vertical UP (-90 deg, closed to branch) to up-right (-24 deg, open to branch),
+  // staying clearly readable over the pale tiled wall above the pipe.
+  const leverTurn = easeInOutCubic(ramp(frame, tSend, tSend + 24));
+  const leverDeg = -90 + 66 * leverTurn;
+
+  // Then the stream into the big tub becomes clearly thinner (18 -> 6 px, 1/3 as wide)
+  const tapThin = easeInOutCubic(ramp(frame, tSend + 10, tSend + 38));
+  const tubTapWidth = 18 - 12 * tapThin;
+
+  // And the brass spout over the basin begins to run a stream of the same blue
+  const basinStreamProg = easeOutCubic(ramp(frame, tSend + 26, tSend + 42));
+  const basinStreamW = 10 * basinStreamProg;
+
+  // Drain keeps running as before; big tub sinks by the computed sixth,
+  // basin rises by the computed third of that area (by-area math untouched).
+  const tubDropProg = easeInOutCubic(ramp(frame, tSend + 32, tFewer + 42));
+  const basinRiseProg = easeInOutCubic(ramp(frame, tSend + 46, tMore + 42));
+
+  const tubWaterY = TUB_BASIN.tubStartY + tubDropProg * (TUB_BASIN.tubEndY - TUB_BASIN.tubStartY);
+  const basinWaterY =
+    TUB_BASIN.basinFloorY - basinRiseProg * (TUB_BASIN.basinFloorY - TUB_BASIN.basinEndY);
+
+  const brackets = easeOutCubic(ramp(frame, tFewer - 8, tMore + 14));
+  const labelTub = fadeWindow(frame, tFewer - 12);
+  const labelBasin = fadeWindow(frame, tMore - 4);
+
+  // Vertical blue water stream directly below the brass basin spout nozzle
+  const spoutX = 1540;
+  const spoutLipY = 492;
+  const streamLandY = Math.min(TUB_BASIN.basinFloorY - 2, basinWaterY);
+  const rippleRx = 14 + basinStreamW * 0.9 + Math.sin(frame * 0.24) * 2.5;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      {/* Brief outgoing dissolve from s06 end state */}
+      {xfade < 0.999 && (
+        <SingleTubWorld
+          cam={CAM_BASE}
+          waterY={SINGLE_TUB.y1980}
+          tapWidth={SINGLE_TUB.wWide}
+          drainWidth={12}
+          gateFrac={0.5}
+          gateOpacity={1}
+          refLineY={SINGLE_TUB.y1980}
+          refLineOpacity={1}
+          orangeBandTopY={SINGLE_TUB.yBandMid}
+          tealBandTopY={SINGLE_TUB.yBandTop}
+          bandDividerOpacity={1}
+          tapArrowOpacity={0.95}
+          tapArrowScale={1.34}
+          drainArrowOpacity={0.95}
+          opacity={1 - xfade}
+        />
+      )}
+
+      <TubAndBasinWorld
+        cam={CAM_BASE}
+        tubWaterY={tubWaterY}
+        basinWaterY={basinWaterY}
+        tapWidth={tubTapWidth}
+        drainWidth={14}
+        pourOpacity={0}
+        pourWidth={0}
+        californiaOpacity={caAlpha}
+        californiaReveal={caReveal}
+        showRefLine={refLine}
+        showBrackets={brackets}
+        opacity={xfade}
+      >
+        <defs>
+          <linearGradient id="s07-brass-v" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#8E5A1A" />
+            <stop offset="28%" stopColor="#FBE2B0" />
+            <stop offset="56%" stopColor="#D69A42" />
+            <stop offset="86%" stopColor="#9A621C" />
+            <stop offset="100%" stopColor="#6D410E" />
+          </linearGradient>
+          <linearGradient id="s07-brass-h" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#8E5A1A" />
+            <stop offset="30%" stopColor="#FBE2B0" />
+            <stop offset="58%" stopColor="#D69A42" />
+            <stop offset="86%" stopColor="#9A621C" />
+            <stop offset="100%" stopColor="#6D410E" />
+          </linearGradient>
+          <radialGradient id="s07-brass-knob" cx="35%" cy="32%" r="65%">
+            <stop offset="0%" stopColor="#FFF0C8" />
+            <stop offset="45%" stopColor="#CF9139" />
+            <stop offset="100%" stopColor="#6E410F" />
+          </radialGradient>
+        </defs>
+
+        {/* Second thin brass pipe branching from the tap along the tiled wall to a spout over the basin */}
+        <g>
+          {pipeProg > 0.002 && (
+            <g>
+              {/* Soft contact shadow on tiled wall */}
+              <path
+                d={BRANCH_PIPE_PATH}
+                pathLength={1000}
+                strokeDasharray={pipeDash}
+                strokeDashoffset={pipeOffset}
+                transform="translate(2, 4)"
+                fill="none"
+                stroke="rgba(74, 48, 22, 0.22)"
+                strokeWidth={16}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+              />
+
+              {/* Outer warm umber ink outline matching the painted brass tap */}
+              <path
+                d={BRANCH_PIPE_PATH}
+                pathLength={1000}
+                strokeDasharray={pipeDash}
+                strokeDashoffset={pipeOffset}
+                fill="none"
+                stroke="#4A2A0A"
+                strokeWidth={16}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+              />
+              {/* Deep brass shadow body */}
+              <path
+                d={BRANCH_PIPE_PATH}
+                pathLength={1000}
+                strokeDasharray={pipeDash}
+                strokeDashoffset={pipeOffset}
+                fill="none"
+                stroke="#8B571A"
+                strokeWidth={12}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+              />
+              {/* Warm golden brass midtone */}
+              <path
+                d={BRANCH_PIPE_PATH}
+                pathLength={1000}
+                strokeDasharray={pipeDash}
+                strokeDashoffset={pipeOffset}
+                fill="none"
+                stroke="#CF943D"
+                strokeWidth={8.5}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+              />
+              {/* Sunlit upper-left specular stripe along the brass tube */}
+              <path
+                d={BRANCH_PIPE_PATH}
+                pathLength={1000}
+                strokeDasharray={pipeDash}
+                strokeDashoffset={pipeOffset}
+                transform="translate(-1.2, -1.8)"
+                fill="none"
+                stroke="#FBE4B4"
+                strokeWidth={3.2}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+                opacity={0.86}
+              />
+            </g>
+          )}
+
+          {/* Small brass wall-mounting bracket straps holding the pipe to the tile */}
+          {[
+            { bx: 640, frac: 0.26 },
+            { bx: 1040, frac: 0.54 },
+            { bx: 1360, frac: 0.76 },
+          ].map(({ bx, frac }) => {
+            const bAlpha = easeOutCubic(ramp(pipeProg, frac - 0.02, frac + 0.05));
+            if (bAlpha <= 0.01) return null;
+            return (
+              <g key={bx} opacity={bAlpha}>
+                <rect
+                  x={bx - 4}
+                  y={289}
+                  width={8}
+                  height={22}
+                  rx={2.5}
+                  fill="url(#s07-brass-v)"
+                  stroke="#4A2A0A"
+                  strokeWidth={2}
+                />
+                <circle cx={bx} cy={292} r={1.3} fill="#4A2A0A" />
+                <circle cx={bx} cy={308} r={1.3} fill="#4A2A0A" />
+              </g>
+            );
+          })}
+          {vBracketAlpha > 0.01 && (
+            <g opacity={vBracketAlpha}>
+              <rect
+                x={spoutX - 11}
+                y={386}
+                width={22}
+                height={8}
+                rx={2.5}
+                fill="url(#s07-brass-h)"
+                stroke="#4A2A0A"
+                strokeWidth={2}
+              />
+              <circle cx={spoutX - 8} cy={390} r={1.3} fill="#4A2A0A" />
+              <circle cx={spoutX + 8} cy={390} r={1.3} fill="#4A2A0A" />
+            </g>
+          )}
+
+          {/* Blue water stream emerging straight from the basin spout (same blue as tap & drain) */}
+          {basinStreamProg > 0.01 && streamLandY > spoutLipY + 2 && (
+            <g opacity={basinStreamProg}>
+              <line
+                x1={spoutX}
+                y1={spoutLipY}
+                x2={spoutX}
+                y2={streamLandY}
+                stroke={PAL.blueDeep}
+                strokeOpacity={0.28}
+                strokeWidth={basinStreamW + 3}
+                strokeLinecap="round"
+              />
+              <line
+                x1={spoutX}
+                y1={spoutLipY}
+                x2={spoutX}
+                y2={streamLandY}
+                stroke={PAL.blueStream}
+                strokeWidth={basinStreamW}
+                strokeLinecap="round"
+              />
+              <line
+                x1={spoutX}
+                y1={spoutLipY}
+                x2={spoutX}
+                y2={streamLandY}
+                stroke={PAL.blueStreamEdge}
+                strokeWidth={Math.max(2, basinStreamW * 0.28)}
+                strokeLinecap="round"
+                strokeDasharray="24 18"
+                strokeDashoffset={-frame * 8.5}
+                opacity={0.82}
+              />
+              <ellipse
+                cx={spoutX}
+                cy={streamLandY}
+                rx={rippleRx}
+                ry={4.5}
+                fill="rgba(206, 236, 255, 0.58)"
+                stroke={PAL.blueStreamEdge}
+                strokeWidth={2}
+              />
+            </g>
+          )}
+
+          {/* Small flared brass spout hanging above the basin interior */}
+          {spoutAlpha > 0.01 && (
+            <g
+              opacity={spoutAlpha}
+              transform={`translate(${spoutX}, 474) scale(${spoutScale.toFixed(3)}) translate(${-spoutX}, -474)`}
+            >
+              {/* Spout wall shadow */}
+              <path
+                d={`M ${spoutX - 8} 472 L ${spoutX - 11} 490 L ${spoutX + 11} 490 L ${spoutX + 8} 472 Z`}
+                transform="translate(2, 3)"
+                fill="rgba(74, 48, 22, 0.20)"
+              />
+              {/* Upper collar ring */}
+              <rect
+                x={spoutX - 11}
+                y={466}
+                width={22}
+                height={7}
+                rx={3}
+                fill="url(#s07-brass-h)"
+                stroke="#4A2A0A"
+                strokeWidth={2}
+              />
+              {/* Flared nozzle body */}
+              <path
+                d={`M ${spoutX - 7.5} 473 L ${spoutX - 10.5} 488 L ${spoutX + 10.5} 488 L ${spoutX + 7.5} 473 Z`}
+                fill="url(#s07-brass-h)"
+                stroke="#4A2A0A"
+                strokeWidth={2}
+                strokeLinejoin="round"
+              />
+              {/* Rounded brass nozzle lip */}
+              <rect
+                x={spoutX - 12.5}
+                y={487}
+                width={25}
+                height={6.5}
+                rx={3.2}
+                fill="url(#s07-brass-h)"
+                stroke="#4A2A0A"
+                strokeWidth={2}
+              />
+              {/* Dark inner nozzle mouth */}
+              <ellipse
+                cx={spoutX}
+                cy={spoutLipY + 1}
+                rx={8.5}
+                ry={2.2}
+                fill={basinStreamProg > 0.08 ? PAL.blueDeep : "#2E1C0A"}
+              />
+            </g>
+          )}
+
+          {/* Small brass diverter valve & turning lever at the tap branch */}
+          {valveAlpha > 0.01 && (
+            <g transform="translate(254, 290)" opacity={valveAlpha}>
+            {/* Subtle contact shadow behind valve collar */}
+            <circle cx={2} cy={3} r={14} fill="rgba(74, 48, 22, 0.24)" />
+            {/* Collar flange joining the tap neck to the branch pipe */}
+            <circle
+              cx={0}
+              cy={0}
+              r={13}
+              fill="url(#s07-brass-knob)"
+              stroke="#4A2A0A"
+              strokeWidth={2.4}
+            />
+            {/* Rotating brass lever handle (-90 deg UP = closed to branch; -24 deg RIGHT = open to branch) */}
+            <g transform={`rotate(${leverDeg.toFixed(2)})`}>
+              {/* Soft shadow of the lever */}
+              <rect
+                x={0}
+                y={-4.5}
+                width={46}
+                height={9}
+                rx={4.5}
+                transform="translate(2, 2.5)"
+                fill="rgba(74, 48, 22, 0.22)"
+              />
+              {/* Lever arm */}
+              <rect
+                x={0}
+                y={-4.5}
+                width={46}
+                height={9}
+                rx={4.5}
+                fill="url(#s07-brass-v)"
+                stroke="#4A2A0A"
+                strokeWidth={2.2}
+              />
+              {/* Darker burnished-bronze handle grip near tip for crisp phone readability */}
+              <rect
+                x={24}
+                y={-5}
+                width={20}
+                height={10}
+                rx={4}
+                fill="#7A4816"
+                stroke="#3A1F06"
+                strokeWidth={2}
+              />
+              <line
+                x1={27}
+                y1={-2.2}
+                x2={41}
+                y2={-2.2}
+                stroke="#E4B064"
+                strokeWidth={1.6}
+                strokeLinecap="round"
+                opacity={0.75}
+              />
+              {/* Rounded brass ball knob at tip */}
+              <circle
+                cx={46}
+                cy={0}
+                r={6.8}
+                fill="url(#s07-brass-knob)"
+                stroke="#3A1F06"
+                strokeWidth={2.2}
+              />
+            </g>
+            {/* Center pivot nut */}
+            <circle cx={0} cy={0} r={5.8} fill="#A36922" stroke="#3A1F06" strokeWidth={2} />
+            <circle cx={-1.4} cy={-1.4} r={1.8} fill="#FCE4B4" opacity={0.8} />
+          </g>
+          )}
+        </g>
+      </TubAndBasinWorld>
+
+      {/* Labels (all exact script.json strings, max 3) */}
+      <PaperTag
+        x={580}
+        y={104}
+        text="California: first year of the 2011 law"
+        opacity={labelCA}
+        fixedNumberReason="year from script label and voice"
+      />
+      <PaperTag
+        x={108}
+        y={892}
+        fontSize={44}
+        text="State prisons: about 27,000 fewer"
+        accent="blue"
+        opacity={labelTub}
+        fixedNumberReason="count from script label and voice"
+      />
+      <PaperTag
+        x={1060}
+        y={892}
+        fontSize={44}
+        text="County jails: about 9,000 more"
+        accent="ink"
+        opacity={labelBasin}
+        fixedNumberReason="count from script label and voice"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — New case: tap slows, water barely drops (drain strictly below y=1080!)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tEach = at("Each year");
+  const tFewer = at("sends fewer");
+  const tBut = at("but the number");
+  const tDrops = at("hardly drops");
+  const tCheck = at("What would you check");
+  const tChoice1 = at("whether they're being let out");
+  const tChoice2 = at("or whether more");
+
+  // Smooth crossfade from s07 end state into tub.jpg already zoomed DOWN
+  const xfade = easeInOutCubic(ramp(frame, 0, 14));
+
+  // Very slow camera drift (~1.5% zoom in) ending EXACTLY at CAM_HIDE_DRAIN
+  // so the drain stays strictly below y=1080 and the seam into s08_hold is seamless.
+  const camDriftStart = { scale: 1.428, tx: -330, ty: 0 };
+  const driftT = easeInOutCubic(ramp(frame, 0, Math.max(1, durationInFrames - 1)));
+  const cam = lerpCam(camDriftStart, CAM_HIDE_DRAIN, driftT);
+
+  // Tap stream narrows step by step: 28 -> 20 -> 13 px
+  const step1 = easeInOutCubic(ramp(frame, tEach + 4, tFewer + 10));
+  const step2 = easeInOutCubic(ramp(frame, tFewer + 14, tBut));
+  const tapWidth = 28 - 8 * step1 - 7 * step2;
+  const tapArrowScale = 1.05 - 0.16 * step1 - 0.14 * step2;
+
+  // Water drops only 20 px (450 -> 470 out of 330 px deep!)
+  const dropProg = easeInOutCubic(ramp(frame, tBut + 6, tDrops + 12));
+  const waterY = SINGLE_TUB.yHigh + dropProg * (SINGLE_TUB.yDrop - SINGLE_TUB.yHigh);
+  const dropGapBracket = easeOutCubic(ramp(frame, tBut + 10, tDrops + 24));
+
+  // Narrowing orange inflow gauge ribbon above the tub rim
+  const inflowLen = 1 - 0.3 * step1 - 0.24 * step2;
+
+  const labelFewer = fadeWindow(frame, tEach + 4);
+  const labelBarely = fadeWindow(frame, tBut + 2);
+  const qAlpha = fadeWindow(frame, tCheck - 4);
+  const qDraw = easeOutCubic(ramp(frame, tCheck - 4, tCheck + 36));
+  const c1 = fadeWindow(frame, tChoice1);
+  const c2 = fadeWindow(frame, tChoice2);
+
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 385, cam);
+  const dropPt = plateToScreen(1160, SINGLE_TUB.yDrop - 8, cam);
+
+  // Ambient flow along the curved tap stream and gentle water ripples (no level change, no hint)
+  const streamP0x = SINGLE_TUB.spoutX;
+  const streamP0y = SINGLE_TUB.spoutY;
+  const streamP1x = SINGLE_TUB.spoutX + (SINGLE_TUB.landX - SINGLE_TUB.spoutX) * 0.68;
+  const streamP1y = SINGLE_TUB.spoutY + 42;
+  const streamP2x = SINGLE_TUB.landX;
+  const streamP2y = SINGLE_TUB.spoutY + 120;
+  const streamP3x = SINGLE_TUB.landX;
+  const streamP3y = waterY;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      {xfade < 0.999 && (
+        <TubAndBasinWorld
+          cam={CAM_BASE}
+          tubWaterY={TUB_BASIN.tubEndY}
+          basinWaterY={TUB_BASIN.basinEndY}
+          tapWidth={12}
+          drainWidth={14}
+          pourOpacity={0}
+          californiaOpacity={1 - xfade}
+          showRefLine={1}
+          showBrackets={1}
+          opacity={1 - xfade}
+        />
+      )}
+
+      <SingleTubWorld
+        cam={cam}
+        waterY={waterY}
+        tapWidth={tapWidth}
+        drainWidth={SINGLE_TUB.wBase}
+        refLineY={SINGLE_TUB.yHigh}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+        tapArrowScale={tapArrowScale}
+        opacity={xfade}
+      >
+        {/* Gentle living watercolor ripples traveling outward from tap (no level change, no hint) */}
+        <g clipPath="url(#st-clip)" opacity={xfade}>
+          <defs>
+            <radialGradient id="s08-wave-light" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="rgb(232, 249, 255)" stopOpacity="0.44" />
+              <stop offset="55%" stopColor="rgb(218, 244, 255)" stopOpacity="0.20" />
+              <stop offset="100%" stopColor="rgb(218, 244, 255)" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="s08-wave-deep" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="rgb(18, 64, 104)" stopOpacity="0.28" />
+              <stop offset="60%" stopColor="rgb(22, 74, 118)" stopOpacity="0.13" />
+              <stop offset="100%" stopColor="rgb(22, 74, 118)" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+
+          {/* Continuous full-width soft undulating watercolor wave ribbons */}
+          {[
+            { yOff: 38, amp: 9, len: 540, speed: 0.029, thick: 26, fill: "rgba(224, 247, 255, 0.25)" },
+            { yOff: 96, amp: 10, len: 660, speed: 0.024, thick: 30, fill: "rgba(18, 64, 104, 0.19)" },
+            { yOff: 158, amp: 9, len: 580, speed: 0.032, thick: 28, fill: "rgba(224, 247, 255, 0.23)" },
+            { yOff: 222, amp: 10, len: 620, speed: 0.026, thick: 30, fill: "rgba(18, 64, 104, 0.18)" },
+          ].map((w, idx) => {
+            const ph = frame * w.speed + idx * 1.9;
+            const ptsTop: string[] = [];
+            const ptsBot: string[] = [];
+            for (let x = 290; x <= 1610; x += 60) {
+              const s = Math.sin((x / w.len) * Math.PI * 2 - ph);
+              const s2 = Math.sin((x / (w.len * 0.62)) * Math.PI * 2 - ph * 1.13 + idx);
+              const yc = waterY + w.yOff + s * w.amp + s2 * 2.5;
+              const ht = w.thick * (0.52 + 0.16 * s2);
+              ptsTop.push(`${x === 290 ? "M" : "L"} ${x} ${(yc - ht).toFixed(1)}`);
+              ptsBot.unshift(`L ${x} ${(yc + ht).toFixed(1)}`);
+            }
+            return <path key={idx} d={`${ptsTop.join(" ")} ${ptsBot.join(" ")} Z`} fill={w.fill} />;
+          })}
+
+          {/* Soft feathered caustic swells drifting smoothly rightward from the tap */}
+          {[
+            { yOff: 46, speed: 2.25, rx: 240, ry: 38, phase: 40, url: "url(#s08-wave-light)" },
+            { yOff: 120, speed: 1.8, rx: 270, ry: 42, phase: 460, url: "url(#s08-wave-deep)" },
+            { yOff: 196, speed: 2.05, rx: 250, ry: 40, phase: 890, url: "url(#s08-wave-light)" },
+            { yOff: 84, speed: 1.65, rx: 260, ry: 38, phase: 1180, url: "url(#s08-wave-deep)" },
+          ].map((b, i) => {
+            const span = 1800;
+            const cx = 120 + ((frame * b.speed + b.phase) % span);
+            const cy = waterY + b.yOff + Math.sin(frame * 0.034 + i * 1.8) * 9;
+            return <ellipse key={i} cx={cx} cy={cy} rx={b.rx} ry={b.ry} fill={b.url} />;
+          })}
+
+          {/* Expanding concentric surface ripples radiating from the tap landing point */}
+          {[0, 0.33, 0.66].map((offset, i) => {
+            const cycle = ((frame / 148) + offset) % 1;
+            const rx = 20 + cycle * 280;
+            const ry = 4 + cycle * 11;
+            const a = (1 - cycle) * 0.56;
+            return (
+              <ellipse
+                key={i}
+                cx={SINGLE_TUB.landX + cycle * 18}
+                cy={waterY + 4}
+                rx={rx}
+                ry={ry}
+                fill="none"
+                stroke="rgba(235, 249, 255, 0.88)"
+                strokeWidth={3.2}
+                opacity={a}
+              />
+            );
+          })}
+        </g>
+
+        {/* Moving water drops/ripples traveling cleanly down the curved tap stream */}
+        <g opacity={xfade}>
+          {[0, 0.25, 0.5, 0.75].map((offset, i) => {
+            const t = ((frame * 0.029 + offset) % 1);
+            const mt = 1 - t;
+            const dx =
+              mt * mt * mt * streamP0x +
+              3 * mt * mt * t * streamP1x +
+              3 * mt * t * t * streamP2x +
+              t * t * t * streamP3x;
+            const dy =
+              mt * mt * mt * streamP0y +
+              3 * mt * mt * t * streamP1y +
+              3 * mt * t * t * streamP2y +
+              t * t * t * streamP3y;
+            const r = Math.min(tapWidth * 0.34, 3.6 + (i % 2) * 0.9);
+            return (
+              <ellipse
+                key={i}
+                cx={dx}
+                cy={dy}
+                rx={r * 0.72}
+                ry={r * 1.85}
+                fill="rgba(235, 249, 255, 0.84)"
+                opacity={Math.sin(t * Math.PI)}
+              />
+            );
+          })}
+        </g>
+
+        {/* Crisp neutral drop-gap bracket highlighting how tiny the 20 px drop is */}
+        {dropGapBracket > 0.02 && (
+          <g opacity={dropGapBracket}>
+            <rect
+              x={1120}
+              y={SINGLE_TUB.yHigh}
+              width={260}
+              height={SINGLE_TUB.yDrop - SINGLE_TUB.yHigh}
+              fill="rgba(255, 252, 244, 0.30)"
+            />
+            <path
+              d={`M 1384 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yDrop} L 1384 ${SINGLE_TUB.yDrop}`}
+              fill="none"
+              stroke={PAL.creamDash}
+              strokeWidth={7}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 1384 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yDrop} L 1384 ${SINGLE_TUB.yDrop}`}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={3.6}
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
+      </SingleTubWorld>
+
+      {/* Leader lines */}
+      <LeaderLine x1={372} y1={324} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={labelFewer} />
+      <LeaderLine x1={1340} y1={324} x2={dropPt.x} y2={dropPt.y} color={PAL.blue} opacity={labelBarely} />
+
+      {/* Two identical neutral choice tags (ZERO hint!) */}
+      <PaperTag x={450} y={66} text="Let out later?" opacity={c1} />
+      <PaperTag x={930} y={66} text="More sent in?" opacity={c2} />
+
+      {/* Neutral choice icons beneath each choice tag (NO drain, NO color hint!) */}
+      <NeutralChoiceIcon cx={614} y={158} kind="stay-longer" opacity={c1} />
+      <NeutralChoiceIcon cx={1094} y={158} kind="more-in" opacity={c2} />
+
+      {/* Condition tags */}
+      <PaperTag x={340} y={250} text="Fewer sent in each year" accent="orange" opacity={labelFewer} />
+      <PaperTag x={1020} y={250} text="Number inside barely drops" accent="blue" opacity={labelBarely} />
+
+      {/* Narrowing orange inflow gauge ribbon above the tub rim */}
+      <DurationRibbon
+        x={426}
+        y={368}
+        unitWidth={260}
+        lengthFrac={inflowLen}
+        color={PAL.orange}
+        opacity={labelFewer}
+      />
+
+      {/* Plain neutral vector "?" in middle of water (away from hidden drain) */}
+      <QuestionGlyph x={960} y={845} size={156} progress={qDraw} opacity={qAlpha} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08_hold — 5.0 s silent hold (exact match of s08 end, CountdownRing only)
+// ---------------------------------------------------------------------------
+const s08_hold: React.FC = () => {
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 385, CAM_HIDE_DRAIN);
+  const dropPt = plateToScreen(1160, SINGLE_TUB.yDrop - 8, CAM_HIDE_DRAIN);
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <SingleTubWorld
+        cam={CAM_HIDE_DRAIN}
+        waterY={SINGLE_TUB.yDrop}
+        tapWidth={13}
+        drainWidth={SINGLE_TUB.wBase}
+        refLineY={SINGLE_TUB.yHigh}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+        tapArrowScale={0.75}
+      >
+        <g opacity={1}>
+          <rect
+            x={1120}
+            y={SINGLE_TUB.yHigh}
+            width={260}
+            height={SINGLE_TUB.yDrop - SINGLE_TUB.yHigh}
+            fill="rgba(255, 252, 244, 0.30)"
+          />
+          <path
+            d={`M 1384 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yDrop} L 1384 ${SINGLE_TUB.yDrop}`}
+            fill="none"
+            stroke={PAL.creamDash}
+            strokeWidth={7}
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M 1384 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yHigh} L 1404 ${SINGLE_TUB.yDrop} L 1384 ${SINGLE_TUB.yDrop}`}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={3.6}
+            strokeLinejoin="round"
+          />
+        </g>
+      </SingleTubWorld>
+
+      <LeaderLine x1={372} y1={324} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={1} />
+      <LeaderLine x1={1340} y1={324} x2={dropPt.x} y2={dropPt.y} color={PAL.blue} opacity={1} />
+      <PaperTag x={450} y={66} text="Let out later?" opacity={1} />
+      <PaperTag x={930} y={66} text="More sent in?" opacity={1} />
+      <NeutralChoiceIcon cx={614} y={158} kind="stay-longer" opacity={1} />
+      <NeutralChoiceIcon cx={1094} y={158} kind="more-in" opacity={1} />
+      <PaperTag x={340} y={250} text="Fewer sent in each year" accent="orange" opacity={1} />
+      <PaperTag x={1020} y={250} text="Number inside barely drops" accent="blue" opacity={1} />
+      <DurationRibbon x={426} y={368} unitWidth={260} lengthFrac={0.46} color={PAL.orange} opacity={1} />
+      <QuestionGlyph x={960} y={845} size={156} progress={1} opacity={1} />
+
+      <CountdownRing color={PAL.ink} trackColor="rgba(43, 37, 32, 0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Answer: pull back to reveal the drain + "?"
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const tClosing = at("The tap is closing");
+  const tDrain = at("Maybe the drain");
+
+  // Camera smoothly pulls back UP/OUT to reveal drain opening and chrome pipe!
+  const camT = easeInOutCubic(ramp(frame, 0, 24));
+  const cam = lerpCam(CAM_HIDE_DRAIN, CAM_BASE, camT);
+
+  const fadeOut = 1 - easeOutCubic(ramp(frame, 0, 10));
+  const letOutFade = 1 - easeOutCubic(ramp(frame, 70, 84));
+
+  // Tap narrows final step 13 -> 9 px on "The tap is closing"
+  const closeFinal = easeInOutCubic(ramp(frame, tClosing, tClosing + 20));
+  const tapWidth = 13 - 4 * closeFinal;
+  const tapArrowScale = 0.75 - 0.14 * closeFinal;
+
+  // Drain reveals narrow 11 px stream + subtle teal gate + plain "?" beside pipe
+  const drainReveal = easeOutCubic(ramp(frame, 8, 28));
+  const labelTap = fadeWindow(frame, tClosing - 4);
+  const labelDrain = fadeWindow(frame, tDrain - 4);
+
+  const tapPt = plateToScreen(SINGLE_TUB.landX + 6, 410, CAM_BASE);
+  const drainQPos = plateToScreen(SINGLE_TUB.pipeCx + 52, 912, CAM_BASE);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.paper }}>
+      <SingleTubWorld
+        cam={cam}
+        waterY={SINGLE_TUB.yDrop}
+        tapWidth={tapWidth}
+        drainWidth={11}
+        gateFrac={0.55}
+        gateOpacity={drainReveal * 0.85}
+        refLineY={SINGLE_TUB.yHigh}
+        refLineOpacity={1}
+        tapArrowOpacity={1}
+        tapArrowScale={tapArrowScale}
+        drainArrowOpacity={drainReveal}
+      />
+
+      {/* Outgoing fades from s08_hold */}
+      {fadeOut > 0.01 && (
+        <>
+          <PaperTag x={930} y={66} text="More sent in?" opacity={fadeOut} />
+          <NeutralChoiceIcon cx={614} y={158} kind="stay-longer" opacity={fadeOut} />
+          <NeutralChoiceIcon cx={1094} y={158} kind="more-in" opacity={fadeOut} />
+          <PaperTag x={340} y={250} text="Fewer sent in each year" accent="orange" opacity={fadeOut} />
+          <PaperTag x={1020} y={250} text="Number inside barely drops" accent="blue" opacity={fadeOut} />
+          <DurationRibbon x={426} y={368} unitWidth={260} lengthFrac={0.46} color={PAL.orange} opacity={fadeOut} />
+          <QuestionGlyph x={960} y={845} size={156} progress={1} opacity={fadeOut} />
+        </>
+      )}
+
+      {/* Chosen answer holds briefly with subtle teal accent, then retires */}
+      {letOutFade > 0.01 && (
+        <PaperTag
+          x={450 + (1250 - 450) * camT}
+          y={66 + (88 - 66) * camT}
+          text="Let out later?"
+          accent="teal"
+          borderColorOverride={PAL.teal}
+          opacity={letOutFade}
+        />
+      )}
+
+      {/* Leader line from "The tap is closing" down to narrowing tap stream */}
+      <LeaderLine x1={520} y1={282} x2={tapPt.x} y2={tapPt.y} color={PAL.orange} opacity={labelTap} />
+
+      {/* Closing labels */}
+      <PaperTag x={476} y={192} text="The tap is closing" accent="orange" opacity={labelTap} />
+      <PaperTag
+        x={1295}
+        y={892}
+        fontSize={44}
+        text="Maybe the drain is, too"
+        accent="teal"
+        opacity={labelDrain}
+      />
+
+      {/* Plain bold ink-brown "?" beside the revealed drain pipe (crisp cream halo for dark wood contrast) */}
+      <QuestionGlyph x={drainQPos.x} y={drainQPos.y} size={118} opacity={drainReveal} halo />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card — Shared STEMhop BrandEnd (no ladder card in this film)
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
+
+// Quiet helper export check (ensures FONT_FAMILY stays bundled consistently)
+export const _filmFont = FONT_FAMILY;
