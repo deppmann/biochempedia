@@ -1,0 +1,2874 @@
+// ===== data.ts =====
+// Palette, typography, and calibrated painting coordinates for
+// "Chain Migration: Why Neighbors Move to the Same City" (pf-soc-moving-and-belonging).
+
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const FONT_SERIF = "Georgia, 'Times New Roman', serif";
+
+export const PALETTE = {
+  // Warm documentary paper & dark wood surfaces
+  woodBg: "#2A1F17",
+  stageDark: "#241D17",
+  paperCream: "rgba(247, 240, 224, 0.96)",
+  paperWhite: "#F4EDE0",
+  paperEdge: "#6E5A46",
+  ink: "#261E18",
+  inkSoft: "#4E3F32",
+  // One color, one meaning (consistent across the whole film):
+  sameTown: "#8E3224",      // warm crimson-brown: same hometown / Black migrants from the South
+  sameTownFill: "rgba(182, 102, 54, 0.24)",
+  sameTownBar: "#7E4E34",   // flat warm brown paper bar (study estimate: 1.9)
+  sameTownBarBorder: "#4A2D1D",
+  nearbyTown: "#2F546A",    // calm slate-blue: nearby towns / comparison group
+  nearbyTownFill: "rgba(62, 104, 128, 0.20)",
+  nearbyTownBar: "#566A78", // flat slate paper bar (study estimate: 0.4)
+  nearbyTownBarBorder: "#35434D",
+  threadLit: "#A93B2A",     // thread running to her lit window in s09
+  axisInk: "#362C23",
+  axisGrid: "rgba(84, 68, 52, 0.24)",
+  ivoryText: "#F7F0E1",
+};
+
+// ---------------------------------------------------------------------------
+// s04: 18 Black men from Pontotoc (men1.png..men18.png) standing on the
+// wooden planks of platform_empty.jpg.
+// Calibrated from grid_platform.jpg at native 1920x1080 coordinates:
+//   backY(x)  = 490 + 0.1236 * (x - 500)
+//   frontY(x) = 578 + 0.1973 * (x - 500)
+// Arriving in 4 loose groups of 3, 4, 5, and 6 (3 + 4 + 5 + 6 = 18).
+// Close camera zoom (1.88x -> 1.92x) makes every man 367-444 px tall on screen.
+// ---------------------------------------------------------------------------
+export interface PlatformMan {
+  id: number;        // 1..18 -> men{id}.png
+  group: number;     // 0..3 -> groups of 3, 4, 5, 6
+  cx: number;        // horizontal center px (native 1920x1080)
+  depth: number;     // 0 = back edge near train, 1 = front edge near lip
+  feetY: number;     // computed on the wooden planks
+  height: number;    // native px tall (at 1.88x zoom -> 367..444 px on screen)
+  arriveIdx: number; // 0..17
+}
+
+function plankBackY(x: number): number {
+  return 490 + 0.1236 * (x - 500);
+}
+function plankFrontY(x: number): number {
+  return 578 + 0.1973 * (x - 500);
+}
+
+// Close zoom framing for s04 (origin = "0 0").
+// At scale 1.88, viewport spans native x: 490..1511, y: 205..779.
+export const PLATFORM_CAM_WIDE_ORIGIN00 = {
+  scale: 1.07,
+  tx: -69.89, // exact match to s03_hold (scale=1.07, origin="52% 58%")
+  ty: -43.85,
+};
+export const PLATFORM_CAM_CLOSE = {
+  scale: 1.88,
+  viewL: 490,
+  viewT: 205,
+};
+
+const RAW_MEN: Array<{ cx: number; depth: number; height: number; id: number; group: number }> = [
+  // Group 1 (3 men): right side near engine cab/tender
+  { cx: 1428, depth: 0.72, height: 226, id: 1,  group: 0 },
+  { cx: 1368, depth: 0.42, height: 200, id: 2,  group: 0 },
+  { cx: 1318, depth: 0.78, height: 228, id: 3,  group: 0 },
+  // Group 2 (4 men): center-right
+  { cx: 1255, depth: 0.30, height: 196, id: 4,  group: 1 },
+  { cx: 1212, depth: 0.86, height: 236, id: 5,  group: 1 },
+  { cx: 1148, depth: 0.48, height: 208, id: 6,  group: 1 },
+  { cx: 1098, depth: 0.80, height: 228, id: 7,  group: 1 },
+  // Group 3 (5 men): center
+  { cx: 1040, depth: 0.28, height: 196, id: 8,  group: 2 },
+  { cx: 990,  depth: 0.76, height: 224, id: 9,  group: 2 },
+  { cx: 942,  depth: 0.40, height: 202, id: 10, group: 2 },
+  { cx: 886,  depth: 0.84, height: 230, id: 11, group: 2 },
+  { cx: 834,  depth: 0.34, height: 196, id: 12, group: 2 },
+  // Group 4 (6 men): left-center filling out the crowd
+  { cx: 786,  depth: 0.78, height: 222, id: 13, group: 3 },
+  { cx: 740,  depth: 0.38, height: 198, id: 14, group: 3 },
+  { cx: 690,  depth: 0.84, height: 224, id: 15, group: 3 },
+  { cx: 648,  depth: 0.46, height: 202, id: 16, group: 3 },
+  { cx: 606,  depth: 0.74, height: 214, id: 17, group: 3 },
+  { cx: 564,  depth: 0.38, height: 196, id: 18, group: 3 },
+];
+
+export const PLATFORM_MEN: PlatformMan[] = RAW_MEN.map((m, arriveIdx) => {
+  const b = plankBackY(m.cx);
+  const f = plankFrontY(m.cx);
+  return {
+    ...m,
+    group: Math.floor(arriveIdx / 6), // 3 equal groups of 6, 6, 6
+    feetY: b + m.depth * (f - b),
+    arriveIdx,
+  };
+});
+
+// Painter's depth order (back-to-front by feetY) so near boots overlap far bodies naturally.
+export const PLATFORM_MEN_SORTED: PlatformMan[] = [...PLATFORM_MEN].sort(
+  (a, b) => a.feetY - b.feetY
+);
+
+// Group arrival schedule inside s04 (112 frames = 3.725 s).
+// Camera pushes in during the last 1 s of s03_hold, so s04 starts already close.
+// The 18 men arrive in 3 equal groups of 6, 6, 6 (total = 18), each fading in
+// over 12 frames (0.4 s):
+//   Group 0: starts f=6, finishes f=18
+//   Group 1: starts f=24, finishes f=36
+//   Group 2: starts f=42, finishes f=54 (before "18 men from Pontotoc" appears)
+export const MAN_FADE_FRAMES = 12;
+export const GROUP_START_FRAMES = [6, 24, 42] as const;
+export const ALL_MEN_DONE_FRAME = GROUP_START_FRAMES[2] + MAN_FADE_FRAMES;
+export function manStartFrame(group: number): number {
+  return GROUP_START_FRAMES[group] ?? 6;
+}
+
+// ---------------------------------------------------------------------------
+// s05: repainted paper_map.jpg native coordinates (1920x1080)
+// Two Southern towns lower left (white wooden churches), railroad running to
+// upper right, river factory city upper middle, lake factory city at right.
+// ---------------------------------------------------------------------------
+export const MAP_POINTS = {
+  // Exact road-junction dots right beside each Southern white church:
+  villageA: { x: 422, y: 745 }, // red dot — first town (railroad white church)
+  villageB: { x: 705, y: 855 }, // blue dot — second town (lower road white church)
+  // Destination points inside the two Midwestern factory cities:
+  riverTargetA: { x: 825, y: 270 },
+  riverTargetB: { x: 925, y: 245 },
+  riverAlt: { x: 855, y: 315 },
+  lakeTarget: { x: 1475, y: 490 },
+};
+
+// Warm-brown thin rings drawn by code enclosing each ENTIRE city (no cut by frame).
+export const CITY_RINGS = {
+  // River city (upper middle): includes left houses across bridge, factories, water tower, right houses, lower siding
+  river: { cx: 815, cy: 282, rx: 425, ry: 172 },
+  // Lake city (right): includes factories, water towers, smokestack, piers/harbor on right, lower house grid
+  lake: { cx: 1525, cy: 540, rx: 315, ry: 225 },
+};
+
+// Curved threads following the gentle railroad direction (rounded ends, stay well inside frame)
+export const MAP_THREADS = {
+  // Set 1: two RED threads from the red town (A) into the SAME city (River city)
+  sameA: "M 422 745 C 580 595, 735 450, 825 270",
+  sameB: "M 422 745 C 625 630, 865 460, 925 245",
+  // Set 2: one RED thread from red town (A) -> River city, one BLUE thread from blue town (B) -> Lake city
+  nearA: "M 422 745 C 590 615, 755 470, 855 315",
+  nearB: "M 705 855 C 990 735, 1270 610, 1475 490",
+};
+
+// ---------------------------------------------------------------------------
+// s06: paper_desk.jpg bar chart geometry (1920x1080)
+// Blank paper spans x: 240..1680, y: 70..1005. Pencil/eraser sit x: 1410..1790, y: 140..480.
+// ---------------------------------------------------------------------------
+export const DESK_CHART = {
+  originX: 400,
+  baselineY: 718,
+  maxVal: 2.0,
+  pxPerUnit: 240, // y=2 -> 238, y=1 -> 478, y=0 -> 718
+  axisRightX: 1320,
+  barWidth: 224,
+  bar1: {
+    cx: 636,
+    value: 1.9, // study estimate (Stuart & Taylor)
+    label: "Black migrants from the South",
+    valueText: "About 2 extra from the same hometown",
+  },
+  bar2: {
+    cx: 1084,
+    value: 0.4, // study estimate (~1/5 as tall as 1.9)
+    label: "White migrants from the Great Plains",
+    valueText: "Under half an extra person",
+  },
+};
+
+// ---------------------------------------------------------------------------
+// s08 / s08_hold / s09: two equal 16:9 framed photo prints on a dark wood table
+// 18 px outer margins + 928 px + 28 px gap + 928 px + 18 px = 1920 px.
+// innerW = 914, innerH = 514 (exact 16:9 — WHOLE width visible in both prints,
+// including city_other's factories, grain elevators, cranes, and freighters).
+// ---------------------------------------------------------------------------
+const CITY_INNER_W = 914;
+const CITY_INNER_H = 514;
+const CITY_IMG_SCALE = CITY_INNER_W / 1920; // 0.476042
+const CITY_SCALED_W = CITY_INNER_W; // 914 (no horizontal crop!)
+
+export const CITY_PRINTS = {
+  borderPx: 7,
+  innerW: CITY_INNER_W,
+  innerH: CITY_INNER_H,
+  outerW: CITY_INNER_W + 14, // 928
+  outerH: CITY_INNER_H + 14, // 528
+  gap: 28,
+  leftX: 18,   // right edge 946
+  rightX: 974, // right edge 1902
+  topY: 230,   // bottom edge 758 (leaves top 54..210 & bottom 780..1026 clear)
+  imgScale: CITY_IMG_SCALE,
+  scaledImgW: CITY_SCALED_W,
+  herOffsetX: 0,
+  otherOffsetX: 0,
+  // Measured directly on repainted city_her_lit.jpg (crop 100,250):
+  // lit window spans native x = 237..275, y = 385..485, center = (256, 435)
+  windowNativeX: 256,
+  windowNativeY: 435,
+  windowLeftNativeX: 237,
+  windowSillNativeY: 482,
+};
+
+export function cityWindowScreenCoords(): { x: number; y: number; sillX: number; sillY: number; innerX: number; innerY: number } {
+  const s = CITY_PRINTS.imgScale;
+  const innerX = CITY_PRINTS.windowNativeX * s;
+  const innerY = CITY_PRINTS.windowNativeY * s;
+  return {
+    x: CITY_PRINTS.leftX + CITY_PRINTS.borderPx + innerX,
+    y: CITY_PRINTS.topY + CITY_PRINTS.borderPx + innerY,
+    sillX: CITY_PRINTS.leftX + CITY_PRINTS.borderPx + CITY_PRINTS.windowLeftNativeX * s,
+    sillY: CITY_PRINTS.topY + CITY_PRINTS.borderPx + CITY_PRINTS.windowSillNativeY * s,
+    innerX,
+    innerY,
+  };
+}
+
+// ===== parts.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, easeOutCubic, Img, lerp } from "../../engine/src";
+import { CITY_PRINTS, FONT_SANS, PALETTE } from "./data";
+
+// ---------------------------------------------------------------------------
+// Camera-transformed full-bleed painted plate (scale >= 1.07 guaranteed).
+// Never applies any glow/screen/bleaching over people or faces.
+// ---------------------------------------------------------------------------
+export interface CameraPlateProps {
+  src: string | null;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  origin?: string;
+  opacity?: number;
+  children?: React.ReactNode;
+}
+
+export const CameraPlate: React.FC<CameraPlateProps> = ({
+  src,
+  scale = 1.07,
+  tx = 0,
+  ty = 0,
+  origin = "50% 50%",
+  opacity = 1,
+  children,
+}) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: 1920,
+          height: 1080,
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+          transformOrigin: origin,
+        }}
+      >
+        {src ? (
+          <Img
+            src={src}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+            }}
+          />
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Subtle painted watercolor smoke plume drifting continuously upward & sideways.
+// Deterministic (no Math.random). Purely atmospheric for chimneys & steam engine.
+// ---------------------------------------------------------------------------
+export interface SmokePlumeProps {
+  x: number;
+  y: number;
+  sec: number;
+  /** Direction vector in px/s */
+  dx?: number;
+  dy?: number;
+  count?: number;
+  baseRadius?: number;
+  growRadius?: number;
+  color?: string;
+  maxOpacity?: number;
+  seed?: number;
+  periodSec?: number;
+}
+
+export const SmokePlume: React.FC<SmokePlumeProps> = ({
+  x,
+  y,
+  sec,
+  dx = 46,
+  dy = -56,
+  count = 8,
+  baseRadius = 22,
+  growRadius = 72,
+  color = "236, 231, 222",
+  maxOpacity = 0.48,
+  seed = 1,
+  periodSec = 4.6,
+}) => {
+  const puffs = [];
+  for (let i = 0; i < count; i++) {
+    const raw = (sec / periodSec + i / count + seed * 0.137) % 1;
+    const t = clamp(raw);
+    const wave = Math.sin((t * 5.2 + i * 1.9 + seed) * Math.PI * 0.5) * 14 * t;
+    const px = x + dx * periodSec * t + wave;
+    const py = y + dy * periodSec * t;
+    const r = baseRadius + growRadius * Math.pow(t, 0.85);
+    const env = Math.sin(Math.PI * t);
+    const op = maxOpacity * env * (1 - 0.35 * t);
+    puffs.push(
+      <div
+        key={i}
+        style={{
+          position: "absolute",
+          left: px - r,
+          top: py - r,
+          width: r * 2,
+          height: r * 2,
+          borderRadius: "50%",
+          background: `radial-gradient(circle, rgba(${color}, ${op.toFixed(3)}) 0%, rgba(${color}, ${(op * 0.55).toFixed(3)}) 45%, rgba(${color}, 0) 76%)`,
+          pointerEvents: "none",
+        }}
+      />
+    );
+  }
+  return <>{puffs}</>;
+};
+
+// ---------------------------------------------------------------------------
+// Soft watercolor clouds / light band drifting across the UPPER SKY ONLY.
+// Never touches faces, skin, or foreground people.
+// ---------------------------------------------------------------------------
+export const SkyCloudDrift: React.FC<{
+  p: number; // linear scene progress 0..1
+  topY?: number;
+  height?: number;
+  color?: string;
+  opacity?: number;
+  direction?: 1 | -1;
+}> = ({
+  p,
+  topY = 0,
+  height = 290,
+  color = "252, 246, 232",
+  opacity = 0.28,
+  direction = 1,
+}) => {
+  const shift = direction * lerp(-220, 260, p);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: topY,
+        width: 1920,
+        height,
+        overflow: "hidden",
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 160 + shift,
+          top: 22,
+          width: 480,
+          height: 120,
+          borderRadius: "50%",
+          background: `radial-gradient(ellipse, rgba(${color}, 0.9) 0%, rgba(${color}, 0.45) 55%, rgba(${color}, 0) 80%)`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 780 + shift * 1.15,
+          top: 8,
+          width: 560,
+          height: 145,
+          borderRadius: "50%",
+          background: `radial-gradient(ellipse, rgba(${color}, 0.85) 0%, rgba(${color}, 0.4) 55%, rgba(${color}, 0) 80%)`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 1360 + shift * 0.9,
+          top: 38,
+          width: 520,
+          height: 130,
+          borderRadius: "50%",
+          background: `radial-gradient(ellipse, rgba(${color}, 0.8) 0%, rgba(${color}, 0.35) 55%, rgba(${color}, 0) 80%)`,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Directional afternoon shadow/sunlight band sweeping over ground, paper, or
+// wall (NOT over faces or skin). Keeps painted stills breathing as real time passes.
+// ---------------------------------------------------------------------------
+export const GroundShadowSweep: React.FC<{
+  p: number; // 0..1 linear progress
+  topY: number;
+  height: number;
+  leftStart?: number;
+  leftEnd?: number;
+  width?: number;
+  color?: string;
+  opacity?: number;
+  angleDeg?: number;
+}> = ({
+  p,
+  topY,
+  height,
+  leftStart = -600,
+  leftEnd = 1600,
+  width = 760,
+  color = "48, 34, 20",
+  opacity = 0.22,
+  angleDeg = -18,
+}) => {
+  const x = lerp(leftStart, leftEnd, p);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: topY,
+        width: 1920,
+        height,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: -80,
+          width,
+          height: height + 160,
+          transform: `skewX(${angleDeg}deg)`,
+          background: `linear-gradient(90deg, rgba(${color}, 0) 0%, rgba(${color}, ${opacity}) 42%, rgba(${color}, ${opacity * 0.85}) 58%, rgba(${color}, 0) 100%)`,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// PaperLabel: opaque cream paper card for labels sitting on sky, leaves, or
+// patterned wallpaper (guarantees crisp phone readability and zero edge collision).
+// ---------------------------------------------------------------------------
+export interface PaperLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  accentColor?: string;
+  bg?: string;
+  borderColor?: string;
+  padding?: string;
+  fixedNumberReason?: string;
+  fontWeight?: number;
+}
+
+export const PaperLabel: React.FC<PaperLabelProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  maxWidth,
+  align = "left",
+  color = PALETTE.ink,
+  accentColor,
+  bg = PALETTE.paperCream,
+  borderColor = "rgba(110, 90, 70, 0.55)",
+  padding = "10px 24px",
+  fixedNumberReason,
+  fontWeight = 600,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translateX(-50%)"
+      : align === "right"
+        ? "translateX(-100%)"
+        : undefined;
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        opacity,
+        maxWidth,
+        backgroundColor: bg,
+        border: `2.5px solid ${accentColor ?? borderColor}`,
+        borderRadius: 10,
+        padding,
+        boxShadow: "0 5px 16px rgba(28, 20, 12, 0.16)",
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.18,
+        color,
+        textAlign: align,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        zIndex: 40,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// FlatLabel: quiet-paint text with NO box border (used on the clean paper desk,
+// clean paper map margin, or dark wood table margin).
+// ---------------------------------------------------------------------------
+export interface FlatLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fixedNumberReason?: string;
+  fontWeight?: number;
+  bg?: string;
+  padding?: string;
+  borderRadius?: number;
+}
+
+export const FlatLabel: React.FC<FlatLabelProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  maxWidth,
+  align = "left",
+  color = PALETTE.ink,
+  fixedNumberReason,
+  fontWeight = 600,
+  bg,
+  padding,
+  borderRadius = 8,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translateX(-50%)"
+      : align === "right"
+        ? "translateX(-100%)"
+        : undefined;
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        opacity,
+        maxWidth,
+        backgroundColor: bg,
+        padding,
+        borderRadius: bg ? borderRadius : undefined,
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.16,
+        color,
+        textAlign: align,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        zIndex: 40,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Solid thin leader line with anchor dot (no dashed lines).
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  p?: number; // draw progress 0..1
+  color?: string;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  p = 1,
+  color = PALETTE.inkSoft,
+  opacity = 1,
+  strokeWidth = 3.5,
+}) => {
+  const t = easeOutCubic(clamp(p));
+  if (opacity <= 0.01 || t <= 0.01) return null;
+  const ex = lerp(x1, x2, t);
+  const ey = lerp(y1, y2, t);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+        zIndex: 35,
+      }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <circle cx={x1} cy={y1} r={6.5} fill={color} />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Framed photograph print on the dark brown wood table (used in s08, s08_hold, s09).
+// Equal size, thin paper-white border, zero glow or favoritism.
+// ---------------------------------------------------------------------------
+export interface CityPrintFrameProps {
+  x: number;
+  y: number;
+  src: string | null;
+  overlaySrc?: string | null;
+  overlayOpacity?: number;
+  /** Horizontal offset of the scaled 1920-wide painting inside innerW (0 = left-aligned, negative = right-aligned) */
+  imgOffsetX?: number;
+  /** Explicit scaled image dimensions (defaults to innerW x innerH) */
+  imgWidth?: number;
+  imgHeight?: number;
+  opacity?: number;
+  offsetY?: number;
+  innerScale?: number;
+  innerOrigin?: string;
+  children?: React.ReactNode;
+}
+
+export const CityPrintFrame: React.FC<CityPrintFrameProps> = ({
+  x,
+  y,
+  src,
+  overlaySrc,
+  overlayOpacity = 0,
+  imgOffsetX = 0,
+  imgWidth = CITY_PRINTS.innerW,
+  imgHeight = CITY_PRINTS.innerH,
+  opacity = 1,
+  offsetY = 0,
+  innerScale = 1,
+  innerOrigin = "50% 50%",
+  children,
+}) => {
+  const { borderPx, innerW, innerH, outerW, outerH } = CITY_PRINTS;
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y + offsetY,
+        width: outerW,
+        height: outerH,
+        padding: borderPx,
+        boxSizing: "border-box",
+        backgroundColor: PALETTE.paperWhite,
+        boxShadow: "0 14px 36px rgba(8, 5, 3, 0.55)",
+        opacity,
+        zIndex: 15,
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: innerW,
+          height: innerH,
+          overflow: "hidden",
+          backgroundColor: "#1E1915",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: innerW,
+            height: innerH,
+            transform: `scale(${innerScale.toFixed(4)})`,
+            transformOrigin: innerOrigin,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: imgOffsetX,
+              top: 0,
+              width: imgWidth,
+              height: imgHeight,
+            }}
+          >
+            {src ? (
+              <Img
+                src={src}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: imgWidth,
+                  height: imgHeight,
+                  objectFit: "cover",
+                }}
+              />
+            ) : null}
+            {overlaySrc && overlayOpacity > 0.002 ? (
+              <Img
+                src={overlaySrc}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: imgWidth,
+                  height: imgHeight,
+                  objectFit: "cover",
+                  opacity: overlayOpacity,
+                }}
+              />
+            ) : null}
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Utility fade-in / fade-out helpers using engine easing.
+// ---------------------------------------------------------------------------
+export function smoothWindow(
+  frame: number,
+  enter: number,
+  exit: number,
+  inDur = 12,
+  outDur = 12
+): number {
+  const a = easeOutCubic(clamp((frame - enter) / Math.max(1, inDur)));
+  const b = 1 - easeInOutCubic(clamp((frame - exit) / Math.max(1, outDur)));
+  return clamp(a * b);
+}
+
+// Smooth water shimmer ripple strictly over the river/lake band inside a print.
+export const WaterRippleBand: React.FC<{
+  top: number;
+  height: number;
+  left?: number;
+  width?: number;
+  sec: number;
+  opacity?: number;
+}> = ({ top, height, left = 0, width = 816, sec, opacity = 0.24 }) => {
+  const lines = [];
+  for (let i = 0; i < 7; i++) {
+    const phase = (sec * 0.14 + i * 0.157) % 1;
+    const ly = top + (i / 7) * height + Math.sin(sec * 0.7 + i * 2.1) * 4;
+    const lx = left + lerp(-60, width * 0.85, phase);
+    const lw = 140 + (i % 3) * 72;
+    const env = Math.sin(Math.PI * phase);
+    lines.push(
+      <div
+        key={i}
+        style={{
+          position: "absolute",
+          left: lx,
+          top: ly,
+          width: lw,
+          height: 6,
+          borderRadius: 4,
+          background: `linear-gradient(90deg, rgba(248, 232, 212, 0) 0%, rgba(248, 232, 212, ${(opacity * env).toFixed(3)}) 50%, rgba(248, 232, 212, 0) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+    );
+  }
+  return <>{lines}</>;
+};
+
+// Soft non-repeating dusk cloud wash drifting smoothly across the upper sky inside a city print.
+// Uses wide soft feathered linear gradients (never ovals!) so no shape edge ever shows.
+export const PrintCloudDrift: React.FC<{
+  sec: number;
+  width?: number;
+  height?: number;
+  color?: string;
+  opacity?: number;
+  direction?: 1 | -1;
+}> = ({
+  sec,
+  width = 1202,
+  height = 185,
+  color = "46, 30, 38",
+  opacity = 0.36,
+  direction = 1,
+}) => {
+  const shift = direction * sec * 44;
+  const wrap = width + 480;
+  const x = (((shift % wrap) + wrap) % wrap) - 420;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width,
+        height,
+        overflow: "hidden",
+        pointerEvents: "none",
+        // Soft bottom fade so sky wash dissolves seamlessly behind rooftops & skyline
+        WebkitMaskImage: "linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.82) 52%, rgba(0,0,0,0) 100%)",
+        maskImage: "linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.82) 52%, rgba(0,0,0,0) 100%)",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: -20,
+          width: 480,
+          height: height + 40,
+          transform: "skewX(-20deg)",
+          background: `linear-gradient(90deg, rgba(${color}, 0) 0%, rgba(${color}, ${opacity}) 42%, rgba(${color}, ${opacity * 0.92}) 58%, rgba(${color}, 0) 100%)`,
+        }}
+      />
+    </div>
+  );
+};
+
+// Wood table grain background shared across s08 (second half), s08_hold, s09.
+export const DarkWoodTable: React.FC = () => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      inset: 0,
+      width: 1920,
+      height: 1080,
+      background:
+        "radial-gradient(ellipse at 50% 44%, #382A20 0%, #2A1F17 62%, #1E150F 100%)",
+    }}
+  />
+);
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  Img,
+  lerp,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ALL_MEN_DONE_FRAME,
+  CITY_PRINTS,
+  CITY_RINGS,
+  cityWindowScreenCoords,
+  DESK_CHART,
+  FONT_SANS,
+  MAN_FADE_FRAMES,
+  manStartFrame,
+  MAP_POINTS,
+  MAP_THREADS,
+  PALETTE,
+  PLATFORM_CAM_CLOSE,
+  PLATFORM_CAM_WIDE_ORIGIN00,
+  PLATFORM_MEN_SORTED,
+} from "./data";
+import {
+  CameraPlate,
+  CityPrintFrame,
+  DarkWoodTable,
+  FlatLabel,
+  GroundShadowSweep,
+  LeaderLine,
+  PaperLabel,
+  PrintCloudDrift,
+  SkyCloudDrift,
+  SmokePlume,
+  smoothWindow,
+  WaterRippleBand,
+} from "./parts";
+
+// ---------------------------------------------------------------------------
+// Shared platform world (used seamlessly by s03 end, s03_hold, and s04).
+// Keeps exact plate scale/offset so the platform never jumps across cuts.
+// ---------------------------------------------------------------------------
+const PlatformWorld: React.FC<{
+  scale: number;
+  tx: number;
+  ty: number;
+  origin?: string;
+  sec: number;
+  steamStrength?: number;
+  showShadowSweep?: boolean;
+  sweepP?: number;
+  children?: React.ReactNode;
+}> = ({
+  scale,
+  tx,
+  ty,
+  origin = "52% 58%",
+  sec,
+  steamStrength = 1,
+  showShadowSweep = false,
+  sweepP = 0,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("platform_empty.jpg");
+  return (
+    <CameraPlate src={src} scale={scale} tx={tx} ty={ty} origin={origin}>
+      {/* Steam drifting gently upward from engine smokestack (native x=1698, y=352) */}
+      <SmokePlume
+        x={1698}
+        y={346}
+        sec={sec}
+        dx={-32}
+        dy={-74}
+        count={8}
+        baseRadius={22}
+        growRadius={76}
+        color="242, 238, 230"
+        maxOpacity={0.46 * steamStrength}
+        periodSec={4.8}
+        seed={2}
+      />
+      {/* Faint low steam near engine cylinder (native x=1370, y=580) */}
+      <SmokePlume
+        x={1375}
+        y={585}
+        sec={sec}
+        dx={-36}
+        dy={-18}
+        count={5}
+        baseRadius={16}
+        growRadius={36}
+        color="232, 228, 220"
+        maxOpacity={0.28 * steamStrength}
+        periodSec={3.9}
+        seed={5}
+      />
+      {showShadowSweep ? (
+        <GroundShadowSweep
+          p={sweepP}
+          topY={680}
+          height={400}
+          leftStart={-700}
+          leftEnd={1800}
+          width={820}
+          color="54, 38, 22"
+          opacity={0.14}
+        />
+      ) : null}
+      {children}
+    </CameraPlate>
+  );
+};
+
+// Shared two-cities table world (used by s08 end, s08_hold, s09)
+const TwoCitiesStage: React.FC<{
+  leftOverlayOpacity?: number;
+  sec: number;
+  stageOpacity?: number;
+  slideOffset?: number;
+  leftOpacity?: number;
+  rightOpacity?: number;
+  leftSlideX?: number;
+  rightSlideX?: number;
+  leftInnerScale?: number;
+  leftInnerOrigin?: string;
+  showEffects?: boolean;
+  children?: React.ReactNode;
+}> = ({
+  leftOverlayOpacity = 0,
+  sec,
+  stageOpacity = 1,
+  slideOffset = 0,
+  leftOpacity = 1,
+  rightOpacity = 1,
+  leftSlideX = 0,
+  rightSlideX = 0,
+  leftInnerScale = 1,
+  leftInnerOrigin = "50% 50%",
+  showEffects = true,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const herSrc = mediaSrc("city_her.jpg");
+  const herLitSrc = mediaSrc("city_her_lit.jpg");
+  const otherSrc = mediaSrc("city_other.jpg");
+  const s = CITY_PRINTS.imgScale;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: stageOpacity }}>
+      <DarkWoodTable />
+      {/* Left print: Her city (full 16:9 width visible — no cropping) */}
+      <CityPrintFrame
+        x={CITY_PRINTS.leftX + leftSlideX}
+        y={CITY_PRINTS.topY}
+        src={herSrc}
+        overlaySrc={herLitSrc}
+        overlayOpacity={leftOverlayOpacity}
+        imgOffsetX={CITY_PRINTS.herOffsetX}
+        imgWidth={CITY_PRINTS.scaledImgW}
+        imgHeight={CITY_PRINTS.innerH}
+        opacity={leftOpacity}
+        offsetY={slideOffset}
+        innerScale={leftInnerScale}
+        innerOrigin={leftInnerOrigin}
+      >
+        {showEffects ? (
+          <>
+            <PrintCloudDrift sec={sec} width={CITY_PRINTS.scaledImgW} height={190} color="46, 30, 38" opacity={0.28} direction={1} />
+            <SmokePlume
+              x={513 * s}
+              y={120 * s}
+              sec={sec}
+              dx={16}
+              dy={-6}
+              count={5}
+              baseRadius={9}
+              growRadius={24}
+              color="232, 214, 200"
+              maxOpacity={0.30}
+              periodSec={7.2}
+              seed={3}
+            />
+            <SmokePlume
+              x={1640 * s}
+              y={145 * s}
+              sec={sec}
+              dx={16}
+              dy={-6}
+              count={5}
+              baseRadius={8}
+              growRadius={22}
+              color="232, 214, 200"
+              maxOpacity={0.26}
+              periodSec={7.8}
+              seed={7}
+            />
+            <WaterRippleBand top={452 * s} height={100 * s} left={730 * s} width={1120 * s} sec={sec} opacity={0.22} />
+          </>
+        ) : null}
+      </CityPrintFrame>
+
+      {/* Right print: The other city (full 16:9 width visible — factories, elevators, cranes, freighters) */}
+      <CityPrintFrame
+        x={CITY_PRINTS.rightX + rightSlideX}
+        y={CITY_PRINTS.topY}
+        src={otherSrc}
+        imgOffsetX={CITY_PRINTS.otherOffsetX}
+        imgWidth={CITY_PRINTS.scaledImgW}
+        imgHeight={CITY_PRINTS.innerH}
+        opacity={rightOpacity}
+        offsetY={slideOffset}
+      >
+        {showEffects ? (
+          <>
+            <PrintCloudDrift sec={sec + 2.1} width={CITY_PRINTS.scaledImgW} height={190} color="32, 40, 58" opacity={0.28} direction={1} />
+            <WaterRippleBand top={445 * s} height={120 * s} left={1240 * s} width={640 * s} sec={sec + 1.3} opacity={0.24} />
+            <SmokePlume
+              x={118 * s}
+              y={82 * s}
+              sec={sec + 0.8}
+              dx={18}
+              dy={-6}
+              count={5}
+              baseRadius={10}
+              growRadius={28}
+              color="228, 216, 208"
+              maxOpacity={0.30}
+              periodSec={7.5}
+              seed={9}
+            />
+            <SmokePlume
+              x={442 * s}
+              y={228 * s}
+              sec={sec + 1.5}
+              dx={14}
+              dy={-5}
+              count={4}
+              baseRadius={7}
+              growRadius={18}
+              color="224, 216, 212"
+              maxOpacity={0.22}
+              periodSec={8.1}
+              seed={11}
+            />
+          </>
+        ) : null}
+      </CityPrintFrame>
+      {children}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01: Hook (15.25 s)
+// pontotoc.jpg slow push on walking man's back -> cross-fade (~0.5 s) to
+// platform_empty.jpg on "After some time in Illinois" with slow push ->
+// cross-fade to factory_gate.jpg on "Beloit" (1914 only on gate).
+// "Why that one?" stays on gate at end.
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, sec, durationInFrames, at, mediaSrc } = useScene();
+  const pontotocSrc = mediaSrc("pontotoc.jpg");
+  const gateSrc = mediaSrc("factory_gate.jpg");
+
+  const tIllinois = at("After some time");
+  const tBeloit = at("Beloit");
+  const tOthers = at("many others");
+  const tWhy = at("why that one");
+
+  // Cross-fade pontotoc -> platform_empty (~0.5 s = 15 frames) at "After some time"
+  const xfadePlatformStart = tIllinois - 5;
+  const xfadePlatform = easeInOutCubic(clamp((frame - xfadePlatformStart) / 15));
+  // Cross-fade platform_empty -> factory_gate right around "Beloit"
+  const xfadeGateStart = tBeloit - 10;
+  const xfadeGate = easeInOutCubic(clamp((frame - xfadeGateStart) / 22));
+
+  // Slow eased camera pushes on each painting (scale >= 1.07 always)
+  const p1 = easeInOutCubic(clamp(frame / Math.max(1, xfadePlatformStart + 15)));
+  const pPlatform = easeInOutCubic(
+    clamp((frame - xfadePlatformStart) / Math.max(1, xfadeGateStart + 22 - xfadePlatformStart))
+  );
+  const p2 = easeInOutCubic(clamp((frame - xfadeGateStart) / Math.max(1, durationInFrames - xfadeGateStart)));
+
+  // Labels (exact script.json wording)
+  const l1Op = smoothWindow(frame, 18, tIllinois - 10, 12, 12);
+  const l2Op = smoothWindow(frame, tIllinois, tBeloit - 12, 10, 10);
+  const l3Op = smoothWindow(frame, tBeloit, tWhy - 10, 12, 12);
+  const l4Op = smoothWindow(frame, tOthers, tWhy - 10, 12, 12);
+  const l5Op = fadeIn(frame, tWhy, 12);
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      {/* Painting 1: Pontotoc, Mississippi */}
+      {xfadePlatform < 0.998 ? (
+        <CameraPlate
+          src={pontotocSrc}
+          scale={lerp(1.07, 1.18, p1)}
+          tx={lerp(0, -14, p1)}
+          ty={lerp(0, 14, p1)}
+          origin="49% 46%"
+          opacity={1 - xfadePlatform}
+        >
+          {/* Subtle watercolor cloud drift & warm morning road sweep (never over McCord) */}
+          <SkyCloudDrift p={p1} topY={0} height={240} opacity={0.34} direction={1} />
+          <GroundShadowSweep
+            p={p1}
+            topY={640}
+            height={440}
+            leftStart={1450}
+            leftEnd={-450}
+            width={680}
+            color="78, 52, 26"
+            opacity={0.18}
+          />
+        </CameraPlate>
+      ) : null}
+
+      {/* Painting 2: Train platform (on "After some time in Illinois") */}
+      {xfadePlatform > 0.002 && xfadeGate < 0.998 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: xfadePlatform * (1 - xfadeGate) }}>
+          <PlatformWorld
+            scale={lerp(1.07, 1.16, pPlatform)}
+            tx={lerp(0, -18, pPlatform)}
+            ty={lerp(0, -8, pPlatform)}
+            origin="56% 52%"
+            sec={sec}
+            showShadowSweep
+            sweepP={pPlatform}
+          />
+        </div>
+      ) : null}
+
+      {/* Painting 3: Factory gate, Beloit, Wisconsin, 1914 */}
+      {xfadeGate > 0.002 ? (
+        <CameraPlate
+          src={gateSrc}
+          scale={lerp(1.07, 1.18, p2)}
+          tx={lerp(8, -22, p2)}
+          ty={lerp(0, 10, p2)}
+          origin="42% 48%"
+          opacity={xfadeGate}
+        >
+          {/* Smokestack plume drifting right across the northern sky (native x=1198, y=148) */}
+          <SmokePlume
+            x={1198}
+            y={140}
+            sec={sec}
+            dx={64}
+            dy={-16}
+            count={9}
+            baseRadius={26}
+            growRadius={96}
+            color="216, 206, 196"
+            maxOpacity={0.44}
+            periodSec={5.2}
+            seed={1}
+          />
+          <SkyCloudDrift p={p2} topY={0} height={260} opacity={0.30} direction={-1} />
+          <GroundShadowSweep
+            p={p2}
+            topY={680}
+            height={400}
+            leftStart={-500}
+            leftEnd={1750}
+            width={760}
+            color="64, 48, 34"
+            opacity={0.15}
+          />
+        </CameraPlate>
+      ) : null}
+
+      {/* Labels — kept outside the camera so text stays crisp at 46 px */}
+      <PaperLabel
+        text="John McCord, from Pontotoc, Mississippi"
+        x={112}
+        y={82}
+        maxWidth={540}
+        opacity={l1Op}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="After some time in Illinois"
+        x={112}
+        y={82}
+        opacity={l2Op}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Beloit, Wisconsin, 1914"
+        x={112}
+        y={82}
+        opacity={l3Op}
+        fontSize={46}
+        fixedNumberReason="year 1914 spoken in narration"
+      />
+      <PaperLabel
+        text="Many others from his hometown"
+        x={112}
+        y={180}
+        maxWidth={560}
+        opacity={l4Op}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Why that one?"
+        x={112}
+        y={82}
+        opacity={l5Op}
+        fontSize={52}
+        accentColor={PALETTE.sameTown}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card (3.8 s) — exact shared STEMhop card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: The Great Migration & reasons for leaving (17.875 s)
+// Sentence 1: pontotoc ('The Great Migration', 'About six million left the South').
+// Sentence 2: pontotoc ('Low pay') -> school_crowded ('Separate, often worse schools')
+//             -> courthouse_turned ('Most Black Southerners kept from voting').
+// Sentence 3: factory_gate ('Factories were hiring').
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, sec, durationInFrames, at, mediaSrc } = useScene();
+  const pontotocSrc = mediaSrc("pontotoc.jpg");
+  const schoolSrc = mediaSrc("school_crowded.jpg");
+  const courtSrc = mediaSrc("courthouse_turned.jpg");
+  const gateSrc = mediaSrc("factory_gate.jpg");
+
+  const tGreat = at("Great Migration");
+  const tMillion = at("million", { offsetSec: -0.35 });
+  const tLowPay = at("low pay");
+  const tSeparate = at("separate");
+  const tVoting = at("kept most");
+  const tFactories = at("Factories");
+
+  // Cross-fade starts (each optical layer fades cleanly over the previous one)
+  const tSchoolStart = tSeparate - 24;
+  const tCourtStart = tVoting - 16;
+  const tFactoryStart = tFactories - 18;
+
+  const xfadeSchool = easeInOutCubic(clamp((frame - tSchoolStart) / 18));
+  const xfadeCourt = easeInOutCubic(clamp((frame - tCourtStart) / 18));
+  const xfadeFactory = easeInOutCubic(clamp((frame - tFactoryStart) / 24));
+
+  const p1 = clamp(frame / Math.max(1, tSchoolStart + 18));
+  const p1Eased = easeInOutCubic(p1);
+  const pSchool = easeInOutCubic(clamp((frame - tSchoolStart) / Math.max(1, tCourtStart - tSchoolStart + 18)));
+  const pCourt = easeInOutCubic(clamp((frame - tCourtStart) / Math.max(1, tFactoryStart - tCourtStart + 24)));
+  const p2 = easeInOutCubic(clamp((frame - tFactoryStart) / Math.max(1, durationInFrames - tFactoryStart)));
+
+  // Light change as hardships begin (strictly sky & road edges, never bleaching McCord's skin!)
+  const duskAmt = easeInOutCubic(clamp((frame - tLowPay) / Math.max(1, tSchoolStart - tLowPay + 12)));
+
+  // Each label enters on its spoken words and clears BEFORE the next picture arrives
+  const lGreat = smoothWindow(frame, tGreat, tLowPay - 12, 12, 12);
+  const lMillion = smoothWindow(frame, tMillion, tLowPay - 12, 12, 12);
+  const lLowPay = smoothWindow(frame, tLowPay - 4, tSchoolStart - 8, 10, 8);
+  const lSeparate = smoothWindow(frame, tSeparate - 6, tCourtStart - 8, 10, 8);
+  const lVoting = smoothWindow(frame, tVoting - 4, tFactoryStart - 8, 10, 8);
+  const lFactories = fadeIn(frame, tFactories, 12);
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      {/* Picture 1: Pontotoc — Sentence 1 + 'Low pay' */}
+      {xfadeSchool < 0.998 ? (
+        <CameraPlate
+          src={pontotocSrc}
+          scale={lerp(1.07, 1.24, p1Eased)}
+          tx={lerp(0, 20, p1Eased)}
+          ty={lerp(0, 14, p1Eased)}
+          origin="56% 42%"
+          opacity={1}
+        >
+          {/* Atmospheric sky dusk band (top only — clear of McCord's face/skin) */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: 460,
+              background: `linear-gradient(180deg, rgba(164, 102, 54, ${(0.34 * duskAmt).toFixed(3)}) 0%, rgba(164, 102, 54, ${(0.12 * duskAmt).toFixed(3)}) 62%, rgba(164, 102, 54, 0) 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+          <SkyCloudDrift p={p1} topY={0} height={240} opacity={0.38} direction={1} />
+          <SkyCloudDrift p={(p1 + 0.4) % 1} topY={40} height={220} opacity={0.28} direction={1} color="238, 224, 204" />
+          <GroundShadowSweep
+            p={p1}
+            topY={560}
+            height={520}
+            leftStart={1750}
+            leftEnd={-650}
+            width={920}
+            color="66, 42, 22"
+            opacity={0.24}
+          />
+        </CameraPlate>
+      ) : null}
+
+      {/* Picture 2: Crowded small wooden school vs far brick school */}
+      {xfadeSchool > 0.002 && xfadeCourt < 0.998 ? (
+        <CameraPlate
+          src={schoolSrc}
+          scale={lerp(1.07, 1.18, pSchool)}
+          tx={lerp(0, 26, pSchool)}
+          ty={lerp(0, 12, pSchool)}
+          origin="34% 48%"
+          opacity={xfadeSchool}
+        >
+          <SkyCloudDrift p={pSchool} topY={0} height={220} opacity={0.22} direction={1} />
+        </CameraPlate>
+      ) : null}
+
+      {/* Picture 3: Black couple turned away from closed courthouse doors */}
+      {xfadeCourt > 0.002 && xfadeFactory < 0.998 ? (
+        <CameraPlate
+          src={courtSrc}
+          scale={lerp(1.07, 1.16, pCourt)}
+          tx={lerp(0, 18, pCourt)}
+          ty={lerp(0, 10, pCourt)}
+          origin="42% 48%"
+          opacity={xfadeCourt}
+        >
+          <GroundShadowSweep
+            p={pCourt}
+            topY={700}
+            height={380}
+            leftStart={1500}
+            leftEnd={-300}
+            width={760}
+            color="66, 44, 24"
+            opacity={0.14}
+          />
+        </CameraPlate>
+      ) : null}
+
+      {/* Picture 4: Factory gate — Sentence 3 */}
+      {xfadeFactory > 0.002 ? (
+        <CameraPlate
+          src={gateSrc}
+          scale={lerp(1.07, 1.15, p2)}
+          tx={lerp(-10, -28, p2)}
+          ty={lerp(0, 6, p2)}
+          origin="62% 52%"
+          opacity={xfadeFactory}
+        >
+          <SmokePlume
+            x={1198}
+            y={140}
+            sec={sec}
+            dx={72}
+            dy={-18}
+            count={9}
+            baseRadius={26}
+            growRadius={98}
+            color="220, 210, 198"
+            maxOpacity={0.48}
+            periodSec={4.6}
+            seed={4}
+          />
+          <SkyCloudDrift p={p2} topY={0} height={250} opacity={0.28} direction={-1} />
+        </CameraPlate>
+      ) : null}
+
+      {/* Labels — each on quiet paint, never over a face, clearing before next picture */}
+      <PaperLabel
+        text="The Great Migration"
+        x={112}
+        y={82}
+        opacity={lGreat}
+        fontSize={48}
+      />
+      <PaperLabel
+        text="About six million left the South"
+        x={112}
+        y={180}
+        maxWidth={560}
+        opacity={lMillion}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Low pay"
+        x={112}
+        y={82}
+        opacity={lLowPay}
+        fontSize={48}
+      />
+      {/* Quiet golden-green meadow right of wooden school, well above both girls & below brick school */}
+      <PaperLabel
+        text="Separate, often worse schools"
+        x={1360}
+        y={290}
+        maxWidth={440}
+        opacity={lSeparate}
+        fontSize={46}
+      />
+      {/* Calm closed courthouse wooden door on upper right, clear of couple & Hex mark */}
+      <PaperLabel
+        text="Most Black Southerners kept from voting"
+        x={1140}
+        y={240}
+        maxWidth={600}
+        opacity={lVoting}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Factories were hiring"
+        x={112}
+        y={82}
+        opacity={lFactories}
+        fontSize={48}
+        accentColor={PALETTE.sameTown}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared choice row for s03 & s03_hold (Two / Ten / Eighteen)
+// Below the platform planks over dirt/track, identical styling, NO hint.
+// ---------------------------------------------------------------------------
+const PlatformChoices: React.FC<{
+  opTwo: number;
+  opTen: number;
+  opEighteen: number;
+}> = ({ opTwo, opTen, opEighteen }) => {
+  const items = [
+    { label: "Two", x: 560, op: opTwo },
+    { label: "Ten", x: 960, op: opTen },
+    { label: "Eighteen", x: 1360, op: opEighteen },
+  ];
+  return (
+    <>
+      {items.map((it) =>
+        it.op > 0.01 ? (
+          <div
+            key={it.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: it.x,
+              top: 896,
+              width: 268,
+              transform: "translateX(-50%)",
+              opacity: it.op,
+              backgroundColor: PALETTE.paperCream,
+              border: `3px solid ${PALETTE.paperEdge}`,
+              borderRadius: 12,
+              padding: "14px 20px",
+              boxShadow: "0 8px 22px rgba(24, 18, 12, 0.28)",
+              fontFamily: FONT_SANS,
+              fontSize: 48,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              textAlign: "center",
+              zIndex: 45,
+            }}
+          >
+            {it.label}
+          </div>
+        ) : null
+      )}
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: The boss asks & the guess (12.775 s)
+// factory_gate (two backs talk) -> cross-fade to platform_empty + choices.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, sec, durationInFrames, at, mediaSrc } = useScene();
+  const gateSrc = mediaSrc("factory_gate.jpg");
+
+  const tBoss = at("boss");
+  const tHowMany = at("How many");
+  // "or" is unique in s03 (11.42 s): Two = 10.84, Ten = 11.16, Eighteen = 11.76
+  const tTwo = at("or", { offsetSec: -0.58 });
+  const tTen = at("or", { offsetSec: -0.26 });
+  const tEighteen = at("or", { offsetSec: 0.34 });
+
+  const xfade = easeInOutCubic(clamp((frame - (tHowMany - 16)) / 24));
+  const p1 = easeInOutCubic(clamp(frame / Math.max(1, tHowMany + 8)));
+  const p2 = easeInOutCubic(clamp((frame - (tHowMany - 16)) / Math.max(1, durationInFrames - tHowMany + 16)));
+
+  const lTwoYears = smoothWindow(frame, 8, tBoss - 10, 10, 10);
+  const lBoss = smoothWindow(frame, tBoss, tHowMany - 18, 10, 12);
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      {/* Gate conversation */}
+      <CameraPlate
+        src={gateSrc}
+        scale={lerp(1.12, 1.24, p1)}
+        tx={lerp(24, 58, p1)}
+        ty={lerp(6, -18, p1)}
+        origin="40% 52%"
+        opacity={1 - xfade}
+      >
+        <SmokePlume
+          x={1198}
+          y={140}
+          sec={sec}
+          dx={60}
+          dy={-18}
+          count={8}
+          baseRadius={26}
+          growRadius={92}
+          color="218, 208, 196"
+          maxOpacity={0.44}
+          periodSec={4.8}
+          seed={6}
+        />
+        <SkyCloudDrift p={p1} topY={0} height={240} opacity={0.30} direction={1} />
+      </CameraPlate>
+
+      {/* Platform empty (leads directly into s03_hold at scale=1.07, tx=0, ty=0) */}
+      <div style={{ position: "absolute", inset: 0, opacity: xfade }}>
+        <PlatformWorld
+          scale={lerp(1.10, 1.07, p2)}
+          tx={0}
+          ty={0}
+          sec={sec}
+          showShadowSweep
+          sweepP={p2}
+        />
+      </div>
+
+      {/* Labels on factory gate */}
+      <PaperLabel
+        text="Two years after settling in Beloit"
+        x={112}
+        y={82}
+        maxWidth={560}
+        opacity={lTwoYears}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="His boss: look for workers"
+        x={112}
+        y={82}
+        maxWidth={540}
+        opacity={lBoss}
+        fontSize={46}
+      />
+
+      {/* Three neutral choices appear in a row below the platform planks */}
+      <PlatformChoices
+        opTwo={fadeIn(frame, tTwo, 10)}
+        opTen={fadeIn(frame, tTen, 10)}
+        opEighteen={fadeIn(frame, tEighteen, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03_hold: Silent 5-second hold on platform_empty (choices stay fixed on screen).
+// Wide picture holds for the first 4 s, then eases smoothly into the close
+// platform framing during the final 1 s so s04 opens already close.
+// ---------------------------------------------------------------------------
+const s03_hold: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames } = useScene();
+  const zoomStart = Math.max(0, durationInFrames - 30);
+  const zoomP = easeInOutCubic(clamp((frame - zoomStart) / 30));
+  const closeTx = -PLATFORM_CAM_CLOSE.viewL * PLATFORM_CAM_CLOSE.scale;
+  const closeTy = -PLATFORM_CAM_CLOSE.viewT * PLATFORM_CAM_CLOSE.scale;
+
+  const camScale = lerp(PLATFORM_CAM_WIDE_ORIGIN00.scale, PLATFORM_CAM_CLOSE.scale, zoomP);
+  const camTx = lerp(PLATFORM_CAM_WIDE_ORIGIN00.tx, closeTx, zoomP);
+  const camTy = lerp(PLATFORM_CAM_WIDE_ORIGIN00.ty, closeTy, zoomP);
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      <PlatformWorld
+        scale={camScale}
+        tx={camTx}
+        ty={camTy}
+        origin="0 0"
+        sec={globalFrame / fps}
+      />
+      <PlatformChoices opTwo={1} opTen={1} opEighteen={1} />
+      <CountdownRing
+        durationSec={5}
+        size={68}
+        strokeWidth={6}
+        color={PALETTE.paperWhite}
+        trackColor="rgba(38, 30, 24, 0.45)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: THE SHOT THAT CARRIES THE IDEA (3.725 s = 112 frames)
+// Camera opens already close (matching the end of s03_hold's 1 s push-in).
+// Three groups of 6 men fade in one after another (0.4 s each, complete by f=54).
+// No counter: "18 men from Pontotoc" appears ONLY once all 18 men are fully in,
+// and "All hired" follows on the spoken word "hired".
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const tHired = at("hired");
+
+  // Choices fade out cleanly across the opening 10 frames
+  const choicesOut = fadeOut(frame, 0, 10);
+
+  // Starts at exact PLATFORM_CAM_CLOSE (zero jump from s03_hold) with gentle slow drift
+  const driftP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const camScale = lerp(PLATFORM_CAM_CLOSE.scale, 1.91, driftP);
+  const camTx = -PLATFORM_CAM_CLOSE.viewL * camScale;
+  const camTy = -PLATFORM_CAM_CLOSE.viewT * camScale;
+
+  // Compute exact visibility & opacity for every man (3 groups of 6, 0.4 s fade each).
+  const manStates = PLATFORM_MEN_SORTED.map((m) => {
+    const start = manStartFrame(m.group);
+    const prog = clamp((frame - start) / MAN_FADE_FRAMES);
+    const op = easeOutCubic(prog);
+    const rise = lerp(18, 0, easeOutCubic(prog));
+    const complete = prog >= 1;
+    return { m, op, rise, complete };
+  });
+
+  const allComplete = manStates.every((s) => s.complete);
+  const labelOp = allComplete ? fadeIn(frame, ALL_MEN_DONE_FRAME, 8) : 0;
+  const hiredOp = allComplete ? fadeIn(frame, Math.max(tHired, ALL_MEN_DONE_FRAME + 12), 10) : 0;
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      <PlatformWorld
+        scale={camScale}
+        tx={camTx}
+        ty={camTy}
+        origin="0 0"
+        sec={globalFrame / fps}
+      >
+        {/* Ground contact shadows beneath each appearing man */}
+        {manStates.map(({ m, op }) =>
+          op > 0.02 ? (
+            <div
+              key={`sh-${m.id}`}
+              style={{
+                position: "absolute",
+                left: m.cx - m.height * 0.21,
+                top: m.feetY - 6,
+                width: m.height * 0.42,
+                height: 12,
+                borderRadius: "50%",
+                backgroundColor: "rgba(38, 26, 16, 0.42)",
+                opacity: op,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null
+        )}
+
+        {/* The 18 distinct Black men cut-outs (feet anchored precisely at feetY) */}
+        {manStates.map(({ m, op, rise }) => {
+          const src = mediaSrc(`men${m.id}.png`);
+          if (!src || op <= 0.005) return null;
+          return (
+            <Img
+              key={`man-${m.id}`}
+              src={src}
+              style={{
+                position: "absolute",
+                left: m.cx,
+                top: m.feetY - m.height + rise,
+                height: m.height,
+                width: "auto",
+                transform: "translateX(-50%)",
+                opacity: op,
+                pointerEvents: "none",
+              }}
+            />
+          );
+        })}
+      </PlatformWorld>
+
+      {/* Fading choice cards from s03_hold */}
+      {choicesOut > 0.01 ? (
+        <PlatformChoices opTwo={choicesOut} opTen={choicesOut} opEighteen={choicesOut} />
+      ) : null}
+
+      {/* Label appears ONLY once all 18 men stand fully faded in on the platform */}
+      <PaperLabel
+        text="18 men from Pontotoc"
+        x={112}
+        y={68}
+        opacity={labelOp}
+        fontSize={46}
+        accentColor={PALETTE.sameTown}
+        fixedNumberReason="script label naming total of eighteen men"
+      />
+
+      {/* 'All hired' sits beside the label on quiet upper paint, well above all heads */}
+      <PaperLabel
+        text="All hired"
+        x={716}
+        y={68}
+        opacity={hiredOp}
+        fontSize={46}
+        accentColor={PALETTE.sameTown}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: repainted paper_map.jpg — Bryan Stuart & Evan Taylor's records (23.525 s)
+// Two Southern towns lower left (one red dot on first town, one blue dot on second).
+// Thin warm-brown rings drawn by code enclose BOTH whole cities (river city upper
+// middle, lake city right with piers/harbor). No fill except a faint 12% tint when
+// that city is the target.
+// First pair: two RED threads from red town -> SAME city (River city).
+// Clear (fade to 25%). Second pair: one RED thread from red town -> River city,
+// one BLUE thread from blue town -> Lake city.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, sec, durationInFrames, at, mediaSrc } = useScene();
+  const mapSrc = mediaSrc("paper_map.jpg");
+
+  const tEconomists = at("economists");
+  const tMoreThan = at("more than");
+  const tTownBorn = at("records show");
+  const tOldAge = at("old age");
+  const tSamePairStart = at("two people born in the same");
+  const tThanTwo = at("than two people");
+
+  // Keep map uncropped enough (1.00 -> 1.02) so the lake city ring & harbor stay well inside the frame
+  const camP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const mapScale = lerp(1.0, 1.02, camP);
+
+  // Small town dots appear on "records show" (one dot per Southern town, no others)
+  const villageAP = easeOutCubic(clamp((frame - tTownBorn) / 18));
+  const villageBP = easeOutCubic(clamp((frame - (tTownBorn + 10)) / 18));
+
+  // Thin warm-brown rings around BOTH whole cities appear on "old age"
+  const riverRingP = easeInOutCubic(clamp((frame - (tOldAge - 26)) / 32));
+  const lakeRingP = easeInOutCubic(clamp((frame - (tOldAge - 10)) / 32));
+
+  // Set 1 threads: two RED threads from red town (A) into River city
+  const sameThread1P = easeInOutCubic(clamp((frame - tSamePairStart) / 42));
+  const sameThread2P = easeInOutCubic(clamp((frame - (tSamePairStart + 14)) / 42));
+  const sameFade = lerp(1, 0.25, easeInOutCubic(clamp((frame - tThanTwo) / 18)));
+  const riverTintOp =
+    easeOutCubic(clamp((frame - (tSamePairStart + 32)) / 24)) *
+    lerp(1, 0.45, easeInOutCubic(clamp((frame - tThanTwo) / 20)));
+
+  // Set 2 threads: one RED thread from red town (A) -> River city, one BLUE thread from blue town (B) -> Lake city
+  const nearThread1P = easeInOutCubic(clamp((frame - (tThanTwo + 6)) / 38));
+  const nearThread2P = easeInOutCubic(clamp((frame - (tThanTwo + 12)) / 42));
+  const lakeTintOp = easeOutCubic(clamp((frame - (tThanTwo + 38)) / 24));
+
+  // Labels (all on quiet cream paper, clear of both cities and rings, max 5 at once)
+  const lAuthors = smoothWindow(frame, tEconomists, tMoreThan - 12, 12, 12);
+  const lMillion = smoothWindow(frame, tMoreThan, tTownBorn - 10, 12, 12);
+  const lOldAge = smoothWindow(frame, tOldAge - 10, tSamePairStart - 10, 12, 12);
+  const lExample = fadeIn(frame, tSamePairStart, 12);
+  const lSame = fadeIn(frame, tSamePairStart + 18, 12);
+  const lNearby = fadeIn(frame, tThanTwo + 18, 12);
+
+  const ringStroke = "#6E4B33";
+
+  return (
+    <SceneFrame background="#F2EBDC">
+      <CameraPlate src={mapSrc} scale={mapScale} tx={0} ty={0} origin="50% 50%">
+        {/* Subtle smoke rising from the painted factory chimneys in both cities */}
+        <SmokePlume
+          x={792}
+          y={145}
+          sec={sec}
+          dx={18}
+          dy={-14}
+          count={6}
+          baseRadius={12}
+          growRadius={32}
+          color="208, 200, 188"
+          maxOpacity={0.34}
+          periodSec={8.6}
+          seed={1}
+        />
+        <SmokePlume
+          x={1522}
+          y={336}
+          sec={sec + 1.1}
+          dx={20}
+          dy={-14}
+          count={6}
+          baseRadius={13}
+          growRadius={34}
+          color="208, 200, 188"
+          maxOpacity={0.32}
+          periodSec={9.1}
+          seed={3}
+        />
+        {/* Gentle warm diagonal window shadow sweeping smoothly across the parchment map */}
+        <GroundShadowSweep
+          p={clamp(frame / Math.max(1, durationInFrames - 1))}
+          topY={0}
+          height={1080}
+          leftStart={-480}
+          leftEnd={2040}
+          width={480}
+          color="82, 56, 30"
+          opacity={0.22}
+          angleDeg={-18}
+        />
+        <SkyCloudDrift p={camP} topY={0} height={360} color="252, 246, 232" opacity={0.28} direction={-1} />
+
+        {/* SVG overlay locked in native 1920x1080 map coordinates */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Faint 12% target tints inside the city rings (only when that city is the target) */}
+          {riverTintOp > 0.01 ? (
+            <ellipse
+              cx={CITY_RINGS.river.cx}
+              cy={CITY_RINGS.river.cy}
+              rx={CITY_RINGS.river.rx}
+              ry={CITY_RINGS.river.ry}
+              fill={PALETTE.sameTown}
+              fillOpacity={0.12 * riverTintOp}
+            />
+          ) : null}
+          {lakeTintOp > 0.01 ? (
+            <ellipse
+              cx={CITY_RINGS.lake.cx}
+              cy={CITY_RINGS.lake.cy}
+              rx={CITY_RINGS.lake.rx}
+              ry={CITY_RINGS.lake.ry}
+              fill={PALETTE.nearbyTown}
+              fillOpacity={0.12 * lakeTintOp}
+            />
+          ) : null}
+
+          {/* Thin warm-brown soft rounded outlines around BOTH whole cities (~3 px) */}
+          {riverRingP > 0.01 ? (
+            <ellipse
+              cx={CITY_RINGS.river.cx}
+              cy={CITY_RINGS.river.cy}
+              rx={CITY_RINGS.river.rx}
+              ry={CITY_RINGS.river.ry}
+              fill="none"
+              stroke={ringStroke}
+              strokeWidth={3.2}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - riverRingP}
+              opacity={0.86}
+            />
+          ) : null}
+          {lakeRingP > 0.01 ? (
+            <ellipse
+              cx={CITY_RINGS.lake.cx}
+              cy={CITY_RINGS.lake.cy}
+              rx={CITY_RINGS.lake.rx}
+              ry={CITY_RINGS.lake.ry}
+              fill="none"
+              stroke={ringStroke}
+              strokeWidth={3.2}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - lakeRingP}
+              opacity={0.86}
+            />
+          ) : null}
+
+          {/* Set 1 threads: two RED threads from red town (A) -> SAME city (River city) */}
+          {sameThread1P > 0.005 ? (
+            <path
+              d={MAP_THREADS.sameA}
+              fill="none"
+              stroke={PALETTE.sameTown}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - sameThread1P}
+              opacity={sameFade}
+            />
+          ) : null}
+          {sameThread2P > 0.005 ? (
+            <path
+              d={MAP_THREADS.sameB}
+              fill="none"
+              stroke={PALETTE.sameTown}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - sameThread2P}
+              opacity={sameFade}
+            />
+          ) : null}
+
+          {/* Set 2 threads: one RED thread (red town -> River city) and one BLUE thread (blue town -> Lake city) */}
+          {nearThread1P > 0.005 ? (
+            <path
+              d={MAP_THREADS.nearA}
+              fill="none"
+              stroke={PALETTE.sameTown}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - nearThread1P}
+            />
+          ) : null}
+          {nearThread2P > 0.005 ? (
+            <path
+              d={MAP_THREADS.nearB}
+              fill="none"
+              stroke={PALETTE.nearbyTown}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - nearThread2P}
+            />
+          ) : null}
+
+          {/* Subtle landing dots at city destinations as threads land */}
+          {sameThread1P > 0.96 ? (
+            <circle
+              cx={MAP_POINTS.riverTargetA.x}
+              cy={MAP_POINTS.riverTargetA.y}
+              r={7.5}
+              fill={PALETTE.sameTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={2.5}
+              opacity={sameFade}
+            />
+          ) : null}
+          {sameThread2P > 0.96 ? (
+            <circle
+              cx={MAP_POINTS.riverTargetB.x}
+              cy={MAP_POINTS.riverTargetB.y}
+              r={7.5}
+              fill={PALETTE.sameTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={2.5}
+              opacity={sameFade}
+            />
+          ) : null}
+          {nearThread1P > 0.96 ? (
+            <circle
+              cx={MAP_POINTS.riverAlt.x}
+              cy={MAP_POINTS.riverAlt.y}
+              r={7.5}
+              fill={PALETTE.sameTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={2.5}
+            />
+          ) : null}
+          {nearThread2P > 0.96 ? (
+            <circle
+              cx={MAP_POINTS.lakeTarget.x}
+              cy={MAP_POINTS.lakeTarget.y}
+              r={7.5}
+              fill={PALETTE.nearbyTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={2.5}
+            />
+          ) : null}
+
+          {/* Strictly ONE small dot in each of the two Southern towns */}
+          {villageAP > 0.01 ? (
+            <circle
+              cx={MAP_POINTS.villageA.x}
+              cy={MAP_POINTS.villageA.y}
+              r={10.5 * villageAP}
+              fill={PALETTE.sameTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={3}
+              opacity={villageAP}
+            />
+          ) : null}
+          {villageBP > 0.01 ? (
+            <circle
+              cx={MAP_POINTS.villageB.x}
+              cy={MAP_POINTS.villageB.y}
+              r={10.5 * villageBP}
+              fill={PALETTE.nearbyTown}
+              stroke={PALETTE.paperWhite}
+              strokeWidth={3}
+              opacity={villageBP}
+            />
+          ) : null}
+        </svg>
+      </CameraPlate>
+
+      {/* Quiet cream paper labels — top-left corner and bottom-right below the lake city ring */}
+      <PaperLabel
+        text="Bryan Stuart and Evan Taylor"
+        x={98}
+        y={62}
+        maxWidth={480}
+        opacity={lAuthors}
+        fontSize={44}
+      />
+      <PaperLabel
+        text="Over a million Southern-born Black people"
+        x={98}
+        y={62}
+        maxWidth={540}
+        opacity={lMillion}
+        fontSize={44}
+      />
+      <PaperLabel
+        text="Where migrants lived in old age"
+        x={98}
+        y={62}
+        maxWidth={480}
+        opacity={lOldAge}
+        fontSize={44}
+      />
+      <PaperLabel
+        text="Example pairs"
+        x={98}
+        y={62}
+        opacity={lExample}
+        fontSize={46}
+      />
+      {/* Bottom-right below lake city ring (y=778) — keeps whole lake city & piers unobstructed */}
+      <PaperLabel
+        text="Same town: more likely the same county"
+        x={1015}
+        y={816}
+        maxWidth={800}
+        opacity={lSame}
+        fontSize={38}
+        padding="10px 22px"
+        accentColor={PALETTE.sameTown}
+      />
+      <PaperLabel
+        text="Nearby towns: less likely to share a county"
+        x={1015}
+        y={906}
+        maxWidth={800}
+        opacity={lNearby}
+        fontSize={38}
+        padding="10px 22px"
+        accentColor={PALETTE.nearbyTown}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: paper_desk.jpg — Honest bar chart true to study estimates (1.9 vs 0.4)
+// Axis carries 0, 1, 2 (38 px) & title; each bar marked 'Estimate'.
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const deskSrc = mediaSrc("paper_desk.jpg");
+
+  const tBlackGroup = at("black migrant");
+  const tBlackStart = at("expected about");
+  const tWhiteGroup = at("white migrants");
+  const tBorn = at("born around");
+  const tWhiteStart = at("expected less");
+
+  const camP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const linearP = clamp(frame / Math.max(1, durationInFrames - 1));
+  const axisDrawP = easeInOutCubic(clamp((frame - 10) / 68));
+  const grid1P = easeInOutCubic(clamp((frame - 74) / 48));
+  const grid2P = easeInOutCubic(clamp((frame - 118) / 52));
+  const ticksP = easeOutCubic(clamp((frame - 62) / 36));
+  const bar1Grow = easeOutCubic(clamp((frame - tBlackStart) / 92));
+  const bar2SlotP = easeOutCubic(clamp((frame - tWhiteGroup) / 42));
+  // Start bar 2 just as "it expected" begins so it is visibly rising at 'expected less'
+  // and stands full height (0.4, ~1/5 of 1.9) with mark & label for the last 2+ seconds.
+  const bar2Grow = easeOutCubic(clamp((frame - (tWhiteStart - 6)) / 24));
+
+  const { originX, baselineY, pxPerUnit, axisRightX, barWidth, bar1, bar2 } = DESK_CHART;
+  const bar1H = bar1.value * pxPerUnit * bar1Grow;
+  const bar2H = bar2.value * pxPerUnit * bar2Grow;
+  const bar1Top = baselineY - bar1H;
+  const bar2Top = baselineY - bar2H;
+
+  const titleOp = fadeIn(frame, 8, 12);
+  const label1Op = fadeIn(frame, tBlackGroup, 12);
+  const val1Op = fadeIn(frame, tBlackStart + 44, 14);
+  const est1Op = fadeIn(frame, tBlackStart + 48, 14);
+  const label2Op = fadeIn(frame, tWhiteGroup, 12);
+  const bornOp = fadeIn(frame, tBorn, 12);
+  const val2Op = fadeIn(frame, tWhiteStart - 6, 10);
+  const est2Op = fadeIn(frame, tWhiteStart - 6, 10);
+  const compLineP = easeOutCubic(clamp((frame - (tWhiteStart + 4)) / 20));
+
+  return (
+    <SceneFrame background="#5C442E">
+      <CameraPlate src={deskSrc} scale={lerp(1.07, 1.09, camP)} tx={0} ty={0} origin="50% 50%">
+        {/* Matches the diagonal sunlight beam on the painted paper desk */}
+        <GroundShadowSweep
+          p={linearP}
+          topY={0}
+          height={1080}
+          leftStart={-480}
+          leftEnd={2040}
+          width={480}
+          color="86, 60, 34"
+          opacity={0.28}
+          angleDeg={-20}
+        />
+      </CameraPlate>
+
+      {/* SVG axes, grid, bars, and comparison hairline (flat paper colors, no glow) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 20 }}
+      >
+        {/* Horizontal faint grid lines for 1 and 2 sweeping left to right */}
+        <line
+          x1={originX}
+          y1={baselineY - pxPerUnit}
+          x2={lerp(originX, axisRightX, grid1P)}
+          y2={baselineY - pxPerUnit}
+          stroke={PALETTE.axisGrid}
+          strokeWidth={3}
+          opacity={grid1P > 0.01 ? 1 : 0}
+        />
+        <line
+          x1={originX}
+          y1={baselineY - 2 * pxPerUnit}
+          x2={lerp(originX, axisRightX, grid2P)}
+          y2={baselineY - 2 * pxPerUnit}
+          stroke={PALETTE.axisGrid}
+          strokeWidth={3}
+          opacity={grid2P > 0.01 ? 1 : 0}
+        />
+
+        {/* Bar 2 neutral baseline marker waiting for Bar 2 (zero height hint) */}
+        {bar2SlotP > 0.01 ? (
+          <line
+            x1={bar2.cx - (barWidth / 2) * bar2SlotP}
+            y1={baselineY}
+            x2={bar2.cx + (barWidth / 2) * bar2SlotP}
+            y2={baselineY}
+            stroke={PALETTE.nearbyTownBarBorder}
+            strokeWidth={7}
+            strokeLinecap="round"
+            opacity={0.65 * bar2SlotP}
+          />
+        ) : null}
+
+        {/* Vertical Y-axis and horizontal X-axis baseline drawing in */}
+        <line
+          x1={originX}
+          y1={baselineY}
+          x2={originX}
+          y2={lerp(baselineY, baselineY - 2 * pxPerUnit - 18, axisDrawP)}
+          stroke={PALETTE.axisInk}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={originX}
+          y1={baselineY}
+          x2={lerp(originX, axisRightX, axisDrawP)}
+          y2={baselineY}
+          stroke={PALETTE.axisInk}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+
+        {/* Y-axis ticks 0, 1, 2 */}
+        {[0, 1, 2].map((v) => {
+          const gy = baselineY - v * pxPerUnit;
+          return (
+            <line
+              key={`tick-${v}`}
+              x1={originX - 14}
+              y1={gy}
+              x2={originX}
+              y2={gy}
+              stroke={PALETTE.axisInk}
+              strokeWidth={4}
+              opacity={ticksP}
+            />
+          );
+        })}
+
+        {/* Bar 1: Black migrants from the South (study value 1.9) */}
+        {bar1H > 1 ? (
+          <rect
+            x={bar1.cx - barWidth / 2}
+            y={bar1Top}
+            width={barWidth}
+            height={bar1H}
+            fill={PALETTE.sameTownBar}
+            stroke={PALETTE.sameTownBarBorder}
+            strokeWidth={3.5}
+            rx={3}
+          />
+        ) : null}
+
+        {/* Bar 2: White migrants from the Great Plains (study value 0.4) */}
+        {bar2H > 1 ? (
+          <rect
+            x={bar2.cx - barWidth / 2}
+            y={bar2Top}
+            width={barWidth}
+            height={bar2H}
+            fill={PALETTE.nearbyTownBar}
+            stroke={PALETTE.nearbyTownBarBorder}
+            strokeWidth={3.5}
+            rx={3}
+          />
+        ) : null}
+
+        {/* Crisp horizontal guide from Bar 2 top back to Bar 1 so ~1/5 ratio reads with sound off */}
+        {compLineP > 0.01 ? (
+          <line
+            x1={bar2.cx - barWidth / 2}
+            y1={baselineY - bar2.value * pxPerUnit}
+            x2={lerp(bar2.cx - barWidth / 2, bar1.cx + barWidth / 2, compLineP)}
+            y2={baselineY - bar2.value * pxPerUnit}
+            stroke={PALETTE.nearbyTownBarBorder}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+            opacity={0.72}
+          />
+        ) : null}
+      </svg>
+
+      {/* Leader line from Bar 1 top-right edge to its spoken-value label */}
+      <LeaderLine
+        x1={bar1.cx + barWidth / 2}
+        y1={baselineY - bar1.value * pxPerUnit + 52}
+        x2={804}
+        y2={352}
+        p={val1Op}
+        color={PALETTE.sameTownBarBorder}
+        strokeWidth={3}
+      />
+
+      {/* Axis title on quiet top paper (stays left of pencil tip at x=1410) */}
+      <FlatLabel
+        text="Estimated average extra migrants from the same hometown"
+        x={280}
+        y={82}
+        maxWidth={1090}
+        opacity={titleOp}
+        fontSize={40}
+        fontWeight={700}
+        color={PALETTE.ink}
+      />
+
+      {/* Y-axis numbers 0, 1, 2 (40 px, declared fixed axis ticks) */}
+      {[0, 1, 2].map((v) => (
+        <FlatLabel
+          key={`lbl-${v}`}
+          text={String(v)}
+          x={originX - 28}
+          y={baselineY - v * pxPerUnit - 24}
+          align="right"
+          opacity={ticksP}
+          fontSize={40}
+          fontWeight={700}
+          color={PALETTE.axisInk}
+          fixedNumberReason="bar chart axis scale tick"
+        />
+      ))}
+
+      {/* Bar 1 'Estimate' inside bar */}
+      <FlatLabel
+        text="Estimate"
+        x={bar1.cx}
+        y={312}
+        align="center"
+        opacity={est1Op}
+        fontSize={38}
+        fontWeight={600}
+        color={PALETTE.ivoryText}
+      />
+
+      {/* Bar 2 'Estimate' centered neatly just above the short bar */}
+      <FlatLabel
+        text="Estimate"
+        x={bar2.cx}
+        y={562}
+        align="center"
+        opacity={est2Op}
+        fontSize={38}
+        fontWeight={600}
+        color={PALETTE.nearbyTownBarBorder}
+      />
+
+      {/* Spoken rounded value labels beside the bars */}
+      <FlatLabel
+        text={bar1.valueText}
+        x={818}
+        y={290}
+        maxWidth={480}
+        opacity={val1Op}
+        fontSize={40}
+        fontWeight={700}
+        color={PALETTE.sameTownBarBorder}
+        fixedNumberReason="rounded study estimate spoken by narrator"
+      />
+      <FlatLabel
+        text={bar2.valueText}
+        x={1232}
+        y={594}
+        maxWidth={390}
+        opacity={val2Op}
+        fontSize={40}
+        fontWeight={700}
+        color={PALETTE.nearbyTownBarBorder}
+      />
+
+      {/* Category labels directly beneath each bar */}
+      <FlatLabel
+        text={bar1.label}
+        x={bar1.cx}
+        y={746}
+        maxWidth={380}
+        align="center"
+        opacity={label1Op}
+        fontSize={38}
+        fontWeight={600}
+        color={PALETTE.ink}
+      />
+      <FlatLabel
+        text={bar2.label}
+        x={bar2.cx}
+        y={746}
+        maxWidth={420}
+        align="center"
+        opacity={label2Op}
+        fontSize={38}
+        fontWeight={600}
+        color={PALETTE.ink}
+      />
+
+      {/* Cohort label cleanly along bottom paper margin */}
+      <FlatLabel
+        text="Born 1916 to 1936"
+        x={860}
+        y={906}
+        align="center"
+        opacity={bornOp}
+        fontSize={38}
+        fontWeight={600}
+        color={PALETTE.inkSoft}
+        fixedNumberReason="birth cohort years from study"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: letter_room.jpg (9.375 s)
+// Slow push on table with letter -> smooth pan to bed with patchwork quilt ->
+// settle back slightly to show both for "Stories like McCord's".
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const roomSrc = mediaSrc("letter_room.jpg");
+
+  const tLetter = at("letter");
+  const tCousin = at("cousin");
+  const tStories = at("stories");
+
+  // Smooth camera choreography: table (right-mid) -> bed/quilt (left-low) -> balanced frame
+  const pToBed = easeInOutCubic(clamp((frame - (tCousin - 16)) / 42));
+  const pToWide = easeInOutCubic(clamp((frame - (tStories - 18)) / 42));
+
+  const scale = lerp(lerp(1.08, 1.24, easeInOutCubic(clamp(frame / Math.max(1, tCousin - 12)))), 1.09, pToWide);
+  const tx = lerp(lerp(-40, 128, pToBed), 0, pToWide);
+  const ty = lerp(lerp(-18, -32, pToBed), 0, pToWide);
+
+  const lLetter = smoothWindow(frame, tLetter, tCousin - 8, 10, 10);
+  const lCousin = smoothWindow(frame, tCousin, tStories - 8, 10, 10);
+  const lStories = fadeIn(frame, tStories, 12);
+
+  return (
+    <SceneFrame background={PALETTE.stageDark}>
+      <CameraPlate src={roomSrc} scale={scale} tx={tx} ty={ty} origin="50% 56%">
+        {/* Gentle sunlit window beam shifting softly across the room wall & floorboards */}
+        <GroundShadowSweep
+          p={clamp(frame / Math.max(1, durationInFrames - 1))}
+          topY={0}
+          height={1080}
+          leftStart={-480}
+          leftEnd={1750}
+          width={860}
+          color="72, 54, 34"
+          opacity={0.14}
+          angleDeg={-22}
+        />
+      </CameraPlate>
+
+      <PaperLabel
+        text="A letter home?"
+        x={112}
+        y={82}
+        opacity={lLetter}
+        fontSize={48}
+      />
+      <PaperLabel
+        text="A cousin with a spare room?"
+        x={112}
+        y={82}
+        maxWidth={600}
+        opacity={lCousin}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Stories like McCord's"
+        x={112}
+        y={82}
+        opacity={lStories}
+        fontSize={48}
+        accentColor={PALETTE.sameTown}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: writing_woman.jpg -> TWO SEPARATE CITY PRINTS (15.6 s)
+// Slow push toward her pen (NO light/glow over her skin/face!).
+// Cross-fade on "Her city is hiring" / "Two cities" to city_her + city_other,
+// equal size, equal brightness, dark brown wood gap, every window dark.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, sec, at, mediaSrc } = useScene();
+  const womanSrc = mediaSrc("writing_woman.jpg");
+
+  const tHerCity = at("Her city");
+  const tAnother = at("another");
+  const tSamePay = at("same pay");
+
+  const xfade = easeInOutCubic(clamp((frame - (tHerCity - 16)) / 24));
+  const pWoman = easeInOutCubic(clamp(frame / Math.max(1, tHerCity)));
+
+  // Evening sky deepening OUTSIDE THE WINDOW ONLY (strictly bounded to window box x:1130..1620, y:0..630)
+  const duskWindow = easeInOutCubic(clamp(frame / Math.max(1, tHerCity - 16)));
+  // Left print ("Her city") arrives on "Her city is hiring"; Right print ("The other city") glides onto the table on "another city"
+  const leftEnterP = easeOutCubic(clamp((frame - (tHerCity - 14)) / 36));
+  const rightEnterP = easeOutCubic(clamp((frame - (tAnother - 10)) / 52));
+  const leftSlideX = lerp(-40, 0, leftEnterP);
+  const rightSlideX = lerp(48, 0, rightEnterP);
+
+  const lMadeUp = smoothWindow(frame, 10, tHerCity - 20, 12, 12);
+  const lTwoCities = fadeIn(frame, tSamePay - 12, 12);
+  const lHer = fadeIn(frame, tHerCity, 12);
+  const lOther = fadeIn(frame, tAnother, 12);
+
+  return (
+    <SceneFrame background={PALETTE.woodBg}>
+      {/* Part 1: Woman writing home (skin/face completely untouched) */}
+      <CameraPlate
+        src={womanSrc}
+        scale={lerp(1.07, 1.24, pWoman)}
+        tx={lerp(0, -14, pWoman)}
+        ty={lerp(0, -48, pWoman)}
+        origin="49% 68%"
+        opacity={1 - xfade}
+      >
+        {/* Subtle distant dusk sky & chimney smoke strictly inside upper window panes (above lamp shade) */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1192,
+            top: 0,
+            width: 408,
+            height: 390,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `linear-gradient(180deg, rgba(40, 48, 78, ${(0.36 * duskWindow).toFixed(3)}) 0%, rgba(40, 48, 78, ${(0.22 * duskWindow).toFixed(3)}) 65%, rgba(40, 48, 78, 0) 100%)`,
+            }}
+          />
+          <SmokePlume
+            x={330}
+            y={222}
+            sec={sec}
+            dx={22}
+            dy={-24}
+            count={6}
+            baseRadius={14}
+            growRadius={36}
+            color="196, 194, 212"
+            maxOpacity={0.42}
+            periodSec={6.8}
+            seed={2}
+          />
+          <SmokePlume
+            x={188}
+            y={290}
+            sec={sec + 0.9}
+            dx={18}
+            dy={-22}
+            count={5}
+            baseRadius={11}
+            growRadius={28}
+            color="196, 194, 212"
+            maxOpacity={0.34}
+            periodSec={7.2}
+            seed={5}
+          />
+        </div>
+      </CameraPlate>
+
+      {/* Part 2: Two separate city paintings slide onto the dark wood table on their spoken cues */}
+      {xfade > 0.004 ? (
+        <TwoCitiesStage
+          sec={sec}
+          stageOpacity={xfade}
+          leftOpacity={leftEnterP}
+          rightOpacity={rightEnterP}
+          leftSlideX={leftSlideX}
+          rightSlideX={rightSlideX}
+        />
+      ) : null}
+
+      {/* Label on writing_woman */}
+      <PaperLabel
+        text="A made-up woman"
+        x={98}
+        y={68}
+        maxWidth={350}
+        opacity={lMadeUp}
+        fontSize={44}
+      />
+
+      {/* Labels on the dark wood table around the two large 16:9 city prints */}
+      <FlatLabel
+        text="Two cities hiring at the same pay"
+        x={960}
+        y={108}
+        align="center"
+        opacity={lTwoCities}
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="Her city"
+        x={CITY_PRINTS.leftX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        opacity={lHer}
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="The other city"
+        x={CITY_PRINTS.rightX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        opacity={lOther}
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08_hold: Silent 5-second hold on the two equal dark-window city prints
+// ---------------------------------------------------------------------------
+const s08_hold: React.FC = () => {
+  const { globalFrame, fps } = useScene();
+  return (
+    <SceneFrame background={PALETTE.woodBg}>
+      <TwoCitiesStage sec={globalFrame / fps} />
+      <FlatLabel
+        text="Two cities hiring at the same pay"
+        x={960}
+        y={108}
+        align="center"
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="Her city"
+        x={CITY_PRINTS.leftX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="The other city"
+        x={CITY_PRINTS.rightX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <CountdownRing
+        durationSec={5}
+        size={68}
+        strokeWidth={6}
+        color={PALETTE.ivoryText}
+        trackColor="rgba(247, 240, 225, 0.24)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: Reveal & chain migration definition (10.7 s)
+// city_her_lit replaces city_her inside its frame by a cross-fade.
+// NO thread, NO line, NO pointer, NO smoke/clouds/ripples over the pictures —
+// only the window lighting up, gentle push into the window, and labels.
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at } = useScene();
+
+  const tPay = at("pay");
+  const tKnow = at("already know");
+  const tChain = at("chain migration");
+
+  // Lit window cross-fades in cleanly inside the left print right after "Probably hers"
+  const litOp = easeInOutCubic(clamp((frame - 8) / 36));
+
+  // Gentle slow zoom inside the left print frame anchored directly on her lit window center
+  const zoomP = easeInOutCubic(clamp((frame - 22) / Math.max(1, durationInFrames - 22)));
+  const leftInnerScale = lerp(1, 1.42, zoomP);
+
+  const baseWin = cityWindowScreenCoords();
+  const winOrigin = `${baseWin.innerX.toFixed(1)}px ${baseWin.innerY.toFixed(1)}px`;
+
+  // Labels: 'Chain migration: following people you know' cleanly takes the top band once spoken
+  const lProbably = smoothWindow(frame, 0, tChain - 14, 10, 12);
+  const lSamePay = smoothWindow(frame, tPay, tChain - 14, 10, 12);
+  const lKnow = fadeIn(frame, tKnow, 12);
+  const lChain = fadeIn(frame, tChain - 8, 14);
+
+  return (
+    <SceneFrame background={PALETTE.woodBg}>
+      <TwoCitiesStage
+        sec={globalFrame / fps}
+        leftOverlayOpacity={litOp}
+        leftInnerScale={leftInnerScale}
+        leftInnerOrigin={winOrigin}
+        showEffects={false}
+      />
+
+      {/* Top row: 'Probably hers' / 'Same pay' -> replaced cleanly by definition */}
+      <FlatLabel
+        text="Probably hers"
+        x={CITY_PRINTS.leftX + CITY_PRINTS.outerW / 2}
+        y={108}
+        align="center"
+        opacity={lProbably}
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="Same pay"
+        x={960}
+        y={108}
+        align="center"
+        opacity={lSamePay}
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="Chain migration: following people you know"
+        x={960}
+        y={108}
+        align="center"
+        opacity={lChain}
+        fontSize={50}
+        fontWeight={700}
+        color={PALETTE.ivoryText}
+      />
+
+      {/* Bottom row: large labels centered beneath each print */}
+      <FlatLabel
+        text="Her city"
+        x={CITY_PRINTS.leftX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="The other city"
+        x={CITY_PRINTS.rightX + CITY_PRINTS.outerW / 2}
+        y={794}
+        align="center"
+        fontSize={48}
+        color={PALETTE.ivoryText}
+      />
+      <FlatLabel
+        text="They already know someone"
+        x={CITY_PRINTS.leftX + CITY_PRINTS.outerW / 2}
+        y={880}
+        align="center"
+        opacity={lKnow}
+        fontSize={46}
+        color="#F0C782"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card (3.9 s) — exact shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
