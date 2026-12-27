@@ -50,13 +50,14 @@ import {SvgImg} from "./svgimg";
 
 export type Trial="off"|"low"|"high"|"ice"|"space";
 const pitch=18*Math.PI/180, R=1400*.041, D=R*Math.sin(pitch), H=1400*.009*Math.cos(pitch);
-export const highRadius=1.85*R;
+export const highRadius=R;
 // SI seconds from disengagement. 22 g puck, +.0088 N through contact.
 // At 1400 px/m release 410, stops 550/690. Center the enlarged high-air
 // glide on the table, keeping the same distances and seconds between dots.
-// Cabin 330 px/m: 1495 at release -> 333.4 at 6.4 s. Arrow scale 420 px/(m/s).
+// Cabin 285 px/m: 1350 at release, one speed the whole way. Arrow scale 420 px/(m/s).
+export const cabinReleaseX=1350;
 export function state(run:Trial,t:number){
-  if(run==="space")return {x:1495-330*.55*t,v:-.55};
+  if(run==="space")return {x:cabinReleaseX-285*.55*t,v:-.55};
   const releaseX=run==="high"?330:410;
   if(t<0){
     const z=Math.max(0,t+.5);
@@ -93,6 +94,9 @@ export const Window=({children}:{children:React.ReactNode})=><g clipPath="url(#w
 export function Caption({children,y=112,size=60}:{children:React.ReactNode;y?:number;size?:number}){
   return <text x="960" y={y} fontSize={size} fontWeight="800" textAnchor="middle" fill={white}>{children}</text>;
 }
+export function Slowed(){
+  return <text x="128" y="108" fontSize="46" fontWeight="700" fill="#c3cfdd">Slow motion</text>;
+}
 export function Velocity({run,t}:{run:"ice"|"space";t:number}){
   const {v}=state(run,t), a=v*420;
   return <><g transform={`translate(960 825) scale(${Math.sign(a)} 1)`} fill="white">
@@ -104,7 +108,7 @@ function Samples({run,t}:{run:Trial;t:number}){
   return <>{(run==="space"?[0,1,2,3,4,5,6]:[0,1,2,3,4]).map(n=>{
     const x=state(run,n).x;
     return t>=n&&(run==="space"||Math.abs(x-state(run,t).x)>R+16)&&
-      <circle key={n} cx={x} cy={run==="high"?552:456} r="14" fill={gold} stroke="#51391a" strokeWidth="4"/>;
+      <circle key={n} cx={x} cy={456} r="14" fill={gold} stroke="#51391a" strokeWidth="4"/>;
   })}</>;
 }
 function Bolt({x,y}:{x:number;y:number}){
@@ -174,16 +178,14 @@ export function Puck({x,lift,scale=1}:{x:number;lift:number;scale?:number}){
     </g>
   </g>;
 }
-// Right hand seen from the back. Align the rotated pad’s rightmost point, including the 2.5 px half-stroke, to (x,y).
+// Right hand, palm side (so no fingernails). Align the rotated pad’s rightmost point, including the 2.5 px half-stroke, to (x,y).
 export function Hand({x,y,pinch=0}:{x:number;y:number;pinch?:number}){
   return <g transform={`translate(${x} ${y}) translate(-1.24751 -6.8742) rotate(-24)`} stroke="#71382c" strokeWidth="5" fill="url(#skin)">
     <g transform={`translate(-260 0) scale(${1+.52*pinch} 1) translate(260 0)`}>
       <path d="M-282 38Q-253 -28 -208 -42L-142 -68Q-110 -76 -108 -53Q-107 -38 -135 -27L-171 -6Z"/>
-      <path d="M-140 -61Q-120 -69 -116 -55L-124 -48Z" fill="#f2ba98" strokeWidth="3"/>
     </g>
     <path d="M-490 1000L-338 230Q-333 186 -323 134Q-325 57 -288 12Q-244 -44 -180 -33L-115 -23L-41 -22Q-3 -22 -2.5 0Q-4 17 -31 18L-122 21Q-84 23 -83 51L-104 132Q-114 164 -163 165Q-202 183 -208 224L-317 1000Z"/>
     <path d="M-119 24Q-73 21 -72 48L-79 86Q-82 111 -105 107L-137 96M-149 62Q-102 51 -97 77L-103 122Q-110 144 -140 130L-161 124M-181 102Q-136 97 -134 119L-142 150Q-147 169 -178 160L-206 145"/>
-    <path d="M-36 -14Q-14 -15 -10 -5L-12 3Q-24 8 -39 2Z" fill="#f2ba98" strokeWidth="3"/>
     <path d="M-70 -17q-7 9 -4 20M-116 -16q-11 8 -8 22M-260 47q36 -37 82 -38M-300 172q33 21 69 11M-116 41l33 6M-137 85l25 4M-174 126l25 5" stroke="#a75940" strokeWidth="4" fill="none"/>
     <path d="M-272 24Q-254 -4 -206 -14M-172 -10L-93 -8M-302 269L-323 515" fill="none" stroke="#ffcca5" strokeWidth="10" strokeLinecap="round" opacity=".62"/>
   </g>;
@@ -257,14 +259,13 @@ function OpenLeftGlove(){
   </g>;
 }
 
-function Suit({x,open,t=0,detail=false}:{x:number;open:boolean;t?:number;detail?:boolean}){
+function Suit({x,open,detail=false}:{x:number;open:boolean;detail?:boolean}){
   const {mediaSrc}=useScene();
   const body=mediaSrc("astronaut_rail.png")!, glove=mediaSrc("astronaut_open.png")!;
   // Pivot the sleeve and body at the cuff so the sliding glove stays on the rail.
-  // The glide clock freezes at release, including in the magnified view.
-  const tilt=13+(open?0:2*Math.sin(Math.PI*t/1.15));
-  const drift=open?4*(1-Math.cos(Math.PI*t)):0;
-  return <g transform={`translate(${x} ${drift})`}>
+  // No bob and no sway: every part of the astronaut moves at the one speed.
+  const tilt=13;
+  return <g transform={`translate(${x} 0)`}>
     {!detail&&<defs>
       <linearGradient id="suitFabric" x2="0" y2="1">
         <stop stopColor="#d1b191"/><stop offset=".26" stopColor="#fff5e2"/>
@@ -319,7 +320,7 @@ export function Station({t,open,samples=false}:{t:number;open:boolean;samples?:b
     </g>)}
     <rect x="-900" y="237" width="2635" height="18" rx="9" fill="url(#steel)" stroke="#182334" strokeWidth="3"/>
     {samples&&<Samples run="space" t={t}/>}
-    <Suit x={state("space",t).x} t={t} open={open}/>
+    <Suit x={state("space",t).x} open={open}/>
   </>;
 }
 
@@ -337,7 +338,7 @@ export function Times({run,t}:{run:"ice"|"space";t:number}){
 export function GloveDetail({zero}:{zero:boolean}){
   return <>
     <defs><clipPath id="detail"><rect x="210" y="319" width="629" height="400" rx="30"/></clipPath></defs>
-    <path d="M837 380L1296 281" stroke={white} strokeWidth="5"/>
+    <path d={`M837 380L${cabinReleaseX-199} 281`} stroke={white} strokeWidth="5"/>
     <g clipPath="url(#detail)">
       <rect x="210" y="319" width="629" height="400" fill="#273748"/>
       <g transform="translate(524 427) scale(3.75) translate(-1330 -246)">

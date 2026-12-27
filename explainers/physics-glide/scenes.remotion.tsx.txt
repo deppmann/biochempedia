@@ -1,6 +1,6 @@
 import React from "react";
 import {BrandTitle,BrandEnd,useScene,findPhraseTiming,clamp,type SceneMap} from "../../engine/src";
-import {Stage,Window,Lane,Station,Hand,knob,Caption,Velocity,white,state,Times,GloveDetail,Still,Speed,Origin,Cushion,Forces,highRadius,pixelsPerNewton} from "./helpers";
+import {Stage,Window,Lane,Station,Hand,knob,Caption,Velocity,Slowed,white,state,Times,GloveDetail,Still,Speed,Origin,Cushion,Forces,highRadius,pixelsPerNewton} from "./helpers";
 
 const smooth=(f:number,length:number)=>{
   const p=clamp(f/length);
@@ -163,6 +163,7 @@ const s05:React.FC=()=>{
   return <Stage>
     <Window><IceRun t={t} lift={lift} dots={dots}/></Window>
     {dots&&!v&&<Times run="ice" t={t}/>}
+    {f>=resume&&<Slowed/>}
     {f>=at("or to stay still")&&<Still/>}
     {f<resume+48&&<Quiz answer={f>=resume} fade={smooth(f-resume-31,17)}/>}
     {f>=at("inertia")?<Caption>Inertia</Caption>:f>=at("one second apart",{end:true})&&<Caption>One second apart</Caption>}
@@ -193,8 +194,9 @@ const s06:React.FC=()=>{
 const s07:React.FC=()=>{
   const {frame:f,at,scene,sec}=useScene();
   const pan=smooth(f,at("space station",{end:true})),release=at("opens that hand")+1;
-  const cabinFrames=useGlideClock("s09"),start=release-1.15*cabinFrames;
-  const t=Math.min(0,(Math.max(start,f)-release)/cabinFrames);
+  const cabinFrames=useGlideClock("s09");
+  // Drifting from the first frame; the picture holds only under the pause sign.
+  const t=(Math.min(f,release)-release)/cabinFrames;
   // Keep the release frame fixed while the voice builds the force condition.
   // Keep the release pose neutral. Build each line only as its words begin.
   const spoken=(line:string)=>{
@@ -227,6 +229,7 @@ const s09:React.FC=()=>{
     </Window>
     {f<resume&&<GloveDetail zero/>}
     {f>=at("covers")+1&&f<at("When forces")&&<Times run="space" t={t}/>}
+    {f>=resume&&<Slowed/>}
     {f>=at("and a still object")&&<Still/>}
     {f<resume+50&&<Quiz space answer={f>=resume} fade={smooth(f-resume-32,18)}/>}
     {f>=at("velocity")&&<Velocity run="space" t={t}/>}
