@@ -1,0 +1,2467 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img } from "remotion";
+
+// ---------------------------------------------------------------------------
+// Palette: one meaning per color across the entire film
+// ---------------------------------------------------------------------------
+export const PALETTE = {
+  /** Counted people / volunteers / attendance dots */
+  gold: "#E8B64A",
+  goldInk: "#6F4E09",
+  /** "About 1,600 accepted" (true-to-scale 16 of 170 tiles) */
+  accepted: "#2E8B57",
+  acceptedDeep: "#1E5F3B",
+  /** "Not accepted" remainder (visibly present, never faded) */
+  notAccepted: "#8A7F73",
+  notAcceptedEdge: "#6A6056",
+  /** Separate 1965 Estimate card + social movement term color */
+  teal: "#3FB8AF",
+  tealDeep: "#175450",
+  tealBorder: "#2D9A92",
+  /** Painted paper & dusk plaque surfaces (high contrast, quiet behind text) */
+  paper: "#F7F1E3",
+  paperBorder: "#B9AA8E",
+  ink: "#231E19",
+  inkSoft: "#4B4237",
+  duskCard: "rgba(22, 27, 36, 0.90)",
+  duskBorder: "rgba(232, 182, 74, 0.65)",
+  duskInk: "#F6EFE1",
+  /** Dark wooden door bar / refusal stroke */
+  latch: "#1F242C",
+} as const;
+
+export const LABEL_FONT =
+  "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif";
+export const SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// Safe margins (5% of 1920x1080)
+export const SAFE = {
+  left: 96,
+  right: 1824,
+  top: 54,
+  bottom: 1026,
+  width: 1920,
+  height: 1080,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Deterministic math & easing helpers (no Math.random)
+// ---------------------------------------------------------------------------
+export const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+export const smooth01 = (t: number): number => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+};
+
+export const easeInOutCubic = (t: number): number => {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+};
+
+export const easeOutCubic = (t: number): number => {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+};
+
+export const lerp = (a: number, b: number, t: number): number =>
+  a + (b - a) * clamp01(t);
+
+/** Fade in over `dur` frames starting at `startFrame`. */
+export const fadeInF = (frame: number, startFrame: number, dur = 12): number =>
+  smooth01((frame - startFrame) / Math.max(1, dur));
+
+/** Fade out over `dur` frames starting at `startFrame`. */
+export const fadeOutF = (frame: number, startFrame: number, dur = 12): number =>
+  1 - smooth01((frame - startFrame) / Math.max(1, dur));
+
+/** Fade in and later fade out smoothly (never snaps in 1 frame). */
+export const fadeWinF = (
+  frame: number,
+  enter: number,
+  exit: number,
+  inDur = 12,
+  outDur = 12
+): number => fadeInF(frame, enter, inDur) * fadeOutF(frame, exit, outDur);
+
+// ---------------------------------------------------------------------------
+// Camera transform (scale ALWAYS >= 1.07, clamped so plate edges never show)
+// ---------------------------------------------------------------------------
+export interface Cam {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+export function clampCamera(cam: Cam): Cam {
+  const scale = Math.max(1.07, Math.min(2.6, cam.scale));
+  const halfW = SAFE.width / (2 * scale);
+  const halfH = SAFE.height / (2 * scale);
+  const cx = Math.min(SAFE.width - halfW, Math.max(halfW, cam.cx));
+  const cy = Math.min(SAFE.height - halfH, Math.max(halfH, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCamera(a: Cam, b: Cam, t: number): Cam {
+  const e = easeInOutCubic(t);
+  return clampCamera({
+    scale: lerp(a.scale, b.scale, e),
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+  });
+}
+
+export function worldToScreen(
+  wx: number,
+  wy: number,
+  cam: Cam
+): { x: number; y: number } {
+  const c = clampCamera(cam);
+  return {
+    x: SAFE.width / 2 + (wx - c.cx) * c.scale,
+    y: SAFE.height / 2 + (wy - c.cy) * c.scale,
+  };
+}
+
+export function cameraTransform(cam: Cam): string {
+  const c = clampCamera(cam);
+  const tx = SAFE.width / 2 - c.cx * c.scale;
+  const ty = SAFE.height / 2 - c.cy * c.scale;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.scale.toFixed(4)})`;
+}
+
+// ---------------------------------------------------------------------------
+// Full-bleed painted plate under camera transform (never shows plate edges)
+// ---------------------------------------------------------------------------
+export const PlateBg: React.FC<{
+  src: string;
+  cam: Cam;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ src, cam, opacity = 1, zIndex = 0 }) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: SAFE.width,
+          height: SAFE.height,
+          transformOrigin: "0 0",
+          transform: cameraTransform(cam),
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Perimeter-only darkening vignette: keeps the center/people completely untouched
+ * (NEVER bleaches or lays light over any person's face).
+ */
+export const EdgeVignette: React.FC<{
+  opacity: number;
+  centerX?: string;
+  centerY?: string;
+  innerStop?: string;
+  zIndex?: number;
+}> = ({
+  opacity,
+  centerX = "52%",
+  centerY = "58%",
+  innerStop = "36%",
+  zIndex = 4,
+}) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+        zIndex,
+        background: `radial-gradient(ellipse 68% 66% at ${centerX} ${centerY}, rgba(18, 22, 28, 0) ${innerStop}, rgba(16, 20, 26, 0.58) 100%)`,
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Exact 8 dark rectangular window shapes measured on night_street.jpg (1920x1080)
+// Locked to the exact same cameraTransform(cam) so glow never slips off the glass.
+// ---------------------------------------------------------------------------
+export interface StreetWindowDef {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Whether a soft bluish television flicker gently breathes in this window */
+  hasTv: boolean;
+  /** Which side of the glass holds the warm lamp glow vs TV glow */
+  tvSide: "left" | "right";
+  phase: number;
+}
+
+export const NIGHT_STREET_WINDOWS: ReadonlyArray<StreetWindowDef> = [
+  // Center house downstairs (the window s06 zooms into before cross-fading to room_tv)
+  { id: "house1_up", x: 393, y: 450, w: 109, h: 88, hasTv: true, tvSide: "left", phase: 0.4 },
+  { id: "house1_down", x: 370, y: 618, w: 122, h: 89, hasTv: false, tvSide: "right", phase: 1.7 },
+  { id: "house2_up", x: 905, y: 449, w: 117, h: 87, hasTv: false, tvSide: "left", phase: 2.9 },
+  { id: "house2_down", x: 948, y: 618, w: 126, h: 89, hasTv: true, tvSide: "left", phase: 3.6 },
+  { id: "brick_ul", x: 1395, y: 443, w: 111, h: 83, hasTv: true, tvSide: "right", phase: 4.5 },
+  { id: "brick_dl", x: 1396, y: 617, w: 111, h: 83, hasTv: false, tvSide: "left", phase: 5.2 },
+  { id: "brick_ur", x: 1599, y: 444, w: 111, h: 83, hasTv: false, tvSide: "right", phase: 6.1 },
+  { id: "brick_dr", x: 1599, y: 617, w: 109, h: 83, hasTv: true, tvSide: "right", phase: 7.0 },
+];
+
+export const PaintedStreetWindows: React.FC<{
+  cam: Cam;
+  /** Per-window lit opacity (0..1), length 8 matching NIGHT_STREET_WINDOWS */
+  alphas: ReadonlyArray<number>;
+  /** Frame counter for slow, deterministic bluish television flicker */
+  frame: number;
+  zIndex?: number;
+}> = ({ cam, alphas, frame, zIndex = 3 }) => {
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: SAFE.width,
+          height: SAFE.height,
+          transformOrigin: "0 0",
+          transform: cameraTransform(cam),
+        }}
+      >
+        {NIGHT_STREET_WINDOWS.map((win, idx) => {
+          const alpha = clamp01(alphas[idx] ?? 0);
+          if (alpha <= 0.004) return null;
+
+          // Slow deterministic bluish television flicker (period ~3-5 s, never strobing)
+          const tvWave = win.hasTv
+            ? clamp01(
+                0.5 +
+                  0.3 * Math.sin(frame * 0.085 + win.phase) +
+                  0.2 * Math.sin(frame * 0.19 + win.phase * 2.1)
+              )
+            : 0;
+          const tvAlpha = win.hasTv ? (0.36 + 0.42 * tvWave) * alpha : 0;
+
+          // Subtle gentle warm interior breath on non-TV windows too
+          const warmBreath = 0.92 + 0.08 * Math.sin(frame * 0.045 + win.phase * 1.4);
+          const lampX = win.tvSide === "left" ? "66%" : "34%";
+          const tvX = win.tvSide === "left" ? "30%" : "70%";
+
+          return (
+            <div
+              key={win.id}
+              style={{
+                position: "absolute",
+                left: win.x,
+                top: win.y,
+                width: win.w,
+                height: win.h,
+                overflow: "hidden",
+                borderRadius: 2,
+                opacity: alpha,
+                // Outer whisper of warm spill right onto the inner window sill edge only
+                boxShadow: "inset 0 0 12px rgba(48, 30, 14, 0.58)",
+              }}
+            >
+              {/* Soft warm yellow painted lamp glow inside the window pane */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: `radial-gradient(ellipse 88% 92% at ${lampX} 62%, rgba(255, 224, 134, ${(0.95 * warmBreath).toFixed(3)}) 0%, rgba(242, 186, 86, ${(0.86 * warmBreath).toFixed(3)}) 48%, rgba(164, 108, 44, 0.72) 100%)`,
+                }}
+              />
+
+              {/* Subtle interior ceiling band & faint side curtain drapes for painterly depth */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  right: 0,
+                  height: "24%",
+                  background:
+                    "linear-gradient(180deg, rgba(64, 42, 22, 0.48) 0%, rgba(64, 42, 22, 0) 100%)",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: "16%",
+                  background:
+                    "linear-gradient(90deg, rgba(72, 50, 30, 0.44) 0%, rgba(72, 50, 30, 0) 100%)",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: "16%",
+                  background:
+                    "linear-gradient(270deg, rgba(72, 50, 30, 0.44) 0%, rgba(72, 50, 30, 0) 100%)",
+                }}
+              />
+
+              {/* Subtle bluish television flicker inside selected windows */}
+              {win.hasTv ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: `radial-gradient(ellipse 76% 80% at ${tvX} 58%, rgba(196, 226, 255, 0.92) 0%, rgba(118, 174, 232, 0.64) 46%, rgba(82, 128, 186, 0) 100%)`,
+                    opacity: tvAlpha,
+                  }}
+                />
+              ) : null}
+
+              {/* Faint painted window sash crossbars (horizontal mid-rail + vertical mullion) */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: "49%",
+                  height: 2.5,
+                  backgroundColor: "rgba(38, 28, 20, 0.46)",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  bottom: 0,
+                  left: "49.5%",
+                  width: 2.2,
+                  backgroundColor: "rgba(38, 28, 20, 0.40)",
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Subtle bluish television screen breath clipped strictly to room_tv.jpg TV glass
+// (x: 312..557, y: 308..512 in native 1920x1080 — nowhere near the family!)
+// ---------------------------------------------------------------------------
+export const RoomTvFlicker: React.FC<{
+  cam: Cam;
+  frame: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ cam, frame, opacity = 1, zIndex = 3 }) => {
+  if (opacity <= 0.005) return null;
+  const wave =
+    0.5 +
+    0.28 * Math.sin(frame * 0.095 + 0.6) +
+    0.22 * Math.sin(frame * 0.21 + 2.3);
+  const glowOp = opacity * (0.10 + 0.22 * clamp01(wave));
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: SAFE.width,
+          height: SAFE.height,
+          transformOrigin: "0 0",
+          transform: cameraTransform(cam),
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 315,
+            top: 312,
+            width: 238,
+            height: 196,
+            borderRadius: "24% / 20%",
+            opacity: glowOp,
+            background:
+              "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(212, 232, 248, 0.92) 0%, rgba(140, 178, 212, 0.62) 60%, rgba(110, 148, 184, 0) 100%)",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// High-contrast label plaque (quiet painted-paper ground prevents artwork overlap)
+// ---------------------------------------------------------------------------
+export interface PaperLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  tone?: "paper" | "dusk" | "teal" | "gold" | "green";
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  transform?: string;
+  fontFamily?: string;
+  fontWeight?: number;
+  fixedNumber?: string;
+  paddingX?: number;
+  paddingY?: number;
+  zIndex?: number;
+}
+
+export const PaperLabel: React.FC<PaperLabelProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  tone = "paper",
+  maxWidth,
+  align = "left",
+  transform,
+  fontFamily = LABEL_FONT,
+  fontWeight = 600,
+  fixedNumber,
+  paddingX = 24,
+  paddingY = 12,
+  zIndex = 20,
+}) => {
+  if (opacity <= 0.005) return null;
+  const styles = {
+    paper: {
+      bg: "rgba(247, 241, 227, 0.96)",
+      border: `2.5px solid ${PALETTE.paperBorder}`,
+      color: PALETTE.ink,
+    },
+    dusk: {
+      bg: "rgba(20, 25, 34, 0.94)",
+      border: `2.5px solid rgba(232, 182, 74, 0.72)`,
+      color: PALETTE.duskInk,
+    },
+    teal: {
+      bg: PALETTE.tealDeep,
+      border: `3px solid ${PALETTE.teal}`,
+      color: PALETTE.duskInk,
+    },
+    gold: {
+      bg: "#FFF6DE",
+      border: `3px solid ${PALETTE.gold}`,
+      color: PALETTE.ink,
+    },
+    green: {
+      bg: PALETTE.acceptedDeep,
+      border: `3px solid ${PALETTE.accepted}`,
+      color: PALETTE.duskInk,
+    },
+  }[tone];
+
+  const posStyle: React.CSSProperties =
+    align === "right"
+      ? { right: SAFE.width - x, left: undefined, transform: transform ?? "none" }
+      : align === "center"
+        ? {
+            left: x,
+            transform: transform ?? "translateX(-50%)",
+            width: maxWidth ? undefined : "max-content",
+          }
+        : {
+            left: x,
+            transform: transform ?? "none",
+            width: maxWidth ? undefined : "max-content",
+          };
+
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        top: y,
+        ...posStyle,
+        opacity,
+        maxWidth,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        backgroundColor: styles.bg,
+        border: styles.border,
+        color: styles.color,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        fontFamily,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.18,
+        letterSpacing: "0.005em",
+        boxShadow: "0 8px 24px rgba(12, 14, 18, 0.28)",
+        textAlign: align === "center" ? "center" : align === "right" ? "right" : "left",
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Crisp SVG leader line with endpoint dot (clear of label letters)
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  width?: number;
+  progress?: number;
+  zIndex?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color = PALETTE.gold,
+  opacity = 1,
+  width = 4,
+  progress = 1,
+  zIndex = 16,
+}) => {
+  const p = clamp01(progress);
+  if (opacity <= 0.005 || p <= 0.005) return null;
+  const ex = lerp(x1, x2, p);
+  const ey = lerp(y1, y2, p);
+  return (
+    <svg
+      width={SAFE.width}
+      height={SAFE.height}
+      viewBox={`0 0 ${SAFE.width} ${SAFE.height}`}
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+        zIndex,
+      }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke="rgba(18, 20, 24, 0.45)"
+        strokeWidth={width + 3}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={width}
+        strokeLinecap="round"
+      />
+      {p > 0.7 ? (
+        <>
+          <circle cx={ex} cy={ey} r={width * 2.1} fill="rgba(18, 20, 24, 0.45)" />
+          <circle cx={ex} cy={ey} r={width * 1.5} fill={color} />
+        </>
+      ) : null}
+    </svg>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  EdgeVignette,
+  LABEL_FONT,
+  LeaderLine,
+  PALETTE,
+  PaintedStreetWindows,
+  PaperLabel,
+  PlateBg,
+  RoomTvFlicker,
+  SAFE,
+  SANS_FONT,
+  clampCamera,
+  clamp01,
+  easeInOutCubic,
+  fadeInF,
+  fadeWinF,
+  lerp,
+  lerpCamera,
+  type Cam,
+} from "./helpers";
+
+// ---------------------------------------------------------------------------
+// Shared camera presets (always scale >= 1.07 so plate edges never appear)
+// ---------------------------------------------------------------------------
+const BUS_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const BUS_HANDSHAKE: Cam = clampCamera({ scale: 1.19, cx: 1090, cy: 560 });
+
+const COURTHOUSE_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const COURTHOUSE_STEPS: Cam = clampCamera({ scale: 1.22, cx: 1070, cy: 625 });
+
+const COUNTER_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const COUNTER_LINE: Cam = clampCamera({ scale: 1.13, cx: 1030, cy: 550 });
+const COUNTER_SHEET: Cam = clampCamera({ scale: 1.16, cx: 880, cy: 610 });
+
+const PAPER_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const PAPER_CLOSE: Cam = clampCamera({ scale: 1.12, cx: 960, cy: 535 });
+
+const MEMORIAL_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const MEMORIAL_CLOSE: Cam = clampCamera({ scale: 1.12, cx: 960, cy: 500 });
+
+const NIGHT_WIDE: Cam = clampCamera({ scale: 1.07, cx: 990, cy: 515 });
+const NIGHT_CLOSE: Cam = clampCamera({ scale: 1.16, cx: 1030, cy: 525 });
+// Zoom target straight into the center house's lit ground-floor window (house2_down: x=948..1074, y=618..707)
+const NIGHT_WINDOW_ZOOM: Cam = clampCamera({ scale: 2.38, cx: 1011, cy: 662 });
+
+const ROOM_TV_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const ROOM_TV_PUSH: Cam = clampCamera({ scale: 1.20, cx: 900, cy: 505 });
+
+const LAW_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const LAW_PEN: Cam = clampCamera({ scale: 1.15, cx: 1090, cy: 565 });
+
+const BOARD_WIDE: Cam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+const BOARD_TABLE: Cam = clampCamera({ scale: 1.12, cx: 930, cy: 545 });
+const BOARD_CROWD: Cam = clampCamera({ scale: 1.18, cx: 1065, cy: 520 });
+
+// ---------------------------------------------------------------------------
+// Shared counted dot tray (for s03 17 dots and s07/s08 30 dots)
+// ---------------------------------------------------------------------------
+const DotGrid: React.FC<{
+  total: number;
+  cols: number;
+  shownCount: number;
+  countedName: string;
+  dotSize: number;
+  gap: number;
+  color?: string;
+}> = ({
+  total,
+  cols,
+  shownCount,
+  countedName,
+  dotSize,
+  gap,
+  color = PALETTE.gold,
+}) => {
+  const clamped = Math.max(0, Math.min(total, shownCount));
+  const rest = total - clamped;
+  if (clamped + rest !== total) {
+    throw new Error(`DotGrid(${countedName}): count mismatch ${clamped} + ${rest} !== ${total}`);
+  }
+  const rows = Math.ceil(total / cols);
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${cols}, ${dotSize}px)`,
+        gridTemplateRows: `repeat(${rows}, ${dotSize}px)`,
+        gap,
+      }}
+    >
+      {Array.from({ length: total }, (_, i) => {
+        const active = i < clamped;
+        return (
+          <div
+            key={i}
+            data-counted={active ? countedName : `${countedName}-rest`}
+            style={{
+              width: dotSize,
+              height: dotSize,
+              borderRadius: "50%",
+              backgroundColor: active ? color : "rgba(138, 127, 115, 0.34)",
+              border: active
+                ? `2px solid ${PALETTE.goldInk}`
+                : "1.5px solid rgba(138, 127, 115, 0.55)",
+              boxSizing: "border-box",
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// ===========================================================================
+// s01: Hook — bus_arrival, clean painted plate with slow push; NO drawn extras,
+// NO dots under bus, NO thin gold lines
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const bus = mediaSrc("bus_arrival.jpg");
+
+  const tSummer = at("In the summer");
+  const tVolunteers = at("volunteers come");
+  const tQuestion = at("how do you tell");
+
+  const cam = lerpCamera(BUS_WIDE, BUS_HANDSHAKE, easeInOutCubic(frame / Math.max(1, durationInFrames - 1)));
+
+  const lYearOp = fadeInF(frame, tSummer + 8, 14);
+  const lVolOp = fadeInF(frame, tVolunteers - 2, 12);
+  const lQOp = fadeInF(frame, tQuestion - 4, 14);
+
+  return (
+    <SceneFrame background="#1E1A15">
+      <PlateBg src={bus} cam={cam} />
+
+      <PaperLabel
+        text="Mississippi, summer 1964"
+        x={112}
+        y={72}
+        opacity={lYearOp}
+        fixedNumber="historical year spoken in narration"
+      />
+
+      <PaperLabel
+        text="About a thousand volunteers"
+        x={112}
+        y={174}
+        opacity={lVolOp}
+        tone="gold"
+        fontSize={44}
+      />
+
+      <PaperLabel
+        text="How do you tell whether it worked?"
+        x={960}
+        y={906}
+        align="center"
+        opacity={lQOp}
+        tone="dusk"
+        fontSize={50}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// title_card: Shared STEMhop BrandTitle
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02: courthouse_exterior -> bus_arrival, Freedom Summer & social movement
+// NO drawn volunteers, NO second car, NO gold dots, NO thin gold lines
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const courthouse = mediaSrc("courthouse_exterior.jpg");
+  const bus = mediaSrc("bus_arrival.jpg");
+
+  const tTurned = at("turned away");
+  const tLittle = at("Much of the country");
+  const tNewPlan = at("a new plan");
+  const tGroups = at("civil rights groups");
+  const tStudents = at("most of them white students");
+  const tFS = at("Freedom Summer");
+  const tCRM = at("part of the civil rights");
+  const tSM = at("A social movement");
+  const tBringChange = at("bring about");
+
+  // Cross-fade from courthouse_exterior to bus_arrival as the narration turns to the new plan
+  const xfadeStart = tGroups - 4;
+  const xfade = easeInOutCubic((frame - xfadeStart) / 22);
+
+  // Return to courthouse_exterior on "to bring about social change or to resist it"
+  // so s02 stays alive across its final sentence and flows naturally into s03's counter.
+  const retStart = tBringChange - 12;
+  const retXfade = easeInOutCubic((frame - retStart) / 24);
+
+  // Smooth camera moves for each painted plate
+  const chCam = lerpCamera(
+    COURTHOUSE_WIDE,
+    COURTHOUSE_STEPS,
+    easeInOutCubic(frame / Math.max(1, xfadeStart + 18))
+  );
+  const busCam = lerpCamera(
+    BUS_WIDE,
+    BUS_HANDSHAKE,
+    easeInOutCubic((frame - xfadeStart) / Math.max(1, retStart + 18 - xfadeStart))
+  );
+  const chRetCam = lerpCamera(
+    COURTHOUSE_WIDE,
+    COURTHOUSE_STEPS,
+    easeInOutCubic((frame - retStart) / Math.max(1, durationInFrames - retStart))
+  );
+
+  const vigOp = fadeWinF(frame, tLittle - 4, xfadeStart + 4, 18, 14) * 0.85;
+
+  const lTurnedOp = fadeWinF(frame, tTurned - 2, xfadeStart + 4, 12, 12);
+  const lNewPlanOp = fadeWinF(frame, tNewPlan - 4, tFS - 14, 12, 10);
+  const lStudentsOp = fadeWinF(frame, tStudents - 2, tCRM - 14, 12, 10);
+  const lFsOp = fadeInF(frame, tFS - 2, 12);
+  const lCrmOp = fadeInF(frame, tCRM - 2, 12);
+  const lSmOp = fadeInF(frame, tSM - 2, 12);
+
+  return (
+    <SceneFrame background="#1E1A15">
+      {/* First half: courthouse_exterior */}
+      <PlateBg src={courthouse} cam={chCam} opacity={1 - xfade} zIndex={0} />
+      {/* Perimeter darkening only on "Much of the country knows little" (never over faces) */}
+      <EdgeVignette opacity={vigOp} centerX="56%" centerY="62%" innerStop="30%" />
+
+      {/* Second beat: bus_arrival (painted people only, feet on the ground) */}
+      <PlateBg src={bus} cam={busCam} opacity={xfade * (1 - retXfade)} zIndex={2} />
+
+      {/* Closing beat: return to courthouse_exterior */}
+      {retXfade > 0.005 ? (
+        <PlateBg src={courthouse} cam={chRetCam} opacity={retXfade} zIndex={3} />
+      ) : null}
+
+      {/* Courthouse label */}
+      <PaperLabel
+        text="Turned away, threatened, even attacked"
+        x={960}
+        y={84}
+        align="center"
+        opacity={lTurnedOp}
+        fontSize={46}
+      />
+
+      {/* Bus arrival labels in quiet upper sky */}
+      <PaperLabel
+        text="A new plan"
+        x={112}
+        y={74}
+        opacity={lNewPlanOp}
+        fontSize={46}
+      />
+      <PaperLabel
+        text="Most volunteers: white students from northern colleges"
+        x={112}
+        y={170}
+        opacity={lStudentsOp}
+        maxWidth={900}
+        fontSize={44}
+      />
+
+      {/* Closing stack cleanly over quiet upper sky (above the bus roof) */}
+      <PaperLabel
+        text="Freedom Summer"
+        x={112}
+        y={68}
+        opacity={lFsOp}
+        tone="gold"
+        fontSize={46}
+        paddingY={10}
+      />
+      <PaperLabel
+        text="Part of the civil rights movement"
+        x={112}
+        y={158}
+        opacity={lCrmOp}
+        tone="paper"
+        fontSize={44}
+        paddingY={10}
+      />
+      <PaperLabel
+        text="Social movement: people organizing over time"
+        x={112}
+        y={246}
+        opacity={lSmOp}
+        tone="teal"
+        fontSize={44}
+        paddingY={10}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s03: courthouse_counter — 17 gold dots ("Each dot: 1,000 people"),
+// counting REAL numbers 1,000 ... 17,000, three equal choices
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const counter = mediaSrc("courthouse_counter.jpg");
+
+  const tTry = at("That summer");
+  const tReg = at("try to register");
+  const tMost = at("Most");
+  const tHalf = at("about half");
+  const tFew = at("fewer than one");
+
+  const cam = lerpCamera(COUNTER_WIDE, COUNTER_LINE, easeInOutCubic(frame / 285));
+
+  // 17 dots appear smoothly between 1.3s and 4.4s in step with "About 17,000 try to register"
+  const dotsStart = tTry + 38;
+  const dotsEnd = Math.max(dotsStart + 68, tReg + 12);
+  const dotCount =
+    frame < dotsStart
+      ? 0
+      : Math.min(17, 1 + Math.floor(((frame - dotsStart) / (dotsEnd - dotsStart)) * 17));
+  const realCount = dotCount * 1000;
+
+  const trayOp = fadeInF(frame, dotsStart - 8, 12);
+  const mostOp = fadeInF(frame, tMost - 2, 10);
+  const halfOp = fadeInF(frame, tHalf - 2, 10);
+  const fewOp = fadeInF(frame, tFew - 2, 10);
+
+  return (
+    <SceneFrame background="#1E1A15">
+      <PlateBg src={counter} cam={cam} />
+
+      {/* Counting tray on quiet upper wall (clear of faces and Hex corner) */}
+      {trayOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 72,
+            padding: "16px 26px",
+            borderRadius: 14,
+            backgroundColor: "rgba(247, 241, 227, 0.96)",
+            border: `2.5px solid ${PALETTE.paperBorder}`,
+            boxShadow: "0 8px 24px rgba(12,14,18,0.24)",
+            opacity: trayOp,
+            zIndex: 18,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 22 }}>
+            <span
+              data-fixed-number="historical total spoken by narrator"
+              style={{
+                fontFamily: LABEL_FONT,
+                fontSize: 44,
+                fontWeight: 600,
+                color: PALETTE.ink,
+                whiteSpace: "nowrap",
+              }}
+            >
+              About 17,000 try to register
+            </span>
+          </div>
+          <DotGrid
+            total={17}
+            cols={17}
+            shownCount={dotCount}
+            countedName="try"
+            dotSize={28}
+            gap={12}
+          />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24 }}>
+            <span
+              data-fixed-number="scale legend: each dot represents 1,000 people"
+              style={{
+                fontFamily: LABEL_FONT,
+                fontSize: 38,
+                fontWeight: 600,
+                color: PALETTE.inkSoft,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Each dot: 1,000 people
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                data-counter="try"
+                data-total="17"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 12px",
+                  minWidth: 68,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {dotCount}
+              </span>
+              <span
+                data-fixed-number="scale multiplier: each dot equals 1,000 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: PALETTE.inkSoft,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                × 1,000 =
+              </span>
+              <span
+                data-fixed-number="scaled dot count: each dot equals 1,000 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 14px",
+                  minWidth: 152,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {realCount.toLocaleString("en-US")}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Three equal choices (no hint at the answer!) */}
+      <PaperLabel
+        text="Most"
+        x={112}
+        y={892}
+        opacity={mostOp}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+      <PaperLabel
+        text="About half"
+        x={370}
+        y={892}
+        opacity={halfOp}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+      <PaperLabel
+        text="Fewer than one in ten"
+        x={754}
+        y={892}
+        opacity={fewOp}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s03_hold: courthouse_counter STILL, choices & 17,000 dots stay, CountdownRing
+// ===========================================================================
+const s03_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const counter = mediaSrc("courthouse_counter.jpg");
+
+  return (
+    <SceneFrame background="#1E1A15">
+      <PlateBg src={counter} cam={COUNTER_LINE} />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 690,
+          top: 72,
+          padding: "16px 26px",
+          borderRadius: 14,
+          backgroundColor: "rgba(247, 241, 227, 0.96)",
+          border: `2.5px solid ${PALETTE.paperBorder}`,
+          boxShadow: "0 8px 24px rgba(12,14,18,0.24)",
+          zIndex: 18,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 22 }}>
+          <span
+            data-fixed-number="historical total spoken by narrator"
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 44,
+              fontWeight: 600,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            About 17,000 try to register
+          </span>
+        </div>
+        <DotGrid
+          total={17}
+          cols={17}
+          shownCount={17}
+          countedName="try"
+          dotSize={28}
+          gap={12}
+        />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24 }}>
+          <span
+            data-fixed-number="scale legend: each dot represents 1,000 people"
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 38,
+              fontWeight: 600,
+              color: PALETTE.inkSoft,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Each dot: 1,000 people
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              data-counter="try"
+              data-total="17"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 40,
+                fontWeight: 700,
+                color: PALETTE.goldInk,
+                backgroundColor: "#FFF2CB",
+                border: `2.5px solid ${PALETTE.gold}`,
+                borderRadius: 10,
+                padding: "2px 12px",
+                minWidth: 68,
+                textAlign: "right",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              17
+            </span>
+            <span
+              data-fixed-number="scale multiplier: each dot equals 1,000 people"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 38,
+                fontWeight: 700,
+                color: PALETTE.inkSoft,
+                whiteSpace: "nowrap",
+              }}
+            >
+              × 1,000 =
+            </span>
+            <span
+              data-fixed-number="scaled dot count: each dot equals 1,000 people"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 40,
+                fontWeight: 700,
+                color: PALETTE.goldInk,
+                backgroundColor: "#FFF2CB",
+                border: `2.5px solid ${PALETTE.gold}`,
+                borderRadius: 10,
+                padding: "2px 14px",
+                minWidth: 152,
+                textAlign: "right",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              17,000
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <PaperLabel
+        text="Most"
+        x={112}
+        y={892}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+      <PaperLabel
+        text="About half"
+        x={370}
+        y={892}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+      <PaperLabel
+        text="Fewer than one in ten"
+        x={754}
+        y={892}
+        fontSize={46}
+        paddingX={36}
+        paddingY={16}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 1700,
+          top: 882,
+          width: 118,
+          height: 118,
+          borderRadius: "50%",
+          backgroundColor: "rgba(20, 25, 34, 0.72)",
+          pointerEvents: "none",
+          zIndex: 16,
+        }}
+      />
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        x={1710}
+        y={892}
+        size={98}
+        color={PALETTE.gold}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s04: paper_desk — 170 tiles ("Each tile: 100 people"), first 16 turn green
+// counting 100 ... 1,600 (true to scale: 1,600 of 17,000)
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const paper = mediaSrc("paper_desk.jpg");
+
+  const tFail = at("So did");
+
+  const cam = lerpCamera(PAPER_WIDE, PAPER_CLOSE, easeInOutCubic(frame / Math.max(1, durationInFrames - 1)));
+
+  const TOTAL_TILES = 170;
+  const ACCEPTED_TILES = 16;
+  const COLS = 34;
+  const ROWS = 5;
+
+  // Turn first 16 tiles green smoothly: 1 tile every 3 frames
+  const startF = 4;
+  const framesPerTile = 3;
+  const greenCount =
+    frame < startF
+      ? 0
+      : Math.min(ACCEPTED_TILES, Math.floor((frame - startF) / framesPerTile) + 1);
+  const restCount = TOTAL_TILES - greenCount;
+  if (greenCount + restCount !== TOTAL_TILES) {
+    throw new Error(`s04 tile count mismatch: ${greenCount} + ${restCount} !== ${TOTAL_TILES}`);
+  }
+  const realAccepted = greenCount * 100;
+
+  const TILE_W = 29;
+  const TILE_H = 44;
+  const GAP_X = 5;
+  const GAP_Y = 8;
+
+  // Wait until counter reaches 1,600 before displaying "About 1,600 accepted"
+  const doneFrame = startF + (ACCEPTED_TILES - 1) * framesPerTile;
+  const lAccOp = fadeInF(frame, doneFrame + 2, 12);
+  const lFailOp = fadeInF(frame, tFail - 2, 12);
+
+  return (
+    <SceneFrame background="#C8B498">
+      <PlateBg src={paper} cam={cam} />
+
+      {/* Top label: full count + scale legend */}
+      <PaperLabel
+        text="About 17,000 tried"
+        x={960}
+        y={104}
+        align="center"
+        opacity={fadeInF(frame, 0, 8)}
+        fontSize={48}
+        fixedNumber="historical total spoken by narrator"
+      />
+      <PaperLabel
+        text="Each tile: 100 people"
+        x={960}
+        y={198}
+        align="center"
+        opacity={fadeInF(frame, 0, 8)}
+        fontSize={40}
+        paddingX={22}
+        paddingY={8}
+        fixedNumber="scale legend: each tile represents 100 people"
+      />
+
+      {/* Tilted sheet container matching paper_desk.jpg (-3.2 deg) */}
+      <div
+        style={{
+          position: "absolute",
+          left: "50%",
+          top: "52%",
+          transform: "translate(-51%, -48%) rotate(-3.2deg)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+          zIndex: 12,
+        }}
+      >
+        {/* 34 columns x 5 rows = 170 tiles, filled left-to-right column-by-column */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${COLS}, ${TILE_W}px)`,
+            gridTemplateRows: `repeat(${ROWS}, ${TILE_H}px)`,
+            columnGap: GAP_X,
+            rowGap: GAP_Y,
+          }}
+        >
+          {Array.from({ length: TOTAL_TILES }, (_, domIdx) => {
+            const r = Math.floor(domIdx / COLS);
+            const c = domIdx % COLS;
+            const colOrderIdx = c * ROWS + r;
+            const isGreen = colOrderIdx < greenCount;
+            return (
+              <div
+                key={domIdx}
+                data-counted={isGreen ? "acc" : "acc-rest"}
+                style={{
+                  width: TILE_W,
+                  height: TILE_H,
+                  borderRadius: 4,
+                  backgroundColor: isGreen ? PALETTE.accepted : PALETTE.notAccepted,
+                  border: `1.5px solid ${isGreen ? PALETTE.acceptedDeep : PALETTE.notAcceptedEdge}`,
+                  boxSizing: "border-box",
+                }}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Numeric running tile count × 100 = real count (no unit or label while climbing!) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 196,
+          top: 748,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          backgroundColor: "rgba(247, 241, 227, 0.94)",
+          border: `2.5px solid ${PALETTE.paperBorder}`,
+          borderRadius: 14,
+          padding: "8px 14px",
+          boxShadow: "0 8px 20px rgba(12, 14, 18, 0.22)",
+          zIndex: 20,
+        }}
+      >
+        <span
+          data-counter="acc"
+          data-total="170"
+          style={{
+            fontFamily: SANS_FONT,
+            fontSize: 42,
+            fontWeight: 700,
+            color: PALETTE.duskInk,
+            backgroundColor: greenCount > 0 ? PALETTE.acceptedDeep : PALETTE.notAcceptedEdge,
+            border: `2.5px solid ${greenCount > 0 ? PALETTE.accepted : PALETTE.notAccepted}`,
+            borderRadius: 10,
+            padding: "4px 14px",
+            minWidth: 72,
+            textAlign: "right",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {greenCount}
+        </span>
+        <span
+          data-fixed-number="scale multiplier: each tile equals 100 people"
+          style={{
+            fontFamily: SANS_FONT,
+            fontSize: 38,
+            fontWeight: 700,
+            color: PALETTE.inkSoft,
+            whiteSpace: "nowrap",
+          }}
+        >
+          × 100 =
+        </span>
+        <span
+          data-fixed-number="scaled tile count: each tile equals 100 people"
+          style={{
+            fontFamily: SANS_FONT,
+            fontSize: 42,
+            fontWeight: 700,
+            color: PALETTE.duskInk,
+            backgroundColor: greenCount > 0 ? PALETTE.acceptedDeep : PALETTE.notAcceptedEdge,
+            border: `2.5px solid ${greenCount > 0 ? PALETTE.accepted : PALETTE.notAccepted}`,
+            borderRadius: 10,
+            padding: "4px 16px",
+            minWidth: 136,
+            textAlign: "right",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {realAccepted.toLocaleString("en-US")}
+        </span>
+      </div>
+
+      {/* Leader line from accepted label up to the 16 green tiles */}
+      <LeaderLine
+        x1={735}
+        y1={748}
+        x2={446}
+        y2={682}
+        color={PALETTE.accepted}
+        opacity={lAccOp}
+        progress={clamp01((frame - doneFrame) / 14)}
+      />
+
+      <PaperLabel
+        text="About 1,600 accepted"
+        x={668}
+        y={748}
+        opacity={lAccOp}
+        tone="green"
+        fontSize={46}
+        fixedNumber="historical accepted count spoken by narrator"
+      />
+
+      <PaperLabel
+        text="Did Freedom Summer fail?"
+        x={960}
+        y={892}
+        align="center"
+        opacity={lFailOp}
+        tone="dusk"
+        fontSize={52}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s05: THE SHOT THAT CARRIES THE IDEA
+//   memorial_frames (names ON spoken names, no empty mats) ->
+//   night_street (8 painted dark windows light up warm with slow bluish TV flicker) ->
+//   law_desk -> courthouse_counter_clear -> Estimate card (all words together!)
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const memorial = mediaSrc("memorial_frames.jpg");
+  const night = mediaSrc("night_street.jpg");
+  const law = mediaSrc("law_desk.jpg");
+  const counter = mediaSrc("courthouse_counter.jpg");
+  const counterClear = mediaSrc("courthouse_counter_clear.jpg");
+  const paperDesk = mediaSrc("paper_desk.jpg");
+
+  // Exact word timestamps from audio/words.json
+  const tEarly = at("Early that summer");
+  const tGoodman = at("Andrew Goodman");
+  const tSchwerner = at("Michael Schwerner");
+  const tPolice = at("police attacked");
+  const tAttention = at("drew the nation's attention");
+  const tAttentionEnd = at("drew the nation's attention", { end: true });
+  const tAugust = at("In August");
+  const tMS = at("In Mississippi");
+  const tSuspend = at("suspended the reading tests");
+  const tEnd65 = at("By the end of");
+
+  // Keep all three memorial names fully visible together for at least 2.5 s (75 f at 30 fps)
+  // before the dissolve into night_street begins.
+  const schwernerFadeDur = 10;
+  const schwernerStart = tSchwerner - 2;
+  const schwernerFull = schwernerStart + schwernerFadeDur;
+  const memorialHoldFrames = Math.round(2.5 * fps);
+
+  // Section cross-fade boundaries
+  const nightIn = schwernerFull + memorialHoldFrames;
+  const lawIn = tAugust - 8;
+  const clearIn = tMS - 8;
+  const cardIn = tEnd65 - 8;
+
+  const nightOp = fadeInF(frame, nightIn, 15);
+  const lawOp = fadeInF(frame, lawIn, 18);
+  const clearSceneOp = fadeInF(frame, clearIn, 18);
+  const cardSceneOp = fadeInF(frame, cardIn, 18);
+
+  // Beat 1: memorial_frames — start with the first name already coming in (no empty frames on the wall)
+  const memCam = lerpCamera(
+    MEMORIAL_WIDE,
+    MEMORIAL_CLOSE,
+    easeInOutCubic((frame - tEarly * 0.2) / Math.max(1, nightIn))
+  );
+  const chaneyOp = fadeInF(frame, -4, 16) * (1 - nightOp);
+  const goodmanOp = fadeInF(frame, tGoodman - 2, 12) * (1 - nightOp);
+  const schwernerOp = fadeInF(frame, schwernerStart, schwernerFadeDur) * (1 - nightOp);
+
+  // Exact measured centers of the 3 wooden frame openings in memorial_frames.jpg
+  const memCenters = [
+    { x: 454, y: 443, name: "James Chaney", op: chaneyOp },
+    { x: 960, y: 443, name: "Andrew Goodman", op: goodmanOp },
+    { x: 1469, y: 443, name: "Michael Schwerner", op: schwernerOp },
+  ].map((m) => ({
+    ...m,
+    sx: SAFE.width / 2 + (m.x - memCam.cx) * memCam.scale,
+    sy: SAFE.height / 2 + (m.y - memCam.cy) * memCam.scale,
+  }));
+
+  // Beat 2: night_street — first two windows (both TV windows: idx 0 and idx 3) light up
+  // at "police attacked", with bluish TV flicker visible from the first frame they light.
+  // The remaining six follow evenly through the end of "drew the nation's attention".
+  const nightCam = lerpCamera(
+    NIGHT_WIDE,
+    NIGHT_CLOSE,
+    easeInOutCubic((frame - nightIn) / Math.max(1, lawIn - nightIn))
+  );
+  const restStart = Math.max(nightIn + 36, tPolice + 60);
+  const restEnd = Math.max(restStart + 60, tAttentionEnd);
+  const restStep = (restEnd - restStart) / 5;
+  const windowStartFrames = [
+    tPolice, // 0: house1_up (hasTv: true)
+    Math.round(restStart + restStep * 0), // 1: house1_down
+    Math.round(restStart + restStep * 1), // 2: house2_up
+    tPolice, // 3: house2_down (hasTv: true)
+    Math.round(restStart + restStep * 2), // 4: brick_ul (hasTv: true)
+    Math.round(restStart + restStep * 3), // 5: brick_dl
+    Math.round(restStart + restStep * 4), // 6: brick_ur
+    Math.round(restStart + restStep * 5), // 7: brick_dr (hasTv: true)
+  ];
+  const windowFadeFrames = 14; // soft warm fade-in
+  const nightVisible = nightOp * (1 - lawOp);
+  const windowAlphas = windowStartFrames.map((startF) =>
+    fadeInF(frame, startF, windowFadeFrames)
+  );
+
+  // Label stays purely "The nation's attention" — NO badge, NO number
+  const lAttentionOp = fadeWinF(frame, tAttention - 6, lawIn - 4, 14, 12);
+
+  // Beat 3: law_desk (hand and fountain pen only)
+  const lawCam = lerpCamera(
+    LAW_WIDE,
+    LAW_PEN,
+    easeInOutCubic((frame - lawIn) / Math.max(1, clearIn - lawIn))
+  );
+  const lVraOp = fadeWinF(frame, tAugust - 2, clearIn - 4, 14, 12);
+
+  // Beat 4: courthouse_counter -> courthouse_counter_clear (exact register swap!)
+  const clearCam = lerpCamera(
+    COUNTER_WIDE,
+    COUNTER_SHEET,
+    easeInOutCubic((frame - clearIn) / Math.max(1, cardIn - clearIn))
+  );
+  const swapToClear = fadeInF(frame, tSuspend - 2, 22);
+  const lLitOp = fadeWinF(frame, tSuspend - 2, cardIn - 4, 14, 12);
+
+  // Beat 5: separate Estimate card — ALL words & Estimate label fade in TOGETHER (never an empty box!)
+  const cardCam = lerpCamera(
+    PAPER_WIDE,
+    PAPER_CLOSE,
+    easeInOutCubic((frame - cardIn) / Math.max(1, durationInFrames - cardIn))
+  );
+  const estGroupOp = fadeInF(frame, tEnd65 - 6, 16);
+
+  return (
+    <SceneFrame background="#141820">
+      {/* Beat 1: memorial_frames (three painted empty frames, names appear ON spoken words) */}
+      {nightOp < 0.999 ? (
+        <>
+          <PlateBg src={memorial} cam={memCam} opacity={1 - nightOp} zIndex={0} />
+          {memCenters.map((m) =>
+            m.op > 0.01 ? (
+              <div
+                key={m.name}
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: m.sx,
+                  top: m.sy,
+                  transform: "translate(-50%, -50%)",
+                  width: 256,
+                  textAlign: "center",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 44,
+                  fontWeight: 600,
+                  lineHeight: 1.22,
+                  color: "#2C241D",
+                  opacity: m.op,
+                  pointerEvents: "none",
+                  zIndex: 6,
+                }}
+              >
+                {m.name}
+              </div>
+            ) : null
+          )}
+        </>
+      ) : null}
+
+      {/* Beat 2: night_street + 8 painted windows lighting up one by one */}
+      {nightOp > 0.005 && lawOp < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: nightVisible, zIndex: 2 }}>
+          <PlateBg src={night} cam={nightCam} opacity={1} zIndex={0} />
+          <PaintedStreetWindows cam={nightCam} alphas={windowAlphas} frame={frame} zIndex={3} />
+          {/* Dusk sky label — NO badge, NO number */}
+          <PaperLabel
+            text="The nation's attention"
+            x={960}
+            y={74}
+            align="center"
+            opacity={lAttentionOp}
+            tone="dusk"
+            fontSize={48}
+            paddingX={30}
+            paddingY={14}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 3: law_desk (hand and fountain pen only) */}
+      {lawOp > 0.005 && clearSceneOp < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: lawOp * (1 - clearSceneOp), zIndex: 4 }}>
+          <PlateBg src={law} cam={lawCam} opacity={1} zIndex={0} />
+          <PaperLabel
+            text="Voting Rights Act, August 1965"
+            x={112}
+            y={824}
+            opacity={lVraOp}
+            tone="paper"
+            fontSize={48}
+            fixedNumber="historical year spoken by narrator"
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 4: courthouse_counter -> courthouse_counter_clear */}
+      {clearSceneOp > 0.005 && cardSceneOp < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: clearSceneOp * (1 - cardSceneOp), zIndex: 5 }}>
+          <PlateBg src={counter} cam={clearCam} opacity={1 - swapToClear} zIndex={0} />
+          <PlateBg src={counterClear} cam={clearCam} opacity={swapToClear} zIndex={1} />
+          <PaperLabel
+            text="Literacy tests suspended in covered areas"
+            x={960}
+            y={74}
+            align="center"
+            opacity={lLitOp}
+            tone="green"
+            fontSize={46}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 5: Separate Teal Estimate Card — all words appear together, nothing blank */}
+      {cardSceneOp > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cardSceneOp, zIndex: 7 }}>
+          <PlateBg src={paperDesk} cam={cardCam} opacity={1} zIndex={0} />
+
+          {estGroupOp > 0.01 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: estGroupOp, zIndex: 18 }}>
+              <PaperLabel
+                text="By the end of 1965"
+                x={960}
+                y={180}
+                align="center"
+                tone="paper"
+                fontSize={48}
+                fixedNumber="historical year spoken by narrator"
+              />
+
+              {/* Centered Teal Estimate Card (words + Estimate badge appear together) */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: "50%",
+                  top: 344,
+                  transform: "translateX(-50%)",
+                  width: 1120,
+                  padding: "56px 64px",
+                  borderRadius: 20,
+                  backgroundColor: PALETTE.teal,
+                  border: `4px solid ${PALETTE.tealDeep}`,
+                  boxShadow: "0 14px 36px rgba(12, 18, 22, 0.28)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 28,
+                  zIndex: 19,
+                }}
+              >
+                <div
+                  style={{
+                    display: "inline-block",
+                    fontFamily: SANS_FONT,
+                    fontSize: 42,
+                    fontWeight: 700,
+                    letterSpacing: "0.06em",
+                    textTransform: "uppercase",
+                    color: PALETTE.duskInk,
+                    backgroundColor: PALETTE.tealDeep,
+                    borderRadius: 10,
+                    padding: "8px 22px",
+                  }}
+                >
+                  Estimate
+                </div>
+                <div
+                  data-fixed-number="historical 1965 estimate spoken by narrator"
+                  style={{
+                    fontFamily: LABEL_FONT,
+                    fontSize: 58,
+                    fontWeight: 700,
+                    color: "#0D2927",
+                    lineHeight: 1.24,
+                    textAlign: "center",
+                  }}
+                >
+                  About 250,000 new Black registrations across the South
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s06: night_street (all 8 windows lit, slow pull back) ->
+//   one slow move TOWARD one lit window -> cross-fade into room_tv
+//   at "But it was part of why the country was looking." Nothing else added.
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const night = mediaSrc("night_street.jpg");
+  const roomTv = mediaSrc("room_tv.jpg");
+
+  const tNot = at("Not by itself");
+  const tFirst = at("Coming first");
+  const tBut = at("but it was part");
+
+  // Phase 1 (0..3.6s): slow pull back from NIGHT_CLOSE -> NIGHT_WIDE with all 8 windows lit
+  const pullEnd = Math.round(3.6 * fps);
+  // Phase 2 (3.6s..tBut+6): one smooth slow push TOWARD the lit center-house TV window (house2_down)
+  const zoomEnd = Math.min(durationInFrames - 1, tBut + 12);
+
+  let nightCam: Cam;
+  if (frame <= pullEnd) {
+    nightCam = lerpCamera(NIGHT_CLOSE, NIGHT_WIDE, easeInOutCubic(frame / Math.max(1, pullEnd)));
+  } else {
+    nightCam = lerpCamera(
+      NIGHT_WIDE,
+      NIGHT_WINDOW_ZOOM,
+      easeInOutCubic((frame - pullEnd) / Math.max(1, zoomEnd - pullEnd))
+    );
+  }
+
+  // Smooth cross-fade into room_tv at "But it was part of why the country was looking."
+  const roomFade = easeInOutCubic((frame - (tBut - 4)) / 22);
+  const roomCam = lerpCamera(
+    ROOM_TV_WIDE,
+    ROOM_TV_PUSH,
+    easeInOutCubic((frame - (tBut - 4)) / Math.max(1, durationInFrames - (tBut - 4)))
+  );
+
+  // All 8 painted windows stay lit
+  const allLit = [1, 1, 1, 1, 1, 1, 1, 1];
+
+  // Clear street labels before the cross-fade into room_tv
+  const lNotOp = fadeWinF(frame, tNot - 2, tBut - 10, 12, 12);
+  const lFirstOp = fadeWinF(frame, tFirst - 2, tBut - 10, 12, 12);
+  const lPartOp = fadeInF(frame, tBut + 2, 14);
+
+  return (
+    <SceneFrame background="#141820">
+      {/* Night street with all 8 windows warmly lit */}
+      {roomFade < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - roomFade, zIndex: 1 }}>
+          <PlateBg src={night} cam={nightCam} opacity={1} zIndex={0} />
+          <PaintedStreetWindows cam={nightCam} alphas={allLit} frame={frame + 1200} zIndex={3} />
+        </div>
+      ) : null}
+
+      {/* One painted living room inside the frame: family watching TV from behind */}
+      {roomFade > 0.004 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roomFade, zIndex: 2 }}>
+          <PlateBg src={roomTv} cam={roomCam} opacity={1} zIndex={0} />
+          <RoomTvFlicker cam={roomCam} frame={frame} opacity={1} zIndex={3} />
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="Not by itself"
+        x={112}
+        y={76}
+        opacity={lNotOp}
+        tone="dusk"
+        fontSize={48}
+      />
+      <PaperLabel
+        text="Coming first doesn't prove it"
+        x={580}
+        y={76}
+        opacity={lFirstOp}
+        tone="dusk"
+        fontSize={48}
+      />
+
+      {/* Quiet wallpaper upper-left in room_tv (clear of family, TV, and Hex corner) */}
+      <PaperLabel
+        text="Part of why the country was looking"
+        x={112}
+        y={72}
+        opacity={lPartOp}
+        tone="dusk"
+        fontSize={48}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s07: school_board — 30 gold dots ("Each dot: 10 people") counting 10 ... 300
+// ===========================================================================
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const board = mediaSrc("school_board.jpg");
+
+  const tImagine = at("Imagine this");
+  const tAsk = at("Students ask");
+  const tNo = at("The board says no");
+  const tCame = at("people came");
+  const tPaper = at("the local paper");
+  const tFail = at("Did they fail");
+
+  const cam = lerpCamera(BOARD_WIDE, BOARD_TABLE, easeInOutCubic(frame / Math.max(1, durationInFrames - 1)));
+
+  const lBoardOp = fadeInF(frame, tImagine + 4, 12);
+  const lAskOp = fadeWinF(frame, tAsk - 2, tCame - 4, 12, 12);
+  const lNoOp = fadeInF(frame, tNo - 2, 12);
+
+  // 30 gold dots (each = 10 people) climbing 10, 20, ... 300
+  const dotsStart = tCame - 12;
+  const dotsSpan = 48;
+  const cameCount =
+    frame < dotsStart
+      ? 0
+      : Math.min(30, 1 + Math.floor(((frame - dotsStart) / dotsSpan) * 30));
+  const realCame = cameCount * 10;
+
+  const lCameOp = fadeInF(frame, dotsStart - 4, 12);
+  const paperOp = fadeInF(frame, tPaper - 2, 14);
+  const lFailOp = fadeInF(frame, tFail - 4, 12);
+
+  return (
+    <SceneFrame background="#1F1B17">
+      <PlateBg src={board} cam={cam} />
+
+      <PaperLabel
+        text="A made-up school board"
+        x={112}
+        y={68}
+        opacity={lBoardOp}
+        fontSize={44}
+      />
+
+      <PaperLabel
+        text="Students ask for a bus route"
+        x={112}
+        y={162}
+        opacity={lAskOp}
+        tone="gold"
+        fontSize={44}
+      />
+
+      {/* Denial label alone — five painted board members remain visible behind the table */}
+      <PaperLabel
+        text="The board says no"
+        x={112}
+        y={774}
+        opacity={lNoOp}
+        fontSize={44}
+      />
+
+      {/* Upper-right audience attendance tally card (30 dots, Each dot: 10 people -> 300) */}
+      {lCameOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 912,
+            top: 72,
+            padding: "16px 26px",
+            borderRadius: 16,
+            backgroundColor: "rgba(247, 241, 227, 0.96)",
+            border: `2.5px solid ${PALETTE.paperBorder}`,
+            boxShadow: "0 10px 26px rgba(12, 14, 18, 0.25)",
+            opacity: lCameOp,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            zIndex: 18,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 44,
+              fontWeight: 600,
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Three hundred people came
+          </span>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <DotGrid
+              total={30}
+              cols={10}
+              shownCount={cameCount}
+              countedName="came"
+              dotSize={26}
+              gap={10}
+            />
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
+            <span
+              data-fixed-number="scale legend: each dot represents 10 people"
+              style={{
+                fontFamily: LABEL_FONT,
+                fontSize: 38,
+                fontWeight: 600,
+                color: PALETTE.inkSoft,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Each dot: 10 people
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                data-counter="came"
+                data-total="30"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 12px",
+                  minWidth: 68,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {cameCount}
+              </span>
+              <span
+                data-fixed-number="scale multiplier: each dot equals 10 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: PALETTE.inkSoft,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                × 10 =
+              </span>
+              <span
+                data-fixed-number="scaled dot count: each dot equals 10 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 14px",
+                  minWidth: 96,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {realCame}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="The local paper wrote about it"
+        x={112}
+        y={170}
+        align="left"
+        maxWidth={520}
+        opacity={paperOp}
+        fontSize={44}
+      />
+
+      <PaperLabel
+        text="Did they fail?"
+        x={960}
+        y={892}
+        align="center"
+        opacity={lFailOp}
+        tone="dusk"
+        fontSize={52}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s07_hold: school_board STILL, question & 300-dot legend stay, CountdownRing
+// ===========================================================================
+const s07_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const board = mediaSrc("school_board.jpg");
+
+  return (
+    <SceneFrame background="#1F1B17">
+      <PlateBg src={board} cam={BOARD_TABLE} />
+
+      <PaperLabel text="A made-up school board" x={112} y={68} fontSize={44} />
+
+      <PaperLabel
+        text="The board says no"
+        x={112}
+        y={774}
+        fontSize={44}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 912,
+          top: 72,
+          padding: "16px 26px",
+          borderRadius: 16,
+          backgroundColor: "rgba(247, 241, 227, 0.96)",
+          border: `2.5px solid ${PALETTE.paperBorder}`,
+          boxShadow: "0 10px 26px rgba(12, 14, 18, 0.25)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+          zIndex: 18,
+        }}
+      >
+        <span
+          style={{
+            fontFamily: LABEL_FONT,
+            fontSize: 44,
+            fontWeight: 600,
+            color: PALETTE.ink,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Three hundred people came
+        </span>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <DotGrid
+            total={30}
+            cols={10}
+            shownCount={30}
+            countedName="came"
+            dotSize={26}
+            gap={10}
+          />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
+          <span
+            data-fixed-number="scale legend: each dot represents 10 people"
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 38,
+              fontWeight: 600,
+              color: PALETTE.inkSoft,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Each dot: 10 people
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              data-counter="came"
+              data-total="30"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 40,
+                fontWeight: 700,
+                color: PALETTE.goldInk,
+                backgroundColor: "#FFF2CB",
+                border: `2.5px solid ${PALETTE.gold}`,
+                borderRadius: 10,
+                padding: "2px 12px",
+                minWidth: 68,
+                textAlign: "right",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              30
+            </span>
+            <span
+              data-fixed-number="scale multiplier: each dot equals 10 people"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 38,
+                fontWeight: 700,
+                color: PALETTE.inkSoft,
+                whiteSpace: "nowrap",
+              }}
+            >
+              × 10 =
+            </span>
+            <span
+              data-fixed-number="scaled dot count: each dot equals 10 people"
+              style={{
+                fontFamily: SANS_FONT,
+                fontSize: 40,
+                fontWeight: 700,
+                color: PALETTE.goldInk,
+                backgroundColor: "#FFF2CB",
+                border: `2.5px solid ${PALETTE.gold}`,
+                borderRadius: 10,
+                padding: "2px 14px",
+                minWidth: 96,
+                textAlign: "right",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              300
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <PaperLabel
+        text="The local paper wrote about it"
+        x={112}
+        y={170}
+        align="left"
+        maxWidth={520}
+        fontSize={44}
+      />
+
+      <PaperLabel
+        text="Did they fail?"
+        x={960}
+        y={892}
+        align="center"
+        tone="dusk"
+        fontSize={52}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 1700,
+          top: 882,
+          width: 118,
+          height: 118,
+          borderRadius: "50%",
+          backgroundColor: "rgba(20, 25, 34, 0.72)",
+          pointerEvents: "none",
+          zIndex: 16,
+        }}
+      />
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        x={1710}
+        y={892}
+        size={98}
+        color={PALETTE.gold}
+      />
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s08: school_board — slow camera drift + two tallies side by side at one scale
+// Right tally stands complete at 30 dots / 300 from frame 0 (no recount)
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const board = mediaSrc("school_board.jpg");
+
+  const tRoute = at("bus route");
+
+  // Slow continuous camera move across the full s08 hold (never frozen!)
+  const cam = lerpCamera(
+    BOARD_TABLE,
+    BOARD_CROWD,
+    easeInOutCubic(frame / Math.max(1, durationInFrames - 1))
+  );
+
+  const leftOp = fadeInF(frame, tRoute - 16, 14);
+  const rightOp = 1;
+  const dividerOp = leftOp;
+
+  const cameCount = 30;
+  const realCame = 300;
+
+  return (
+    <SceneFrame background="#1F1B17">
+      <PlateBg src={board} cam={cam} />
+
+      {/* Left tally: Route request denied (label only — five painted board members remain visible) */}
+      {leftOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 636,
+            width: 780,
+            height: 332,
+            padding: "28px 38px",
+            borderRadius: 18,
+            backgroundColor: "rgba(247, 241, 227, 0.97)",
+            border: `3.5px solid ${PALETTE.notAcceptedEdge}`,
+            boxShadow: "0 12px 32px rgba(12, 14, 18, 0.28)",
+            opacity: leftOp,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            boxSizing: "border-box",
+            zIndex: 18,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 52,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              textAlign: "center",
+            }}
+          >
+            Route request denied
+          </span>
+        </div>
+      ) : null}
+
+      {/* Gold vertical divider separating the two ways to count */}
+      {dividerOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 956,
+            top: 656,
+            width: 8,
+            height: 292,
+            borderRadius: 4,
+            backgroundColor: PALETTE.gold,
+            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.35)",
+            opacity: dividerOp,
+            zIndex: 20,
+          }}
+        />
+      ) : null}
+
+      {/* Right tally: 300 attended (30 dots, Each dot: 10 people) — no paper icon */}
+      {rightOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1028,
+            top: 636,
+            width: 780,
+            height: 332,
+            padding: "20px 30px",
+            borderRadius: 18,
+            backgroundColor: "rgba(247, 241, 227, 0.97)",
+            border: `3.5px solid ${PALETTE.tealBorder}`,
+            boxShadow: "0 12px 32px rgba(12, 14, 18, 0.28)",
+            opacity: rightOp,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+            boxSizing: "border-box",
+            zIndex: 18,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <DotGrid
+              total={30}
+              cols={10}
+              shownCount={cameCount}
+              countedName="came-s08"
+              dotSize={26}
+              gap={9}
+            />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 16 }}>
+            <span
+              data-fixed-number="scale legend: each dot represents 10 people"
+              style={{
+                fontFamily: LABEL_FONT,
+                fontSize: 38,
+                fontWeight: 600,
+                color: PALETTE.inkSoft,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Each dot: 10 people
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                data-counter="came-s08"
+                data-total="30"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 10px",
+                  minWidth: 64,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {cameCount}
+              </span>
+              <span
+                data-fixed-number="scale multiplier: each dot equals 10 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: PALETTE.inkSoft,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                × 10 =
+              </span>
+              <span
+                data-fixed-number="scaled dot count: each dot equals 10 people"
+                style={{
+                  fontFamily: SANS_FONT,
+                  fontSize: 38,
+                  fontWeight: 700,
+                  color: PALETTE.goldInk,
+                  backgroundColor: "#FFF2CB",
+                  border: `2.5px solid ${PALETTE.gold}`,
+                  borderRadius: 10,
+                  padding: "2px 12px",
+                  minWidth: 92,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {realCame}
+              </span>
+            </div>
+          </div>
+          <span
+            data-fixed-number="attendance count spoken in narration"
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 42,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              textAlign: "center",
+              lineHeight: 1.16,
+            }}
+          >
+            300 attended. The paper covered the request.
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ===========================================================================
+// s11_end_card: Shared STEMhop BrandEnd
+// ===========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
