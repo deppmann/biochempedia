@@ -1,0 +1,2088 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// ============================================================================
+// Constants & Palette
+// ============================================================================
+export const PLATE_W = 1920;
+export const PLATE_H = 1080;
+export const MIN_PLATE_SCALE = 1.06; // guarantees painted rough paper edges stay hidden
+
+export const INK = "#2A241E";
+export const CREAM = "#FAF4E8";
+export const CREAM_BORDER = "rgba(96, 78, 56, 0.28)";
+export const GOLD_CORE = "#FFD972";
+export const GOLD_MID = "#F2B83A";
+export const WHITE_LIGHT = "#FFFDF6";
+export const FONT_TAG = "Georgia, 'Times New Roman', serif";
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+// Safe margins (keeping top-right 120x120 Hex corner clear)
+export const SAFE = { xMin: 96, xMax: 1824, yMin: 54, yMax: 1026 };
+
+// Side-by-side paired stage geometry (tall halves, Chicago LEFT, Taipei RIGHT)
+// Maximizes height while keeping all key people + wall marks uncropped in 958 px width
+// (1226 px plate span -> scale 0.7814 -> 844 px plate height).
+export const PAIR = {
+  w: 958,
+  h: 844,
+  y: 118,
+  leftX: 0,
+  rightX: 962,
+  leftCx: 479,       // 0 + 958 / 2
+  rightCx: 1441,     // 962 + 958 / 2
+};
+
+// Full-room paired stage geometry (for s12: shows both entire 1920x1080 rooms)
+export const FULL_PAIR = {
+  w: 958,
+  h: 539,
+  y: 270,
+  leftX: 0,
+  rightX: 962,
+  leftCx: 479,
+  rightCx: 1441,
+};
+
+// ============================================================================
+// Measured plate coordinates (1920 x 1080 source plate px)
+// ============================================================================
+export const CHI = {
+  scratch: { cx: 1696, cy: 562, x1: 1558, y1: 650, x2: 1790, y2: 492, rx: 120, ry: 82 },
+  mollie: { cx: 1450, cy: 740, faceX: 1445, faceY: 565, headTop: 495, feetY: 1005 },
+  sister: { cx: 1165, cy: 642, faceX: 1170, faceY: 365, headTop: 298, feetY: 985, rx: 116, ry: 342 },
+  sisterFloor: { cx: 1165, cy: 938, rx: 195, ry: 90 },
+  mother: { cx: 710, cy: 480, faceX: 705, faceY: 368, keyX: 640, keyY: 385 },
+  visitor: { cx: 490, cy: 580 },
+};
+
+export const TPE = {
+  scribble: { cx: 138, cy: 520, x: 24, y: 422, w: 230, h: 196, rx: 128, ry: 106 },
+  anguRoom: { cx: 385, cy: 660, faceX: 405, faceY: 420 },
+  anguPhone: { cx: 1410, cy: 655, faceX: 1415, faceY: 390, handsetX: 1475, handsetY: 425 },
+  anguTell: { cx: 805, cy: 660, faceX: 795, faceY: 465 },
+  auntRoom: { cx: 1365, cy: 520, faceX: 1335, faceY: 118, rx: 148, ry: 480 },
+  auntTell: { cx: 1020, cy: 520, faceX: 950, faceY: 365, shoulderX: 1030, shoulderY: 475, rx: 148, ry: 265 },
+  phone: { cx: 1685, cy: 488, rx: 158, ry: 126 },
+  visitor: { cx: 1415, cy: 680 },
+};
+
+export const STOP = {
+  father: { cx: 1345, cy: 580, faceX: 1355, faceY: 365 },
+  boy: { cx: 1500, cy: 675, faceX: 1475, faceY: 435 },
+  curtains: { cx: 1650, cy: 500 },
+};
+
+// ============================================================================
+// Motion & timing helpers
+// ============================================================================
+export function ramp(frame: number, start: number, dur = 18): number {
+  return clamp((frame - start) / Math.max(1, dur), 0, 1);
+}
+
+export function smoothRamp(frame: number, start: number, dur = 18): number {
+  return easeInOutCubic(ramp(frame, start, dur));
+}
+
+export function fadeWindow(frame: number, enter: number, exit?: number, inDur = 12, outDur = 12): number {
+  const a = smoothRamp(frame, enter, inDur);
+  if (exit === undefined) return a;
+  return a * (1 - smoothRamp(frame, exit, outDur));
+}
+
+// ============================================================================
+// Camera transform calculator (strictly clamps so edges never show)
+// ============================================================================
+export interface CameraState {
+  cx: number; // plate X centered in viewport
+  cy: number; // plate Y centered in viewport
+  zoom: number; // relative to fitting plate HEIGHT into viewH (always >= MIN_PLATE_SCALE when full plate)
+}
+
+export function plateTransform(
+  viewW: number,
+  viewH: number,
+  cam: CameraState,
+  fitMode: "height" | "width" = "height",
+  minScale: number = MIN_PLATE_SCALE
+): { scale: number; tx: number; ty: number } {
+  const baseScale = fitMode === "width" ? viewW / PLATE_W : viewH / PLATE_H;
+  const minZoom = Math.max(
+    minScale,
+    fitMode === "width" ? viewH / (PLATE_H * baseScale) : viewW / (PLATE_W * baseScale)
+  );
+  const zoom = Math.max(minZoom, cam.zoom);
+  const scale = baseScale * zoom;
+  const dispW = PLATE_W * scale;
+  const dispH = PLATE_H * scale;
+  const rawTx = viewW / 2 - cam.cx * scale;
+  const rawTy = viewH / 2 - cam.cy * scale;
+  // Clamp strictly so NO plate edge can ever enter the viewport
+  const tx = clamp(rawTx, viewW - dispW, 0);
+  const ty = clamp(rawTy, viewH - dispH, 0);
+  return { scale, tx, ty };
+}
+
+export function toView(
+  pt: { x: number; y: number },
+  tf: { scale: number; tx: number; ty: number }
+): { x: number; y: number } {
+  return { x: pt.x * tf.scale + tf.tx, y: pt.y * tf.scale + tf.ty };
+}
+
+export function lerpCam(a: CameraState, b: CameraState, t: number): CameraState {
+  const e = easeInOutCubic(clamp(t, 0, 1));
+  return {
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+    zoom: lerp(a.zoom, b.zoom, e),
+  };
+}
+
+// ============================================================================
+// Blurred painted ground (warm, luminous extension of each room — no dark bars)
+// ============================================================================
+export const BlurBackdrop: React.FC<{
+  leftSrc: string;
+  rightSrc: string;
+  leftOverlaySrc?: string;
+  rightOverlaySrc?: string;
+  overlayOpacity?: number;
+}> = ({ leftSrc, rightSrc, leftOverlaySrc, rightOverlaySrc, overlayOpacity = 0 }) => {
+  const ov = clamp(overlayOpacity, 0, 1);
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#B79673" }}>
+      <div style={{ position: "absolute", left: 0, top: 0, width: 960, height: 1080, overflow: "hidden" }}>
+        <Img
+          src={leftSrc}
+          style={{
+            position: "absolute",
+            width: 1920,
+            height: 1080,
+            left: -480,
+            top: 0,
+            transform: "scale(1.18)",
+            filter: "blur(24px) brightness(0.92) saturate(0.96)",
+          }}
+        />
+        {leftOverlaySrc && ov > 0.002 && (
+          <Img
+            src={leftOverlaySrc}
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              left: -480,
+              top: 0,
+              opacity: ov,
+              transform: "scale(1.18)",
+              filter: "blur(24px) brightness(0.92) saturate(0.96)",
+            }}
+          />
+        )}
+      </div>
+      <div style={{ position: "absolute", left: 960, top: 0, width: 960, height: 1080, overflow: "hidden" }}>
+        <Img
+          src={rightSrc}
+          style={{
+            position: "absolute",
+            width: 1920,
+            height: 1080,
+            left: -480,
+            top: 0,
+            transform: "scale(1.18)",
+            filter: "blur(24px) brightness(0.92) saturate(0.96)",
+          }}
+        />
+        {rightOverlaySrc && ov > 0.002 && (
+          <Img
+            src={rightOverlaySrc}
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              left: -480,
+              top: 0,
+              opacity: ov,
+              transform: "scale(1.18)",
+              filter: "blur(24px) brightness(0.92) saturate(0.96)",
+            }}
+          />
+        )}
+      </div>
+      {/* Subtle warm tint so top/bottom seams read softly without any dark bars */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(180deg, rgba(245,235,218,0.10) 0%, rgba(245,235,218,0.0) 18%, rgba(245,235,218,0.0) 82%, rgba(42,30,18,0.10) 100%)",
+        }}
+      />
+      {/* Crisp subtle divider matching the gallery diptych seam */}
+      <div
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 0,
+          width: 2,
+          height: 1080,
+          backgroundColor: "rgba(250, 244, 232, 0.36)",
+        }}
+      />
+    </div>
+  );
+};
+
+// ============================================================================
+// Seamless painted mark reveal (uses shifted patch of the SAME painted wall)
+// ============================================================================
+export const ChicagoScratchReveal: React.FC<{
+  src: string;
+  reveal: number; // 0 = completely hidden under real wall paint, 1 = fully visible
+  idSuffix: string;
+}> = ({ src, reveal, idSuffix }) => {
+  const r = clamp(reveal, 0, 1);
+  if (r >= 0.999) return null;
+  const maskId = `chi-scr-mask-${idSuffix}`;
+  const blurId = `chi-scr-blur-${idSuffix}`;
+  const featherId = `chi-scr-feather-${idSuffix}`;
+  // Scratch runs from (1558, 650) up-right to (1792, 492)
+  const ux = 1558 + (1792 - 1558) * r;
+  const uy = 650 + (492 - 650) * r;
+  return (
+    <g>
+      <defs>
+        <filter id={blurId} x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="10" />
+        </filter>
+        <filter id={featherId} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="18" />
+        </filter>
+        <mask id={maskId}>
+          {/* Black background = invisible patch; feathered white ellipse = seamless wall patch */}
+          <rect x={1480} y={400} width={400} height={340} fill="black" />
+          <ellipse
+            cx={1676}
+            cy={570}
+            rx={142}
+            ry={102}
+            fill="white"
+            filter={`url(#${featherId})`}
+          />
+          {r > 0 && (
+            <line
+              x1={1545}
+              y1={658}
+              x2={ux}
+              y2={uy}
+              stroke="black"
+              strokeWidth={60}
+              strokeLinecap="round"
+              filter={`url(#${blurId})`}
+            />
+          )}
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`} opacity={1 - smoothRamp(r, 0.92, 0.08)}>
+        {/* Shift wall patch from directly above scratch down by +195 px */}
+        <SvgImg href={src} x={0} y={195} width={PLATE_W} height={PLATE_H} preserveAspectRatio="none" />
+      </g>
+    </g>
+  );
+};
+
+export const TaipeiScribbleReveal: React.FC<{
+  src: string;
+  reveal: number; // 0 = completely hidden under real wall paint, 1 = fully visible
+  idSuffix: string;
+}> = ({ src, reveal, idSuffix }) => {
+  const r = clamp(reveal, 0, 1);
+  if (r >= 0.999) return null;
+  const maskId = `tpe-scb-mask-${idSuffix}`;
+  const blurId = `tpe-scb-blur-${idSuffix}`;
+  const clipId = `tpe-scb-clip-${idSuffix}`;
+  // Multi-loop scribble path covering the exact painted loops inside (28..248, 428..612)
+  const scribblePath =
+    "M 60 540 C 30 480, 120 420, 170 465 C 215 505, 115 585, 65 555 C 25 530, 105 460, 185 480 C 260 500, 210 580, 130 570 C 60 560, 50 475, 145 460 C 225 450, 240 535, 160 565 C 95 590, 45 555, 85 505 C 125 455, 215 475, 195 525";
+  const pathLen = 1850;
+  return (
+    <g>
+      <defs>
+        <filter id={blurId} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="10" />
+        </filter>
+        <clipPath id={clipId}>
+          <rect x={14} y={408} width={250} height={224} rx={28} />
+        </clipPath>
+        <mask id={maskId}>
+          <rect x={0} y={390} width={290} height={260} fill="white" />
+          {r > 0 && (
+            <path
+              d={scribblePath}
+              fill="none"
+              stroke="black"
+              strokeWidth={48 + r * 44}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray={pathLen}
+              strokeDashoffset={pathLen * (1 - r)}
+              filter={`url(#${blurId})`}
+            />
+          )}
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`} clipPath={`url(#${clipId})`} opacity={1 - smoothRamp(r, 0.90, 0.10)}>
+        {/* Shift wall patch from directly above scribble down by +225 px */}
+        <SvgImg href={src} x={0} y={225} width={PLATE_W} height={PLATE_H} preserveAspectRatio="none" />
+      </g>
+    </g>
+  );
+};
+
+// ============================================================================
+// Subtle painted scratch reinforcement (makes the wall scratch legible inside
+// the warm filled gold pool on a phone without adding any foreign mark)
+// ============================================================================
+export const ChicagoScratchBoost: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  const op = clamp(opacity, 0, 1);
+  if (op <= 0.005) return null;
+  return (
+    <g opacity={op} strokeLinecap="round" strokeLinejoin="round">
+      <defs>
+        <filter id="scratch-soft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="1.4" />
+        </filter>
+      </defs>
+      {/* Follow the actual curved gouge from (1558,650) down-under and up to (1790,492) */}
+      <path
+        d="M 1558 652 C 1605 636, 1656 604, 1705 568 C 1742 540, 1770 516, 1790 494"
+        fill="none"
+        stroke="rgba(68, 44, 20, 0.44)"
+        strokeWidth={4.5}
+        filter="url(#scratch-soft)"
+      />
+      <path
+        d="M 1586 632 C 1626 606, 1672 572, 1718 546 C 1748 528, 1770 510, 1784 498"
+        fill="none"
+        stroke="rgba(68, 44, 20, 0.34)"
+        strokeWidth={3}
+        filter="url(#scratch-soft)"
+      />
+      {/* Bright torn-plaster upper edge along the gouge center */}
+      <path
+        d="M 1598 622 C 1638 598, 1680 572, 1720 548"
+        fill="none"
+        stroke="rgba(255, 250, 238, 0.42)"
+        strokeWidth={2.5}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Soft light effects (plate coordinate space inside SVG)
+//   - GoldPool: ONLY for what the grown-up's story dwells on (soft filled pool,
+//     no thin empty outline ring!)
+//   - WhiteSpot: plain white brightening (blamed sister s02, phone s05, pair s12)
+//   - ChoiceRing: equal pale white outline (s07, s08_hold), bright crisp white winner (s09)
+// ============================================================================
+export const GoldPool: React.FC<{
+  cx: number;
+  cy: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+  ringOpacity?: number;
+  id: string;
+}> = ({ cx, cy, rx = 136, ry = 104, opacity = 1, ringOpacity = 0, id }) => {
+  const op = clamp(opacity, 0, 1);
+  if (op <= 0.005) return null;
+  const gradId = `gold-pool-${id}`;
+  const coreId = `gold-core-${id}`;
+  return (
+    <g opacity={op}>
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#F6B21E" stopOpacity="0.62" />
+          <stop offset="46%" stopColor="#EEAA20" stopOpacity="0.40" />
+          <stop offset="76%" stopColor="#E69E1C" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#E69E1C" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={coreId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FFE57E" stopOpacity="0.56" />
+          <stop offset="58%" stopColor="#FFC740" stopOpacity="0.30" />
+          <stop offset="100%" stopColor="#FFB82B" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx * 1.28} ry={ry * 1.28} fill={`url(#${gradId})`} />
+      <ellipse cx={cx} cy={cy} rx={rx * 0.96} ry={ry * 0.96} fill={`url(#${coreId})`} />
+      {ringOpacity > 0.01 && (
+        <>
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            fill="none"
+            stroke="rgba(128, 82, 8, 0.34)"
+            strokeWidth={8}
+            strokeOpacity={ringOpacity * op}
+          />
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            fill="none"
+            stroke="#FFD85E"
+            strokeWidth={4.5}
+            strokeOpacity={ringOpacity * op}
+          />
+        </>
+      )}
+    </g>
+  );
+};
+
+export const WhiteSpot: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity: number;
+  ringOpacity?: number;
+  id: string;
+}> = ({ cx, cy, rx, ry, opacity, ringOpacity = 0.72, id }) => {
+  const op = clamp(opacity, 0, 1);
+  if (op <= 0.005) return null;
+  const gradId = `white-spot-${id}`;
+  const isSoftOnly = ringOpacity <= 0.01;
+  return (
+    <g opacity={op}>
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={WHITE_LIGHT} stopOpacity={isSoftOnly ? "0.56" : "0.30"} />
+          <stop offset="56%" stopColor={WHITE_LIGHT} stopOpacity={isSoftOnly ? "0.28" : "0.11"} />
+          <stop offset="100%" stopColor={WHITE_LIGHT} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx * (isSoftOnly ? 1.36 : 1.28)}
+        ry={ry * (isSoftOnly ? 1.24 : 1.28)}
+        fill={`url(#${gradId})`}
+        style={{ mixBlendMode: "screen" }}
+      />
+      {!isSoftOnly && (
+        <>
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            fill="none"
+            stroke="rgba(34, 28, 22, 0.34)"
+            strokeWidth={9.5}
+            strokeOpacity={ringOpacity * 0.72}
+          />
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            fill="none"
+            stroke={WHITE_LIGHT}
+            strokeWidth={6}
+            strokeOpacity={ringOpacity}
+          />
+        </>
+      )}
+    </g>
+  );
+};
+
+export const ChoiceRing: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  progress: number; // 0..1 stroke draw
+  opacity?: number;
+  lit?: number; // 0 = faint pale choice ring, 1 = crisp bright white winner
+  id: string;
+}> = ({ cx, cy, rx, ry, progress, opacity = 1, lit = 0, id }) => {
+  const p = clamp(progress, 0, 1);
+  const op = clamp(opacity, 0, 1);
+  if (p <= 0.001 || op <= 0.005) return null;
+  // Ramanujan approximation for ellipse perimeter
+  const h = Math.pow(rx - ry, 2) / Math.pow(rx + ry, 2);
+  const circ = Math.PI * (rx + ry) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+  const glowId = `ring-glow-${id}`;
+  return (
+    <g opacity={op}>
+      {lit > 0.05 && (
+        <>
+          <defs>
+            <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.22 * lit} />
+              <stop offset="68%" stopColor="#FFFFFF" stopOpacity={0.07 * lit} />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          <ellipse cx={cx} cy={cy} rx={rx * 1.18} ry={ry * 1.18} fill={`url(#${glowId})`} />
+        </>
+      )}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke="rgba(26, 22, 18, 0.34)"
+        strokeWidth={9 + lit * 2}
+        strokeDasharray={circ}
+        strokeDashoffset={circ * (1 - p)}
+        opacity={0.7}
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth={6 + lit * 3}
+        strokeDasharray={circ}
+        strokeDashoffset={circ * (1 - p)}
+        strokeOpacity={lerp(0.84, 1.0, lit)}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// PlateView: renders one or two crossfading aligned 1920x1080 plates in a viewport
+//   with SVG overlays in exact plate coordinate space (zero drift!).
+// ============================================================================
+export const PlateView: React.FC<{
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  baseSrc: string;
+  overlaySrc?: string;
+  overlayOpacity?: number;
+  cam: CameraState;
+  fitMode?: "height" | "width";
+  minScale?: number;
+  borderRadius?: number;
+  shadow?: boolean;
+  border?: string;
+  plateChildren?: React.ReactNode;
+}> = ({
+  width,
+  height,
+  x = 0,
+  y = 0,
+  baseSrc,
+  overlaySrc,
+  overlayOpacity = 0,
+  cam,
+  fitMode = "height",
+  minScale = MIN_PLATE_SCALE,
+  borderRadius = 0,
+  shadow = false,
+  border,
+  plateChildren,
+}) => {
+  const tf = plateTransform(width, height, cam, fitMode, minScale);
+  const ov = clamp(overlayOpacity, 0, 1);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        overflow: "hidden",
+        borderRadius,
+        border,
+        boxShadow: shadow ? "0 18px 46px rgba(15, 11, 8, 0.48)" : undefined,
+        backgroundColor: "#262019",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, display: "block" }}
+      >
+        <g transform={`translate(${tf.tx} ${tf.ty}) scale(${tf.scale})`}>
+          <SvgImg href={baseSrc} x={0} y={0} width={PLATE_W} height={PLATE_H} preserveAspectRatio="none" />
+          {overlaySrc && ov > 0.002 && (
+            <SvgImg
+              href={overlaySrc}
+              x={0}
+              y={0}
+              width={PLATE_W}
+              height={PLATE_H}
+              preserveAspectRatio="none"
+              opacity={ov}
+            />
+          )}
+          {plateChildren}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+// ============================================================================
+// CreamTag: dark ink on a small cream paper slip, 46 px minimum by default,
+//   optional thin leader line + anchor dot (drawn outside the tag letters!).
+// ============================================================================
+export const CreamTag: React.FC<{
+  text: string;
+  x: number; // horizontal anchor (center when align="center", left when "left", right when "right")
+  y: number; // vertical center of the tag
+  opacity?: number;
+  fontSize?: number;
+  align?: "center" | "left" | "right";
+  maxWidth?: number;
+  accentDot?: "gold" | "white";
+  leaderTo?: { x: number; y: number };
+  leaderFrom?: { x: number; y: number };
+  fixedNumber?: string;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  align = "center",
+  maxWidth,
+  accentDot,
+  leaderTo,
+  leaderFrom,
+  fixedNumber,
+}) => {
+  const op = clamp(opacity, 0, 1);
+  if (op <= 0.005) return null;
+  const transform =
+    align === "center"
+      ? "translate(-50%, -50%)"
+      : align === "right"
+        ? "translate(-100%, -50%)"
+        : "translate(0%, -50%)";
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: op }}>
+      {leaderTo && leaderFrom && (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke="rgba(42,36,30,0.42)"
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={CREAM}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={7.5} fill={INK} />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={4.5} fill={CREAM} />
+        </svg>
+      )}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform,
+          width: "max-content",
+          maxWidth,
+          padding: "8px 24px",
+          backgroundColor: CREAM,
+          border: `1.5px solid ${CREAM_BORDER}`,
+          borderRadius: 10,
+          boxShadow: "0 6px 18px rgba(24, 18, 12, 0.22)",
+          color: INK,
+          fontFamily: FONT_TAG,
+          fontSize,
+          lineHeight: 1.15,
+          fontWeight: 500,
+          textAlign: "center",
+          textWrap: maxWidth ? "balance" : undefined,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        {accentDot && (
+          <span
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              flexShrink: 0,
+              backgroundColor: accentDot === "gold" ? GOLD_MID : "#FFFFFF",
+              border: accentDot === "gold" ? `2px solid ${INK}` : `2.5px solid ${INK}`,
+              boxShadow: accentDot === "gold" ? `0 0 0 4px rgba(255,217,114,0.45)` : undefined,
+            }}
+          />
+        )}
+        <span>{text}</span>
+      </div>
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  SceneFrame,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BlurBackdrop,
+  CHI,
+  ChicagoScratchBoost,
+  ChicagoScratchReveal,
+  ChoiceRing,
+  CreamTag,
+  FULL_PAIR,
+  GoldPool,
+  PAIR,
+  PlateView,
+  STOP,
+  TPE,
+  TaipeiScribbleReveal,
+  WhiteSpot,
+  fadeWindow,
+  lerpCam,
+  plateTransform,
+  smoothRamp,
+  toView,
+  type CameraState,
+} from "./helpers";
+
+// Thin cream vertical divider separating the paired tall halves
+const PairDivider: React.FC<{ top?: number; height?: number }> = ({ top = PAIR.y, height = PAIR.h }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: 958,
+      top,
+      width: 4,
+      height,
+      backgroundColor: "rgba(250, 244, 232, 0.58)",
+      pointerEvents: "none",
+    }}
+  />
+);
+
+// ============================================================================
+// s01 — Hook: Chicago (left) & Taipei (right) side by side, walls reveal
+// Labels: "Around 1990", "Who am I?"
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const chiTell = mediaSrc("chicago_tell.jpg");
+  const tpeRoom = mediaSrc("taipei_room.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+
+  const tRes = at("researchers");
+  const tTelling = at("telling stories");
+  const tMark = at("marked");
+  const tTold = at("stories are told");
+  const tSelf = at("themselves");
+
+  // Uncover scratch first, then scribble, stroke by stroke on "marked"
+  const scratchReveal = smoothRamp(frame, tMark - 4, 34);
+  const scribbleReveal = smoothRamp(frame, tMark + 22, 42);
+
+  // Pull back early on "researchers" to reveal both families and rooms
+  const pullBack = smoothRamp(frame, tRes - 4, 72);
+  const chiCam: CameraState = lerpCam(
+    { cx: 1580, cy: 620, zoom: 1.28 },
+    { cx: 1218, cy: 540, zoom: 1.0 },
+    pullBack
+  );
+  const tpeCam: CameraState = lerpCam(
+    { cx: 460, cy: 550, zoom: 1.22 },
+    { cx: 613, cy: 540, zoom: 1.0 },
+    pullBack
+  );
+  // Crossfade to storytelling plates on "telling stories" (wall marks stay covered until "marked")
+  const tellCross = smoothRamp(frame, tTelling - 8, 34);
+  // Gentle push on "stories are told" while keeping storyteller + child + mark framed
+  const chiCamFinal = lerpCam(chiCam, { cx: 1218, cy: 525, zoom: 1.03 }, smoothRamp(frame, tTold, 48));
+  const tpeCamFinal = lerpCam(tpeCam, { cx: 613, cy: 525, zoom: 1.03 }, smoothRamp(frame, tTold, 48));
+
+  const yearOp = fadeWindow(frame, 4, tTold + 6, 14, 16);
+  const whoOp = smoothRamp(frame, tSelf - 16, 10);
+
+  return (
+    <SceneFrame background="#262019">
+      <BlurBackdrop leftSrc={chiRoom} rightSrc={tpeRoom} />
+      <PlateView
+        x={PAIR.leftX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={chiRoom}
+        overlaySrc={chiTell}
+        overlayOpacity={tellCross}
+        cam={chiCamFinal}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <>
+            <ChicagoScratchReveal src={chiRoom} reveal={scratchReveal} idSuffix="s01-r" />
+            {tellCross > 0.002 && (
+              <g opacity={tellCross}>
+                <ChicagoScratchReveal src={chiTell} reveal={scratchReveal} idSuffix="s01-t" />
+              </g>
+            )}
+          </>
+        }
+      />
+      <PlateView
+        x={PAIR.rightX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={tpeRoom}
+        overlaySrc={tpeTell}
+        overlayOpacity={tellCross}
+        cam={tpeCamFinal}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <>
+            <TaipeiScribbleReveal src={tpeRoom} reveal={scribbleReveal} idSuffix="s01-r" />
+            {tellCross > 0.002 && (
+              <g opacity={tellCross}>
+                <TaipeiScribbleReveal src={tpeTell} reveal={scribbleReveal} idSuffix="s01-t" />
+              </g>
+            )}
+          </>
+        }
+      />
+      <PairDivider />
+      <CreamTag
+        text="Around 1990"
+        x={960}
+        y={86}
+        opacity={yearOp}
+        fixedNumber="calendar year ~1990, not a counted object"
+      />
+      <CreamTag text="Who am I?" x={960} y={992} opacity={whoOp} />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// title_card — Shared STEMhop opening card
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Chicago: Mollie scratches wall with key and blames older sister
+// Labels: "Chicago: Mollie", "Blames older sister"
+// Plain white brightening on older sister (NEVER gold)
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const chiTell = mediaSrc("chicago_tell.jpg");
+
+  const tScratches = at("scratches");
+  const tKey = at("key");
+  const tSister = at("older sister");
+  const tAnswers = at("mother then");
+  const tTells = at("tells");
+
+  const scratchReveal = smoothRamp(frame, Math.max(tScratches, tKey - 18), 32);
+
+  // Camera: opens showing Mollie & wall (first second already moving!), pulls slightly
+  // to reveal Kara on "older sister", widens to full room with mother & visitor on "tells"
+  const c0: CameraState = { cx: 1470, cy: 650, zoom: 1.38 };
+  const c1: CameraState = { cx: 1380, cy: 610, zoom: 1.24 };
+  const c2: CameraState = { cx: 990, cy: 540, zoom: 1.06 };
+  const cam1 = lerpCam(c0, c1, smoothRamp(frame, 0, 56));
+  const cam2 = lerpCam(cam1, c2, smoothRamp(frame, tTells - 12, 46));
+
+  // Plain white light brightens Kara on "older sister", fades cleanly on "tells"
+  const sisterLight =
+    smoothRamp(frame, tSister - 6, 16) * (1 - smoothRamp(frame, tTells - 6, 18));
+
+  // Softly hint the transition into mother telling on "tells"
+  const tellPreview = smoothRamp(frame, tTells + 8, 30) * 0.45;
+
+  const mollieLabelOp = fadeWindow(frame, 6, tAnswers - 4, 14, 14);
+  const blameLabelOp = fadeWindow(frame, tSister - 4, tTells + 4, 12, 14);
+
+  const tf = plateTransform(1920, 1080, cam2, "height");
+  const sisterHead = toView({ x: CHI.sister.cx, y: CHI.sister.headTop - 16 }, tf);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={chiRoom}
+        overlaySrc={chiTell}
+        overlayOpacity={tellPreview}
+        cam={cam2}
+        fitMode="height"
+        plateChildren={
+          <>
+            <ChicagoScratchReveal src={chiRoom} reveal={scratchReveal} idSuffix="s02" />
+            <WhiteSpot
+              id="s02-sister"
+              cx={CHI.sister.cx}
+              cy={CHI.sister.cy}
+              rx={CHI.sister.rx * 1.12}
+              ry={CHI.sister.ry * 1.04}
+              opacity={sisterLight}
+              ringOpacity={0.78}
+            />
+          </>
+        }
+      />
+      <CreamTag text="Chicago: Mollie" x={1580} y={185} opacity={mollieLabelOp} />
+      <CreamTag
+        text="Blames older sister"
+        x={Math.min(1150, Math.max(460, sisterHead.x - 240))}
+        y={108}
+        opacity={blameLabelOp}
+        leaderFrom={{
+          x: Math.min(1150, Math.max(460, sisterHead.x - 240)) + 165,
+          y: 142,
+        }}
+        leaderTo={{ x: sisterHead.x - 42, y: Math.max(200, sisterHead.y + 8) }}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s03 — "With a key... But it's so funny"
+// Crossfade chicago_room -> chicago_tell, ease toward scratch on "funny"
+// Label: "\"But it's so funny\""
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const chiTell = mediaSrc("chicago_tell.jpg");
+
+  const tFunny = at("funny");
+
+  // Continue seamlessly from s02's ending chicago_tell crossfade
+  const cross = lerp(0.45, 1.0, smoothRamp(frame, 0, 18));
+
+  const cStart: CameraState = { cx: 990, cy: 540, zoom: 1.06 };
+  const cMid: CameraState = { cx: 920, cy: 495, zoom: 1.18 };
+  const cEnd: CameraState = { cx: 1410, cy: 585, zoom: 1.28 };
+  const cam1 = lerpCam(cStart, cMid, smoothRamp(frame, 0, 38));
+  const cam2 = lerpCam(cam1, cEnd, smoothRamp(frame, tFunny - 10, 40));
+
+  // Subtle plain white accent on the raised key (NOT gold yet — gold key introduced in s06!)
+  const keyLight = smoothRamp(frame, 2, 16) * (1 - smoothRamp(frame, tFunny - 12, 18)) * 0.72;
+
+  const funnyOp = smoothRamp(frame, tFunny - 12, 14);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={chiRoom}
+        overlaySrc={chiTell}
+        overlayOpacity={cross}
+        cam={cam2}
+        fitMode="height"
+        plateChildren={
+          <WhiteSpot
+            id="s03-key"
+            cx={CHI.mother.keyX}
+            cy={CHI.mother.keyY}
+            rx={68}
+            ry={78}
+            opacity={keyLight}
+            ringOpacity={0.55}
+          />
+        }
+      />
+      <CreamTag text={'"But it\'s so funny"'} x={960} y={138} opacity={funnyOp} />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s04 — Taipei: Angu scribbles on wall, then calls mother
+// Crossfade taipei_room -> taipei_phone on "called"
+// Label: "Taipei: Angu"
+// ============================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const tpeRoom = mediaSrc("taipei_room.jpg");
+  const tpePhone = mediaSrc("taipei_phone.jpg");
+
+  const tScribbled = at("scribbled");
+  const tCalled = at("called");
+
+  const scribbleReveal = smoothRamp(frame, tScribbled - 4, 42);
+  const phoneCross = smoothRamp(frame, tCalled - 4, 20);
+
+  // Keep left margin around the ENTIRE scribble throughout s04
+  const c0: CameraState = { cx: 880, cy: 540, zoom: 1.06 };
+  const c1: CameraState = { cx: 560, cy: 540, zoom: 1.12 };
+  const c2: CameraState = { cx: 880, cy: 540, zoom: 1.06 };
+  const cam1 = lerpCam(c0, c1, smoothRamp(frame, 18, 70));
+  const cam2 = lerpCam(cam1, c2, smoothRamp(frame, tCalled - 8, 42));
+
+  // Brief soft plain white highlight on the phone when Angu calls
+  const phoneLight = smoothRamp(frame, tCalled + 10, 18) * 0.65;
+  const labelOp = fadeWindow(frame, 8, tCalled + 30, 14, 14);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={tpeRoom}
+        overlaySrc={tpePhone}
+        overlayOpacity={phoneCross}
+        cam={cam2}
+        fitMode="height"
+        plateChildren={
+          <>
+            <TaipeiScribbleReveal src={tpeRoom} reveal={scribbleReveal} idSuffix="s04" />
+            <WhiteSpot
+              id="s04-phone"
+              cx={TPE.phone.cx}
+              cy={TPE.phone.cy}
+              rx={118}
+              ry={78}
+              opacity={phoneLight}
+              ringOpacity={0.6}
+            />
+          </>
+        }
+      />
+      <CreamTag text="Taipei: Angu" x={335} y={145} opacity={labelOp} />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s05 — Taipei tell: aunt questions Angu, plain white light on telephone
+// Labels: "Accuses aunt", "Nearly six minutes of questions and retelling"
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+
+  const tPhone = at("phone call");
+  const tTells = at("tells");
+  const tWhole = at("whole exchange");
+
+  // Keep tx=0 so the ENTIRE scribble keeps a clean margin at left edge throughout s05
+  const c0: CameraState = { cx: 880, cy: 515, zoom: 1.06 };
+  const c1: CameraState = { cx: 880, cy: 552, zoom: 1.06 };
+  const c2: CameraState = { cx: 880, cy: 540, zoom: 1.06 };
+  const cam1 = lerpCam(c0, c1, smoothRamp(frame, tPhone - 10, 44));
+  const cam2 = lerpCam(cam1, c2, smoothRamp(frame, tTells - 8, 48));
+
+  // Plain white light on telephone (matches s02's plain white highlight on sister!)
+  const phoneSpot = smoothRamp(frame, tPhone - 6, 16) * (1 - smoothRamp(frame, tTells + 28, 22));
+  const accusesOp = fadeWindow(frame, tPhone - 6, tTells + 4, 12, 14);
+  const sixMinOp = smoothRamp(frame, tWhole - 4, 12);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={tpeTell}
+        cam={cam2}
+        fitMode="height"
+        plateChildren={
+          <WhiteSpot
+            id="s05-phone"
+            cx={TPE.phone.cx}
+            cy={TPE.phone.cy}
+            rx={118}
+            ry={78}
+            opacity={phoneSpot}
+            ringOpacity={0.82}
+          />
+        }
+      />
+      <CreamTag
+        text="Angu had accused her aunt"
+        x={290}
+        y={268}
+        maxWidth={315}
+        opacity={accusesOp}
+      />
+      <CreamTag
+        text="Nearly six minutes of questions and retelling"
+        x={960}
+        y={108}
+        opacity={sixMinOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s06 — HERO SHOT 1: Gold light key side by side (Chicago LEFT, Taipei RIGHT)
+// Tall halves framed on mark, storyteller & child.
+//   - Left stays on Chicago scratch (boosted) with soft filled gold pool while mother laughs
+//   - Right uses ONE soft filled gold pool (no olive wash on aunt, no clipping) that
+//     travels slowly from scribble across to telephone as Taipei camera follows it.
+// Hold finished picture in silence for 5 seconds (via holds.json: +2.9s).
+// Labels: "Gold light: what the story dwells on",
+//         "Chicago: the wall, a joke",
+//         "Taipei aunt dwells on Angu's complaint"
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiTell = mediaSrc("chicago_tell.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+
+  const tDwells = at("dwells");
+  const tFunny = at("makes a funny story");
+  const tComplaint = at("dwells on the complaint");
+  const tUpset = at("upset");
+
+  // Left: fixed tall framing showing laughing mother + raised key + sister + Mollie + scratch
+  const chiCam: CameraState = { cx: 1218, cy: 540, zoom: 1.0 };
+
+  // Warm filled gold pools fade in on both wall marks at once on "dwells"
+  const goldOn = smoothRamp(frame, tDwells - 4, 20);
+
+  // On Taipei side, ONE soft gold pool leaves the scribble and glides slowly (~3.0 s)
+  // across the upper wall to the telephone, while the camera glides smoothly with it.
+  const glideStart = tFunny + 16;
+  const glideDur = Math.max(84, tUpset - glideStart + 18);
+  const glide = smoothRamp(frame, glideStart, glideDur);
+  const gX = lerp(TPE.scribble.cx, TPE.phone.cx, glide);
+  const gY = lerp(TPE.scribble.cy, TPE.phone.cy, glide) - Math.sin(glide * Math.PI) * 235;
+  const gRx = lerp(TPE.scribble.rx * 1.08, TPE.phone.rx, glide);
+  const gRy = lerp(TPE.scribble.ry * 1.04, TPE.phone.ry, glide);
+
+  const tpeCam: CameraState = lerpCam(
+    { cx: 613, cy: 540, zoom: 1.0 },
+    { cx: 1283, cy: 540, zoom: 1.0 },
+    glide
+  );
+
+  const keyOp = smoothRamp(frame, tDwells - 4, 16);
+  const chiLblOp = smoothRamp(frame, tFunny - 8, 16);
+  const tpeLblOp = smoothRamp(frame, tComplaint - 8, 16);
+
+  return (
+    <SceneFrame background="#262019">
+      <BlurBackdrop leftSrc={chiTell} rightSrc={tpeTell} />
+      <PlateView
+        x={PAIR.leftX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={chiTell}
+        cam={chiCam}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <>
+            <GoldPool
+              id="s06-chi"
+              cx={CHI.scratch.cx}
+              cy={CHI.scratch.cy}
+              rx={CHI.scratch.rx}
+              ry={CHI.scratch.ry}
+              opacity={goldOn}
+              ringOpacity={0}
+            />
+            <ChicagoScratchBoost opacity={goldOn} />
+          </>
+        }
+      />
+      <PlateView
+        x={PAIR.rightX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={tpeTell}
+        cam={tpeCam}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <GoldPool
+            id="s06-tpe-glide"
+            cx={gX}
+            cy={gY}
+            rx={gRx}
+            ry={gRy}
+            opacity={goldOn}
+            ringOpacity={0}
+          />
+        }
+      />
+      <PairDivider />
+      <CreamTag
+        text="Gold light: what the story dwells on"
+        x={960}
+        y={86}
+        opacity={keyOp}
+        accentDot="gold"
+      />
+      <CreamTag
+        text="Chicago: the wall, a joke"
+        x={PAIR.leftCx}
+        y={992}
+        opacity={chiLblOp}
+      />
+      <CreamTag
+        text="Taipei aunt dwells on Angu's complaint"
+        x={1398}
+        y={992}
+        opacity={tpeLblOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// Shared geometry for s07, s08_hold, s09 (single continuous Chicago shot)
+// ============================================================================
+const QUIZ_CAM: CameraState = { cx: 1014, cy: 540, zoom: 1.06 };
+const QUIZ_TF = plateTransform(1920, 1080, QUIZ_CAM, "height");
+const QUIZ_SCRATCH_VP = toView({ x: CHI.scratch.cx, y: CHI.scratch.cy - CHI.scratch.ry }, QUIZ_TF);
+const QUIZ_SISTER_VP = toView({ x: CHI.sister.cx, y: CHI.sister.headTop - 16 }, QUIZ_TF);
+const QUIZ_KEY_PT = { x: CHI.mother.keyX, y: CHI.mother.keyY };
+
+// ============================================================================
+// s07 — Predict question on chicago_room, NO gold, two equal faint pale rings
+// Labels: "Which upset her mother more?", "The scratched wall?", "Blaming her sister?"
+// ============================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+
+  const tQuestion = at("which upset");
+  const tKey = at("key");
+  const tSister = at("sister");
+
+  const qOp = smoothRamp(frame, Math.max(0, tQuestion - 14), 16);
+  const scratchRing = smoothRamp(frame, tKey - 4, 20);
+  const sisterRing = smoothRamp(frame, tSister - 4, 20);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={chiRoom}
+        cam={QUIZ_CAM}
+        fitMode="height"
+        plateChildren={
+          <>
+            <ChoiceRing
+              id="s07-scratch"
+              cx={CHI.scratch.cx}
+              cy={CHI.scratch.cy}
+              rx={CHI.scratch.rx * 1.12}
+              ry={CHI.scratch.ry * 1.18}
+              progress={scratchRing}
+              lit={0}
+            />
+            <ChoiceRing
+              id="s07-sister"
+              cx={CHI.sister.cx}
+              cy={CHI.sister.cy}
+              rx={CHI.sister.rx * 1.08}
+              ry={CHI.sister.ry * 1.02}
+              progress={sisterRing}
+              lit={0}
+            />
+          </>
+        }
+      />
+      <CreamTag text="Which upset her mother more?" x={960} y={92} opacity={qOp} />
+      <CreamTag
+        text="Blaming her sister?"
+        x={QUIZ_SISTER_VP.x}
+        y={228}
+        opacity={sisterRing}
+        leaderFrom={{ x: QUIZ_SISTER_VP.x, y: 262 }}
+        leaderTo={{ x: QUIZ_SISTER_VP.x, y: QUIZ_SISTER_VP.y + 8 }}
+      />
+      <CreamTag
+        text="The scratched wall?"
+        x={1590}
+        y={360}
+        opacity={scratchRing}
+        leaderFrom={{ x: 1625, y: 394 }}
+        leaderTo={{ x: QUIZ_SCRATCH_VP.x, y: QUIZ_SCRATCH_VP.y - 6 }}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s08_hold — 5 s COMPLETELY STILL silent hold + CountdownRing
+// ============================================================================
+const s08_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={chiRoom}
+        cam={QUIZ_CAM}
+        fitMode="height"
+        plateChildren={
+          <>
+            <ChoiceRing
+              id="s08-scratch"
+              cx={CHI.scratch.cx}
+              cy={CHI.scratch.cy}
+              rx={CHI.scratch.rx * 1.12}
+              ry={CHI.scratch.ry * 1.18}
+              progress={1}
+              lit={0}
+            />
+            <ChoiceRing
+              id="s08-sister"
+              cx={CHI.sister.cx}
+              cy={CHI.sister.cy}
+              rx={CHI.sister.rx * 1.08}
+              ry={CHI.sister.ry * 1.02}
+              progress={1}
+              lit={0}
+            />
+          </>
+        }
+      />
+      <CreamTag text="Which upset her mother more?" x={960} y={92} opacity={1} />
+      <CreamTag
+        text="Blaming her sister?"
+        x={QUIZ_SISTER_VP.x}
+        y={228}
+        opacity={1}
+        leaderFrom={{ x: QUIZ_SISTER_VP.x, y: 262 }}
+        leaderTo={{ x: QUIZ_SISTER_VP.x, y: QUIZ_SISTER_VP.y + 8 }}
+      />
+      <CreamTag
+        text="The scratched wall?"
+        x={1590}
+        y={360}
+        opacity={1}
+        leaderFrom={{ x: 1625, y: 394 }}
+        leaderTo={{ x: QUIZ_SCRATCH_VP.x, y: QUIZ_SCRATCH_VP.y - 6 }}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s09 — HERO SHOT 2: Crisp white ring stays on Kara through crossfade to chicago_tell;
+//   warm gold pool forms on mother's raised key, holds briefly, arcs OVER Kara,
+//   and settles on the scratch (clear of Mollie's head). Held together in silence.
+// Labels: "The blame upset Mollie's mother more", "What the story dwells on"
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const chiTell = mediaSrc("chicago_tell.jpg");
+
+  const tMotherSays = at("mother says");
+  const tNever = at("never comes back");
+  const tWall = at("on the wall");
+
+  // Fade out scratch ring cleanly; brighten sister ring to crisp WHITE
+  const scratchRingOut = 1 - smoothRamp(frame, 0, 14);
+  const sisterLit = smoothRamp(frame, 0, 16);
+
+  // Crossfade to chicago_tell on "Mollie's mother says"
+  const tellCross = smoothRamp(frame, tMotherSays - 4, 22);
+
+  // Warm gold pool forms squarely on the mother's raised key, holds briefly,
+  // then arcs high above Kara's white ring (never touching her or pausing on the painting)
+  const goldFadeIn = smoothRamp(frame, tNever - 22, 16);
+  const moveStart = tNever + 16;
+  const moveDur = Math.max(46, tWall - moveStart + 10);
+  const gT = smoothRamp(frame, moveStart, moveDur);
+  const gx = lerp(QUIZ_KEY_PT.x, CHI.scratch.cx, gT);
+  const p0y = QUIZ_KEY_PT.y;
+  const p1y = -110;
+  const p2y = CHI.scratch.cy;
+  const gy = (1 - gT) * (1 - gT) * p0y + 2 * (1 - gT) * gT * p1y + gT * gT * p2y;
+  const grx = lerp(66, CHI.scratch.rx, gT);
+  const gry = lerp(68, CHI.scratch.ry, gT);
+
+  const blameLblOp = smoothRamp(frame, 6, 16);
+  const dwellLblOp = smoothRamp(frame, tWall - 6, 16);
+  const scratchBoostOp = smoothRamp(frame, tWall - 4, 18);
+
+  return (
+    <SceneFrame background="#262019">
+      <PlateView
+        width={1920}
+        height={1080}
+        baseSrc={chiRoom}
+        overlaySrc={chiTell}
+        overlayOpacity={tellCross}
+        cam={QUIZ_CAM}
+        fitMode="height"
+        plateChildren={
+          <>
+            <ChoiceRing
+              id="s09-scratch-old"
+              cx={CHI.scratch.cx}
+              cy={CHI.scratch.cy}
+              rx={CHI.scratch.rx * 1.12}
+              ry={CHI.scratch.ry * 1.18}
+              progress={1}
+              opacity={scratchRingOut}
+              lit={0}
+            />
+            <ChoiceRing
+              id="s09-sister-win"
+              cx={CHI.sister.cx}
+              cy={CHI.sister.cy}
+              rx={CHI.sister.rx * 1.08}
+              ry={CHI.sister.ry * 1.02}
+              progress={1}
+              opacity={1}
+              lit={sisterLit}
+            />
+            <GoldPool
+              id="s09-gold"
+              cx={gx}
+              cy={gy}
+              rx={grx}
+              ry={gry}
+              opacity={goldFadeIn}
+              ringOpacity={0}
+            />
+            <ChicagoScratchBoost opacity={scratchBoostOp} />
+          </>
+        }
+      />
+      <CreamTag
+        text="The blame upset Mollie's mother more"
+        x={520}
+        y={926}
+        maxWidth={700}
+        opacity={blameLblOp}
+      />
+      <CreamTag
+        text="What the story dwells on"
+        x={1602}
+        y={340}
+        maxWidth={430}
+        opacity={dwellLblOp}
+        accentDot="gold"
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s10 — Close on Mollie listening (chicago_tell, gold scratch beside her, NO mother!),
+//   then close on Angu listening (taipei_tell, gold phone beside her, NO aunt wash).
+// Label on "socialization" moved to top on quiet wall.
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiTell = mediaSrc("chicago_tell.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+
+  const tFunnySerious = at("funny or serious");
+  const tValues = at("values");
+  const tSoc = at("socialization");
+
+  // Smooth crossfade from Mollie close-up -> Angu close-up around "values"
+  const switchToAngu = smoothRamp(frame, tValues - 26, 28);
+
+  // Left edge stays >= 899 px (completely clear of the mother!)
+  const chiCam: CameraState = lerpCam(
+    { cx: 1580, cy: 575, zoom: 1.88 },
+    { cx: 1610, cy: 598, zoom: 1.98 },
+    smoothRamp(frame, 0, Math.max(20, tValues))
+  );
+  // Keep whole Angu + aunt + phone + soft gold pool cleanly inside the frame
+  const tpeCam: CameraState = lerpCam(
+    { cx: 1380, cy: 485, zoom: 1.24 },
+    { cx: 1410, cy: 480, zoom: 1.30 },
+    smoothRamp(frame, tValues - 26, 95)
+  );
+
+  const socOp = smoothRamp(frame, tSoc - 22, 16);
+  // Subtle gold intensification on "funny or serious"
+  const chiGold = 0.72 + 0.28 * smoothRamp(frame, tFunnySerious - 6, 20);
+
+  return (
+    <SceneFrame background="#262019">
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - switchToAngu }}>
+        <PlateView
+          width={1920}
+          height={1080}
+          baseSrc={chiTell}
+          cam={chiCam}
+          fitMode="height"
+          plateChildren={
+            <>
+              <GoldPool
+                id="s10-chi-scratch"
+                cx={CHI.scratch.cx}
+                cy={CHI.scratch.cy}
+                rx={CHI.scratch.rx}
+                ry={CHI.scratch.ry}
+                opacity={chiGold}
+                ringOpacity={0}
+              />
+              <ChicagoScratchBoost opacity={chiGold} />
+            </>
+          }
+        />
+      </div>
+      {switchToAngu > 0.002 && (
+        <div style={{ position: "absolute", inset: 0, opacity: switchToAngu }}>
+          <PlateView
+            width={1920}
+            height={1080}
+            baseSrc={tpeTell}
+            cam={tpeCam}
+            fitMode="height"
+            plateChildren={
+              <GoldPool
+                id="s10-tpe-phone"
+                cx={TPE.phone.cx}
+                cy={TPE.phone.cy}
+                rx={TPE.phone.rx}
+                ry={TPE.phone.ry}
+                opacity={0.95}
+                ringOpacity={0}
+              />
+            }
+          />
+        </div>
+      )}
+      <CreamTag
+        text="Socialization: learning a group's values and practices"
+        x={960}
+        y={108}
+        maxWidth={1540}
+        opacity={socOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s11 — Made-up sketch: chicago_stop (ordinary light, NO visitor, NO gold!)
+//   Cross to taipei_tell on "In the three Taipei families",
+//   then cross to chicago_tell on "In the recordings from the three Chicago families".
+// Labels: "Made-up sketch: step in, no story",
+//         "Chicago sample's only story centered on wrongdoing" (at top!)
+// ============================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiStop = mediaSrc("chicago_stop.jpg");
+  const tpeRoom = mediaSrc("taipei_room.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+  const chiTell = mediaSrc("chicago_tell.jpg");
+
+  const tStopped = at("stopped");
+  const tSeldom = at("seldom");
+  const tStopping = at("stopping a child");
+  const tMoving = at("moving on");
+  const tTaipei = at("Taipei stories");
+  const tCentered = at("centered");
+  const tRecordings = at("In those Chicago");
+  const tOnly = at("only");
+
+  // 1) chicago_stop: ease in on father stopping boy, widen to curtains on "moving on"
+  const c0: CameraState = { cx: 1120, cy: 540, zoom: 1.06 };
+  const c1: CameraState = { cx: 1410, cy: 550, zoom: 1.38 };
+  const c2: CameraState = { cx: 1020, cy: 530, zoom: 1.06 };
+  const camStop = lerpCam(
+    lerpCam(c0, c1, smoothRamp(frame, tStopping - 14, 42)),
+    c2,
+    smoothRamp(frame, tMoving - 6, 48)
+  );
+
+  // Darken ONLY the empty dining room surroundings left of the father (x < 1055)
+  // so neither the father nor the boy is ever shaded or washed with white light.
+  const tableShade =
+    (smoothRamp(frame, tStopped - 4, 38) * 0.28 +
+      smoothRamp(frame, tSeldom - 4, 46) * 0.24) *
+    (1 - smoothRamp(frame, tMoving - 6, 42));
+
+  // 2) Taipei: enter on taipei_room on "Taipei families", then crossfade to taipei_tell on "centered"
+  //    (tx=0 keeps the entire scribble inside the frame with margin throughout!)
+  const toTaipei = smoothRamp(frame, tTaipei - 12, 24);
+  const tpeTellCross = smoothRamp(frame, tCentered - 14, 26);
+  const camTaipei = lerpCam(
+    { cx: 880, cy: 530, zoom: 1.06 },
+    { cx: 880, cy: 552, zoom: 1.06 },
+    smoothRamp(frame, tTaipei, Math.max(40, tRecordings - tTaipei))
+  );
+
+  // 3) chicago_tell: cross in on "In the recordings"
+  const toChicago = smoothRamp(frame, tRecordings - 10, 24);
+  const camChicago = lerpCam(
+    { cx: 990, cy: 540, zoom: 1.06 },
+    { cx: 1040, cy: 540, zoom: 1.10 },
+    smoothRamp(frame, tRecordings, 90)
+  );
+
+  const sketchOp = fadeWindow(frame, 8, tTaipei - 14, 14, 14);
+  const onlyOp = smoothRamp(frame, tOnly - 12, 14);
+
+  return (
+    <SceneFrame background="#262019">
+      {toTaipei < 0.999 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - toTaipei }}>
+          <PlateView
+            width={1920}
+            height={1080}
+            baseSrc={chiStop}
+            cam={camStop}
+            fitMode="height"
+            plateChildren={
+              tableShade > 0.004 ? (
+                <g opacity={tableShade}>
+                  <defs>
+                    <linearGradient id="s11-table-shade" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="#1E1710" stopOpacity="1" />
+                      <stop offset="78%" stopColor="#1E1710" stopOpacity="0.92" />
+                      <stop offset="100%" stopColor="#1E1710" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <rect x={0} y={0} width={1055} height={1080} fill="url(#s11-table-shade)" />
+                </g>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
+      {toTaipei > 0.002 && toChicago < 0.999 && (
+        <div style={{ position: "absolute", inset: 0, opacity: toTaipei * (1 - toChicago) }}>
+          <PlateView
+            width={1920}
+            height={1080}
+            baseSrc={tpeRoom}
+            overlaySrc={tpeTell}
+            overlayOpacity={tpeTellCross}
+            cam={camTaipei}
+            fitMode="height"
+          />
+        </div>
+      )}
+      {toChicago > 0.002 && (
+        <div style={{ position: "absolute", inset: 0, opacity: toChicago }}>
+          <PlateView
+            width={1920}
+            height={1080}
+            baseSrc={chiTell}
+            cam={camChicago}
+            fitMode="height"
+          />
+        </div>
+      )}
+      <CreamTag
+        text="Made-up sketch: step in, no story"
+        x={495}
+        y={145}
+        opacity={sketchOp}
+      />
+      <CreamTag
+        text="Only Mollie's Chicago story centered on wrongdoing"
+        x={960}
+        y={108}
+        maxWidth={1540}
+        opacity={onlyOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s12 — Limits: FULL rooms side by side (chicago_room LEFT, taipei_room RIGHT)
+// Both girls and ALL people/marks visible! No outline rings (soft white only!).
+// Labels in turn above the rooms: "Three families per city, not typical",
+//                                 "How seriously did each caregiver take it?"
+// ============================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const tpeRoom = mediaSrc("taipei_room.jpg");
+
+  const tTaken = at("more serious");
+  const tAboutHer = at("own aunt");
+  const tBlamed = at("blaming a sister");
+
+  const chiCam: CameraState = lerpCam(
+    { cx: 960, cy: 540, zoom: 1.0 },
+    { cx: 985, cy: 530, zoom: 1.03 },
+    smoothRamp(frame, tAboutHer - 14, 42)
+  );
+  const tpeCam: CameraState = lerpCam(
+    { cx: 960, cy: 540, zoom: 1.0 },
+    { cx: 960, cy: 530, zoom: 1.03 },
+    smoothRamp(frame, tAboutHer - 14, 42)
+  );
+
+  // Brief soft plain white brightening on Kara (left) and aunt (right) with NO outline
+  const whiteBoth =
+    smoothRamp(frame, tAboutHer - 6, 16) * (1 - smoothRamp(frame, tBlamed + 26, 22));
+
+  const famOp = fadeWindow(frame, 8, tTaken - 8, 14, 16);
+  const seriousOp = smoothRamp(frame, tTaken - 4, 16);
+
+  return (
+    <SceneFrame background="#262019">
+      <BlurBackdrop leftSrc={chiRoom} rightSrc={tpeRoom} />
+      <PlateView
+        x={FULL_PAIR.leftX}
+        y={FULL_PAIR.y}
+        width={FULL_PAIR.w}
+        height={FULL_PAIR.h}
+        baseSrc={chiRoom}
+        cam={chiCam}
+        fitMode="width"
+        minScale={1.0}
+        plateChildren={
+          <WhiteSpot
+            id="s12-sister"
+            cx={CHI.sister.cx}
+            cy={CHI.sister.cy}
+            rx={CHI.sister.rx * 1.12}
+            ry={CHI.sister.ry * 1.02}
+            opacity={whiteBoth}
+            ringOpacity={0}
+          />
+        }
+      />
+      <PlateView
+        x={FULL_PAIR.rightX}
+        y={FULL_PAIR.y}
+        width={FULL_PAIR.w}
+        height={FULL_PAIR.h}
+        baseSrc={tpeRoom}
+        cam={tpeCam}
+        fitMode="width"
+        minScale={1.0}
+        plateChildren={
+          <WhiteSpot
+            id="s12-aunt"
+            cx={TPE.auntRoom.cx}
+            cy={TPE.auntRoom.cy}
+            rx={TPE.auntRoom.rx * 1.12}
+            ry={TPE.auntRoom.ry * 1.02}
+            opacity={whiteBoth}
+            ringOpacity={0}
+          />
+        }
+      />
+      <PairDivider top={FULL_PAIR.y} height={FULL_PAIR.h} />
+      <CreamTag text="Three families per city: too few to generalize" x={960} y={138} opacity={famOp} />
+      <CreamTag
+        text="How seriously did each caregiver take it?"
+        x={960}
+        y={138}
+        maxWidth={980}
+        opacity={seriousOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s13 — Side by side tall halves (chicago_tell LEFT, taipei_tell RIGHT)
+// Gold still rests on scratch (Chicago) and ONE soft pool on telephone (Taipei).
+// Clear bold push-in toward Mollie, then toward Angu, then pull back for s14!
+// Labels: "\"I'm funny\"?", "\"I wronged someone\"?" (question marks stay!)
+// ============================================================================
+const s13: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiTell = mediaSrc("chicago_tell.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+
+  const tFunny = at("funny mischief");
+  const tWronged = at("wronged her aunt");
+
+  const chiCam: CameraState = lerpCam(
+    { cx: 1218, cy: 540, zoom: 1.0 },
+    { cx: 1565, cy: 625, zoom: 1.48 },
+    smoothRamp(frame, Math.max(0, tFunny - 28), 32)
+  );
+  const tpeCam: CameraState = lerpCam(
+    { cx: 1283, cy: 540, zoom: 1.0 },
+    { cx: 855, cy: 525, zoom: 1.44 },
+    smoothRamp(frame, Math.max(0, tWronged - 18), 38)
+  );
+
+  // Pull both smoothly back so s14 begins seamlessly on the exact matched framing
+  const endPull = smoothRamp(frame, tWronged + 46, 36);
+  const chiOut = lerpCam(chiCam, { cx: 1218, cy: 540, zoom: 1.0 }, endPull);
+  const tpeOut = lerpCam(tpeCam, { cx: 1283, cy: 540, zoom: 1.0 }, endPull);
+
+  const leftTagOp = smoothRamp(frame, tFunny - 8, 14);
+  const rightTagOp = smoothRamp(frame, tWronged - 8, 14);
+
+  return (
+    <SceneFrame background="#262019">
+      <BlurBackdrop leftSrc={chiTell} rightSrc={tpeTell} />
+      <PlateView
+        x={PAIR.leftX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={chiTell}
+        cam={chiOut}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <>
+            <GoldPool
+              id="s13-chi"
+              cx={CHI.scratch.cx}
+              cy={CHI.scratch.cy}
+              rx={CHI.scratch.rx}
+              ry={CHI.scratch.ry}
+              opacity={1}
+              ringOpacity={0}
+            />
+            <ChicagoScratchBoost opacity={1} />
+          </>
+        }
+      />
+      <PlateView
+        x={PAIR.rightX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={tpeTell}
+        cam={tpeOut}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <GoldPool
+            id="s13-tpe-phone"
+            cx={TPE.phone.cx}
+            cy={TPE.phone.cy}
+            rx={TPE.phone.rx}
+            ry={TPE.phone.ry}
+            opacity={1}
+            ringOpacity={0}
+          />
+        }
+      />
+      <PairDivider />
+      <CreamTag text={'"I\'m funny"?'} x={PAIR.leftCx} y={992} opacity={leftTagOp} />
+      <CreamTag text={'"I wronged someone"?'} x={PAIR.rightCx} y={992} opacity={rightTagOp} />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s14 — HERO SHOT 3: Explicit "What if each story switched?"
+// Start on chicago_tell (LEFT) & taipei_tell (RIGHT) matching s13 end.
+// ONE synchronized `swap` drives BOTH gold glides, BOTH room crossfades, AND
+// Taipei camera pan together so the two rooms always switch in lockstep!
+// Left gold lands on the floor beneath Kara (no yellow tint over her body!).
+// Tags swap cleanly with ZERO overlap: old tags leave FIRST, then new tags arrive!
+// Hold the changed rooms in silence (holds.json: +2.3s).
+// Labels: "What if each story switched?", "\"I wronged someone\"?", "\"I'm funny\"?"
+// ============================================================================
+const s14: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const chiTell = mediaSrc("chicago_tell.jpg");
+  const chiRoom = mediaSrc("chicago_room.jpg");
+  const tpeTell = mediaSrc("taipei_tell.jpg");
+  const tpeRoom = mediaSrc("taipei_room.jpg");
+
+  const tDwellsBlame = at("dwells on the blame");
+
+  // Single synchronized switch starting on the transition into the switched stories
+  const tSwitch = Math.max(45, tDwellsBlame - 18);
+  const swap = smoothRamp(frame, tSwitch, 68);
+
+  const chiCam: CameraState = { cx: 1218, cy: 540, zoom: 1.0 };
+  // Taipei pans cleanly from phone+aunt (taipei_tell) to scribble+Angu (taipei_room, aunt off-screen)
+  const tpeCam: CameraState = lerpCam(
+    { cx: 1283, cy: 540, zoom: 1.0 },
+    { cx: 546, cy: 540, zoom: 1.08 },
+    swap
+  );
+
+  // Left gold: scratch -> floor pool beneath Kara (zero yellow tint over her body!)
+  const leftGoldX = lerp(CHI.scratch.cx, CHI.sisterFloor.cx, swap);
+  const leftGoldY =
+    lerp(CHI.scratch.cy, CHI.sisterFloor.cy, swap) + Math.sin(swap * Math.PI) * 35;
+  const leftGoldRx = lerp(CHI.scratch.rx, CHI.sisterFloor.rx, swap);
+  const leftGoldRy = lerp(CHI.scratch.ry, CHI.sisterFloor.ry, swap);
+
+  // Right gold: telephone -> wall scribble (one soft pool, zero tint on aunt!)
+  const rightGoldX = lerp(TPE.phone.cx, TPE.scribble.cx, swap);
+  const rightGoldY =
+    lerp(TPE.phone.cy, TPE.scribble.cy, swap) - Math.sin(swap * Math.PI) * 235;
+  const rightGoldRx = lerp(TPE.phone.rx, TPE.scribble.rx * 1.12, swap);
+  const rightGoldRy = lerp(TPE.phone.ry, TPE.scribble.ry * 1.10, swap);
+
+  // Strictly non-overlapping tag swap: BOTH old tags leave BEFORE EITHER new tag enters!
+  const leftOldOut = 1 - smoothRamp(frame, tSwitch, 14);         // "I'm funny"? leaves left
+  const rightOldOut = 1 - smoothRamp(frame, tSwitch + 8, 14);    // "I wronged someone"? leaves right
+  const leftNewIn = smoothRamp(frame, tSwitch + 52, 14);         // "I wronged someone"? arrives left
+  const rightNewIn = smoothRamp(frame, tSwitch + 68, 14);        // "I'm funny"? arrives right
+
+  const headerOp = smoothRamp(frame, 4, 14);
+
+  return (
+    <SceneFrame background="#262019">
+      <BlurBackdrop
+        leftSrc={chiTell}
+        rightSrc={tpeTell}
+        leftOverlaySrc={chiRoom}
+        rightOverlaySrc={tpeRoom}
+        overlayOpacity={swap}
+      />
+      <PlateView
+        x={PAIR.leftX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={chiTell}
+        overlaySrc={chiRoom}
+        overlayOpacity={swap}
+        cam={chiCam}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <>
+            <GoldPool
+              id="s14-chi"
+              cx={leftGoldX}
+              cy={leftGoldY}
+              rx={leftGoldRx}
+              ry={leftGoldRy}
+              opacity={1}
+              ringOpacity={0}
+            />
+            <ChicagoScratchBoost opacity={1 - swap} />
+          </>
+        }
+      />
+      <PlateView
+        x={PAIR.rightX}
+        y={PAIR.y}
+        width={PAIR.w}
+        height={PAIR.h}
+        baseSrc={tpeTell}
+        overlaySrc={tpeRoom}
+        overlayOpacity={swap}
+        cam={tpeCam}
+        fitMode="height"
+        minScale={1.0}
+        plateChildren={
+          <GoldPool
+            id="s14-tpe-glide"
+            cx={rightGoldX}
+            cy={rightGoldY}
+            rx={rightGoldRx}
+            ry={rightGoldRy}
+            opacity={1}
+            ringOpacity={0}
+          />
+        }
+      />
+      <PairDivider />
+      <CreamTag
+        text="What if each story switched?"
+        x={960}
+        y={86}
+        opacity={headerOp}
+      />
+      {/* Old tags fade out together before new tags enter */}
+      <CreamTag text={'"I\'m funny"?'} x={PAIR.leftCx} y={992} opacity={leftOldOut} />
+      <CreamTag text={'"I wronged someone"?'} x={PAIR.rightCx} y={992} opacity={rightOldOut} />
+      {/* New tags fade in one at a time after both old tags are gone */}
+      <CreamTag text={'"I wronged someone"?'} x={PAIR.leftCx} y={992} opacity={leftNewIn} />
+      <CreamTag text={'"I\'m funny"?'} x={PAIR.rightCx} y={992} opacity={rightNewIn} />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s15_end_card — Shared STEMhop closing card
+// ============================================================================
+const s15_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13,
+  s14,
+  s15_end_card,
+};
