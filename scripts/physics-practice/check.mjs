@@ -362,7 +362,11 @@ console.log('Isolated progress, review, versioning and blocked storage checks pa
 
 const root = new URL('../../', import.meta.url);
 const physicsCourses = {
-  'high-school-physics': ['High School Physics', 'High school', 'High school physics', [['Motion', ['physics-speeding-up']]]],
+  'high-school-physics': ['High School Physics', 'High school', 'High school physics', [
+    ['Motion', ['physics-speeding-up', 'physics-falling']],
+    ['Forces', ['physics-glide', 'physics-pushes', 'physics-scale']],
+    ['Curves and gravity', ['physics-projectile', 'physics-circle']],
+  ]],
   'college-physics-1': ['College Physics 1', 'Starting college, algebra-based', 'College Physics 1 (algebra-based)', [
     ['Turning, holding, stretching', ['physics-muscles-pull-hard']], ['Fluids', ['physics-narrow-pipes']],
   ]],

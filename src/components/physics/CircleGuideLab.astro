@@ -1,0 +1,84 @@
+---
+const mass = 0.5;
+const radius = 0.5;
+const limit = 16;
+const initialSpeed = 2;
+const maxSpeed = 6;
+const initialForce = mass * initialSpeed ** 2 / radius;
+const maxForce = mass * maxSpeed ** 2 / radius;
+---
+
+<section class="circle-guide" aria-label="Circular guide trial" data-circle-guide data-mass={mass} data-radius={radius} data-limit={limit}>
+  <p>Invented trial with a {mass} kg disk, a {radius} m path radius, and a guide limit of {limit} N.</p>
+  <label>
+    Speed (m/s)
+    <input type="range" min="1" max={maxSpeed} step="0.25" value={initialSpeed} disabled data-speed />
+  </label>
+  <meter aria-label="Required inward force in newtons" min="0" max={maxForce} low={limit} high={limit} optimum="0" value={initialForce}></meter>
+  <output>{initialSpeed} m/s requires {initialForce} N. Within the guide's limit.</output>
+  <noscript>Enable JavaScript to change the speed.</noscript>
+</section>
+
+<script>
+  for (const lab of document.querySelectorAll<HTMLElement>('[data-circle-guide]')) {
+    const speed = lab.querySelector<HTMLInputElement>('[data-speed]')!;
+    const meter = lab.querySelector<HTMLMeterElement>('meter')!;
+    const result = lab.querySelector<HTMLOutputElement>('output')!;
+    const mass = Number(lab.dataset.mass);
+    const radius = Number(lab.dataset.radius);
+    const limit = Number(lab.dataset.limit);
+    const format = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+    function showTrial() {
+      const v = speed.valueAsNumber;
+      const force = mass * v ** 2 / radius;
+      const verdict = force > limit ? "Exceeds the guide's limit."
+        : force === limit ? "At the guide's limit."
+        : "Within the guide's limit.";
+
+      speed.setAttribute('aria-valuetext', `${format.format(v)} meters per second`);
+      meter.value = force;
+      result.value = `${format.format(v)} m/s requires ${format.format(force)} N. ${verdict}`;
+    }
+
+    speed.addEventListener('input', showTrial);
+    showTrial();
+    speed.disabled = false;
+  }
+</script>
+
+<style>
+  .circle-guide {
+    margin-block: 1.5rem;
+    padding: 1rem;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 0.75rem;
+    background: var(--ddp-color-surface);
+  }
+
+  .circle-guide p {
+    margin: 0 0 0.75rem;
+  }
+
+  .circle-guide label,
+  .circle-guide input,
+  .circle-guide meter,
+  .circle-guide output {
+    display: block;
+  }
+
+  .circle-guide input,
+  .circle-guide meter {
+    width: 100%;
+    margin: 0.35rem 0 0.75rem;
+  }
+
+  .circle-guide input {
+    min-height: 2rem;
+    accent-color: var(--ddp-color-primary);
+  }
+
+  .circle-guide output {
+    font-weight: 650;
+  }
+</style>

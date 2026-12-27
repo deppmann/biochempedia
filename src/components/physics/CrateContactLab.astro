@@ -1,0 +1,128 @@
+---
+const leftMass = 9;
+const rightMass = 6;
+const push = 45;
+---
+
+<crate-contact-lab data-left-mass={leftMass} data-right-mass={rightMass} data-push={push}>
+  <form>
+    <fieldset disabled>
+      <legend>Where does the worker push?</legend>
+      <label><input type="radio" name="push-side" value="left" checked /> Left end, on A</label>
+      <label><input type="radio" name="push-side" value="right" /> Right end, on B</label>
+    </fieldset>
+  </form>
+  <p class="givens">Worker’s push {push} N · A {leftMass} kg · B {rightMass} kg</p>
+  <div aria-live="polite" aria-atomic="true">
+    <dl>
+      <div><dt>Acceleration of both crates</dt><dd data-acceleration>—</dd></div>
+      <div><dt>Contact push on A</dt><dd data-on-a>—</dd></div>
+      <div><dt>Contact push on B</dt><dd data-on-b>—</dd></div>
+    </dl>
+  </div>
+  <noscript>The push control needs JavaScript. Use your diagrams to compare the two runs.</noscript>
+</crate-contact-lab>
+
+<script>
+  function crateResponse(pushSide: 'left' | 'right', leftMass: number, rightMass: number, push: number) {
+    const fromLeft = pushSide === 'left';
+    const acceleration = push / (leftMass + rightMass);
+    const leadingMass = fromLeft ? rightMass : leftMass;
+    const contact = acceleration * leadingMass;
+
+    return {
+      acceleration: fromLeft ? acceleration : -acceleration,
+      onA: -contact,
+      onB: contact,
+    };
+  }
+
+  function describe(value: number, unit: string) {
+    const direction = value < 0 ? 'left' : 'right';
+    return `${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit} ${direction}`;
+  }
+
+  class CrateContactLab extends HTMLElement {
+    connectedCallback() {
+      const form = this.querySelector('form')!;
+      const controls = form.querySelector('fieldset')!;
+      const acceleration = this.querySelector('[data-acceleration]')!;
+      const onA = this.querySelector('[data-on-a]')!;
+      const onB = this.querySelector('[data-on-b]')!;
+
+      const update = () => {
+        const pushSide = new FormData(form).get('push-side') === 'right' ? 'right' : 'left';
+        const result = crateResponse(
+          pushSide,
+          Number(this.dataset.leftMass),
+          Number(this.dataset.rightMass),
+          Number(this.dataset.push),
+        );
+
+        acceleration.textContent = describe(result.acceleration, 'm/s²');
+        onA.textContent = describe(result.onA, 'N');
+        onB.textContent = describe(result.onB, 'N');
+      };
+
+      controls.disabled = false;
+      form.onchange = update;
+      update();
+    }
+  }
+
+  if (!customElements.get('crate-contact-lab')) {
+    customElements.define('crate-contact-lab', CrateContactLab);
+  }
+</script>
+
+<style>
+  crate-contact-lab {
+    display: block;
+    margin-block: 1.5rem;
+    padding: clamp(.85rem, 4vw, 1.25rem);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: .6rem;
+  }
+
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  legend {
+    font-weight: 700;
+    margin-bottom: .35rem;
+  }
+
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 44px;
+    margin-inline-end: 1rem;
+    cursor: pointer;
+  }
+
+  .givens {
+    margin-block: .35rem .7rem;
+  }
+
+  dl {
+    margin: 0;
+  }
+
+  dl div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .25rem .75rem;
+    border-top: 1px solid var(--ddp-color-line);
+    padding-block: .45rem;
+  }
+
+  dd {
+    font-weight: 700;
+    margin: 0;
+  }
+</style>

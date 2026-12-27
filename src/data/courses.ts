@@ -261,10 +261,14 @@ const COURSE_DEFINITIONS: Course[] = [
     subjectStep: 3,
     tier: 'highschool',
     orderByUnits: true,
-    tagline: 'Read motion graphs and work out how fast velocity changes.',
-    searchHint: 'Try “acceleration”, “velocity graphs”, “stopping distance”…',
-    blurb: 'Use motion measurements to tell when an object speeds up, slows down or turns around.',
-    units: [{ name: 'Motion', slugs: ['physics-speeding-up'] }],
+    tagline: 'Use motion graphs and forces to explain how objects move.',
+    searchHint: 'Try “free fall”, “balanced forces”, “projectile motion”…',
+    blurb: 'Read motion graphs, use force diagrams to explain pushes and friction, and predict how objects fall, fly and turn.',
+    units: [
+      { name: 'Motion', slugs: ['physics-speeding-up', 'physics-falling'] },
+      { name: 'Forces', slugs: ['physics-glide', 'physics-pushes', 'physics-scale'] },
+      { name: 'Curves and gravity', slugs: ['physics-projectile', 'physics-circle'] },
+    ],
   },
   {
     slug: 'ap-biology',

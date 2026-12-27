@@ -1,0 +1,356 @@
+import React from "react";
+import {AbsoluteFill, Img} from "remotion";
+import {BrandEnd, BrandTitle, CountdownRing, FONT, useScene, type SceneMap} from "../../engine/src";
+
+const bg="#0f1015", ink="#F6F8FC", muted="#BCC7DA", green="#83C167", ice="#58C4DD", orange="#FF9F43";
+const {sin,cos,PI}=Math;
+const ramp=(t:number,d=0.45)=>Math.max(0,Math.min(1,t/d));
+const ease=(t:number,d=0.45)=>{const u=ramp(t,d);return u*u*(3-2*u)};
+const X=620,Y=210,R=390, omega=1.36;
+type Kids={children?:React.ReactNode};
+
+function Text({x=1480,y,size=68,color=ink,children}:Kids & {x?:number;y:number;size?:number;color?:string}){
+  return <text x={x} y={y} fill={color} fontSize={size} fontWeight={750} letterSpacing={-1.3}
+    textAnchor="middle" dominantBaseline="central" stroke={bg} strokeWidth={9} paintOrder="stroke">{children}</text>
+}
+
+const MARCUS = {file: "marcus_top.png", w: 1254, h: 1254, fistX: 622, fistY: 626, size: 650};
+
+function Marcus({cx=X,cy=Y+R,opacity=1}:{cx?:number;cy?:number;opacity?:number}){
+  const {mediaSrc}=useScene();
+  const src=mediaSrc(MARCUS.file);
+  if(!src || opacity<=0.01) return null;
+  const left=cx-(MARCUS.fistX/MARCUS.w)*MARCUS.size;
+  const top=cy-(MARCUS.fistY/MARCUS.h)*MARCUS.size;
+  return <div style={{position:"absolute",inset:0,pointerEvents:"none",opacity}}>
+    <Img src={src} style={{position:"absolute",left,top,width:MARCUS.size,height:MARCUS.size}}/>
+  </div>
+}
+
+function Stage({children,marcus,paused=false,hold=false,flight=false}:Kids & {marcus?:React.ReactNode;paused?:boolean;hold?:boolean|"road";flight?:boolean}){
+  return <AbsoluteFill id="stemhop-stage" style={{background:bg,fontFamily:FONT.family}}>
+    <svg width="1920" height="1080" style={{position:"absolute",inset:0}}>
+      <defs>
+        <pattern id="minor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M48 0H0V48" fill="none" stroke="#94a3b8" strokeOpacity=".055" strokeWidth="1.2"/>
+        </pattern>
+        <pattern id="major" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#minor)"/>
+          <path d="M192 0H0V192" fill="none" stroke="#94a3b8" strokeOpacity=".11" strokeWidth="1.6"/>
+        </pattern>
+      </defs>
+      <rect width="1920" height="1080" fill="url(#major)"/>
+    </svg>
+    {marcus}
+    <svg width="1920" height="1080" style={{position:"absolute",inset:0}} strokeLinejoin="round" strokeLinecap="round">
+      <defs>
+        <radialGradient id="shell" cx=".32" cy=".24" r=".79">
+          <stop stopColor="#ffe7b2"/><stop offset=".39" stopColor={orange}/><stop offset=".8" stopColor="#e56c20"/><stop offset="1" stopColor="#933913"/>
+        </radialGradient>
+        <linearGradient id="frost" x2=".55" y2="1">
+          <stop stopColor="#b9edfa"/><stop offset=".48" stopColor={ice}/><stop offset="1" stopColor="#277391"/>
+        </linearGradient>
+      </defs>
+      {children}
+      <Text x={1450} y={flight?945:110} size={60} color={muted}>From above{paused && <tspan dx="36" fill={ink}>Ⅱ Paused</tspan>}</Text>
+      {flight && <Text x={1450} y={865} size={60} color={ink}>Slow motion</Text>}
+    </svg>
+    {hold && <CountdownRing x={hold==="road"?1452:1400} y={270} size={160} strokeWidth={10} direction="drain"/>}
+  </AbsoluteFill>
+}
+
+// Local +x is the direction of travel. Local +y always points to the center.
+function Force({start=72,reverse=false}:{start?:number;reverse?:boolean}){
+  return <g transform={`translate(0 ${start}) scale(1 ${reverse?-1:1})`}>
+    {[true,false].map(outline=><g key={String(outline)} stroke={outline?bg:green} fill={outline?bg:green}>
+      <path d="M0 0V165" strokeWidth={outline?26:14}/>
+      <path d="M-23 156L0 200L23 156Z" strokeWidth={outline?13:3}/>
+    </g>)}
+  </g>
+}
+
+function Ball({x,y}:{x:number;y:number}){
+  return <g transform={`translate(${x} ${y})`}>
+    <circle r="65" fill="url(#shell)" stroke="#ffbd70" strokeWidth="6"/>
+    <path d="M-45 -21Q-34 -43 -12 -47" stroke="#fff5db" strokeWidth="8" opacity=".76" fill="none"/>
+  </g>
+}
+
+function Pulse({age,x,y,color=green}:{age:number;x:number;y:number;color?:string}){
+  const u=ramp(age,1.15);
+  return u>0 && u<1?<circle cx={x} cy={y} r={42+100*u} stroke={color} strokeWidth={8} fill="none" opacity={1-u}/>:null
+}
+
+// The free end curls in projection as the cord falls back below the grip.
+function Cord({age}:{age:number}){
+  const u=ease(age,1.46),a=1.9*u+.28*sin(PI*u);
+  const length=R-68-(age>=0?31:0);
+  let arc=0,px=0,py=0;
+  const points=Array.from({length:81},(_,i)=>{
+    const s=i/80, angle=a*s+u*3.3*s*s;
+    const x=length*s*sin(angle),y=-length*s*cos(angle);
+    arc+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+    return {x,y};
+  });
+  const scale=length/arc;
+  const path=points.map(({x,y},i)=>{
+    return `${i?'L':'M'}${x*scale} ${y*scale}`;
+  }).join(" ");
+  return <g fill="none">
+    <path d={path} stroke="#93806a" strokeWidth={13}/>
+    <path d={path} stroke="#ffe6be" strokeWidth={8} strokeDasharray="8 7"/>
+  </g>
+}
+
+// Short fading arc strictly behind the ball along the circle it just traveled.
+function Trail({cx,cy,radius,angle,span=0.72}:{cx:number;cy:number;radius:number;angle:number;span?:number}){
+  const steps=32, a0=angle-span;
+  const x0=cx+radius*sin(a0), y0=cy-radius*cos(a0);
+  const x1=cx+radius*sin(angle), y1=cy-radius*cos(angle);
+  const outer:string[]=[], inner:string[]=[];
+  for(let i=0;i<=steps;i++){
+    const u=i/steps, a=a0+span*u, hw=26*Math.pow(u,1.1);
+    const ro=radius+hw, ri=radius-hw;
+    outer.push(`${i?"L":"M"}${(cx+ro*sin(a)).toFixed(2)} ${(cy-ro*cos(a)).toFixed(2)}`);
+    inner.unshift(`L${(cx+ri*sin(a)).toFixed(2)} ${(cy-ri*cos(a)).toFixed(2)}`);
+  }
+  const d=`${outer.join(" ")} ${inner.join(" ")} Z`;
+  return <g>
+    <defs>
+      <linearGradient id="trail-grad" gradientUnits="userSpaceOnUse" x1={x0} y1={y0} x2={x1} y2={y1}>
+        <stop offset="0" stopColor={orange} stopOpacity="0"/>
+        <stop offset=".5" stopColor={orange} stopOpacity=".36"/>
+        <stop offset=".92" stopColor="#ffca78" stopOpacity=".86"/>
+        <stop offset="1" stopColor="#ffe7b2" stopOpacity=".95"/>
+      </linearGradient>
+    </defs>
+    <path d={d} fill="url(#trail-grad)"/>
+  </g>
+}
+
+type OrbitProps={angle?:number;cx?:number;age?:number;distance?:number;pull?:boolean;tug?:boolean;focus?:number;geometry?:number;radius?:number;trail?:boolean};
+function Orbit({angle=0,cx=X,age=-1,distance=0,pull=false,tug=false,focus=-1,geometry=0,radius=R,trail=false}:OrbitProps){
+  const cy=Y+radius;
+  return <>
+    <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#7387a5" strokeDasharray="17 17" strokeWidth={6}/>
+    {trail && <Trail cx={cx} cy={cy} radius={radius} angle={angle}/>}
+    {distance>0 && <g>
+      <path d={`M${cx} ${cy}V${Y}`} stroke="#95a6bf" strokeDasharray="12 15" strokeWidth={4}/>
+      <path d={`M${cx} ${Y}h${distance}`} stroke="white" strokeWidth={10}/>
+      <g opacity={geometry}>
+        <path d={`M${cx} ${Y}h${-440*geometry}`} stroke="white" strokeWidth={6} strokeDasharray="15 16"/>
+        <path d={`M${cx} ${Y+58}h58v-58`} fill="none" stroke="#FFD166" strokeWidth={7}/>
+      </g>
+      <circle cx={cx} cy={Y} r="12" fill={orange}/>
+    </g>}
+    <g transform={`translate(${cx} ${cy}) rotate(${angle*180/PI})`}>
+      <Cord age={age}/>
+      {tug && <Force start={-24} reverse/>}
+      <circle r="12" fill="#ffe6be" stroke={bg} strokeWidth="5"/>
+      {pull && age<0 && <g transform={`translate(0 ${-R})`}><Force/></g>}
+    </g>
+    <Pulse age={focus} x={cx} y={cy}/>
+    <Ball x={cx+radius*sin(angle)+distance} y={cy-radius*cos(angle)}/>
+    {age>=0 && age<.45 && <g transform={`translate(${cx} ${Y+80})`} stroke={orange} strokeWidth={7} opacity={1-ramp(age,.45)}>
+      <path d="M-25 -10l-28 -14M25 -10l28 -14M-25 10l-28 14M25 10l28 14"/>
+    </g>}
+  </>
+}
+
+function Guess({count,road=false,scale=1}:{count:number;road?:boolean;scale?:number}){
+  const options=road?["Follows the curve","Straight out","Straight on"]:["Straight out","Keeps curving","Straight ahead"];
+  return <>
+    <g transform={`translate(${road?1532:1480} 350) scale(${scale})`} stroke={ink} strokeWidth={11} fill="none">
+      <path d="M-20 -18C-20 -44 21 -45 21 -20C21 -4 0 -6 0 10M0 31v1"/>
+    </g>
+    {options.slice(0,count).map((v,i)=><g key={v} transform={road?"translate(52 0)":undefined}>
+      <Text y={510+i*155} size={68}>{v}</Text>
+      {i<2 && <path d={`M1220 ${590+i*155}h520`} stroke="#3E4A64" strokeWidth={4}/>}
+    </g>)}
+  </>
+}
+
+function Definition({full=true}:{full?:boolean}){
+  return <>
+    <Text x={1440} y={425} color={green} size={78}>Centripetal force{full?":":""}</Text>
+    {full && <Text x={1440} y={545} size={64}>the force<tspan x={1440} dy={82}>toward the center</tspan></Text>}
+  </>
+}
+const title_card=()=> <BrandTitle/>;
+const s01=()=>{
+  const {sec,at,fps}=useScene();
+  const t=sec-at("snaps")/fps;
+  const cx=940-320*ease(t+1.2,1.2);
+  return <Stage paused={t>=0} marcus={<Marcus cx={cx}/>}>
+    <Orbit cx={cx} angle={omega*Math.min(0,t)} age={Math.min(t,0)} trail/>
+    {sec>=at("Which")/fps && <Guess count={0} scale={1+.35*ease(sec-6.4)}/>}
+  </Stage>
+};
+const s02=()=>{
+  const {sec,frame,at,fps,durationInFrames,timeline}=useScene();
+  const free=sec-at("A moving thing")/fps, orbit=sec-at("To travel")/fps;
+  const remaining=(durationInFrames-frame+timeline.scenes.find(s=>s.id==="s03")!.durationInFrames)/fps;
+  const pulling=frame>=at("pulling");
+  const cx=940-320*ease(orbit-2,1.8);
+  const orbitOpacity=1-ease(free+.55,.55)+ease(orbit+.45);
+  return <Stage marcus={<Marcus cx={cx} opacity={orbitOpacity}/>}>
+    <g opacity={orbitOpacity}>
+      <Orbit cx={cx} angle={-omega*(remaining+26/30)} pull={pulling} focus={sec-at("hand")/fps}/>
+    </g>
+    {free>=-.55 && orbit<0 && <g opacity={ease(free+.55,.55)*(1-ease(orbit+.45))}
+      transform={`translate(${300+225*free} 574)`}>
+      <circle r="84" fill="#25758b" stroke={ice} strokeWidth="9"/>
+      <circle r="56" fill={ice}/>
+    </g>}
+    {pulling && <Text y={510} size={92} color={green}>pull</Text>}
+    <Pulse x={620} y={600} age={sec-at("center")/fps}/>
+  </Stage>
+};
+const s03=()=>{
+  const {frame,at,fps,durationInFrames}=useScene();
+  return <Stage marcus={<Marcus/>}>
+    <Orbit angle={omega*(frame-durationInFrames-26)/fps} pull focus={(frame-at("center"))/fps}/>
+    {frame<at("centripetal force")?<Text y={510} size={92} color={green}>pull</Text>:<Definition full={frame>=at("means")}/>}
+    <Pulse x={X} y={600} age={(frame-at("center seeking"))/fps}/>
+  </Stage>
+};
+const s04=()=>{
+  const {frame,at,fps}=useScene();
+  const t=(frame-at("snaps"))/fps;
+  const count=[at("straight out"),at("keep curving"),at("straight ahead")].filter(f=>frame>=f).length;
+  return <Stage paused={t>=0} marcus={<Marcus/>}>
+    <Orbit angle={omega*Math.min(t,0)} pull age={Math.min(t,0)} trail/>
+    {t<0?<Definition/>:<Guess count={count} scale={1+.12*sin(PI*ramp((frame-at("Make"))/fps,.65))}/>}
+    <Pulse x={X} y={Y} age={(frame-at("right here"))/fps} color={orange}/>
+  </Stage>
+};
+const s05_hold=()=> <Stage paused hold marcus={<Marcus/>}><Orbit age={0} trail/><Guess count={3}/></Stage>;
+
+function Answer({road=false}:{road?:boolean}){
+  return <Text y={520} size={80} color={orange}>{road?"Straight on":"Straight ahead"}</Text>
+}
+const s06=()=>{
+  const {sec,at,fps}=useScene();
+  const t=sec-at("Straight ahead")/fps;
+  return <Stage flight marcus={<Marcus/>}>
+    <Orbit age={t} distance={310*t} geometry={ease(t-1.45)}/>
+    <Answer/>
+  </Stage>
+};
+
+// Repeat the experiment in slow motion. In each pass the tangent speed is
+// exactly radius times angular speed, including the first frame after release.
+function Replay({blend,oldDistance,t,speed,geometry=0,focus=-1,tug=false}:{
+  blend:number;oldDistance:number;t:number;speed:number;geometry?:number;focus?:number;tug?:boolean;
+}){
+  return <>
+    {blend<1 && <g opacity={1-blend}><Orbit age={5} distance={oldDistance} geometry={1}/></g>}
+    <g opacity={blend}>
+      <Orbit age={t} distance={Math.max(0,t)*speed} angle={Math.min(0,t)*speed/R}
+        pull={!tug} tug={tug} focus={focus} geometry={geometry}/>
+    </g>
+    {blend<.5 || t>=0?<Answer/>:<Text y={510} size={92} color={green}>{tug?"tug":"pull"}</Text>}
+  </>
+}
+const s07=()=>{
+  const {sec,frame,at,fps,durationInFrames}=useScene();
+  const t=(frame-at("gone"))/fps, reset=(frame-at("Marcus"))/fps;
+  const tug=frame>=at("tug") && frame<at("It isn't");
+  return <Stage flight marcus={<Marcus/>}>
+    {reset<0?<Replay blend={ease(sec,.74)} oldDistance={310*3.4} t={t} speed={146}
+      geometry={ease(sec-at("stops")/fps)} focus={sec-at("outward")/fps}/>:
+      <Replay blend={ease(reset,.64)} oldDistance={146*(at("Marcus")-at("gone"))/fps}
+        t={(frame-durationInFrames-53)/fps} speed={142} tug={tug} focus={sec-at("hand")/fps}/>}
+  </Stage>
+};
+const s08=()=>{
+  const {frame,at,fps}=useScene();
+  const t=(frame-at("leaves"))/fps;
+  return <Stage flight marcus={<Marcus/>}>
+    <Replay blend={1} oldDistance={0} t={t} speed={142} geometry={ease((frame-at("straight line"))/fps,1.16)}
+      focus={(frame-at("center"))/fps}/>
+    <Pulse x={X} y={Y} age={(frame-at("touches"))/fps} color="#FFD166"/>
+  </Stage>
+};
+
+// Overhead coupe. The nose, lights and windscreen are on the +x side.
+function Car(){
+  return <g>
+    {[-1,1].map(side=><g key={side} transform={`scale(1 ${side})`}>
+      <rect x="-94" y="42" width="52" height="24" rx="8" fill="#06090e"/>
+      <rect x="53" y="42" width="52" height="24" rx="8" fill="#06090e"/>
+    </g>)}
+    <path d="M-115 -39Q-112 -56 -81 -57H72Q113 -57 123 -32Q131 0 123 32Q113 57 72 57H-81Q-112 56 -115 39Z"
+      fill={orange} stroke="#442914" strokeWidth={6}/>
+    <path d="M-88 -35L-46 -46H30L71 -36Q83 0 71 36L30 46H-46L-88 35Q-98 0 -88 -35Z" fill="#152336"/>
+    <path d="M38 -39L69 -32Q78 0 69 32L38 39Z M-59 -37L-84 -30V30L-59 37Z" fill="#547189"/>
+    <rect x="-51" y="-37" width="84" height="74" rx="13" fill={orange} stroke="#ffcf8d" strokeWidth={5}/>
+    {[-1,1].map(side=><g key={side} transform={`scale(1 ${side})`}>
+      <path d="M115 18L110 36" stroke="#fff8cd" strokeWidth={11}/>
+      <path d="M-107 18V35" stroke="#a43626" strokeWidth={9}/>
+      <path d="M42 51L33 68" stroke={orange} strokeWidth={12}/>
+      <path d="M83 36L99 32" stroke="#ffca82" strokeWidth={6}/>
+    </g>)}
+  </g>
+}
+
+const bend=510, centerY=Y+bend, carSpeed=bend*PI/(2*(12.933333333-1.4));
+function Road({t,grip=false,focus=-1,frost=1,showCar=1}:{t:number;grip?:boolean;focus?:number;frost?:number;showCar?:number}){
+  const a=Math.min(0,t)*carSpeed/bend, distance=Math.max(0,t)*carSpeed;
+  const lane=`M${X-bend} 1130V${centerY}a${bend} ${bend} 0 0 1 ${2*bend} 0V1130`;
+  return <>
+    <path d={lane} fill="none" stroke="#647492" strokeWidth={220}/>
+    <path d={lane} fill="none" stroke="#242d40" strokeWidth={206}/>
+    <path d={lane} fill="none" stroke="#adb9cc" strokeDasharray="34 33" strokeWidth={7}/>
+    <g opacity={frost}>
+      <path d="M507 108Q551 84 639 92L845 114L1058 201L1190 390L1223 479L1026 553L969 445L865 364L717 325L505 319Z"
+        fill="url(#frost)" fillOpacity=".78" stroke="#a0deef" strokeWidth={6}/>
+      <path d="M546 153l34 -25M735 250l115 -87M797 255l62 -46M934 351l94 -70M1042 447l75 -52" stroke="#dbfaff" strokeWidth={8} opacity=".74"/>
+    </g>
+    <path d={`M${X} ${centerY}L${X+bend*sin(a)} ${centerY-bend*cos(a)}`} stroke="#adb9cc" strokeWidth={4} strokeDasharray="12 14"/>
+    <circle cx={X} cy={centerY} r="22" fill={ink}/>
+    <Pulse x={X} y={centerY} age={focus}/>
+    {distance>0 && <>
+      <path d={`M${X} ${Y}h${distance}`} stroke={bg} strokeWidth={17}/>
+      <path d={`M${X} ${Y}h${distance}`} stroke="white" strokeWidth={9}/>
+      <circle cx={X} cy={Y} r="12" fill={orange}/>
+    </>}
+    <g opacity={showCar} transform={`translate(${X+distance+bend*sin(a)} ${centerY-bend*cos(a)}) rotate(${a*180/PI})`}>
+      <Car/>
+      {grip && t<0 && <Force/>}
+    </g>
+  </>
+}
+const s09=()=>{
+  const {sec,frame,at,fps}=useScene();
+  const t=(frame-at("hits"))/fps, morph=ease(sec,1.4);
+  const count=[at("following"),at("straight out"),at("straight on")].filter(f=>frame>=f).length;
+  const grip=frame>=at("grip of");
+  return <Stage paused={t>=0} marcus={morph<1?<Marcus cy={Y+R+(bend-R)*morph} opacity={1-morph}/>:undefined}>
+    {morph<1 && <g opacity={1-morph}>
+      <Orbit age={8} distance={142*(9.85-53/30)} geometry={1} radius={R+(bend-R)*morph}/><Answer/>
+    </g>}
+    <g opacity={morph}>
+      <Road t={Math.min(0,t)} grip={grip} focus={sec-at("center of the curve")/fps}
+        frost={t>=0?1:0} showCar={ease(sec-1.4,.66)}/>
+    </g>
+    {t<0 && grip && <>
+      <Text x={1532} y={456} size={80} color={green}>Road grip:</Text>
+      {frame>=at("toward") && <Text x={1532} y={560} size={64}>toward the center</Text>}
+    </>}
+    {t>=0 && frame<at("Does") && frame>=at("ice") &&
+      <Text y={510} size={80} color={ice}>{frame>=at("no sideways")?"Ice: no grip":"Ice"}</Text>}
+    {frame>=at("Does") && <Guess road count={count}/>}
+  </Stage>
+};
+const s10_hold=()=> <Stage paused hold="road"><Road t={0}/><Guess road count={3}/></Stage>;
+const s11=()=>{
+  const {sec,at,fps}=useScene();
+  return <Stage flight>
+    <Road t={sec-at("Straight on")/fps}/>
+    <Answer road/>
+  </Stage>
+};
+const s12_end_card=()=> <BrandEnd/>;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09,s10_hold,s11,s12_end_card};
