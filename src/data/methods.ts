@@ -2047,7 +2047,7 @@ export const METHODS: Method[] = [
     category: 'molecules',
     summary: 'Counting receptors with labeled ligand and fitting binding and response curves for Kd, EC50, Hill slope and antagonist shifts.',
     film: {
-      ...libFilm('radioligand-binding', "Radioligand Binding, From Coat Hooks to Controls", 199.2, KOKORO),
+      ...libFilm('radioligand-binding', "Radioligand Binding, From Coat Hooks to Controls", 160.1, KOKORO),
       notes: [{ text: 'The concentration axis near the end is a log scale, so each labeled step is ten times the one before. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
     },
     atLevel: [
