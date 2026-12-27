@@ -1,0 +1,2915 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img, clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+// ============================================================================
+// House palette for "List Experiment: Asking What People Are Afraid to Say"
+// One color, one meaning across the whole film.
+// ============================================================================
+export const PAL = {
+  paperBg: "#EDE3CE",
+  cream: "#FAF5E8",
+  creamWarm: "#F4ECD8",
+  creamBorder: "#C5B492",
+  creamShadow: "rgba(38, 30, 18, 0.16)",
+  ink: "#232A34",
+  inkMuted: "#555D69",
+  inkRule: "#B8AA8F",
+  // Ordinary statements / Group 1 / shared baseline
+  group1: "#3D6E7B",
+  group1Soft: "#DCE8EB",
+  // Extra sensitive statement / Group 2 lift / list-experiment estimate band
+  extra: "#B84A39",
+  extraSoft: "#F5DDD8",
+  // Direct answers threshold (85%+)
+  direct: "#2E4A62",
+  directSoft: "#D6E1EA",
+  // Quiet accent / neutral highlight
+  gold: "#C99A3B",
+  goldSoft: "#F7ECD2",
+  // Translucent dark slate for calm edge darkening (never placed over faces!)
+  edgeShade: "rgba(28, 32, 38, 0.34)",
+} as const;
+
+export const UI_FONT =
+  "'Avenir Next', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, Arial, sans-serif";
+export const SERIF_FONT = "Georgia, 'Times New Roman', serif";
+
+export function win(
+  frame: number,
+  enter: number,
+  exit = 99999,
+  enterDur = 12,
+  exitDur = 12
+): number {
+  const a = easeOutCubic(clamp((frame - enter) / Math.max(1, enterDur)));
+  const b = 1 - easeInOutCubic(clamp((frame - exit) / Math.max(1, exitDur)));
+  return clamp(a * b);
+}
+
+// ============================================================================
+// Full-bleed painted plate wrapper (always scale >= 1.07, deterministic ease)
+// ============================================================================
+export const PlateBackdrop: React.FC<{
+  src: string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  originX?: number;
+  originY?: number;
+  opacity?: number;
+  brightness?: number;
+  saturate?: number;
+  contrast?: number;
+}> = ({
+  src,
+  scale = 1.08,
+  tx = 0,
+  ty = 0,
+  originX = 960,
+  originY = 540,
+  opacity = 1,
+  brightness = 1,
+  saturate = 1,
+  contrast = 1,
+}) => {
+  const filter =
+    brightness !== 1 || saturate !== 1 || contrast !== 1
+      ? `brightness(${brightness}) saturate(${saturate}) contrast(${contrast})`
+      : undefined;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: `${originX}px ${originY}px`,
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+          filter,
+        }}
+      />
+    </div>
+  );
+};
+
+// ============================================================================
+// Crisp cream label tag (never boxed sentences, never repeating narration)
+// Placed cleanly on quiet paint; >= 38px (46px default).
+// ============================================================================
+export const PaperTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  color?: string;
+  bg?: string;
+  borderColor?: string;
+  accentBarColor?: string;
+  opacity?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  transform?: string;
+  fixedNumberReason?: string;
+  bold?: boolean;
+  padding?: string;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  color = PAL.ink,
+  bg = "rgba(250, 245, 232, 0.94)",
+  borderColor = PAL.creamBorder,
+  accentBarColor,
+  opacity = 1,
+  maxWidth,
+  align = "left",
+  transform,
+  fixedNumberReason,
+  bold = true,
+  padding = "10px 22px",
+}) => {
+  if (opacity <= 0.01) return null;
+  const shiftX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const combinedTransform = transform ? `translateX(${shiftX}) ${transform}` : `translateX(${shiftX})`;
+  return (
+    <div
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        maxWidth,
+        transform: combinedTransform,
+        backgroundColor: bg,
+        border: `2px solid ${borderColor}`,
+        borderLeft: accentBarColor ? `7px solid ${accentBarColor}` : `2px solid ${borderColor}`,
+        borderRadius: 10,
+        padding,
+        boxShadow: `0 6px 18px ${PAL.creamShadow}`,
+        color,
+        fontFamily: UI_FONT,
+        fontSize,
+        fontWeight: bold ? 600 : 500,
+        lineHeight: 1.18,
+        textAlign: align === "right" ? "right" : align === "center" ? "center" : "left",
+        opacity,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ============================================================================
+// Leader dot + line connecting a label to a quiet point on a painted plate
+// ============================================================================
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  dotRadius?: number;
+}> = ({ x1, y1, x2, y2, color = PAL.ink, opacity = 1, dotRadius = 6 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={3} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={dotRadius} fill={color} />
+    </svg>
+  );
+};
+
+// ============================================================================
+// Shared metadata for the 12 cut-out people (all unique, 6 left + 6 right).
+// Note: people5.png (East Asian woman) is placed on the RIGHT group at slot 4
+// so Mei's card ("2", never 0 or 4) belongs to a consistent figure.
+// people11.png moves to LEFT slot 4 so all 12 cut-outs are used exactly once.
+// ============================================================================
+export interface PersonSpec {
+  file: string;
+  w: number;
+  h: number;
+  /** Card center fraction within cutout image */
+  cardFx: number;
+  cardFy: number;
+  /** Made-up example digit shown on the person's card */
+  digit: number;
+  /** True only for Mei */
+  isMei?: boolean;
+}
+
+export const LEFT_PEOPLE: PersonSpec[] = [
+  { file: "people1.png", w: 114, h: 324, cardFx: 0.50, cardFy: 0.345, digit: 1 },
+  { file: "people2.png", w: 122, h: 342, cardFx: 0.50, cardFy: 0.355, digit: 2 },
+  { file: "people3.png", w: 97, h: 318, cardFx: 0.30, cardFy: 0.352, digit: 1 },
+  { file: "people4.png", w: 130, h: 334, cardFx: 0.50, cardFy: 0.350, digit: 2 },
+  { file: "people11.png", w: 120, h: 334, cardFx: 0.50, cardFy: 0.350, digit: 1 },
+  { file: "people6.png", w: 130, h: 346, cardFx: 0.50, cardFy: 0.345, digit: 2 },
+];
+
+export const RIGHT_PEOPLE: PersonSpec[] = [
+  { file: "people7.png", w: 114, h: 328, cardFx: 0.50, cardFy: 0.345, digit: 2 },
+  { file: "people8.png", w: 122, h: 342, cardFx: 0.50, cardFy: 0.355, digit: 3 },
+  { file: "people9.png", w: 114, h: 318, cardFx: 0.33, cardFy: 0.380, digit: 2 },
+  { file: "people10.png", w: 126, h: 344, cardFx: 0.50, cardFy: 0.348, digit: 1 },
+  { file: "people5.png", w: 116, h: 322, cardFx: 0.50, cardFy: 0.342, digit: 2, isMei: true },
+  { file: "people12.png", w: 126, h: 342, cardFx: 0.50, cardFy: 0.355, digit: 2 },
+];
+
+// Assert example averages mathematically so they can never drift
+const LEFT_AVG = LEFT_PEOPLE.reduce((s, p) => s + p.digit, 0) / LEFT_PEOPLE.length;
+const RIGHT_AVG = RIGHT_PEOPLE.reduce((s, p) => s + p.digit, 0) / RIGHT_PEOPLE.length;
+if (Math.abs(LEFT_AVG - 1.5) > 1e-9 || Math.abs(RIGHT_AVG - 2.0) > 1e-9) {
+  throw new Error(`Example averages mismatch: left=${LEFT_AVG}, right=${RIGHT_AVG}`);
+}
+
+export const LEFT_CENTERS_X = [165, 290, 415, 540, 665, 790];
+export const RIGHT_CENTERS_X = [1130, 1255, 1380, 1505, 1630, 1755];
+export const PEOPLE_FLOOR_Y = 982;
+export const PEOPLE_SCALE = 0.92;
+
+export const PeopleGroup: React.FC<{
+  people: PersonSpec[];
+  centersX: number[];
+  mediaSrc: (file: string) => string;
+  groupOpacity: number;
+  stagger?: number[];
+  digitOpacities: number[];
+  digitAccent?: string;
+  floorY?: number;
+  scale?: number;
+  highlightMeiOpacity?: number;
+  countedName?: string;
+}> = ({
+  people,
+  centersX,
+  mediaSrc,
+  groupOpacity,
+  stagger,
+  digitOpacities,
+  digitAccent = PAL.ink,
+  floorY = PEOPLE_FLOOR_Y,
+  scale = PEOPLE_SCALE,
+  highlightMeiOpacity = 0,
+  countedName,
+}) => {
+  if (groupOpacity <= 0.01) return null;
+  return (
+    <>
+      {people.map((p, i) => {
+        const op = groupOpacity * (stagger ? stagger[i] : 1);
+        if (op <= 0.01) return null;
+        const drawW = p.w * scale;
+        const drawH = p.h * scale;
+        const left = centersX[i] - drawW / 2;
+        const top = floorY - drawH;
+        const cardCx = left + drawW * p.cardFx;
+        const cardCy = top + drawH * p.cardFy;
+        const dOp = digitOpacities[i] ?? 0;
+        const meiRing = p.isMei ? highlightMeiOpacity : 0;
+        return (
+          <div
+            key={p.file}
+            data-background="true"
+            data-counted={countedName}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              opacity: op,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Subtle warm ground shadow under shoes */}
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: centersX[i] - drawW * 0.36,
+                top: floorY - 12,
+                width: drawW * 0.72,
+                height: 16,
+                borderRadius: "50%",
+                background: "rgba(52, 38, 22, 0.24)",
+                filter: "blur(3px)",
+              }}
+            />
+            <Img
+              src={mediaSrc(p.file)}
+              style={{
+                position: "absolute",
+                left,
+                top,
+                width: drawW,
+                height: drawH,
+                objectFit: "contain",
+              }}
+            />
+            {/* Digit on the blank card ONLY — cream card reaches full opacity ahead of digit so painted edges never bleed through during fade-in */}
+            {dOp > 0.02 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: cardCx - 33,
+                  top: cardCy - 30,
+                  width: 66,
+                  height: 60,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: p.isMei && meiRing > 0.05 ? PAL.extraSoft : "#FAF5E8",
+                  borderRadius: 7,
+                  opacity: easeOutCubic(clamp(dOp / 0.4)),
+                  boxShadow: "0 2px 7px rgba(32, 24, 14, 0.18)",
+                }}
+              >
+                <span
+                  data-fixed-number="a made-up example count"
+                  style={{
+                    color: p.isMei && meiRing > 0.05 ? PAL.extra : digitAccent,
+                    fontFamily: SERIF_FONT,
+                    fontSize: 38,
+                    fontWeight: 700,
+                    lineHeight: 1,
+                    opacity: dOp,
+                  }}
+                >
+                  {p.digit}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// ============================================================================
+// Drawn cream slip matching slip_three.jpg / slip_four.jpg
+// Only words present in script.json labels are rendered:
+//   Line 1: "I enjoy cooking"
+//   Line 2: blank ruled line
+//   Line 3: blank ruled line
+//   Line 4 (right slip only): "I support the government"
+// ============================================================================
+export const ListSlipCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  header: string;
+  headerColor: string;
+  showExtraLine: boolean;
+  extraLineReveal?: number;
+  sharedHighlight?: number;
+  opacity?: number;
+  transform?: string;
+  counterName?: string;
+}> = ({
+  x,
+  y,
+  width,
+  header,
+  headerColor,
+  showExtraLine,
+  extraLineReveal = 1,
+  sharedHighlight = 0,
+  opacity = 1,
+  transform,
+  counterName,
+}) => {
+  if (opacity <= 0.01) return null;
+  const lineH = 74;
+  const ordinaryRows = [
+    { key: "cooking", text: "I enjoy cooking" },
+    { key: "blank-2", text: "" },
+    { key: "blank-3", text: "" },
+  ] as const;
+  const extraOp = showExtraLine ? Math.round(clamp(extraLineReveal) * 10000) / 10000 : 0;
+  const hasExtraVisible = showExtraLine && extraOp >= 0.5;
+  const drawnCount = ordinaryRows.length + (hasExtraVisible ? 1 : 0);
+  const expectedCount = hasExtraVisible ? 4 : 3;
+  if (drawnCount !== expectedCount) {
+    throw new Error(`ListSlipCard(${header}) count mismatch: ${drawnCount} vs ${expectedCount}`);
+  }
+  const badgeColor = hasExtraVisible ? PAL.extra : PAL.group1;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        backgroundColor: PAL.cream,
+        border: `2.5px solid ${PAL.creamBorder}`,
+        borderTop: `8px solid ${headerColor}`,
+        borderRadius: 12,
+        padding: "16px 26px 24px 26px",
+        boxShadow: `0 12px 28px rgba(35, 28, 18, 0.22)`,
+        opacity,
+        transform,
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 36,
+          marginBottom: 14,
+        }}
+      >
+        <div
+          data-fixed-number="group label"
+          style={{
+            fontFamily: UI_FONT,
+            fontSize: 38,
+            fontWeight: 700,
+            color: headerColor,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {header}
+        </div>
+        {counterName ? (
+          <div
+            data-counter={counterName}
+            style={{
+              flexShrink: 0,
+              minWidth: 50,
+              height: 50,
+              padding: "0 12px",
+              borderRadius: 25,
+              backgroundColor: badgeColor,
+              color: PAL.cream,
+              fontFamily: UI_FONT,
+              fontSize: 38,
+              fontWeight: 700,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              lineHeight: 1,
+              boxSizing: "border-box",
+            }}
+          >
+            {drawnCount}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Three shared ordinary statement rows */}
+      <div
+        style={{
+          borderRadius: 8,
+          padding: sharedHighlight > 0.02 ? "4px 12px" : "0 4px",
+          margin: sharedHighlight > 0.02 ? "0 -12px" : "0 -4px",
+          backgroundColor: `rgba(61, 110, 123, ${0.14 * sharedHighlight})`,
+          border:
+            sharedHighlight > 0.02
+              ? `2px solid rgba(61, 110, 123, ${0.65 * sharedHighlight})`
+              : "2px solid transparent",
+        }}
+      >
+        {ordinaryRows.map((row) => (
+          <div
+            key={row.key}
+            data-counted={counterName}
+            style={{
+              height: lineH,
+              borderBottom: `2.5px solid ${PAL.inkRule}`,
+              display: "flex",
+              alignItems: "center",
+              fontFamily: SERIF_FONT,
+              fontSize: 46,
+              color: PAL.ink,
+            }}
+          >
+            {row.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Extra 4th line — Group 2 ONLY, highlighted in terracotta */}
+      {showExtraLine ? (
+        <div
+          data-counted={counterName}
+          style={{
+            marginTop: 12,
+            height: lineH + 10,
+            borderRadius: 8,
+            backgroundColor: PAL.extraSoft,
+            borderLeft: `7px solid ${PAL.extra}`,
+            borderBottom: `2.5px solid rgba(184, 74, 57, 0.55)`,
+            paddingLeft: 18,
+            paddingRight: 16,
+            display: "flex",
+            alignItems: "center",
+            fontFamily: SERIF_FONT,
+            fontSize: 46,
+            fontWeight: 700,
+            color: PAL.extra,
+            opacity: extraOp,
+            transform: `translateY(${(1 - easeOutCubic(extraOp)) * 10}px)`,
+            whiteSpace: "nowrap",
+          }}
+        >
+          I support the government
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ============================================================================
+// Shared 0..100% horizontal scale used in s05, s05_hold, and s06.
+// Compact bottom card over online_room in s05/s05_hold (large = 0);
+// morphs smoothly into a LARGE centered scale directly on paper_desk in s06 (large = 1).
+// ============================================================================
+export const SCALE_GEOM = {
+  x0: 210,
+  x1: 1550, // leaves clean right margin for CountdownRing in s05_hold
+  y: 895,
+  barTop: 775,
+  barHeight: 74,
+} as const;
+
+export const SCALE_LARGE = {
+  x0: 380,
+  x1: 1520, // cleanly inside white paper bounds (337..1580) and clear of pencil
+  y: 650,
+  barTop: 480,
+  barH: 128,
+} as const;
+
+export function pctToX(pct: number, large = 0): number {
+  const x0 = lerp(SCALE_GEOM.x0, SCALE_LARGE.x0, large);
+  const x1 = lerp(SCALE_GEOM.x1, SCALE_LARGE.x1, large);
+  return x0 + (pct / 100) * (x1 - x0);
+}
+
+export const PercentScale: React.FC<{
+  opacity?: number;
+  large?: number; // 0 = compact card over online_room, 1 = large centered on paper_desk
+  backdropOpacity?: number;
+  directProgress?: number; // 0..1 draws 85% arrow and >=85 zone
+  directLabelOpacity?: number;
+  slipIconOpacity?: number; // s05: mini 4-line list slip arriving on left side
+  unknownRangeProgress?: number; // s05/s05_hold: dashed gold "?" band across full 0..100%
+  choiceMarkersOpacity?: number; // s05/s05_hold: fade for the 3 neutral choice markers
+  choiceMarkersCount?: number; // 0..3 equal-weight markers (90%, 50-70%, 10%)
+  bandProgress?: number; // 0..1 drops 50..70% band under 85% mark
+  bandLabelOpacity?: number;
+  gapBracketOpacity?: number; // s06: clean gap bracket right on the scale (70..85%)
+  fearMarkProgress?: number; // s06: partial slate mark inside the 70..85% gap bar row
+  lowerArrowProgress?: number; // s06: leftward arrow from 50% right on the scale
+}> = ({
+  opacity = 1,
+  large = 0,
+  backdropOpacity = 0.94,
+  directProgress = 0,
+  directLabelOpacity = 0,
+  slipIconOpacity = 0,
+  unknownRangeProgress = 0,
+  choiceMarkersOpacity = 1,
+  choiceMarkersCount = 0,
+  bandProgress = 0,
+  bandLabelOpacity = 0,
+  gapBracketOpacity = 0,
+  fearMarkProgress = 0,
+  lowerArrowProgress = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const ticks = [0, 25, 50, 75, 100];
+  const m = clamp(large);
+  const gx0 = lerp(SCALE_GEOM.x0, SCALE_LARGE.x0, m);
+  const gx1 = lerp(SCALE_GEOM.x1, SCALE_LARGE.x1, m);
+  const axisY = lerp(SCALE_GEOM.y, SCALE_LARGE.y, m);
+  const barTop = lerp(SCALE_GEOM.barTop + 8, SCALE_LARGE.barTop, m);
+  const barH = lerp(46, SCALE_LARGE.barH, m);
+  const barMidY = barTop + barH / 2;
+  const px = (pct: number) => gx0 + (pct / 100) * (gx1 - gx0);
+
+  const x0 = px(0);
+  const x10 = px(10);
+  const x50 = px(50);
+  const x70 = px(70);
+  const x85 = px(85);
+  const x90 = px(90);
+  const x100 = px(100);
+  const bandDropY = lerp(-26, 0, easeOutCubic(clamp(bandProgress)));
+  const tickFontSize = Math.round(lerp(38, 44, m));
+  const strokeW = lerp(4, 5, m);
+  const directLblX = lerp(SCALE_GEOM.x1 + 12, SCALE_LARGE.x1 - 40, m);
+  const directLblY = lerp(SCALE_GEOM.barTop - 148, 214, m);
+  const fearStripLeft = lerp(x85, px(77), easeOutCubic(clamp(fearMarkProgress)));
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Grounded cream backing panel (online_room only; fades away on paper_desk!) */}
+      {backdropOpacity > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: gx0 - 66,
+            top: lerp(SCALE_GEOM.barTop - 166, SCALE_LARGE.barTop - 166, m),
+            width: gx1 - gx0 + 132,
+            height: lerp(358, 360, m),
+            backgroundColor: `rgba(250, 245, 232, ${backdropOpacity})`,
+            border: `2.5px solid rgba(197, 180, 146, ${backdropOpacity})`,
+            borderRadius: 14,
+            boxShadow: `0 10px 26px rgba(32, 24, 14, ${0.22 * backdropOpacity})`,
+          }}
+        />
+      ) : null}
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Main horizontal axis track */}
+        <line
+          x1={gx0}
+          y1={axisY}
+          x2={gx1}
+          y2={axisY}
+          stroke={PAL.ink}
+          strokeWidth={strokeW}
+          strokeLinecap="round"
+        />
+
+        {/* Tick marks */}
+        {ticks.map((t) => {
+          const tx = px(t);
+          return (
+            <g key={t}>
+              <line
+                x1={tx}
+                y1={axisY - lerp(10, 14, m)}
+                x2={tx}
+                y2={axisY + lerp(12, 16, m)}
+                stroke={PAL.ink}
+                strokeWidth={lerp(3.5, 4.5, m)}
+              />
+            </g>
+          );
+        })}
+
+        {/* s05 / s05_hold: mini 4-line slip icon on the left side when "only a count" is spoken */}
+        {slipIconOpacity > 0.01 ? (
+          <g
+            transform={`translate(${x0 + 18}, ${SCALE_GEOM.barTop - 134 + (1 - easeOutCubic(clamp(slipIconOpacity))) * 18})`}
+            opacity={clamp(slipIconOpacity)}
+          >
+            <rect
+              x={0}
+              y={0}
+              width={102}
+              height={88}
+              rx={8}
+              fill={PAL.cream}
+              stroke={PAL.extra}
+              strokeWidth={3}
+            />
+            <line x1={16} y1={22} x2={86} y2={22} stroke={PAL.inkRule} strokeWidth={5} strokeLinecap="round" />
+            <line x1={16} y1={40} x2={86} y2={40} stroke={PAL.inkRule} strokeWidth={5} strokeLinecap="round" />
+            <line x1={16} y1={58} x2={86} y2={58} stroke={PAL.inkRule} strokeWidth={5} strokeLinecap="round" />
+            <line x1={16} y1={74} x2={86} y2={74} stroke={PAL.extra} strokeWidth={6} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* s05 / s05_hold: unknown range band fill across the FULL 0..100% (no hint of the answer) */}
+        {unknownRangeProgress > 0.01 && choiceMarkersOpacity > 0.01 ? (
+          <g opacity={clamp(unknownRangeProgress) * clamp(choiceMarkersOpacity)}>
+            <rect
+              x={x0}
+              y={barTop}
+              width={(x100 - x0) * easeOutCubic(clamp(unknownRangeProgress))}
+              height={barH}
+              rx={7}
+              fill={PAL.goldSoft}
+              fillOpacity={0.78}
+            />
+          </g>
+        ) : null}
+
+        {/* s05 / s05_hold: three equal-weight neutral gold choice markers on the axis */}
+        {choiceMarkersCount >= 1 && choiceMarkersOpacity > 0.01 ? (
+          <g opacity={clamp(choiceMarkersOpacity)}>
+            {/* Choice 1: About 90% */}
+            <polygon
+              points={`${x90},${barTop - 2} ${x90 - 12},${barTop - 20} ${x90 + 12},${barTop - 20}`}
+              fill={PAL.gold}
+              stroke={PAL.ink}
+              strokeWidth={2}
+            />
+            <line x1={x90} y1={barTop - 2} x2={x90} y2={axisY} stroke={PAL.gold} strokeWidth={3.5} />
+          </g>
+        ) : null}
+        {choiceMarkersCount >= 2 && choiceMarkersOpacity > 0.01 ? (
+          <g opacity={clamp(choiceMarkersOpacity)}>
+            {/* Choice 2: Between 50 and 70 */}
+            <line x1={x50} y1={barTop - 16} x2={x70} y2={barTop - 16} stroke={PAL.gold} strokeWidth={5} />
+            <line x1={x50} y1={barTop - 26} x2={x50} y2={barTop - 4} stroke={PAL.gold} strokeWidth={4} />
+            <line x1={x70} y1={barTop - 26} x2={x70} y2={barTop - 4} stroke={PAL.gold} strokeWidth={4} />
+          </g>
+        ) : null}
+        {choiceMarkersCount >= 3 && choiceMarkersOpacity > 0.01 ? (
+          <g opacity={clamp(choiceMarkersOpacity)}>
+            {/* Choice 3: About 10% */}
+            <polygon
+              points={`${x10},${barTop - 2} ${x10 - 12},${barTop - 20} ${x10 + 12},${barTop - 20}`}
+              fill={PAL.gold}
+              stroke={PAL.ink}
+              strokeWidth={2}
+            />
+            <line x1={x10} y1={barTop - 2} x2={x10} y2={axisY} stroke={PAL.gold} strokeWidth={3.5} />
+          </g>
+        ) : null}
+
+        {/* Direct answers zone (85% to 100%) */}
+        {directProgress > 0.01 ? (
+          <g opacity={clamp(directProgress)}>
+            <rect
+              x={x85}
+              y={barTop}
+              width={(x100 - x85) * easeOutCubic(clamp(directProgress))}
+              height={barH}
+              rx={lerp(6, 8, m)}
+              fill={PAL.directSoft}
+              stroke={PAL.direct}
+              strokeWidth={lerp(3, 4, m)}
+            />
+            {/* Upward arrow right at 85% marker */}
+            <line
+              x1={x85}
+              y1={axisY}
+              x2={x85}
+              y2={barTop - lerp(24, 30, m)}
+              stroke={PAL.direct}
+              strokeWidth={lerp(6, 7, m)}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${x85},${barTop - lerp(40, 48, m)} ${x85 - lerp(12, 14, m)},${barTop - lerp(18, 22, m)} ${x85 + lerp(12, 14, m)},${barTop - lerp(18, 22, m)}`}
+              fill={PAL.direct}
+            />
+            {/* Rightward arrow showing "at least 85%" */}
+            <line
+              x1={x85 + 14}
+              y1={barMidY}
+              x2={x85 + 14 + (x100 - x85 - 32) * easeOutCubic(clamp(directProgress))}
+              y2={barMidY}
+              stroke={PAL.direct}
+              strokeWidth={lerp(4, 5.5, m)}
+            />
+            <polygon
+              points={`${x100 - 8},${barMidY} ${x100 - 26},${barMidY - lerp(10, 13, m)} ${x100 - 26},${barMidY + lerp(10, 13, m)}`}
+              fill={PAL.direct}
+              opacity={directProgress > 0.65 ? (directProgress - 0.65) / 0.35 : 0}
+            />
+          </g>
+        ) : null}
+
+        {/* s05 / s05_hold: dashed gold outline drawn ON TOP across the WHOLE 0..100% line */}
+        {unknownRangeProgress > 0.01 && choiceMarkersOpacity > 0.01 ? (
+          <g opacity={clamp(unknownRangeProgress) * clamp(choiceMarkersOpacity)}>
+            <rect
+              x={x0}
+              y={barTop - 2}
+              width={(x100 - x0) * easeOutCubic(clamp(unknownRangeProgress))}
+              height={barH + 4}
+              rx={8}
+              fill="none"
+              stroke={PAL.gold}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+            />
+          </g>
+        ) : null}
+
+        {/* List estimate band (50% to 70%) dropping onto the scale */}
+        {bandProgress > 0.01 ? (
+          <g transform={`translate(0 ${bandDropY})`} opacity={clamp(bandProgress)}>
+            <rect
+              x={x50}
+              y={barTop}
+              width={x70 - x50}
+              height={barH}
+              rx={lerp(7, 8, m)}
+              fill={PAL.extra}
+              fillOpacity={0.88}
+              stroke={PAL.extra}
+              strokeWidth={lerp(3, 4, m)}
+            />
+            {/* Dashed drop lines down to axis ticks at 50 and 70 */}
+            <line x1={x50} y1={barTop + barH} x2={x50} y2={axisY} stroke={PAL.extra} strokeWidth={3} strokeDasharray="6 5" />
+            <line x1={x70} y1={barTop + barH} x2={x70} y2={axisY} stroke={PAL.extra} strokeWidth={3} strokeDasharray="6 5" />
+          </g>
+        ) : null}
+
+        {/* Partial slate fear mark strictly INSIDE the 70..85% gap bar row (no tall panel!) */}
+        {fearMarkProgress > 0.01 ? (
+          <g opacity={clamp(fearMarkProgress)}>
+            <rect
+              x={fearStripLeft}
+              y={barTop + barH * 0.24}
+              width={Math.max(0, x85 - fearStripLeft)}
+              height={barH * 0.52}
+              rx={6}
+              fill={PAL.direct}
+              fillOpacity={0.3}
+              stroke={PAL.direct}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+
+        {/* Crisp gap bracket between 70% and 85% directly on the scale */}
+        {gapBracketOpacity > 0.01 ? (
+          <g opacity={clamp(gapBracketOpacity)}>
+            <line x1={x70 + 8} y1={barMidY} x2={x85 - 8} y2={barMidY} stroke={PAL.ink} strokeWidth={5} />
+            <line x1={x70 + 8} y1={barTop + 10} x2={x70 + 8} y2={barTop + barH - 10} stroke={PAL.ink} strokeWidth={5} />
+            <line x1={x85 - 8} y1={barTop + 10} x2={x85 - 8} y2={barTop + barH - 10} stroke={PAL.ink} strokeWidth={5} />
+          </g>
+        ) : null}
+
+        {/* Leftward arrow from 50% right on the scale ("the true share could be lower") */}
+        {lowerArrowProgress > 0.01 ? (
+          <g opacity={clamp(lowerArrowProgress)}>
+            <line
+              x1={x50 - 10}
+              y1={barMidY}
+              x2={x50 - 10 - lerp(220, 320, m) * easeOutCubic(clamp(lowerArrowProgress))}
+              y2={barMidY}
+              stroke={PAL.extra}
+              strokeWidth={lerp(7, 9, m)}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${x50 - 28 - lerp(220, 320, m) * easeOutCubic(clamp(lowerArrowProgress))},${barMidY} ${x50 - 2 - lerp(220, 320, m) * easeOutCubic(clamp(lowerArrowProgress))},${barMidY - lerp(14, 20, m)} ${x50 - 2 - lerp(220, 320, m) * easeOutCubic(clamp(lowerArrowProgress))},${barMidY + lerp(14, 20, m)}`}
+              fill={PAL.extra}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Subtle "?" centered inside the full 0..100% gold zone (s05 & s05_hold) */}
+      {unknownRangeProgress > 0.45 && choiceMarkersOpacity > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: px(50),
+            top: barTop - 2,
+            transform: "translateX(-50%)",
+            fontFamily: UI_FONT,
+            fontSize: 40,
+            fontWeight: 700,
+            color: PAL.ink,
+            lineHeight: 1.15,
+            opacity: clamp((unknownRangeProgress - 0.45) / 0.4) * clamp(choiceMarkersOpacity),
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Axis numbers rendered as HTML (>= 38px, crisp, data-fixed-number) */}
+      {ticks.map((t) => (
+        <div
+          key={t}
+          data-fixed-number="percentage axis tick"
+          style={{
+            position: "absolute",
+            left: px(t),
+            top: axisY + lerp(18, 24, m),
+            transform: "translateX(-50%)",
+            fontFamily: UI_FONT,
+            fontSize: tickFontSize,
+            fontWeight: 600,
+            color: PAL.ink,
+            lineHeight: 1.05,
+          }}
+        >
+          {t}%
+        </div>
+      ))}
+
+      {/* Direct answers label (exact script.json string) */}
+      {directLabelOpacity > 0.01 ? (
+        <div
+          data-fixed-number="study value spoken by narrator"
+          style={{
+            position: "absolute",
+            left: directLblX,
+            top: directLblY,
+            transform: "translateX(-100%)",
+            fontFamily: UI_FONT,
+            fontSize: 38,
+            fontWeight: 700,
+            color: PAL.direct,
+            whiteSpace: "nowrap",
+            opacity: clamp(directLabelOpacity),
+          }}
+        >
+          Direct answers: at least 85 percent per statement
+        </div>
+      ) : null}
+
+      {/* List estimates label (exact script.json string) */}
+      {bandLabelOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: lerp(SCALE_GEOM.x0 - 30, SCALE_LARGE.x1 - 342, m),
+            top: lerp(SCALE_GEOM.barTop - 88, 342, m),
+            transform: m > 0.01 ? "translateX(-100%)" : undefined,
+            fontFamily: UI_FONT,
+            fontSize: 38,
+            fontWeight: 700,
+            color: PAL.extra,
+            whiteSpace: "nowrap",
+            opacity: clamp(bandLabelOpacity),
+          }}
+        >
+          List estimates across the three statements
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  LEFT_CENTERS_X,
+  LEFT_PEOPLE,
+  LeaderLine,
+  ListSlipCard,
+  PAL,
+  PEOPLE_FLOOR_Y,
+  PEOPLE_SCALE,
+  PaperTag,
+  PeopleGroup,
+  PercentScale,
+  PlateBackdrop,
+  RIGHT_CENTERS_X,
+  RIGHT_PEOPLE,
+  SERIF_FONT,
+  UI_FONT,
+  pctToX,
+  win,
+} from "./helpers";
+
+/** Shared stage shell so FilmComposition DOM audit always finds #stemhop-stage. */
+const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = PAL.paperBg,
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{ backgroundColor: bg, overflow: "hidden", fontFamily: UI_FONT }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+// ============================================================================
+// s01 — Hook: mei_door, slow push on doorway; question & "Yes" as spoken.
+// Quiet "A made-up scene" label. Never lay light/white over Mei's face.
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fCrit = at("criticizing the government");
+  const fKnock = at("interviewer knocks");
+  const fAsk = at("Do you support");
+  const fYes = at("Yes");
+  const fMean = at("Does she mean");
+
+  const camScale = lerp(1.07, 1.18, easeInOutCubic(p));
+  const camTx = lerp(0, -18, easeInOutCubic(p));
+  const camTy = lerp(0, 12, easeInOutCubic(p));
+
+  // Subtle knock ripple on the metal gate edge (never over a face!)
+  const knockAge = frame - fKnock;
+  const knockOn = knockAge >= 0 && knockAge < 42;
+  const knockPulse = knockOn ? (knockAge % 20) / 20 : 0;
+
+  // Quiet darkening along far right corridor (x > 1490) to lead eye toward doorway
+  const corridorShade = win(frame, fCrit, 9999, 28) * 0.28;
+
+  // Clipboard pencil check dot animation near interviewer's board
+  const clipAge = frame - (fAsk + 6);
+  const clipDraw = easeOutCubic(clamp(clipAge / 18));
+
+  const madeUpOp = win(frame, 4, 9999, 14);
+  const askOp = win(frame, fAsk, fMean - 6, 12, 12);
+  const yesOp = win(frame, fYes, fMean - 6, 10, 12);
+  const meanOp = win(frame, fMean, 9999, 12);
+
+  return (
+    <Stage bg="#232830">
+      <PlateBackdrop
+        src={mediaSrc("mei_door.jpg")}
+        scale={camScale}
+        tx={camTx}
+        ty={camTy}
+        originX={980}
+        originY={460}
+      />
+
+      {/* Soft far-corridor edge shading (far away from Mei and interviewer) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `linear-gradient(90deg, rgba(20,24,30,${corridorShade * 0.6}) 0%, rgba(20,24,30,0) 22%, rgba(20,24,30,0) 79%, rgba(20,24,30,${corridorShade}) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Subtle animated door-knock ring on the painted steel gate frame */}
+      {knockOn ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <circle
+            cx={642}
+            cy={435}
+            r={16 + knockPulse * 54}
+            fill="none"
+            stroke={PAL.cream}
+            strokeWidth={4}
+            strokeOpacity={(1 - knockPulse) * 0.85}
+          />
+          <circle
+            cx={642}
+            cy={435}
+            r={6 + knockPulse * 24}
+            fill="none"
+            stroke={PAL.gold}
+            strokeWidth={3}
+            strokeOpacity={(1 - knockPulse) * 0.9}
+          />
+        </svg>
+      ) : null}
+
+      {/* Small pen-stroke motion on the interviewer's clipboard area */}
+      {clipDraw > 0.02 && meanOp < 0.9 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: (1 - meanOp) * 0.85,
+          }}
+        >
+          <line
+            x1={1156}
+            y1={420}
+            x2={1156 + 34 * clipDraw}
+            y2={428 + 10 * clipDraw}
+            stroke={PAL.ink}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Quiet disclaimer on far-left plain wall */}
+      <PaperTag
+        text="A made-up scene"
+        x={116}
+        y={82}
+        fontSize={38}
+        bold={false}
+        color={PAL.inkMuted}
+        bg="rgba(250, 245, 232, 0.88)"
+        opacity={madeUpOp}
+      />
+
+      {/* Interviewer's question — top right on quiet wall, clear of face & hair */}
+      <PaperTag
+        text="Do you support the government?"
+        x={1806}
+        y={132}
+        align="right"
+        fontSize={42}
+        maxWidth={520}
+        accentBarColor={PAL.direct}
+        color={PAL.ink}
+        opacity={askOp}
+      />
+
+      {/* Mei's "Yes" — on quiet wall to the right of the doorway, never on her face */}
+      <LeaderLine x1={1028} y1={356} x2={966} y2={356} color={PAL.extra} opacity={yesOp} />
+      <PaperTag
+        text="Yes"
+        x={1030}
+        y={316}
+        fontSize={46}
+        accentBarColor={PAL.extra}
+        color={PAL.ink}
+        opacity={yesOp}
+      />
+
+      {/* Closing hook question — clear bottom-center area */}
+      <PaperTag
+        text="Does she mean it?"
+        x={960}
+        y={892}
+        align="center"
+        fontSize={50}
+        accentBarColor={PAL.extra}
+        color={PAL.ink}
+        opacity={meanOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop BrandTitle
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — mei_door eases back; light turns slightly cooler/quieter.
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fCareful = at("same reason to be careful");
+  const fFind = at("how could anyone find out");
+
+  const camScale = lerp(1.18, 1.07, easeInOutCubic(p));
+  const camTx = lerp(-18, 8, easeInOutCubic(p));
+  const camTy = lerp(12, 0, easeInOutCubic(p));
+
+  // Cool dusk corridor shading (strictly around outer hallway edges, never over faces)
+  const shadeAmt = lerp(0.18, 0.42, easeInOutCubic(p));
+
+  const carefulOp = win(frame, fCareful, fFind - 6, 12, 12);
+  const findOp = win(frame, fFind, 9999, 12);
+
+  return (
+    <Stage bg="#232830">
+      <PlateBackdrop
+        src={mediaSrc("mei_door.jpg")}
+        scale={camScale}
+        tx={camTx}
+        ty={camTy}
+        originX={980}
+        originY={460}
+      />
+      {/* Gentle cool darkening on far edges to signal pause/reflection without bleaching skin */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `linear-gradient(90deg, rgba(24,30,42,${shadeAmt}) 0%, rgba(24,30,42,0) 30%, rgba(24,30,42,0) 76%, rgba(24,30,42,${shadeAmt}) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      <PaperTag
+        text="Same reason to be careful"
+        x={116}
+        y={104}
+        fontSize={44}
+        accentBarColor={PAL.direct}
+        color={PAL.ink}
+        opacity={carefulOp}
+      />
+      <PaperTag
+        text="How could anyone find out?"
+        x={960}
+        y={892}
+        align="center"
+        fontSize={48}
+        accentBarColor={PAL.gold}
+        color={PAL.ink}
+        opacity={findOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s03 — THE SHOT (part 1): two_tables with 12 cut-outs (6 left, 6 right),
+// cream slips drawn in code above each group, digits only on each person's card.
+// Readable with the sound off!
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fSplit = at("Split people");
+  const fFirst = at("first group reads");
+  const fHowMany = at("only how many");
+  const fSecond = at("second group reads");
+  const fExtra = at("I support the government");
+  const fAgain = at("Again, only a number");
+
+  const camScale = lerp(1.07, 1.1, easeInOutCubic(p));
+
+  const titleOp = win(frame, 0, fSplit + 10, 10, 12);
+  const splitOp = win(frame, fSplit, fFirst + 4, 12, 12);
+
+  // Staggered arrival for 6 left people and 6 right people
+  const leftGroupOp = clamp((frame - (fSplit - 4)) / 10);
+  const leftStagger = LEFT_PEOPLE.map((_, i) => easeOutCubic(clamp((frame - (fSplit + i * 5)) / 12)));
+
+  const rightGroupOp = clamp((frame - (fSplit + 26)) / 10);
+  const rightStagger = RIGHT_PEOPLE.map((_, i) =>
+    easeOutCubic(clamp((frame - (fSplit + 28 + i * 5)) / 12))
+  );
+
+  // Left & Right slips drawn above the groups
+  const leftSlipOp = win(frame, fFirst, 9999, 14);
+  const leftSlipY = lerp(24, 0, easeOutCubic(clamp((frame - fFirst) / 16)));
+
+  const rightSlipOp = win(frame, fSecond, 9999, 14);
+  const rightSlipY = lerp(24, 0, easeOutCubic(clamp((frame - fSecond) / 16)));
+  const extraLineOp = easeOutCubic(clamp((frame - fExtra) / 14));
+
+  // Digits appear one by one over each person's raised blank card
+  const leftDigitOps = LEFT_PEOPLE.map((_, i) => easeOutCubic(clamp((frame - (fHowMany + i * 6)) / 10)));
+  const rightDigitOps = RIGHT_PEOPLE.map((_, i) =>
+    easeOutCubic(clamp((frame - (fAgain - 10 + i * 4)) / 10))
+  );
+
+  const onlyNumOp = win(frame, fHowMany, fSecond - 6, 12, 12);
+  const onlyNumRightOp = win(frame, fAgain, 9999, 10);
+
+  return (
+    <Stage bg={PAL.paperBg}>
+      <PlateBackdrop src={mediaSrc("two_tables.jpg")} scale={camScale} />
+
+      {/* Gentle floor contrast band behind lower people so silhouettes pop crisply */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 220,
+          background: "linear-gradient(180deg, rgba(60,42,20,0) 0%, rgba(45,30,14,0.18) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* People at BOTH tables (all 12 unique cut-outs, 6 left + 6 right) */}
+      <PeopleGroup
+        people={LEFT_PEOPLE}
+        centersX={LEFT_CENTERS_X}
+        mediaSrc={mediaSrc}
+        groupOpacity={leftGroupOp}
+        stagger={leftStagger}
+        digitOpacities={leftDigitOps}
+        digitAccent={PAL.group1}
+      />
+      <PeopleGroup
+        people={RIGHT_PEOPLE}
+        centersX={RIGHT_CENTERS_X}
+        mediaSrc={mediaSrc}
+        groupOpacity={rightGroupOp}
+        stagger={rightStagger}
+        digitOpacities={rightDigitOps}
+        digitAccent={PAL.ink}
+      />
+
+      {/* Header cues from script.json */}
+      <PaperTag
+        text="List experiment: only a count is given"
+        x={960}
+        y={68}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.group1}
+        opacity={titleOp}
+      />
+      <PaperTag
+        text="Two groups, by chance"
+        x={960}
+        y={68}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.gold}
+        opacity={splitOp}
+      />
+
+      {/* LEFT SLIP — 3 ordinary statements (I enjoy cooking + 2 blank ruled lines) */}
+      <ListSlipCard
+        x={100}
+        y={146}
+        width={790}
+        header="Group 1: three ordinary statements"
+        headerColor={PAL.group1}
+        showExtraLine={false}
+        sharedHighlight={0}
+        opacity={leftSlipOp}
+        transform={`translateY(${leftSlipY}px)`}
+        counterName="group1-statements"
+      />
+
+      {/* RIGHT SLIP — SAME 3 statements + 1 extra line in terracotta */}
+      <ListSlipCard
+        x={1030}
+        y={146}
+        width={790}
+        header="Group 2: the same three, plus one"
+        headerColor={PAL.extra}
+        showExtraLine={true}
+        extraLineReveal={extraLineOp}
+        opacity={rightSlipOp}
+        transform={`translateY(${rightSlipY}px)`}
+        counterName="group2-statements"
+      />
+
+      {/* "Only a number" tag over left, then right group */}
+      <PaperTag
+        text="Only a number"
+        x={502}
+        y={566}
+        align="center"
+        fontSize={42}
+        accentBarColor={PAL.group1}
+        opacity={onlyNumOp}
+      />
+      <PaperTag
+        text="Only a number"
+        x={1418}
+        y={568}
+        align="center"
+        fontSize={42}
+        accentBarColor={PAL.extra}
+        opacity={onlyNumRightOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s04 — THE SHOT THAT CARRIES THE IDEA (part 2):
+// Continues from exact s03 end picture, then shows two average bars on
+// paper_desk (0..3 axis, 1.5 vs 2.0, bracketed +0.5 gap, ~2.5s quiet hold),
+// then closes on blank slip_four + boxed "2" appearing on fMei (no figure, no line marks).
+// ============================================================================
+const BAR_AXIS = {
+  x0: 470,
+  x1: 1152,
+  yBottom: 790, // value 0
+  yTop: 310, // value 3
+  leftBarX: 620,
+  rightBarX: 950,
+  barW: 176,
+} as const;
+
+function valToY(v: number): number {
+  return BAR_AXIS.yBottom - (v / 3) * (BAR_AXIS.yBottom - BAR_AXIS.yTop);
+}
+
+/** Tiny mini-slip icon (pure lines, zero unapproved words) placed under each bar */
+const MiniSlipIcon: React.FC<{ x: number; y: number; fourLines: boolean; opacity: number }> = ({
+  x,
+  y,
+  fourLines,
+  opacity,
+}) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: x - 44,
+      top: y,
+      width: 88,
+      height: 76,
+      backgroundColor: PAL.cream,
+      border: `2.5px solid ${fourLines ? PAL.extra : PAL.group1}`,
+      borderRadius: 6,
+      padding: "10px 12px",
+      boxSizing: "border-box",
+      display: "flex",
+      flexDirection: "column",
+      justifyContent: "space-between",
+      opacity,
+    }}
+  >
+    <div style={{ height: 4, backgroundColor: PAL.inkRule, borderRadius: 2 }} />
+    <div style={{ height: 4, backgroundColor: PAL.inkRule, borderRadius: 2 }} />
+    <div style={{ height: 4, backgroundColor: PAL.inkRule, borderRadius: 2 }} />
+    {fourLines ? (
+      <div style={{ height: 5, backgroundColor: PAL.extra, borderRadius: 2 }} />
+    ) : null}
+  </div>
+);
+
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fSuppose = at("Suppose the second");
+  const fSecondHigher = at("second group's average");
+  const fExtraReason = at("extra statement is");
+  const fOneWhole = at("One whole statement");
+  const fEveryone = at("everyone agrees");
+  const fHalf = at("Half a statement");
+  const fEstimate = at("It's an estimate");
+  const fMei = at("learn almost nothing");
+
+  // Phase 1: exact continuation of s03 (two_tables + both slips + 12 cut-outs)
+  // Fade digits out BEFORE cross-fading to paper_desk so chart lines never bleed through digits.
+  const phase1DigitOp = 1 - easeInOutCubic(clamp((frame - fSuppose) / 10));
+  const crossToPaper = easeInOutCubic(clamp((frame - (fSuppose + 10)) / 18));
+  const tablesOp = 1 - crossToPaper;
+  const sharedHi = win(frame, 18, fSuppose + 6, 18, 12);
+  const chanceLabelOp = win(frame, 0, fSuppose - 4, 8, 12);
+
+  // Phase 2 -> Phase 3: chart cross-fades STRAIGHT into slip_four.jpg with NO blank paper gap!
+  // slip_four sits at full opacity beneath the fading chart once the cross-fade begins.
+  const meiCrossStart = fMei - 14;
+  const meiCross = easeInOutCubic(clamp((frame - meiCrossStart) / 14));
+  const deskChartOp = crossToPaper * (1 - meiCross);
+
+  const g1Grow = easeOutCubic(clamp((frame - (fSecondHigher - 6)) / 32));
+  const g2Grow = easeOutCubic(clamp((frame - (fSecondHigher + 6)) / 38));
+  const g1Val = 1.5 * g1Grow;
+
+  // Solid red block grows from 2.0 -> 2.5 on "One whole statement", then returns 2.5 -> 2.0 on "Half a statement"
+  const growToWhole = easeInOutCubic(clamp((frame - fOneWhole) / 28));
+  const returnToHalf = easeInOutCubic(clamp((frame - fHalf) / 26));
+  const g2Val =
+    frame < fOneWhole ? 2.0 * g2Grow : 2.0 + 0.5 * (growToWhole - returnToHalf);
+  const g2DisplayNum = g2Val.toFixed(1);
+
+  // Numbers appear ONLY once each bar stands at its final initial value (26 Dec 2026 rule!)
+  const g1LabelOp = easeOutCubic(clamp((frame - (fSecondHigher + 26)) / 12));
+  const g2LabelOp = easeOutCubic(clamp((frame - (fSecondHigher + 44)) / 12));
+
+  // Bracketed gap & labels (track top of solid red block from 2.0 -> 2.5 -> 2.0)
+  const bracketOp = win(frame, fExtraReason, meiCrossStart - 2, 14, 12);
+  const reasonOp = win(frame, fExtraReason, fHalf - 8, 12, 12);
+
+  // Group 2 six people shown on the chart paper during "One whole statement" .. "Half a statement"
+  const group2PeopleOp = easeOutCubic(clamp((frame - (fOneWhole - 14)) / 14));
+  const allLit = easeOutCubic(clamp((frame - (fEveryone - 10)) / 12));
+  const dimHalf = easeInOutCubic(clamp((frame - fHalf) / 22));
+  const miniCentersX = [1202, 1266, 1330, 1394, 1458, 1522];
+  const miniFloorY = 876;
+  const miniScale = 0.5;
+
+  // Estimate card right beside the 0.5 gap (holds calmly through silent pause!)
+  const estLabelOp = win(frame, fHalf + 4, meiCrossStart - 2, 14, 12);
+  const exampleHeaderOp = win(frame, fSuppose + 10, meiCrossStart - 2, 14, 12);
+
+  // Slight push during the quiet estimate hold ("Two to three seconds on the two bars")
+  const deskScale = lerp(1.07, 1.1, easeInOutCubic(clamp((frame - fEstimate) / 90)));
+
+  // Phase 3: blank slip_four.jpg already in place beneath cross-fade; boxed "2" appears on fMei
+  const meiNumOp = frame >= fMei - 2 ? easeOutCubic(clamp((frame - (fMei - 2)) / 8)) : 0;
+  const meiTitleOp = win(frame, fMei - 6, 9999, 10);
+
+  return (
+    <Stage bg={PAL.paperBg}>
+      {/* Phase 3 underlay: slip_four.jpg is already solidly rendered beneath the fading chart */}
+      {meiCross > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          <PlateBackdrop src={mediaSrc("slip_four.jpg")} scale={1.07} />
+
+          {/* The penciled "2" dead-center inside slip_four's painted square checkbox (79x77 at 1387,799) */}
+          {meiNumOp > 0.01 ? (
+            <div
+              data-fixed-number="made-up example count written by Mei"
+              style={{
+                position: "absolute",
+                left: 1353,
+                top: 765,
+                width: 68,
+                height: 68,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#F6EFE0",
+                borderRadius: 4,
+                fontFamily: SERIF_FONT,
+                fontSize: 50,
+                fontWeight: 700,
+                color: PAL.ink,
+                opacity: meiNumOp,
+              }}
+            >
+              2
+            </div>
+          ) : null}
+
+          <PaperTag
+            text="Mei writes only a number"
+            x={960}
+            y={82}
+            align="center"
+            fontSize={48}
+            accentBarColor={PAL.extra}
+            opacity={meiTitleOp}
+          />
+        </div>
+      ) : null}
+
+      {/* Phase 1: exact s03 end frame */}
+      {tablesOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: tablesOp }}>
+          <PlateBackdrop src={mediaSrc("two_tables.jpg")} scale={1.1} />
+          <PeopleGroup
+            people={LEFT_PEOPLE}
+            centersX={LEFT_CENTERS_X}
+            mediaSrc={mediaSrc}
+            groupOpacity={1}
+            digitOpacities={LEFT_PEOPLE.map(() => phase1DigitOp)}
+            digitAccent={PAL.group1}
+          />
+          <PeopleGroup
+            people={RIGHT_PEOPLE}
+            centersX={RIGHT_CENTERS_X}
+            mediaSrc={mediaSrc}
+            groupOpacity={1}
+            digitOpacities={RIGHT_PEOPLE.map(() => phase1DigitOp)}
+            digitAccent={PAL.ink}
+          />
+          <ListSlipCard
+            x={100}
+            y={146}
+            width={790}
+            header="Group 1: three ordinary statements"
+            headerColor={PAL.group1}
+            showExtraLine={false}
+            sharedHighlight={sharedHi}
+            opacity={1}
+            counterName="group1-statements"
+          />
+          <ListSlipCard
+            x={1030}
+            y={146}
+            width={790}
+            header="Group 2: the same three, plus one"
+            headerColor={PAL.extra}
+            showExtraLine={true}
+            extraLineReveal={1}
+            sharedHighlight={sharedHi}
+            opacity={1}
+            counterName="group2-statements"
+          />
+          <PaperTag
+            text="Groups made by chance"
+            x={960}
+            y={68}
+            align="center"
+            fontSize={46}
+            accentBarColor={PAL.group1}
+            opacity={chanceLabelOp}
+          />
+        </div>
+      ) : null}
+
+      {/* Phase 2: paper_desk + chart + Group 2 people — cross-fades straight into slip_four.jpg */}
+      {deskChartOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: deskChartOp }}>
+          <PlateBackdrop src={mediaSrc("paper_desk.jpg")} scale={deskScale} />
+
+          {/* Quiet title directly on paper sheet */}
+          <PaperTag
+            text="Example averages"
+            x={960}
+            y={132}
+            align="center"
+            fontSize={48}
+            bg="rgba(250,245,232,0.0)"
+            borderColor="transparent"
+            color={PAL.ink}
+            padding="4px 12px"
+            opacity={exampleHeaderOp}
+          />
+
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Horizontal grid lines at 0, 1, 2, 3 */}
+            {[0, 1, 2, 3].map((tick) => {
+              const ty = valToY(tick);
+              return (
+                <line
+                  key={tick}
+                  x1={BAR_AXIS.x0}
+                  y1={ty}
+                  x2={BAR_AXIS.x1}
+                  y2={ty}
+                  stroke={tick === 0 ? PAL.ink : "rgba(110, 96, 74, 0.35)"}
+                  strokeWidth={tick === 0 ? 4.5 : 2.5}
+                  strokeDasharray={tick === 0 ? undefined : "8 8"}
+                />
+              );
+            })}
+            {/* Y axis spine */}
+            <line
+              x1={BAR_AXIS.x0}
+              y1={BAR_AXIS.yTop}
+              x2={BAR_AXIS.x0}
+              y2={BAR_AXIS.yBottom}
+              stroke={PAL.ink}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+
+            {/* Group 1 bar (3 ordinary statements -> 1.5) */}
+            <rect
+              x={BAR_AXIS.leftBarX}
+              y={valToY(g1Val)}
+              width={BAR_AXIS.barW}
+              height={Math.max(0, BAR_AXIS.yBottom - valToY(g1Val))}
+              rx={6}
+              fill={PAL.group1}
+            />
+
+            {/* Group 2 bar base (same shared ordinary average up to 1.5) */}
+            <rect
+              x={BAR_AXIS.rightBarX}
+              y={valToY(Math.min(g2Val, 1.5))}
+              width={BAR_AXIS.barW}
+              height={Math.max(0, BAR_AXIS.yBottom - valToY(Math.min(g2Val, 1.5)))}
+              rx={6}
+              fill={PAL.group1}
+            />
+            {/* Group 2 bar SOLID TOP LIFT (extra statement share: grows 2.0 -> 2.5 -> 2.0) */}
+            {g2Val > 1.5 ? (
+              <rect
+                x={BAR_AXIS.rightBarX}
+                y={valToY(g2Val)}
+                width={BAR_AXIS.barW}
+                height={Math.max(0, valToY(1.5) - valToY(g2Val))}
+                rx={6}
+                fill={PAL.extra}
+              />
+            ) : null}
+
+            {/* Horizontal reference line extending from 1.5 across to right bar */}
+            {bracketOp > 0.02 ? (
+              <line
+                x1={BAR_AXIS.leftBarX + BAR_AXIS.barW}
+                y1={valToY(1.5)}
+                x2={BAR_AXIS.rightBarX + BAR_AXIS.barW + 32}
+                y2={valToY(1.5)}
+                stroke={PAL.group1}
+                strokeWidth={3}
+                strokeDasharray="8 6"
+                opacity={bracketOp}
+              />
+            ) : null}
+
+            {/* Solid terracotta bracket tracking the live gap (1.5 -> g2Val) */}
+            {bracketOp > 0.02 ? (
+              <g opacity={bracketOp}>
+                <line
+                  x1={BAR_AXIS.rightBarX + BAR_AXIS.barW + 26}
+                  y1={valToY(1.5)}
+                  x2={BAR_AXIS.rightBarX + BAR_AXIS.barW + 26}
+                  y2={valToY(Math.max(1.5, g2Val))}
+                  stroke={PAL.extra}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={BAR_AXIS.rightBarX + BAR_AXIS.barW + 10}
+                  y1={valToY(1.5)}
+                  x2={BAR_AXIS.rightBarX + BAR_AXIS.barW + 26}
+                  y2={valToY(1.5)}
+                  stroke={PAL.extra}
+                  strokeWidth={5}
+                />
+                <line
+                  x1={BAR_AXIS.rightBarX + BAR_AXIS.barW + 10}
+                  y1={valToY(Math.max(1.5, g2Val))}
+                  x2={BAR_AXIS.rightBarX + BAR_AXIS.barW + 26}
+                  y2={valToY(Math.max(1.5, g2Val))}
+                  stroke={PAL.extra}
+                  strokeWidth={5}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Axis numbers 0, 1, 2, 3 (>= 40px, data-fixed-number) */}
+          {[0, 1, 2, 3].map((tick) => (
+            <div
+              key={tick}
+              data-fixed-number="example average axis tick"
+              style={{
+                position: "absolute",
+                left: BAR_AXIS.x0 - 24,
+                top: valToY(tick) - 24,
+                transform: "translateX(-100%)",
+                fontFamily: UI_FONT,
+                fontSize: 40,
+                fontWeight: 600,
+                color: PAL.ink,
+              }}
+            >
+              {tick}
+            </div>
+          ))}
+
+          {/* Group 1 final bar value */}
+          <div
+            data-fixed-number="made-up example average"
+            style={{
+              position: "absolute",
+              left: BAR_AXIS.leftBarX + BAR_AXIS.barW / 2,
+              top: valToY(1.5) - 62,
+              transform: "translateX(-50%)",
+              fontFamily: UI_FONT,
+              fontSize: 46,
+              fontWeight: 700,
+              color: PAL.group1,
+              opacity: g1LabelOp,
+            }}
+          >
+            1.5
+          </div>
+
+          {/* Group 2 value rides directly ABOVE the solid red block (counts 2.0 ... 2.5 ... 2.0) */}
+          <div
+            data-fixed-number="made-up example average"
+            style={{
+              position: "absolute",
+              left: BAR_AXIS.rightBarX + BAR_AXIS.barW / 2,
+              top: valToY(g2Val) - 62,
+              transform: "translateX(-50%)",
+              fontFamily: UI_FONT,
+              fontSize: 46,
+              fontWeight: 700,
+              color: PAL.extra,
+              opacity: g2LabelOp,
+            }}
+          >
+            {g2DisplayNum}
+          </div>
+
+          {/* Six people of Group 2 beside the chart: all 6 light up on "everyone", 3 stay lit / 3 dim on "half a statement" */}
+          {group2PeopleOp > 0.01 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: group2PeopleOp, pointerEvents: "none" }}>
+              {RIGHT_PEOPLE.map((person, i) => {
+                const drawW = person.w * miniScale;
+                const drawH = person.h * miniScale;
+                const cx = miniCentersX[i];
+                const left = cx - drawW / 2;
+                const top = miniFloorY - drawH;
+                const staysLit = i < 3;
+                const glowOp = staysLit ? allLit : allLit * (1 - dimHalf);
+                const dimAmt = staysLit ? 0 : dimHalf;
+                // faded, not darkened: own colours washed out toward the paper, ~35% opacity, no glow
+                const personFilter = undefined;
+                const personFade = lerp(1, 0.35, dimAmt);
+                return (
+                  <div key={person.file} data-background="true" style={{ position: "absolute", inset: 0 }}>
+                    {/* Soft warm glow BEHIND the person (never over any face!) */}
+                    {glowOp > 0.01 ? (
+                      <div
+                        data-background="true"
+                        style={{
+                          position: "absolute",
+                          left: cx - drawW * 0.66,
+                          top: top - drawH * 0.07,
+                          width: drawW * 1.32,
+                          height: drawH * 1.12,
+                          borderRadius: "50%",
+                          background:
+                            "radial-gradient(ellipse at center, rgba(242, 193, 78, 0.90) 0%, rgba(217, 158, 48, 0.44) 50%, rgba(201, 154, 59, 0) 78%)",
+                          opacity: glowOp,
+                        }}
+                      />
+                    ) : null}
+                    <Img
+                      src={mediaSrc(person.file)}
+                      style={{
+                        position: "absolute",
+                        left,
+                        top,
+                        width: drawW,
+                        height: drawH,
+                        objectFit: "contain",
+                        filter: personFilter,
+                        opacity: personFade,
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Mini 3-line & 4-line slip icons directly under each bar (zero unapproved words) */}
+          <MiniSlipIcon
+            x={BAR_AXIS.leftBarX + BAR_AXIS.barW / 2}
+            y={BAR_AXIS.yBottom + 18}
+            fourLines={false}
+            opacity={1}
+          />
+          <MiniSlipIcon
+            x={BAR_AXIS.rightBarX + BAR_AXIS.barW / 2}
+            y={BAR_AXIS.yBottom + 18}
+            fourLines={true}
+            opacity={1}
+          />
+
+          {/* Label: Second group's average is higher */}
+          <PaperTag
+            text="Second group's average is higher"
+            x={960}
+            y={220}
+            align="center"
+            fontSize={42}
+            accentBarColor={PAL.extra}
+            opacity={win(frame, fSecondHigher, fExtraReason - 4, 12, 12)}
+          />
+
+          {/* Label beside the gap: The extra statement is the likely reason */}
+          <PaperTag
+            text="The extra statement is the likely reason"
+            x={1192}
+            y={414}
+            fontSize={38}
+            maxWidth={378}
+            accentBarColor={PAL.extra}
+            opacity={reasonOp}
+          />
+
+          {/* Estimate card beside the bracketed gap */}
+          <PaperTag
+            text="Estimate: about half agree with the extra statement"
+            x={1192}
+            y={386}
+            fontSize={38}
+            maxWidth={378}
+            accentBarColor={PAL.extra}
+            opacity={estLabelOp}
+          />
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s05 — online_room: slow push, "Online in China, 2020", 0..100% scale with
+// 85%+ arrow, and 3 choices appearing on their spoken words.
+// ============================================================================
+const CHOICE_STYLE = {
+  x: 1088,
+  w: 690,
+  ys: [194, 306, 418],
+};
+
+const s05: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fResearch = at("researchers used");
+  const fLeader = at("country's leader");
+  const fDirect = at("Asked directly");
+  const fOnlyCount = at("only a count");
+  const fEstimate = at("how much agreement");
+  const fC1 = at("About 90");
+  const fC2 = at("between 50");
+  const fC3 = at("or about 10");
+
+  const camScale = lerp(1.07, 1.13, easeInOutCubic(p));
+  const camTx = lerp(0, -34, easeInOutCubic(p));
+
+  const titleOp = win(frame, 4, 9999, 14);
+  const scaleOp = win(frame, fDirect - 12, 9999, 14);
+  const directProg = clamp((frame - fDirect) / 28);
+  const directLblOp = win(frame, fDirect + 8, 9999, 14);
+
+  // Miniature survey card on the right window area during 1.5s..8.5s (pure shapes, zero unapproved words)
+  const surveyCardOp = win(frame, fResearch - 6, fDirect - 12, 16, 14);
+  const surveyCardSlide = lerp(34, 0, easeOutCubic(clamp((frame - (fResearch - 6)) / 22)));
+  // Neutral ordinary rows drawing in steadily so plate stays clean and lively before fLeader
+  const ordinaryRowProgress = [
+    easeOutCubic(clamp((frame - (fResearch + 20)) / 24)),
+    easeOutCubic(clamp((frame - (fResearch + 48)) / 24)),
+    easeOutCubic(clamp((frame - (fResearch + 76)) / 24)),
+  ];
+  // Three sensitive-topic rows highlighting sequentially on "leader", "government", "system"
+  const topicRowProgress = [
+    easeOutCubic(clamp((frame - fLeader) / 18)),
+    easeOutCubic(clamp((frame - (fLeader + 26)) / 18)),
+    easeOutCubic(clamp((frame - (fLeader + 50)) / 18)),
+  ];
+
+  // Quiet line accents on the blank painted laptop screen (3 statements)
+  const laptopLinesOp = win(frame, fLeader - 8, fDirect - 4, 12, 12);
+
+  // Unknown-range motion inside PercentScale between 13s and 21s
+  const slipIconOp = clamp((frame - (fOnlyCount - 12)) / 20);
+  const unknownRangeProg = clamp((frame - (fEstimate - 10)) / 42);
+  const choiceMarkersCount =
+    frame >= fC3 ? 3 : frame >= fC2 ? 2 : frame >= fC1 ? 1 : 0;
+
+  const c1Op = win(frame, fC1, 9999, 10);
+  const c2Op = win(frame, fC2, 9999, 10);
+  const c3Op = win(frame, fC3, 9999, 10);
+
+  return (
+    <Stage bg="#242934">
+      <PlateBackdrop
+        src={mediaSrc("online_room.jpg")}
+        scale={camScale}
+        tx={camTx}
+        originX={860}
+        originY={480}
+      />
+
+      {/* Clean miniature survey slip on right side (pure shapes, zero unapproved text) */}
+      {surveyCardOp > 0.02 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1384,
+            top: 230 + surveyCardSlide,
+            width: 382,
+            height: 294,
+            backgroundColor: "rgba(250, 245, 232, 0.96)",
+            border: `2.5px solid ${PAL.creamBorder}`,
+            borderTop: `9px solid ${PAL.direct}`,
+            borderRadius: 12,
+            padding: "28px 28px 24px 28px",
+            boxSizing: "border-box",
+            boxShadow: `0 12px 28px rgba(24, 18, 12, 0.26)`,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            opacity: surveyCardOp,
+          }}
+        >
+          {/* Three neutral ordinary bars */}
+          <div style={{ height: 14, width: `${Math.round(86 * ordinaryRowProgress[0])}%`, borderRadius: 4, backgroundColor: PAL.group1, opacity: 0.48 }} />
+          <div style={{ height: 14, width: `${Math.round(74 * ordinaryRowProgress[1])}%`, borderRadius: 4, backgroundColor: PAL.group1, opacity: 0.48 }} />
+          <div style={{ height: 14, width: `${Math.round(80 * ordinaryRowProgress[2])}%`, borderRadius: 4, backgroundColor: PAL.group1, opacity: 0.48 }} />
+          {/* Three sensitive statement rows lighting up sequentially on leader/government/system */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 10 }}>
+            {topicRowProgress.map((tp, idx) => (
+              <div
+                key={idx}
+                style={{
+                  position: "relative",
+                  height: 28,
+                  width: "100%",
+                  borderRadius: 6,
+                  backgroundColor: "rgba(184, 74, 57, 0.12)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: `${Math.round(tp * 100)}%`,
+                    backgroundColor: PAL.extra,
+                    borderRadius: 6,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Quiet line accents on the blank painted laptop screen (3 statements) */}
+      {laptopLinesOp > 0.02 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: laptopLinesOp }}
+        >
+          {[0, 1, 2].map((i) => {
+            const lp = easeOutCubic(clamp((frame - (fLeader - 6 + i * 16)) / 14));
+            const y0 = 640 + i * 36;
+            return (
+              <line
+                key={i}
+                x1={1082}
+                y1={y0}
+                x2={1082 + 165 * lp}
+                y2={y0 + 18 * lp}
+                stroke={PAL.direct}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+
+      <PaperTag
+        text="Online in China, 2020"
+        x={116}
+        y={82}
+        fontSize={44}
+        fixedNumberReason="study year spoken by narrator"
+        accentBarColor={PAL.direct}
+        opacity={titleOp}
+      />
+
+      {/* Three spoken choices stacked cleanly on right side */}
+      <PaperTag
+        text="About ninety percent"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[0]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={c1Op}
+      />
+      <PaperTag
+        text="Between fifty and seventy"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[1]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={c2Op}
+      />
+      <PaperTag
+        text="About ten"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[2]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={c3Op}
+      />
+
+      {/* Shared 0..100% scale (EXACT same coordinates in s05, s05_hold, s06!) */}
+      <PercentScale
+        opacity={scaleOp}
+        directProgress={directProg}
+        directLabelOpacity={directLblOp}
+        slipIconOpacity={slipIconOp}
+        unknownRangeProgress={unknownRangeProg}
+        choiceMarkersCount={choiceMarkersCount}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s05_hold — silent 5 s hold: online_room still, 85% marker + 3 choices stay,
+// CountdownRing runs bottom-right. No hint of the answer!
+// ============================================================================
+const s05_hold: React.FC = () => {
+  const { frame, durationSec, p, mediaSrc } = useScene();
+  const camScale = lerp(1.13, 1.145, easeInOutCubic(p));
+
+  return (
+    <Stage bg="#242934">
+      <PlateBackdrop
+        src={mediaSrc("online_room.jpg")}
+        scale={camScale}
+        tx={-34}
+        originX={860}
+        originY={480}
+      />
+
+      <PaperTag
+        text="Online in China, 2020"
+        x={116}
+        y={82}
+        fontSize={44}
+        fixedNumberReason="study year spoken by narrator"
+        accentBarColor={PAL.direct}
+        opacity={1}
+      />
+
+      <PaperTag
+        text="About ninety percent"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[0]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={1}
+      />
+      <PaperTag
+        text="Between fifty and seventy"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[1]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={1}
+      />
+      <PaperTag
+        text="About ten"
+        x={CHOICE_STYLE.x}
+        y={CHOICE_STYLE.ys[2]}
+        maxWidth={CHOICE_STYLE.w}
+        fontSize={44}
+        accentBarColor={PAL.gold}
+        opacity={1}
+      />
+
+      <PercentScale
+        opacity={1}
+        directProgress={1}
+        directLabelOpacity={1}
+        slipIconOpacity={1}
+        unknownRangeProgress={1}
+        choiceMarkersCount={3}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1686}
+        y={880}
+        size={94}
+        color={PAL.extra}
+        trackColor="rgba(250, 245, 232, 0.35)"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06 — paper_desk: SAME 0..100% scale, morphing smoothly from bottom card
+// into a LARGE centered scale directly on the plain white paper (no pink/grey
+// background panels, no cream box!). 50-70% terracotta band drops in beside
+// 85-100% slate band, gap bracket, fear mark inside gap, and leftward arrow.
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fBand = at("between 50");
+  const fBelow = at("well below the direct");
+  const fFear = at("Fear may explain");
+  const fWatched = at("worried about");
+  const fLower = at("true share could be lower");
+
+  // Cross-fade smoothly from online_room to paper_desk while scale glides into center!
+  const cross = easeInOutCubic(clamp(frame / 22));
+  const deskScale = lerp(1.07, 1.1, easeInOutCubic(p));
+
+  const choiceFadeOut = 1 - easeInOutCubic(clamp(frame / 16));
+  const bandProg = clamp((frame - fBand) / 36);
+  const bandLblOp = win(frame, fBand + 14, 9999, 14);
+
+  // Gap bracket between 70% and 85%, slate fear mark inside gap row, leftward arrow on 50%
+  const gapOp = win(frame, fBelow, 9999, 16);
+  const fearOp = win(frame, fFear, 9999, 14);
+  const fearMarkProg = clamp((frame - (fFear - 10)) / 42);
+  // Start leftward extension gently on "worried about" so motion never stalls before fLower
+  const lowerArrowProg =
+    clamp((frame - fWatched) / 48) * 0.45 + clamp((frame - (fLower - 14)) / 36) * 0.55;
+  const lowerOp = win(frame, fLower - 6, 9999, 12);
+
+  return (
+    <Stage bg={PAL.paperBg}>
+      {cross < 0.99 ? (
+        <PlateBackdrop
+          src={mediaSrc("online_room.jpg")}
+          scale={1.145}
+          tx={-34}
+          originX={860}
+          originY={480}
+          opacity={1 - cross}
+        />
+      ) : null}
+      <PlateBackdrop src={mediaSrc("paper_desk.jpg")} scale={deskScale} opacity={cross} />
+
+      {/* Large centered 0..100% scale directly on the plain painted paper! */}
+      <PercentScale
+        opacity={1}
+        large={cross}
+        backdropOpacity={0.94 * (1 - cross)}
+        directProgress={1}
+        directLabelOpacity={1}
+        slipIconOpacity={choiceFadeOut}
+        unknownRangeProgress={1}
+        choiceMarkersCount={3}
+        choiceMarkersOpacity={choiceFadeOut}
+        bandProgress={bandProg}
+        bandLabelOpacity={bandLblOp}
+        gapBracketOpacity={gapOp}
+        fearMarkProgress={fearMarkProg}
+        lowerArrowProgress={lowerArrowProg}
+      />
+
+      {/* Two concise notes on clean plain paper well BELOW the tick numbers */}
+      <PaperTag
+        text="The true share could be lower"
+        x={640}
+        y={782}
+        align="center"
+        maxWidth={460}
+        fontSize={38}
+        accentBarColor={PAL.extra}
+        opacity={lowerOp}
+      />
+
+      <PaperTag
+        text="Fear may explain part of the gap"
+        x={1275}
+        y={782}
+        align="center"
+        maxWidth={520}
+        fontSize={38}
+        accentBarColor={PAL.direct}
+        opacity={fearOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s07 — Limits: online_room slowly pulls back to widen the city window (no
+// stuck-on window markers), then cross-fades to paper_desk for two LARGE pairs
+// of bars on one baseline at one scale in NEUTRAL gray and slate (no red,
+// no teal-and-red, no numbers):
+//   Pair 1 ("smaller gaps"): second bar a little taller, small gap BRACKETED
+//   Pair 2 ("or none"): two level bars, no bracket
+// ============================================================================
+const NEUTRAL_GRAY = "#8A929C";
+const NEUTRAL_SLATE = "#4E5A68";
+const NEUTRAL_LINE = "#5F6975";
+
+const s07: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fOnline = at("answer online");
+  const fOther = at("other studies");
+  const fSmaller = at("smaller gaps");
+  const fNone = at("or none");
+
+  // Zoom starts close on the laptop/window, pulls back to show whole city
+  const camScale = lerp(1.36, 1.07, easeInOutCubic(p));
+  const camTx = lerp(-120, 0, easeInOutCubic(p));
+  const camTy = lerp(42, 0, easeInOutCubic(p));
+
+  const notLastOp = win(frame, 4, fOnline - 4, 12, 12);
+  const countryOp = win(frame, fOnline, fOther - 24, 12, 10);
+
+  // Smooth cross-fade to paper_desk (same look as s04/s06) completes before title/baseline start
+  const paperCross = easeInOutCubic(clamp((frame - (fOther - 16)) / 14));
+  const deskScale = lerp(1.07, 1.09, easeInOutCubic(clamp((frame - (fOther - 16)) / 106)));
+  const otherOp = win(frame, fOther - 2, 9999, 10);
+
+  // Shared geometry on clean white paper sheet (clear of pencil on top-right)
+  const baseLineX0 = 440;
+  const baseLineX1 = 1440;
+  const baseLineY = 810;
+  const barW = 136;
+  const barGap = 40;
+  const barBaseH = 340;
+  const smallLift = 56; // Pair 1 second bar is a little taller (396 vs 340)
+  const p1x1 = 516;
+  const p1x2 = p1x1 + barW + barGap; // 692
+  const p2x1 = 1052;
+  const p2x2 = p2x1 + barW + barGap; // 1228
+  const baseDraw = easeOutCubic(clamp((frame - (fOther - 2)) / 16));
+
+  // Each pair rises as its phrase is spoken (starting slightly early so it is visible on the word)
+  const pair1Grow = easeOutCubic(clamp((frame - (fSmaller - 4)) / 14));
+  const pair2Grow = easeOutCubic(clamp((frame - (fNone - 4)) / 14));
+
+  const p1BaseH = barBaseH * pair1Grow;
+  const p1TotalH = (barBaseH + smallLift) * pair1Grow;
+  const p2H = barBaseH * pair2Grow;
+
+  const p1GuideOp = easeOutCubic(clamp((pair1Grow - 0.65) / 0.35));
+  const p2GuideOp = easeOutCubic(clamp((pair2Grow - 0.65) / 0.35));
+
+  return (
+    <Stage bg="#232830">
+      {/* Phase 1: clean online_room pull-back (no window highlights/squares) */}
+      {paperCross < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - paperCross }}>
+          <PlateBackdrop
+            src={mediaSrc("online_room.jpg")}
+            scale={camScale}
+            tx={camTx}
+            ty={camTy}
+            originX={1320}
+            originY={410}
+          />
+
+          <PaperTag
+            text="Not the last word"
+            x={116}
+            y={82}
+            fontSize={46}
+            accentBarColor={PAL.gold}
+            opacity={notLastOp}
+          />
+
+          <PaperTag
+            text="Online answers may not stand for the country"
+            x={116}
+            y={82}
+            fontSize={40}
+            maxWidth={760}
+            accentBarColor={PAL.direct}
+            opacity={countryOp}
+          />
+        </div>
+      ) : null}
+
+      {/* Phase 2: paper_desk with two LARGE pairs of bars on one baseline */}
+      {paperCross > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: paperCross }}>
+          <PlateBackdrop src={mediaSrc("paper_desk.jpg")} scale={deskScale} />
+
+          {/* Clean unboxed heading directly on the quiet paper sheet */}
+          <div
+            style={{
+              position: "absolute",
+              left: 940,
+              top: 186,
+              transform: "translateX(-50%)",
+              fontFamily: UI_FONT,
+              fontSize: 48,
+              fontWeight: 700,
+              color: PAL.ink,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              opacity: otherOp,
+            }}
+          >
+            Other studies: smaller gaps, or none
+          </div>
+
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="s07-p1-bar2-clip">
+                <rect
+                  x={p1x2}
+                  y={baseLineY - p1TotalH}
+                  width={barW}
+                  height={Math.max(0, p1TotalH)}
+                  rx={8}
+                />
+              </clipPath>
+              <clipPath id="s07-p1-bar1-clip">
+                <rect
+                  x={p1x1}
+                  y={baseLineY - p1BaseH}
+                  width={barW}
+                  height={Math.max(0, p1BaseH)}
+                  rx={8}
+                />
+              </clipPath>
+              <clipPath id="s07-p2-bar1-clip">
+                <rect
+                  x={p2x1}
+                  y={baseLineY - p2H}
+                  width={barW}
+                  height={Math.max(0, p2H)}
+                  rx={8}
+                />
+              </clipPath>
+              <clipPath id="s07-p2-bar2-clip">
+                <rect
+                  x={p2x2}
+                  y={baseLineY - p2H}
+                  width={barW}
+                  height={Math.max(0, p2H)}
+                  rx={8}
+                />
+              </clipPath>
+            </defs>
+
+            {/* Subtle horizontal reference lines showing the height of the first bar in each pair */}
+            {p1GuideOp > 0.01 ? (
+              <line
+                x1={p1x1 - 16}
+                y1={baseLineY - barBaseH}
+                x2={p1x2 + barW + 16}
+                y2={baseLineY - barBaseH}
+                stroke={NEUTRAL_LINE}
+                strokeWidth={2.5}
+                strokeDasharray="10 8"
+                opacity={p1GuideOp * 0.72}
+              />
+            ) : null}
+            {p2GuideOp > 0.01 ? (
+              <line
+                x1={p2x1 - 16}
+                y1={baseLineY - barBaseH}
+                x2={p2x2 + barW + 16}
+                y2={baseLineY - barBaseH}
+                stroke={NEUTRAL_LINE}
+                strokeWidth={2.5}
+                strokeDasharray="10 8"
+                opacity={p2GuideOp * 0.72}
+              />
+            ) : null}
+
+            {/* Pair 1: small gap — neutral gray & slate, NO red, NO teal */}
+            {pair1Grow > 0.01 ? (
+              <g>
+                <g clipPath="url(#s07-p1-bar1-clip)">
+                  <rect
+                    x={p1x1}
+                    y={baseLineY - p1BaseH}
+                    width={barW}
+                    height={Math.max(0, p1BaseH + 10)}
+                    fill={NEUTRAL_GRAY}
+                  />
+                </g>
+                <g clipPath="url(#s07-p1-bar2-clip)">
+                  <rect
+                    x={p1x2}
+                    y={baseLineY - p1TotalH}
+                    width={barW}
+                    height={Math.max(0, p1TotalH + 10)}
+                    fill={NEUTRAL_SLATE}
+                  />
+                </g>
+              </g>
+            ) : null}
+
+            {/* Thin bracket over the small difference on Pair 1 ONLY */}
+            {p1GuideOp > 0.01 ? (
+              <g opacity={p1GuideOp}>
+                <line
+                  x1={p1x2 + barW + 22}
+                  y1={baseLineY - barBaseH}
+                  x2={p1x2 + barW + 22}
+                  y2={baseLineY - (barBaseH + smallLift)}
+                  stroke={NEUTRAL_SLATE}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={p1x2 + barW + 8}
+                  y1={baseLineY - barBaseH}
+                  x2={p1x2 + barW + 22}
+                  y2={baseLineY - barBaseH}
+                  stroke={NEUTRAL_SLATE}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={p1x2 + barW + 8}
+                  y1={baseLineY - (barBaseH + smallLift)}
+                  x2={p1x2 + barW + 22}
+                  y2={baseLineY - (barBaseH + smallLift)}
+                  stroke={NEUTRAL_SLATE}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+
+            {/* Pair 2: level equal bars — neutral gray & slate, NO bracket */}
+            {pair2Grow > 0.01 ? (
+              <g>
+                <g clipPath="url(#s07-p2-bar1-clip)">
+                  <rect
+                    x={p2x1}
+                    y={baseLineY - p2H}
+                    width={barW}
+                    height={Math.max(0, p2H + 10)}
+                    fill={NEUTRAL_GRAY}
+                  />
+                </g>
+                <g clipPath="url(#s07-p2-bar2-clip)">
+                  <rect
+                    x={p2x2}
+                    y={baseLineY - p2H}
+                    width={barW}
+                    height={Math.max(0, p2H + 10)}
+                    fill={NEUTRAL_SLATE}
+                  />
+                </g>
+              </g>
+            ) : null}
+
+            {/* One shared baseline across both pairs */}
+            <line
+              x1={baseLineX0}
+              y1={baseLineY}
+              x2={baseLineX0 + (baseLineX1 - baseLineX0) * baseDraw}
+              y2={baseLineY}
+              stroke={PAL.ink}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s08 — manager_workers: slow drift along the line of workers, quiet check
+// marks appear above 5 of 6 workers on "Nearly everyone says yes", 2 choices
+// stay along bottom quiet floor band into s08_hold.
+// ============================================================================
+const WORKER_CHECK_XS = [168, 412, 646, 878, 1294]; // 5 of 6 ("Nearly everyone"!)
+const CHOICE_Y_WORKERS = 934;
+
+const s08: React.FC = () => {
+  const { frame, p, at, mediaSrc } = useScene();
+  const fAsk = at("do you like");
+  const fNearly = at("Nearly everyone");
+  const fLearned = at("What has the manager");
+
+  // Slow drift along the line of workers toward the manager
+  const camScale = lerp(1.1, 1.07, easeInOutCubic(p));
+  const camTx = lerp(28, -10, easeInOutCubic(p));
+
+  const placeOp = win(frame, 4, fAsk - 6, 12, 12);
+  const askOp = win(frame, fAsk, fLearned - 6, 12, 12);
+  const nearlyOp = win(frame, fNearly, fLearned - 6, 12, 12);
+  const choiceOp = win(frame, fLearned, 9999, 12);
+
+  return (
+    <Stage bg="#242934">
+      <PlateBackdrop
+        src={mediaSrc("manager_workers.jpg")}
+        scale={camScale}
+        tx={camTx}
+        originX={960}
+        originY={540}
+      />
+
+      {/* Quiet cream ✓ badges well ABOVE the workers' heads on the clean wall */}
+      {WORKER_CHECK_XS.map((cx, i) => {
+        const badgeOp = easeOutCubic(clamp((frame - (fNearly + i * 7)) / 10));
+        if (badgeOp <= 0.02) return null;
+        return (
+          <div
+            key={cx}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: cx - 26,
+              top: 176,
+              width: 52,
+              height: 52,
+              borderRadius: "50%",
+              backgroundColor: "rgba(250, 245, 232, 0.94)",
+              border: `3px solid ${PAL.group1}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: `0 4px 12px ${PAL.creamShadow}`,
+              opacity: badgeOp,
+            }}
+          >
+            <svg width={30} height={30} viewBox="0 0 30 30">
+              <path
+                d="M 6 15 L 12 22 L 24 8"
+                fill="none"
+                stroke={PAL.group1}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        );
+      })}
+
+      <PaperTag
+        text="A made-up workplace"
+        x={116}
+        y={74}
+        fontSize={38}
+        bold={false}
+        color={PAL.inkMuted}
+        opacity={placeOp}
+      />
+
+      <PaperTag
+        text="Do you like the new schedule?"
+        x={1450}
+        y={74}
+        align="right"
+        fontSize={42}
+        accentBarColor={PAL.direct}
+        opacity={askOp}
+      />
+
+      <PaperTag
+        text="Nearly everyone says yes"
+        x={960}
+        y={906}
+        align="center"
+        fontSize={44}
+        accentBarColor={PAL.group1}
+        opacity={nearlyOp}
+      />
+
+      {/* Two choices along the quiet tiled floor band */}
+      <PaperTag
+        text="They like it"
+        x={560}
+        y={CHOICE_Y_WORKERS}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.gold}
+        opacity={choiceOp}
+      />
+      <PaperTag
+        text="What they say to a boss"
+        x={1240}
+        y={CHOICE_Y_WORKERS}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.gold}
+        opacity={choiceOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s08_hold — silent 5 s hold: manager_workers still, two choices stay,
+// CountdownRing bottom-right.
+// ============================================================================
+const s08_hold: React.FC = () => {
+  const { durationSec, p, mediaSrc } = useScene();
+  const camScale = lerp(1.07, 1.085, easeInOutCubic(p));
+
+  return (
+    <Stage bg="#242934">
+      <PlateBackdrop
+        src={mediaSrc("manager_workers.jpg")}
+        scale={camScale}
+        tx={-10}
+        originX={960}
+        originY={540}
+      />
+
+      {WORKER_CHECK_XS.map((cx) => (
+        <div
+          key={cx}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: cx - 26,
+            top: 176,
+            width: 52,
+            height: 52,
+            borderRadius: "50%",
+            backgroundColor: "rgba(250, 245, 232, 0.94)",
+            border: `3px solid ${PAL.group1}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: `0 4px 12px ${PAL.creamShadow}`,
+          }}
+        >
+          <svg width={30} height={30} viewBox="0 0 30 30">
+            <path
+              d="M 6 15 L 12 22 L 24 8"
+              fill="none"
+              stroke={PAL.group1}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ))}
+
+      <PaperTag
+        text="They like it"
+        x={560}
+        y={CHOICE_Y_WORKERS}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.gold}
+        opacity={1}
+      />
+      <PaperTag
+        text="What they say to a boss"
+        x={1240}
+        y={CHOICE_Y_WORKERS}
+        align="center"
+        fontSize={46}
+        accentBarColor={PAL.gold}
+        opacity={1}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1740}
+        y={892}
+        size={78}
+        color={PAL.extra}
+        trackColor="rgba(250, 245, 232, 0.35)"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s09 — keep manager_workers on screen for "What people say to a boss", then
+// cut to suggestion_box on "To learn what they think" with "Make it safe to
+// answer" on the box picture (no floating rectangle/plaque above the box).
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc, durationSec } = useScene();
+  const fLearn = at("To learn what they think");
+  const fSafe = at("safe to answer");
+
+  const showBox = frame >= fLearn;
+
+  // Seamless continuation from s08_hold on manager_workers.jpg
+  const bossP = clamp(frame / Math.max(1, fLearn));
+  const bossScale = lerp(1.085, 1.105, easeInOutCubic(bossP));
+
+  // "What people say to a boss" fades out before the cut and NEVER stands over suggestion_box
+  const bossLabelOp = showBox ? 0 : win(frame, 0, fLearn - 12, 8, 10);
+
+  // suggestion_box framing after the cut
+  const totalFrames = Math.max(fLearn + 1, Math.round(durationSec * 30));
+  const boxP = clamp((frame - fLearn) / Math.max(1, totalFrames - fLearn));
+  const boxScale = lerp(1.07, 1.15, easeInOutCubic(boxP));
+  const boxTx = lerp(0, -40, easeInOutCubic(boxP));
+  const boxTy = lerp(0, -10, easeInOutCubic(boxP));
+
+  const safeOp = showBox ? win(frame, fSafe - 6, 9999, 12) : 0;
+
+  return (
+    <Stage bg="#242934">
+      {!showBox ? (
+        <>
+          <PlateBackdrop
+            src={mediaSrc("manager_workers.jpg")}
+            scale={bossScale}
+            tx={-10}
+            originX={960}
+            originY={540}
+          />
+
+          {WORKER_CHECK_XS.map((cx) => (
+            <div
+              key={cx}
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: cx - 26,
+                top: 176,
+                width: 52,
+                height: 52,
+                borderRadius: "50%",
+                backgroundColor: "rgba(250, 245, 232, 0.94)",
+                border: `3px solid ${PAL.group1}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxShadow: `0 4px 12px ${PAL.creamShadow}`,
+              }}
+            >
+              <svg width={30} height={30} viewBox="0 0 30 30">
+                <path
+                  d="M 6 15 L 12 22 L 24 8"
+                  fill="none"
+                  stroke={PAL.group1}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          ))}
+
+          <PaperTag
+            text="What people say to a boss"
+            x={960}
+            y={906}
+            align="center"
+            fontSize={46}
+            accentBarColor={PAL.direct}
+            opacity={bossLabelOp}
+          />
+        </>
+      ) : (
+        <>
+          <PlateBackdrop
+            src={mediaSrc("suggestion_box.jpg")}
+            scale={boxScale}
+            tx={boxTx}
+            ty={boxTy}
+            originX={1320}
+            originY={460}
+          />
+
+          <PaperTag
+            text="Make it safe to answer"
+            x={1395}
+            y={674}
+            align="center"
+            fontSize={48}
+            accentBarColor={PAL.extra}
+            opacity={safeOp}
+          />
+        </>
+      )}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s12_end_card — shared STEMhop BrandEnd
+// ============================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s08_hold,
+  s09,
+  s12_end_card,
+};
