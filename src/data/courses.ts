@@ -23,20 +23,18 @@ export interface Unit {
   reuseSlugs?: string[];
 }
 
-export type CourseSubject = 'biology' | 'psychology' | 'sociology';
-/** The columns ideas are compared in across subjects: neuroscience is a lane inside biology. The map draws
-    only the lanes in LANE_ORDER; sociology joins it when its courses are released. */
-export type CourseLane = 'biology' | 'neuroscience' | 'psychology' | 'sociology';
+export type CourseSubject = 'biology' | 'psychology' | 'sociology' | 'physics';
+/** The columns ideas are compared in across subjects. Neuroscience is a lane inside biology. */
+export type CourseLane = CourseSubject | 'neuroscience';
 
 export interface Course {
   slug: string;
   title: string;
   /** Broad subject for course spines and future subject-aware browsing. Defaults to biology. */
   subject?: CourseSubject;
-  /** Position in the subject spine: ages 5–10, middle school, high school, first college. */
-  subjectStep?: 1 | 2 | 3 | 4;
-  /** Which of the three subjects a reader sees this course in when ideas cross subjects (biology,
-   *  neuroscience, psychology). Defaults to the course's subject; the neuroscience courses set it. */
+  /** Position in the subject spine, from ages 5–10 through the college course sequence. */
+  subjectStep?: 1 | 2 | 3 | 4 | 5;
+  /** Defaults to the course's subject. The neuroscience courses have their own lane. */
   lane?: CourseLane;
   /** Where the course sits academically; the homepage lists each tier separately.
    *  families: hands-on activities for ages 5–10, written for the parent or K–5 teacher (Virginia K–4 SOL).
@@ -59,7 +57,7 @@ export interface Course {
    *  Psychology uses the same steps: 1 Brain and Behavior (middle school), 3 AP Psychology. */
   ladderStep?: 1 | 2 | 3;
   /** A short level note shown after the band name, when the band alone undersells the course.
-   *  No course sets one now: AP Psychology and AP Biology carry AP in the title. Never an exam claim. */
+   *  Never an exam claim. */
   levelNote?: string;
   /** One line under the title on the course page and on the homepage card. */
   tagline: string;
@@ -257,6 +255,18 @@ const COURSE_DEFINITIONS: Course[] = [
     ],
   },
   {
+    slug: 'high-school-physics',
+    title: 'High School Physics',
+    subject: 'physics',
+    subjectStep: 3,
+    tier: 'highschool',
+    orderByUnits: true,
+    tagline: 'Read motion graphs and work out how fast velocity changes.',
+    searchHint: 'Try “acceleration”, “velocity graphs”, “stopping distance”…',
+    blurb: 'Use motion measurements to tell when an object speeds up, slows down or turns around.',
+    units: [{ name: 'Motion', slugs: ['physics-speeding-up'] }],
+  },
+  {
     slug: 'ap-biology',
     title: 'AP® Biology exam preparation',
     tier: 'highschool',
@@ -437,6 +447,35 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Population and Place', slugs: ['cohorts-and-population-change', 'migration-and-membership', 'urban-change-and-exposure'] },
       { name: 'Health and Collective Change', slugs: ['medicine-as-an-institution', 'health-gradients-and-care', 'collective-action-and-change'] },
     ],
+  },
+  {
+    slug: 'college-physics-1',
+    title: 'College Physics 1',
+    subject: 'physics',
+    subjectStep: 4,
+    tier: 'foundation',
+    levelNote: 'algebra-based',
+    orderByUnits: true,
+    tagline: 'Algebra-based mechanics and fluid flow.',
+    searchHint: 'Try “torque”, “lever arm”, “pipe flow”…',
+    blurb: 'Use torque to work out how hard muscles pull, and use pressure and resistance to predict flow through pipes.',
+    units: [
+      { name: 'Turning, holding, stretching', slugs: ['physics-muscles-pull-hard'] },
+      { name: 'Fluids', slugs: ['physics-narrow-pipes'] },
+    ],
+  },
+  {
+    slug: 'college-physics-2',
+    title: 'College Physics 2',
+    subject: 'physics',
+    subjectStep: 5,
+    tier: 'foundation',
+    levelNote: 'algebra-based',
+    orderByUnits: true,
+    tagline: 'Algebra-based electric fields and voltage.',
+    searchHint: 'Try “electric field”, “voltage”, “equipotential”…',
+    blurb: 'Use voltage measurements to find the direction and strength of an electric field, from metal plates to cell membranes.',
+    units: [{ name: 'Charge and voltage', slugs: ['physics-field-from-voltage'] }],
   },
   {
     slug: 'cell-biology',

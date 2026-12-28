@@ -1,0 +1,24 @@
+---
+// "Now you": the new case. The answer shows after a choice.
+interface Props { question: string; choices: string[]; correct: number }
+const { question, choices, correct } = Astro.props;
+---
+<section class="plain-case" data-case={correct} aria-label="A new case">
+  <p><strong>{question}</strong></p>
+  <div class="pl-choices">{choices.map((c) => <button type="button">{c}</button>)}</div>
+  <p class="case-verdict" role="status"></p>
+  <div class="case-answer"><slot /></div>
+</section>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-case]')) {
+    const answer = root.querySelector<HTMLElement>('.case-answer')!;
+    answer.hidden = true;
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('.pl-choices button')];
+    buttons.forEach((button, i) => button.addEventListener('click', () => {
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b === button));
+      root.querySelector('.case-verdict')!.textContent = i === Number(root.dataset.case) ? 'Yes.' : 'Not this one. Here is why.';
+      answer.hidden = false;
+    }));
+  }
+</script>

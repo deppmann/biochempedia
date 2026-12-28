@@ -44,7 +44,7 @@ import ActivityCard from '../../components/ActivityCard.astro';
 import type { Deck } from '../../lib/flashcards';
 import { feedbackUrl } from '../../lib/feedback';
 import VerificationLadder from '../../components/VerificationLadder.astro';
-import { COURSES, courseOf, courseHref, orderLessons } from '../../data/courses';
+import { COURSES, courseOf, courseHref, orderLessons, subjectLadder } from '../../data/courses';
 import { methodsFor, methodHref, filmLength } from '../../data/methods';
 import { LESSON_GAMES, gameHref, unitReviewFor, unitReviewHref } from '../../data/lesson-games';
 import { SETS as MCAT_SETS } from '../../lib/mcat';
@@ -98,14 +98,16 @@ const nextFilmLesson = allLessons.slice(lessonIdx + 1).find((l) => l.data.explai
 const nextFilm = nextFilmLesson
   ? { href: `/lessons/${nextFilmLesson.data.slug}/#explainer`, lesson: nextFilmLesson.data.title, film: nextFilmLesson.data.explainer!.title }
   : undefined;
-// After a course's last lesson, hand off to the next course in COURSES (its order is the
-// suggested path). Only a course with a published lesson counts, and Biology Together does
-// not hand off: its pages are for the grown-up, and the next course is written for students.
+// After a course's last lesson, use the suggested course order or the Physics course ladder.
+// Only courses with a published lesson count. Family guides end at their own course.
 let nextCourse: { title: string; tagline: string; href: string } | undefined;
-if (!nextNav && courseOf(entry.data.course).tier !== 'families') {
+const course = courseOf(entry.data.course);
+if (!nextNav && course.tier !== 'families') {
   const live = new Set((await getCollection('lessons', ({ data }) => !data.draft)).map((l) => l.data.course));
-  const after = COURSES.slice(COURSES.findIndex((c) => c.slug === entry.data.course) + 1).find((c) => live.has(c.slug));
-  if (after && COURSES.some((c) => c.slug === entry.data.course)) nextCourse = { title: after.title, tagline: after.tagline, href: courseHref(after.slug) };
+  const sequence = course.subject === 'physics' ? subjectLadder(course) : COURSES;
+  const index = sequence.indexOf(course);
+  const after = index >= 0 ? sequence.slice(index + 1).find((c) => live.has(c.slug)) : undefined;
+  if (after) nextCourse = { title: after.title, tagline: after.tagline, href: courseHref(after.slug) };
 }
 const games = LESSON_GAMES[entry.data.slug] ?? [];
 const unitReview = unitReviewFor(entry.data.slug);
@@ -117,7 +119,6 @@ const lesson = entry.data;
 const DECKS = import.meta.glob<{ default: Deck }>('../../data/flashcards/*.json', { eager: true });
 const deck = Object.values(DECKS).map((m) => m.default).find((d) => d.slug === entry.data.slug && d.cards?.length);
 const lessonFigures = [...(entry.body ?? '').matchAll(/<(?:LessonFigure|ScaffoldFigure)\s[^>]*?src="([^"]+)"[^>]*?alt="([^"]+)"/g)].map((m) => ({ src: m[1], alt: m[2] }));
-const course = courseOf(lesson.course);
 // Skim version (2026-11-11): /lessons/<slug>/skim/ shows the headings, figures with their take-home
 // captions and the guiding idea. Since 2026-11-20 the same skim is also a stop on this page (the
 // "Skim" stop of LessonTime); the separate page stays for print, for scripts off (it is linked from

@@ -1,0 +1,211 @@
+---
+// The one picture of a plain physics lesson: one guess, then one control.
+interface Props { which: 'H3' | 'A16' | 'A24' | 'B3'; question: string; choices: string[] }
+const { which, question, choices } = Astro.props;
+---
+<section class="plain" data-plain={which} aria-label="Guess, then try it">
+  <p class="pl-q"><strong>{question}</strong></p>
+  <div class="pl-choices">{choices.map((c) => <button type="button" data-guess={c}>{c}</button>)}</div>
+  <div class="pl-picture"></div>
+  <div class="pl-control"></div>
+  <p class="pl-said" role="status"></p>
+</section>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const make = (tag: string, a: Record<string, string | number>, parent: Element, text?: string) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e); return e as SVGElement;
+  };
+  const words = (svg: Element, x: number, y: number, s: string, extra: Record<string, string | number> = {}) =>
+    make('text', { x, y, 'font-size': 16, ...extra }, svg, s);
+  const picture = (root: Element, h: number, label: string) => {
+    const box = root.querySelector('.pl-picture')!; box.textContent = '';
+    return make('svg', { viewBox: `0 0 340 ${h}`, width: '100%', role: 'img', 'aria-label': label }, box);
+  };
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Call draw(t) from t = 0 to `end` seconds, `speed` model seconds per real second. */
+  const run = (root: any, end: number, speed: number, draw: (t: number) => void) => {
+    cancelAnimationFrame(root.frame);
+    if (still()) { draw(end); return; }
+    let first = 0;
+    const step = (now: number) => {
+      first ||= now; const t = Math.min(end, (now - first) / 1000 * speed); draw(t);
+      if (t < end) root.frame = requestAnimationFrame(step);
+    };
+    root.frame = requestAnimationFrame(step);
+  };
+  const slider = (root: Element, label: string, min: number, max: number, step: number, value: number,
+    say: (v: number) => string, on: (v: number) => void) => {
+    const box = root.querySelector('.pl-control')!;
+    box.innerHTML = `<label><span>${label}</span><strong></strong><input type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
+    const input = box.querySelector('input')!, out = box.querySelector('strong')!;
+    const update = () => { out.textContent = say(+input.value); input.setAttribute('aria-valuetext', out.textContent); };
+    update(); input.addEventListener('input', () => { update(); on(+input.value); });
+    return input;
+  };
+  const num = (v: number) => Math.round(v).toLocaleString('en-US');
+
+  type Lab = { ready: (root: any) => void; go: (root: any) => void };
+
+  // 1. Two cars: x = v0 t + a t^2 / 2, speed = v0 + a t.
+  const cars = (root: any, a: number, time: number, guessed = true) => {
+    const t = Math.floor(time); // clock, speed and position step together, so they always agree
+    const svg = picture(root, 236, `After ${t.toFixed(0)} seconds the steady car is going 25 and the other car ${num(a * t)} meters per second.`);
+    words(svg, 8, 18, `Time: ${t} ${t === 1 ? 'second' : 'seconds'}`, { 'font-weight': 700 });
+    [[25, 0, '#1f5aa6', 'Car already cruising'], [0, a, '#b4521e', 'Car pulling away']].forEach(([v0, acc, color, name], i) => {
+      const y = 34 + i * 102, x = 8 + ((v0 as number) * t + (acc as number) * t * t / 2) * 2.6;
+      words(svg, 8, y + 12, name as string, { fill: color as string, 'font-weight': 700 });
+      words(svg, 8, y + 34, `Speed now: ${num((v0 as number) + (acc as number) * t)} meters per second`);
+      words(svg, 8, y + 54, `Change in each second: ${guessed ? `${num(acc as number)} meters per second` : '?'}`);
+      make('line', { x1: 0, x2: 340, y1: y + 88, y2: y + 88, stroke: '#9aa4ab' }, svg);
+      const g = make('g', { transform: `translate(${Math.min(x, 292)} ${y + 64})`, fill: color as string }, svg);
+      make('path', { d: 'M4 8 L12 0 H28 L36 8 H42 V18 H0 V8 Z' }, g);
+      make('circle', { cx: 10, cy: 19, r: 5, fill: '#222' }, g); make('circle', { cx: 32, cy: 19, r: 5, fill: '#222' }, g);
+    });
+  };
+  const labH3: Lab = {
+    ready: (root) => cars(root, 4, 0, false),
+    go: (root) => {
+      const play = (a: number) => run(root, 4, 1.4, (t) => cars(root, a, t));
+      slider(root, 'How quickly the second car speeds up: ', 0, 8, 1, 4,
+        (v) => `${v} meters per second, every second`, play);
+      play(4);
+    },
+  };
+
+  // 2. Forearm on a hinge: muscle force x its distance = weight x its distance.
+  // 5.2 cm is the source's own distance; it is written as about 5.
+  const PLACES = [4, 5.2, ...Array.from({ length: 25 }, (_, i) => i + 6)];
+  const where = (d: number) => d === 5.2 ? 'a little over 5' : String(d);
+  const arm = (root: any, d: number, shown: boolean) => {
+    const force = 70 * 30 / d, exact = force * 0.2248, pounds = d === 5.2 ? 90 : exact, X = (cm: number) => 44 + cm * 8.8, y = 208, px = 0.21;
+    const svg = picture(root, 322, shown ? `The muscle attaches ${where(d)} centimeters from the elbow and pulls about ${num(pounds)} pounds.` : 'A level forearm with a weight in the hand and a muscle attached near the elbow.');
+    // A plain drawn arm behind the bar: upper arm, forearm, and a hand round the weight's handle.
+    const skin = { fill: '#f0d5bb', stroke: '#c49a74', 'stroke-width': 1.5 };
+    make('path', { d: `M24 ${y - 112} C20 ${y - 70} 22 ${y - 20} 34 ${y + 12} C42 ${y + 22} 58 ${y + 18} 62 ${y + 6} C70 ${y - 30} 66 ${y - 76} 56 ${y - 112} Z`, ...skin }, svg);
+    make('path', { d: `M42 ${y - 17} C90 ${y - 24} 190 ${y - 14} 292 ${y - 9} L292 ${y + 9} C190 ${y + 13} 100 ${y + 22} 46 ${y + 17} Z`, ...skin }, svg);
+    make('path', { d: `M288 ${y - 10} C304 ${y - 16} 322 ${y - 10} 322 ${y + 4} C322 ${y + 16} 308 ${y + 20} 298 ${y + 14} L288 ${y + 9} Z`, ...skin }, svg);
+    make('rect', { x: 44, y: y - 4, width: 262, height: 8, rx: 4, fill: '#a57c58' }, svg);
+    make('circle', { cx: 44, cy: y, r: 11, fill: '#fff', stroke: '#333', 'stroke-width': 3 }, svg);
+    words(svg, 4, y + 34, 'Elbow (hinge)');
+    const x = X(d);
+    make('circle', { cx: x, cy: y - 7, r: 5, fill: '#a4311f' }, svg);
+    const top = y - 10 - (shown ? force * px : 40);
+    make('line', { x1: x, x2: x, y1: y - 8, y2: top, stroke: '#a4311f', 'stroke-width': 7 }, svg);
+    if (shown) make('path', { d: `M${x - 10} ${top + 12} L${x} ${top - 4} L${x + 10} ${top + 12} Z`, fill: '#a4311f' }, svg);
+    words(svg, 8, 22, shown ? `Muscle pulls up: about ${num(pounds)} pounds` : 'Muscle pulls up: how hard?', { fill: '#a4311f', 'font-weight': 700 });
+    if (shown) words(svg, 8, 43, `(${num(force)} newtons)`, { fill: '#a4311f' });
+    words(svg, 8, 64, `attached ${where(d)} centimeters from the elbow`);
+    const wx = X(30);
+    make('line', { x1: wx, x2: wx, y1: y, y2: y + 16, stroke: '#1f4f86', 'stroke-width': 4 }, svg);
+    make('path', { d: `M${wx - 7} ${y + 10} L${wx} ${y + 22} L${wx + 7} ${y + 10} Z`, fill: '#1f4f86' }, svg);
+    make('rect', { x: wx - 22, y: y + 24, width: 44, height: 30, rx: 5, fill: '#1f4f86' }, svg);
+    words(svg, 332, y + 78, 'Weight: 16 pounds (70 newtons)', { 'text-anchor': 'end', fill: '#1f4f86', 'font-weight': 700 });
+    words(svg, 332, y + 100, '30 centimeters from the elbow', { 'text-anchor': 'end' });
+  };
+  const labA16: Lab = {
+    ready: (root) => arm(root, 5.2, false),
+    go: (root) => {
+      slider(root, 'Where the muscle attaches: ', 0, PLACES.length - 1, 1, 1,
+        (v) => `${where(PLACES[v]!)} centimeters from the elbow`, (v) => arm(root, PLACES[v]!, true));
+      arm(root, 5.2, true);
+    },
+  };
+
+  // 3. Same push, same length: flow goes as width^4, average speed as width^2, fastest in the middle.
+  const pipes = (root: any, w: number, t: number) => {
+    const narrow = 160 * w ** 4, full = t / 4;
+    const svg = picture(root, 300, `The wide pipe has given ${num(160 * full)} milliliters and the lower pipe ${num(narrow * full)}.`);
+    [[1, 160, '#1f5aa6', 'Wide pipe'], [w, narrow, '#b4521e', w === 0.5 ? 'Pipe half as wide' : w === 1 ? 'Same width as the top pipe' : `Pipe ${num(w * 100)}% as wide`]].forEach(([f, ml, color, name], i) => {
+      const cy = 66 + i * 148, r = 34 * (f as number);
+      words(svg, 8, cy - 46, name as string, { fill: color as string, 'font-weight': 700 });
+      make('rect', { x: 10, y: cy - r, width: 190, height: 2 * r, fill: '#dbeaf4' }, svg);
+      for (const s of [-1, 1]) make('line', { x1: 10, x2: 200, y1: cy + s * r, y2: cy + s * r, stroke: color as string, 'stroke-width': 4 }, svg);
+      for (const rel of [-0.75, -0.4, 0, 0.4, 0.75]) {
+        const speed = 120 * (f as number) ** 2 * (1 - rel * rel);
+        for (let k = 0; k < 3; k++) make('circle', { cx: 16 + ((speed * t + k * 62) % 180), cy: cy + rel * r, r: Math.max(1.6, 3.2 * (f as number)), fill: color as string }, svg);
+      }
+      const h = 100, level = (ml as number) * full / 160 * h;
+      make('path', { d: `M226 ${cy - 56} V${cy + 46} H286 V${cy - 56}`, fill: 'none', stroke: '#444', 'stroke-width': 3 }, svg);
+      make('rect', { x: 228, y: cy + 45 - level, width: 56, height: level, fill: color as string, opacity: 0.75 }, svg);
+      words(svg, 340, cy + 68, `${num((ml as number) * full)} milliliters`, { 'text-anchor': 'end', 'font-weight': 700 });
+    });
+  };
+  const labA24: Lab = {
+    ready: (root) => pipes(root, 0.5, 0),
+    go: (root) => {
+      const play = (w: number) => run(root, 4, 1, (t) => pipes(root, w, t));
+      slider(root, 'Width of the lower pipe: ', 0.5, 1, 0.1, 0.5,
+        (v) => v === 0.5 ? 'half as wide' : v === 1 ? 'as wide as the top pipe' : `${num(v * 100)}% as wide`, play);
+      play(0.5);
+    },
+  };
+
+  // 4. Field = voltage / distance. Bars are drawn to one linear scale.
+  const GAPS = [['1 centimeter', 0.01], ['1 millimeter', 0.001], ['a tenth of a millimeter', 1e-4], ['a hundredth of a millimeter', 1e-5], ['a thousandth of a millimeter', 1e-6]] as const;
+  const MEMBRANE = 0.074 / 5e-9;
+  const gaps = (root: any, i: number, shown: boolean) => {
+    const [name, d] = GAPS[i]!, field = 9 / d, width = [150, 112, 82, 56, 36][i]!;
+    const svg = picture(root, 372, shown ? `Plates ${name} apart give ${num(field)} volts for every meter. The membrane gives about 15 million.` : 'A charged bead between two plates, and another inside a nerve cell membrane.');
+    const bar = (y: number, v: number, color: string, text: string) => {
+      words(svg, 8, y, 'How steep the drop is:', { 'font-weight': 700 });
+      make('rect', { x: 8, y: y + 8, width: 320, height: 16, fill: '#eef0f2' }, svg);
+      make('rect', { x: 8, y: y + 8, width: Math.max(1, 320 * v / MEMBRANE), height: 16, fill: color }, svg);
+      words(svg, 8, y + 44, text, { fill: color, 'font-weight': 700 });
+    };
+    words(svg, 8, 18, 'Two metal plates on a 9-volt battery', { fill: '#1f5aa6', 'font-weight': 700 });
+    words(svg, 8, 39, `${name} apart`);
+    const l = 170 - width / 2;
+    for (const x of [l, l + width]) make('rect', { x: x - 4, y: 52, width: 8, height: 56, fill: '#1f5aa6' }, svg);
+    make('circle', { cx: l + 14, cy: 80, r: 9, fill: '#1f5aa6' }, svg); words(svg, l + 14, 86, '+', { 'text-anchor': 'middle', fill: '#fff', 'font-weight': 700 });
+    if (shown) bar(132, field, '#1f5aa6', `${num(field)} volts for every meter`);
+    words(svg, 8, 214, 'Nerve cell membrane with 0.074 volts', { fill: '#b4521e', 'font-weight': 700 });
+    words(svg, 8, 235, '5 billionths of a meter thick (not to scale)');
+    make('rect', { x: 152, y: 248, width: 36, height: 48, fill: '#f3d9b8', stroke: '#b4521e', 'stroke-width': 3 }, svg);
+    make('circle', { cx: 170, cy: 272, r: 9, fill: '#b4521e' }, svg); words(svg, 170, 278, '+', { 'text-anchor': 'middle', fill: '#fff', 'font-weight': 700 });
+    if (shown) bar(320, MEMBRANE, '#b4521e', 'about 15,000,000 volts for every meter');
+  };
+  const labB3: Lab = {
+    ready: (root) => gaps(root, 0, false),
+    go: (root) => {
+      slider(root, 'Move the plates: ', 0, GAPS.length - 1, 1, 0,
+        (v) => `${GAPS[v]![0]} apart`, (v) => gaps(root, v, true));
+      gaps(root, 0, true);
+    },
+  };
+
+  const labs: Record<string, Lab> = { H3: labH3, A16: labA16, A24: labA24, B3: labB3 };
+  for (const root of document.querySelectorAll<HTMLElement>('[data-plain]')) {
+    const id = root.dataset.plain!, lab = labs[id]!;
+    const after = document.querySelector<HTMLElement>(`[data-after="${id}"]`);
+    if (after) after.hidden = true;
+    lab.ready(root);
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-guess]')];
+    for (const button of buttons) button.addEventListener('click', () => {
+      for (const b of buttons) { b.disabled = true; b.setAttribute('aria-pressed', String(b === button)); }
+      root.querySelector('.pl-said')!.textContent = `Your guess: ${button.dataset.guess}. Now watch the picture, move the control, and read on.`;
+      if (after) after.hidden = false;
+      lab.go(root);
+    });
+  }
+</script>
+
+<style is:global>
+  .plain, .plain-case { margin: 1.4rem 0; padding: 0.9rem; border: 1px solid var(--ddp-color-line); border-radius: 0.8rem; background: var(--ddp-color-bg); }
+  .plain p, .plain-case p { margin: 0 0 0.6rem; }
+  .pl-choices { display: grid; gap: 0.5rem; margin-bottom: 0.8rem; }
+  .pl-choices button { min-height: 52px; padding: 0.5rem 0.8rem; text-align: left; font: inherit; border: 2px solid var(--ddp-color-ink-soft); border-radius: 0.5rem; background: transparent; color: inherit; cursor: pointer; }
+  .pl-choices button[aria-pressed="true"] { border-color: var(--ddp-color-primary); background: var(--ddp-color-primary); color: var(--ddp-color-bg); }
+  .pl-choices button:disabled { cursor: default; }
+  .pl-choices button:disabled:not([aria-pressed="true"]) { opacity: 0.6; }
+  .pl-picture { background: #fff; border-radius: 0.6rem; padding: 0.3rem; }
+  .pl-picture svg { display: block; margin: auto; max-width: 26rem; font-family: system-ui, sans-serif; fill: #1c2430; }
+  .pl-control label { display: block; margin-top: 0.8rem; }
+  .pl-control strong { display: block; }
+  .pl-control input { width: 100%; height: 44px; }
+  .pl-said:empty { display: none; }
+  .pl-said { margin-top: 0.6rem !important; }
+</style>

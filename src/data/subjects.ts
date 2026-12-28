@@ -19,7 +19,6 @@ export interface Subject {
 export const SUBJECTS: Subject[] = [
   { key: 'biology', name: 'Biology', live: true },
   { key: 'chemistry', name: 'Chemistry', live: false, note: 'Not built yet. Until then, Biochemistry is under Biology.' },
-  { key: 'physics', name: 'Physics', live: false, note: 'Not built yet.' },
   {
     key: 'mathematics',
     name: 'Mathematics and statistics',
@@ -39,6 +38,7 @@ export const SUBJECTS: Subject[] = [
     live: !['sociology', 'introductory-sociology'].some(courseHidden),
     note: 'High school and introductory college sociology are in development.',
   },
+  { key: 'physics', name: 'Physics', live: !['high-school-physics', 'college-physics-1', 'college-physics-2'].every(courseHidden) },
 ];
 
 export const COMING_SUBJECTS = SUBJECTS.filter((s) => !s.live);

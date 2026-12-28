@@ -1,0 +1,716 @@
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME } from "../../engine/src";
+
+// Hybrid look palette (STYLE.md + HYBRID_LOOK.md + STAGING.md)
+// One color = one physical meaning across the entire film:
+//   blue   #58C4DD -> cruising car (car_1) and its velocity / speed
+//   orange #FF9F43 -> car pulling away / test car (car_2) and its velocity / speed
+//   red    #FC6255 -> acceleration arrow ONLY
+//   yellow #FFD166 -> neutral distance / timing emphasis (never acceleration)
+//   white  #F6F8FC -> text, bus & ball velocity arrows (objects without a car color)
+export const PAL = {
+  bg: "#0f1015",
+  panel: "rgba(18, 22, 34, 0.94)",
+  gridMinor: "rgba(148, 163, 184, 0.055)",
+  gridMajor: "rgba(148, 163, 184, 0.11)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  line: "#3E4A64",
+  lineBright: "#6E7F9E",
+  roadFill: "#1A202D",
+  roadEdge: "#566685",
+  roadDash: "rgba(235, 241, 250, 0.34)",
+  blue: "#58C4DD",
+  blueSoft: "rgba(88, 196, 221, 0.16)",
+  orange: "#FF9F43",
+  orangeSoft: "rgba(255, 159, 67, 0.16)",
+  red: "#FC6255",
+  redSoft: "rgba(252, 98, 85, 0.16)",
+  yellow: "#FFD166",
+  green: "#83C167",
+} as const;
+
+// Measured directly from input/ph-cars/media/*.png alpha channels
+export const ASSETS = {
+  car1: {
+    file: "car_1.png",
+    w: 566,
+    h: 261,
+    tireLeft: 0.159,
+    tireRight: 0.809,
+    tireBottom: 0.9847,
+  },
+  car2: {
+    file: "car_2.png",
+    w: 566,
+    h: 262,
+    tireLeft: 0.16,
+    tireRight: 0.809,
+    tireBottom: 0.9847,
+  },
+  maya: {
+    file: "maya_1.png",
+    w: 147,
+    h: 651,
+    feetCenterX: 0.537,
+    feetBottom: 0.9923,
+    top: 0.0061,
+  },
+  mayaBus: {
+    file: "maya_bus_1.png",
+    w: 147,
+    h: 651,
+    feetCenterX: 0.551,
+    feetBottom: 0.9939,
+    top: 0.0061,
+  },
+  mayaLurch: {
+    file: "maya_lurch_1.png",
+    w: 402,
+    h: 657,
+    feetCenterX: 0.624,
+    feetBottom: 0.9939,
+    top: 0.0046,
+    poleCenterX: 0.942,
+    poleWidthFrac: 0.052,
+    poleTop: 0.0046,
+    poleBottom: 0.968,
+  },
+  mayaThrow: {
+    file: "maya_throw_1.png",
+    w: 290,
+    h: 806,
+    feetCenterX: 0.362,
+    feetBottom: 0.9938,
+    top: 0.0037,
+    palmX: 0.84,
+    palmY: 0.145,
+  },
+} as const;
+
+// Shared two-lane scale across s02, s03_hold, and s04 so every car & arrow
+// stays on one continuous coordinate system (0..100 m, 0..25 m/s).
+export const LANES = {
+  xStart: 96,
+  xEnd: 1824,
+  xOrigin: 246,
+  pxPerM: 12.6, // 0 m -> 246, 25 m -> 561, 50 m -> 876, 75 m -> 1191, 100 m -> 1506
+  pxPerMps: 15.0, // 25 m/s -> 375 px; each +4 m/s block = 60 px
+  carW: 290,
+  upperRoadY: 326,
+  lowerRoadY: 786,
+  bandHeight: 56,
+} as const;
+
+// Background: #0f1015 + faint drafting grid. Zero dimming, zero scenery.
+export const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern
+          id="gridMinor"
+          width="48"
+          height="48"
+          patternUnits="userSpaceOnUse"
+        >
+          <path
+            d="M 48 0 L 0 0 0 48"
+            fill="none"
+            stroke={PAL.gridMinor}
+            strokeWidth="1.2"
+          />
+        </pattern>
+        <pattern
+          id="gridMajor"
+          width="192"
+          height="192"
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width="192" height="192" fill="url(#gridMinor)" />
+          <path
+            d="M 192 0 L 0 0 0 192"
+            fill="none"
+            stroke={PAL.gridMajor}
+            strokeWidth="1.6"
+          />
+        </pattern>
+        <radialGradient id="contactShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(0, 0, 0, 0.88)" />
+          <stop offset="62%" stopColor="rgba(0, 0, 0, 0.45)" />
+          <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#gridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// Grounded painted car at full color (no dimming/tinting/veiling filter)
+export const GroundedCar: React.FC<{
+  src: string;
+  aspect: {
+    w: number;
+    h: number;
+    tireLeft: number;
+    tireRight: number;
+    tireBottom: number;
+  };
+  cx: number;
+  roadY: number;
+  width: number;
+  accent: string;
+  opacity?: number;
+}> = ({ src, aspect, cx, roadY, width, accent, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const h = width * (aspect.h / aspect.w);
+  const left = cx - width / 2;
+  const top = roadY - h * aspect.tireBottom;
+  const leftTireX = left + width * aspect.tireLeft;
+  const rightTireX = left + width * aspect.tireRight;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <ellipse
+          cx={cx}
+          cy={roadY + 3}
+          rx={width * 0.48}
+          ry={10}
+          fill="url(#contactShadow)"
+        />
+        <ellipse
+          cx={leftTireX}
+          cy={roadY + 2}
+          rx={width * 0.095}
+          ry={6}
+          fill="rgba(0,0,0,0.9)"
+        />
+        <ellipse
+          cx={rightTireX}
+          cy={roadY + 2}
+          rx={width * 0.095}
+          ry={6}
+          fill="rgba(0,0,0,0.9)"
+        />
+        <line
+          x1={left + width * 0.08}
+          y1={roadY + 2}
+          x2={left + width * 0.92}
+          y2={roadY + 2}
+          stroke={accent}
+          strokeWidth={4}
+          strokeOpacity={0.78}
+        />
+      </svg>
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width,
+          height: h,
+        }}
+      />
+    </div>
+  );
+};
+
+// Heavy schematic road track (>= 6 px main line, dashed guide >= 3 px)
+export const RoadTrack: React.FC<{
+  xStart: number;
+  xEnd: number;
+  roadY: number;
+  bandHeight?: number;
+  accent?: string;
+  tickXs?: number[];
+  majorTickXs?: number[];
+  opacity?: number;
+}> = ({
+  xStart,
+  xEnd,
+  roadY,
+  bandHeight = 62,
+  accent = PAL.roadEdge,
+  tickXs = [],
+  majorTickXs = [],
+  opacity = 1,
+}) => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+  >
+    <rect
+      x={xStart}
+      y={roadY}
+      width={xEnd - xStart}
+      height={bandHeight}
+      rx={6}
+      fill={PAL.roadFill}
+    />
+    <line
+      x1={xStart}
+      y1={roadY}
+      x2={xEnd}
+      y2={roadY}
+      stroke={accent}
+      strokeWidth={6}
+    />
+    <line
+      x1={xStart}
+      y1={roadY + bandHeight * 0.52}
+      x2={xEnd}
+      y2={roadY + bandHeight * 0.52}
+      stroke={PAL.roadDash}
+      strokeWidth={3.5}
+      strokeDasharray="24 22"
+    />
+    <line
+      x1={xStart}
+      y1={roadY + bandHeight}
+      x2={xEnd}
+      y2={roadY + bandHeight}
+      stroke={PAL.lineBright}
+      strokeWidth={3}
+    />
+    {tickXs.map((tx, i) => (
+      <line
+        key={`t-${i}`}
+        x1={tx}
+        y1={roadY - 10}
+        x2={tx}
+        y2={roadY + 12}
+        stroke={PAL.lineBright}
+        strokeWidth={3}
+      />
+    ))}
+    {majorTickXs.map((tx, i) => (
+      <line
+        key={`m-${i}`}
+        x1={tx}
+        y1={roadY - 18}
+        x2={tx}
+        y2={roadY + 18}
+        stroke={PAL.ink}
+        strokeWidth={4}
+      />
+    ))}
+  </svg>
+);
+
+// Bold vector arrow: >= 10 px shaft, solid head, optional dark casing for readability
+export const VectorArrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaftWidth?: number;
+  headLength?: number;
+  headWidth?: number;
+  casing?: boolean;
+  opacity?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaftWidth = 14,
+  headLength = 30,
+  headWidth = 30,
+  casing = true,
+  opacity = 1,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 3 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const effHead = Math.min(headLength, len * 0.52);
+  const bx = x2 - ux * effHead;
+  const by = y2 - uy * effHead;
+  const headPts = `${x2},${y2} ${bx + px * (headWidth / 2)},${by + py * (headWidth / 2)} ${bx - px * (headWidth / 2)},${by - py * (headWidth / 2)}`;
+
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 1.5}
+            y2={by + uy * 1.5}
+            stroke={PAL.bg}
+            strokeWidth={shaftWidth + 10}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={headPts}
+            fill={PAL.bg}
+            stroke={PAL.bg}
+            strokeWidth={8}
+            strokeLinejoin="round"
+          />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 1.5}
+        y2={by + uy * 1.5}
+        stroke={color}
+        strokeWidth={shaftWidth}
+        strokeLinecap="butt"
+      />
+      <polygon points={headPts} fill={color} />
+    </g>
+  );
+};
+
+// U-shaped distance bracket showing ground covered during each 1-second interval
+export const IntervalBracket: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+  opacity?: number;
+  strokeWidth?: number;
+  tickH?: number;
+}> = ({
+  x1,
+  x2,
+  y,
+  color,
+  opacity = 1,
+  strokeWidth = 6,
+  tickH = 14,
+}) => {
+  const span = x2 - x1;
+  if (span < 4 || opacity <= 0.01) return null;
+  const inset = Math.min(3, span * 0.14);
+  const lx = x1 + inset;
+  const rx = x2 - inset;
+  const d = `M ${lx} ${y - tickH} L ${lx} ${y} L ${rx} ${y} L ${rx} ${y - tickH}`;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.bg}
+        strokeWidth={strokeWidth + 6}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// Analog + numeric seconds clock used across s02, s03_hold, and s04
+export const SecondsClock: React.FC<{
+  timeSec: number;
+  pulse?: number;
+  left?: number;
+  top?: number;
+}> = ({ timeSec, pulse = 0, left = 96, top = 58 }) => {
+  const clockR = 42;
+  const handRad = ((timeSec * 90 - 90) * Math.PI) / 180;
+  const disp = Number.isInteger(timeSec) ? `${timeSec} s` : `${timeSec.toFixed(1)} s`;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        height: 104,
+        display: "flex",
+        alignItems: "center",
+        gap: 18,
+        paddingLeft: 12,
+        paddingRight: 28,
+        borderRadius: 52,
+        backgroundColor: PAL.panel,
+        border: `4px solid ${pulse > 0.1 ? PAL.yellow : PAL.lineBright}`,
+        boxShadow:
+          pulse > 0.1
+            ? `0 0 ${28 * pulse}px rgba(255, 209, 102, ${0.45 * pulse})`
+            : "0 10px 28px rgba(0,0,0,0.45)",
+      }}
+    >
+      <svg
+        data-background="true"
+        width={clockR * 2 + 8}
+        height={clockR * 2 + 8}
+        viewBox={`0 0 ${clockR * 2 + 8} ${clockR * 2 + 8}`}
+      >
+        <circle
+          cx={clockR + 4}
+          cy={clockR + 4}
+          r={clockR - 3}
+          fill={PAL.bg}
+          stroke={PAL.ink}
+          strokeWidth={4}
+        />
+        {[0, 90, 180, 270].map((deg) => {
+          const r = ((deg - 90) * Math.PI) / 180;
+          return (
+            <line
+              key={deg}
+              x1={clockR + 4 + Math.cos(r) * (clockR - 15)}
+              y1={clockR + 4 + Math.sin(r) * (clockR - 15)}
+              x2={clockR + 4 + Math.cos(r) * (clockR - 5)}
+              y2={clockR + 4 + Math.sin(r) * (clockR - 5)}
+              stroke={PAL.ink}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          );
+        })}
+        <line
+          x1={clockR + 4}
+          y1={clockR + 4}
+          x2={clockR + 4 + Math.cos(handRad) * (clockR - 14)}
+          y2={clockR + 4 + Math.sin(handRad) * (clockR - 14)}
+          stroke={PAL.yellow}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <circle cx={clockR + 4} cy={clockR + 4} r={6} fill={PAL.ink} />
+      </svg>
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 64,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
+          minWidth: 118,
+          textAlign: "right",
+        }}
+      >
+        {disp}
+      </div>
+    </div>
+  );
+};
+
+// Shared road mark numbers drawn ONCE per two-lane view (48 px, muted gray)
+export const LaneAxisLabels: React.FC<{ y?: number }> = ({ y = 576 }) => {
+  const marks: Array<{ m: number; label: string }> = [
+    { m: 0, label: "0" },
+    { m: 25, label: "25" },
+    { m: 50, label: "50" },
+    { m: 75, label: "75" },
+    { m: 100, label: "100 m" },
+  ];
+  return (
+    <>
+      {marks.map(({ m, label }) => {
+        const cx = LANES.xOrigin + m * LANES.pxPerM;
+        return (
+          <div
+            key={m}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: cx,
+              top: y,
+              transform: "translateX(-50%)",
+              padding: "2px 12px",
+              borderRadius: 10,
+              backgroundColor: PAL.bg,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: "#94A3B8",
+              fontVariantNumeric: "tabular-nums",
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// Pause sign with "Paused" beside it (when the film holds an instant that would not stop in life)
+export const PauseBadge: React.FC<{
+  left: number;
+  top: number;
+  opacity?: number;
+}> = ({ left, top, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "10px 26px 10px 18px",
+        borderRadius: 999,
+        backgroundColor: PAL.panel,
+        border: `4px solid ${PAL.ink}`,
+        boxShadow: "0 10px 28px rgba(0,0,0,0.48)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        data-background="true"
+        width={38}
+        height={44}
+        viewBox="0 0 38 44"
+      >
+        <rect x={4} y={4} width={11} height={36} rx={3} fill={PAL.ink} />
+        <rect x={23} y={4} width={11} height={36} rx={3} fill={PAL.ink} />
+      </svg>
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          lineHeight: 1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Paused
+      </div>
+    </div>
+  );
+};
+
+// Simple top-down car drawn in SVG facing +X in local coordinates (zero red!)
+export const TopDownCar: React.FC<{
+  x: number;
+  y: number;
+  angleDeg: number;
+  length?: number;
+  width?: number;
+  color?: string;
+}> = ({ x, y, angleDeg, length = 236, width = 122, color = PAL.orange }) => {
+  const hl = length / 2;
+  const hw = width / 2;
+  const wheelL = length * 0.21;
+  const wheelW = width * 0.14;
+  return (
+    <g transform={`translate(${x}, ${y}) rotate(${angleDeg})`}>
+      {/* Soft top-down shadow */}
+      <rect
+        x={-hl + 8}
+        y={-hw + 10}
+        width={length}
+        height={width}
+        rx={width * 0.28}
+        fill="rgba(0,0,0,0.52)"
+      />
+      {/* Four tires peeking slightly out */}
+      <rect x={-hl + 22} y={-hw - 7} width={wheelL} height={wheelW} rx={5} fill="#0b0d13" stroke="#2f394c" strokeWidth={2} />
+      <rect x={-hl + 22} y={hw + 7 - wheelW} width={wheelL} height={wheelW} rx={5} fill="#0b0d13" stroke="#2f394c" strokeWidth={2} />
+      <rect x={hl - 22 - wheelL} y={-hw - 7} width={wheelL} height={wheelW} rx={5} fill="#0b0d13" stroke="#2f394c" strokeWidth={2} />
+      <rect x={hl - 22 - wheelL} y={hw + 7 - wheelW} width={wheelL} height={wheelW} rx={5} fill="#0b0d13" stroke="#2f394c" strokeWidth={2} />
+      {/* Side mirrors */}
+      <rect x={hl * 0.22} y={-hw - 12} width={14} height={18} rx={5} fill={color} stroke="#1a120a" strokeWidth={3} />
+      <rect x={hl * 0.22} y={hw - 6} width={14} height={18} rx={5} fill={color} stroke="#1a120a" strokeWidth={3} />
+      {/* Outer body shell */}
+      <rect
+        x={-hl}
+        y={-hw}
+        width={length}
+        height={width}
+        rx={width * 0.26}
+        fill={color}
+        stroke="#221307"
+        strokeWidth={5}
+      />
+      {/* Subtle hood crease lines facing front (+X) */}
+      <line x1={hl * 0.36} y1={-hw * 0.56} x2={hl * 0.88} y2={-hw * 0.44} stroke="#ffe0bd" strokeOpacity={0.35} strokeWidth={3} strokeLinecap="round" />
+      <line x1={hl * 0.36} y1={hw * 0.56} x2={hl * 0.88} y2={hw * 0.44} stroke="#ffe0bd" strokeOpacity={0.35} strokeWidth={3} strokeLinecap="round" />
+      {/* Front windshield (trapezoid facing +X) */}
+      <path
+        d={`M ${hl * 0.44} ${-hw * 0.72} L ${hl * 0.14} ${-hw * 0.62} L ${hl * 0.14} ${hw * 0.62} L ${hl * 0.44} ${hw * 0.72} Q ${hl * 0.5} 0 ${hl * 0.44} ${-hw * 0.72} Z`}
+        fill="#162133"
+        stroke="#0e141f"
+        strokeWidth={3}
+      />
+      {/* Windshield glare stripe */}
+      <line
+        x1={hl * 0.36}
+        y1={-hw * 0.46}
+        x2={hl * 0.22}
+        y2={-hw * 0.16}
+        stroke="rgba(226, 240, 255, 0.35)"
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+      {/* Rear window */}
+      <path
+        d={`M ${-hl * 0.46} ${-hw * 0.58} L ${-hl * 0.68} ${-hw * 0.66} Q ${-hl * 0.74} 0 ${-hl * 0.68} ${hw * 0.66} L ${-hl * 0.46} ${hw * 0.58} Z`}
+        fill="#162133"
+        stroke="#0e141f"
+        strokeWidth={3}
+      />
+      {/* Roof panel */}
+      <rect
+        x={-hl * 0.46}
+        y={-hw * 0.6}
+        width={hl * 0.6}
+        height={hw * 1.2}
+        rx={12}
+        fill="#FFB870"
+        stroke="#d97a26"
+        strokeWidth={3}
+      />
+      {/* Headlight lenses at front (+X) */}
+      <rect x={hl - 9} y={-hw * 0.66} width={10} height={hw * 0.34} rx={4} fill={PAL.yellow} />
+      <rect x={hl - 9} y={hw * 0.32} width={10} height={hw * 0.34} rx={4} fill={PAL.yellow} />
+      {/* Rear lamps (dark amber — keeping red strictly for acceleration) */}
+      <rect x={-hl - 1} y={-hw * 0.66} width={8} height={hw * 0.32} rx={3} fill="#7A3410" />
+      <rect x={-hl - 1} y={hw * 0.34} width={8} height={hw * 0.32} rx={3} fill="#7A3410" />
+    </g>
+  );
+};

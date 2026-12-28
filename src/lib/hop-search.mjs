@@ -69,13 +69,18 @@ export function solCode(s) {
  */
 export function buildIndex(g, extra) {
   const lessons = new Map((extra?.lessons ?? []).map(([slug, title, rank, sol, unit]) => [slug, { slug, title, rank, sol, unit }]));
-  const ideas = g.concepts.map((c, i) => ({
-    i, id: c.id, name: c.n, label: c.h ?? c.n, blurb: c.b, area: c.a, mask: c.l, films: c.f, aliases: c.q,
-    fName: fold(c.n), wName: words(fold(c.n)),
-    fAliases: c.q.map(fold),
-    wBlurb: words(fold(c.b)),
-    lessons: [],
-  }));
+  const ideas = g.concepts.map((c, i) => {
+    const fName = fold(c.n);
+    const wName = words(fName);
+    const fAliases = c.q.map(fold);
+    return {
+      i, id: c.id, name: c.n, label: c.h ?? c.n, blurb: c.b, area: c.a, mask: c.l, films: c.f, aliases: c.q,
+      fName, wName, stemmedName: wName.join(' '),
+      fAliases, wAliases: fAliases.map(words),
+      wBlurb: words(fold(c.b)),
+      lessons: [],
+    };
+  });
   for (const [slug, list] of Object.entries(g.lessons ?? {})) {
     const l = lessons.get(slug);
     if (!l) continue;
@@ -107,6 +112,7 @@ export function search(index, query, limit = 8) {
   const stripped = raw.replace(LEVEL_WORDS, ' ').replace(/\s+/g, ' ').trim();
   const q = stripped || raw;
   const qw = words(q);
+  const stemmedQuery = qw.join(' ');
   const out = [];
   for (const it of index.ideas) {
     let score = 0, why = null;
@@ -122,7 +128,7 @@ export function search(index, query, limit = 8) {
     }
 
     // The idea's own name.
-    if (it.fName === q || it.wName.join(' ') === qw.join(' ')) take(100, { kind: 'name', text: it.name });
+    if (it.fName === q || it.stemmedName === stemmedQuery) take(100, { kind: 'name', text: it.name });
     else if (q.length >= 3 && (it.fName.startsWith(`${q} `) || it.fName.includes(` ${q} `) || it.fName.endsWith(` ${q}`))) take(82, { kind: 'name', text: it.name });
     else if (it.fName.length >= 4 && ` ${q} `.includes(` ${it.fName} `)) take(80, { kind: 'name', text: it.name });
     else if (q.length >= 3 && !q.includes(' ') && it.fName.split(' ').some((w) => w.startsWith(q))) take(64, { kind: 'name', text: it.name });
@@ -134,7 +140,7 @@ export function search(index, query, limit = 8) {
       if (a === q) take(96, w);
       else if (q.length >= 4 && ` ${a} `.includes(` ${q} `)) take(qw.length > 1 ? 74 : 58, w);
       else if (a.length >= 6 && ` ${q} `.includes(` ${a} `)) take(72, w);
-      else { const c = coverage(qw, words(a)); if (c >= 0.6) take(c >= 0.99 ? (qw.length > 1 ? 70 : 52) : 22 + c * 30, w); }
+      else { const c = coverage(qw, it.wAliases[k]); if (c >= 0.6) take(c >= 0.99 ? (qw.length > 1 ? 70 : 52) : 22 + c * 30, w); }
     });
 
     // A lesson on its ladder, or the unit that lesson is in.

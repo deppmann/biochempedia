@@ -31,7 +31,7 @@ export const RECORD_DIR = 'production/record';
 
 export const STAGES = ['live', 'written', 'gated', 'arbitrated', 'regated', 'trimmed', 'voiced', 'animated', 'framechecked', 'shipped'];
 export const FAMILIES = ['claude', 'openai', 'gemini', 'unknown'];
-export const SUBJECTS = ['biology'];
+export const SUBJECTS = ['biology', 'physics'];
 export const TIERS = ['families', 'highschool', 'foundation', 'core', 'elective', 'advanced'];
 export const CHANGED = ['text', 'figures', 'flashcards', 'film'];
 /** Open flags. single-film is derived (a shipped level-up still waiting for its film pair; never on a
@@ -47,7 +47,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export async function readTree(root = ROOT) {
   const ldir = join(root, 'src/content/lessons');
   const { COURSES } = await import(pathToFileURL(join(root, 'src/data/courses.ts')).href);
-  const tier = new Map(COURSES.map((c) => [c.slug, c.tier]));
+  const courses = new Map(COURSES.map((c) => [c.slug, c]));
   const listenPath = join(root, 'src/data/listen-manifest.json');
   const listen = existsSync(listenPath) ? JSON.parse(readFileSync(listenPath, 'utf8')) : {};
   const lessons = new Map();
@@ -75,7 +75,8 @@ export async function readTree(root = ROOT) {
     }
     const course = fm.course || 'biochemistry';
     lessons.set(slug, {
-      course, tier: tier.get(course) || null, draft: fm.draft === true, films, deck, sideHops,
+      course, subject: courses.get(course)?.subject, tier: courses.get(course)?.tier ?? null,
+      draft: fm.draft === true, films, deck, sideHops,
       listen: Array.isArray(listen[slug]) && listen[slug].length ? listen[slug].length : false,
     });
   }
@@ -157,7 +158,7 @@ export function deriveRows(rows, tree) {
        with one film is finished, not waiting for its pair. */
     if ((r.stage === 'shipped') && t.films.length === 1 && t.tier !== 'families') flags.push('single-film');
     out.push(canonical({
-      ...r, course: t.course, subject: r.subject || 'biology', tier: t.tier,
+      ...r, course: t.course, subject: SUBJECTS.includes(t.subject) ? t.subject : (r.subject || 'biology'), tier: t.tier,
       films: t.films.map((f) => ({ ...f, animator: anim.get(f.id) || 'unknown' })),
       deck: t.deck, listen: t.listen, sideHops: t.sideHops, flags,
     }));

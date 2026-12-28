@@ -1,0 +1,169 @@
+---
+import { sets, type PracticeSet } from '../lib/physics/practice/index.ts';
+
+interface Props {
+  set: PracticeSet;
+  only?: string[];
+}
+const { set, only } = Astro.props;
+const skills = only ? only.map((id) => sets[set].find((family) => family.id === id)!) : sets[set];
+---
+<section class="physics-practice" data-physics-set={set} data-skills={only?.join(',')} data-no-hl data-pagefind-ignore aria-label="Physics practice">
+  <p data-pp="loading">This practice needs JavaScript to generate and check answers on this device.</p>
+  <div data-pp="ready" hidden>
+    <div class="pp-selects">
+      <label>
+        Kind of problem
+        <select data-pp="skill">
+          {skills.map(({ id, title }) => <option value={id}>{title}</option>)}
+        </select>
+      </label>
+      <label>
+        How much help
+        <select data-pp="support">
+          <option value="full">Full example</option>
+          <option value="partial">Some steps</option>
+          <option value="solo">On your own</option>
+        </select>
+      </label>
+    </div>
+
+    <p class="pp-prompt" data-pp="prompt" tabindex="-1"></p>
+    <figure class="pp-figure">
+      <svg data-pp="diagram" role="img" focusable="false"></svg>
+      <figcaption data-pp="description"></figcaption>
+    </figure>
+    <dl class="pp-givens" data-pp="givens" hidden></dl>
+    <ol class="pp-steps" data-pp="work" hidden></ol>
+
+    <form data-pp="form" hidden>
+      <div data-pp="numeric">
+        <label>
+          Your answer, with its unit
+          <input data-pp="input" type="text" autocomplete="off" spellcheck="false" maxlength="120" />
+        </label>
+        <p class="pp-instructions" data-pp="instructions"></p>
+        <a href="/math-toolkit/#units">Review units and prefixes</a>
+      </div>
+      <fieldset data-pp="choices" hidden><legend>Choose an answer</legend></fieldset>
+      <div class="pp-buttons">
+        <button class="pp-primary" type="submit" data-pp="submit">Check answer</button>
+        <button type="button" data-pp="retry" hidden>Try again</button>
+      </div>
+      <p class="pp-feedback" data-pp="feedback" role="status" aria-atomic="true"></p>
+    </form>
+
+    <details data-pp="hint" hidden>
+      <summary>Show a hint</summary>
+      <p data-pp="hint-text"></p>
+    </details>
+    <details data-pp="solution" hidden>
+      <summary>Show the worked solution</summary>
+      <ol class="pp-steps" data-pp="solution-steps"></ol>
+    </details>
+
+    <div class="pp-buttons">
+      <button class="pp-primary" type="button" data-pp="advance" hidden></button>
+      <button type="button" data-pp="new">New numbers</button>
+      <button type="button" data-pp="review" hidden>Go back to an earlier kind</button>
+    </div>
+
+    <div class="pp-progress">
+      <p>Your score <span data-pp="summary"></span></p>
+      <button type="button" data-pp="clear">Clear my score</button>
+    </div>
+    <p class="pp-status" data-pp="status" role="status" aria-atomic="true"></p>
+  </div>
+</section>
+
+<script>
+  import { startPractice } from '../lib/physics/practice/browser.ts';
+  import { sets, type PracticeSet } from '../lib/physics/practice/index.ts';
+
+  for (const [index, root] of [...document.querySelectorAll<HTMLElement>('[data-physics-set]')].entries()) {
+    const key = root.dataset.physicsSet;
+    const instructions = root.querySelector<HTMLElement>('[data-pp="instructions"]')!;
+    instructions.id = `physics-practice-instructions-${index}`;
+    root.querySelector('[data-pp="input"]')!.setAttribute('aria-describedby', instructions.id);
+    if (key && Object.hasOwn(sets, key)) startPractice(root, key as PracticeSet);
+  }
+</script>
+
+<style>
+  .physics-practice {
+    margin-block: 1.5rem;
+    padding: clamp(0.7rem, 3.5vw, 1.5rem);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 0.9rem;
+    color: var(--ddp-color-ink);
+    background: var(--ddp-color-surface);
+  }
+  .physics-practice :global([hidden]) { display: none !important; }
+  .pp-selects, .pp-progress {
+    display: grid;
+    gap: 0.7rem;
+  }
+  .pp-selects { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .physics-practice label { display: grid; gap: 0.25rem; font-weight: 600; }
+  .physics-practice select, .physics-practice input[type="text"], .physics-practice button {
+    min-height: 44px;
+    max-width: 100%;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 0.45rem;
+    padding: 0.4rem 0.65rem;
+    font: inherit;
+    color: var(--ddp-color-ink);
+    background: var(--ddp-color-surface);
+  }
+  .physics-practice select { width: 100%; }
+  .physics-practice input[type="text"] { width: min(100%, 20rem); }
+  .physics-practice :is(button, select, summary) { cursor: pointer; }
+  .physics-practice button:disabled { opacity: 0.65; cursor: default; }
+  .physics-practice :is(button, select, input, a, summary, .pp-prompt):focus-visible {
+    outline: 2px solid var(--ddp-color-accent);
+    outline-offset: 3px;
+  }
+  .physics-practice .pp-primary { background: var(--ddp-color-primary); border-color: var(--ddp-color-primary); color: var(--ddp-color-bg); }
+  .physics-practice .pp-prompt { margin: 1rem 0 0.65rem; font-weight: 650; }
+  .physics-practice .pp-figure {
+    margin: 0;
+    border-radius: 0.6rem;
+    background: var(--ddp-color-bg);
+    padding: 0.35rem;
+  }
+  .pp-figure svg { display: block; width: min(100%, 26rem); height: auto; margin-inline: auto; }
+  .pp-figure figcaption { padding: 0.3rem 0.5rem; }
+  .pp-figure :global(text) { font: 14px system-ui, sans-serif; fill: currentColor; }
+  .pp-figure :global(line) { stroke: currentColor; stroke-width: 2; }
+  .pp-figure :global(circle), .pp-figure :global(polygon) { fill: currentColor; }
+  .pp-figure :global(.accent) { color: var(--ddp-color-accent); }
+  .pp-givens { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.9rem; margin: 0.9rem 0; }
+  .pp-givens :global(dd) { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .physics-practice fieldset { min-width: 0; margin: 0.85rem 0 0; padding: 0; border: 0; }
+  .physics-practice legend { font-weight: 650; }
+  .physics-practice fieldset :global(label) {
+    display: flex;
+    gap: 0.6rem;
+    min-height: 44px;
+    align-items: center;
+    padding-block: 0.2rem;
+    cursor: pointer;
+  }
+  .physics-practice fieldset :global(input) { flex: none; accent-color: var(--ddp-color-primary); }
+  .physics-practice form { margin-block: 0.8rem; }
+  .physics-practice .pp-instructions { margin: 0.4rem 0 0.1rem; }
+  .pp-figure figcaption, .pp-instructions, .pp-progress { font-size: var(--ddp-text-sm); }
+  .pp-buttons { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.8rem; }
+  .pp-feedback { min-height: 1.5em; font-weight: 600; }
+  .physics-practice details { margin-block: 0.7rem; }
+  .physics-practice summary { min-height: 44px; padding-block: 0.55rem; }
+  .pp-steps { padding-inline-start: 1.5rem; }
+  .pp-steps :global(p) { margin: 0.14rem 0 0.55rem; }
+  .pp-progress { margin-top: 0.9rem; padding-top: 0.65rem; border-top: 1px solid var(--ddp-color-line); justify-items: start; }
+  .physics-practice .pp-progress p, .physics-practice .pp-status { margin: 0; }
+  .pp-progress span { display: block; font-weight: 600; }
+  .pp-status:not(:empty) { padding-top: 0.5rem; }
+  @media (max-width: 530px) {
+    .pp-selects { grid-template-columns: 1fr; }
+  }
+</style>

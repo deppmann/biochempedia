@@ -1,0 +1,2298 @@
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  Battery9V,
+  CellSkinBand,
+  LabelBlock,
+  NerveCell,
+  PAL,
+  PlatePair,
+  PositiveBead,
+  SchematicBackdrop,
+  SpanBracket,
+  VectorArrow,
+} from "./shared";
+
+// Neutral "?" marker badge (no answer hints)
+const QuestionBadge: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, size = 96, opacity = 1, scale = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        border: `5px solid ${PAL.inkMuted}`,
+        backgroundColor: "rgba(18, 22, 34, 0.94)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        transform: `scale(${scale})`,
+        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: Math.round(size * 0.62),
+          fontWeight: 700,
+          color: PAL.ink,
+          lineHeight: 1,
+        }}
+      >
+        ?
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// SCENE 1: s01 — 9-volt battery beside a drawn nerve cell
+// Labels: "9 volts", "a nerve cell"
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fBat = at("a 9");
+  const fNineVolts = at("9");
+  const fSmoke = at("smoke alarm");
+  const fCell = at("nerve cells", { offsetSec: -0.35 });
+  const fTiny = at("tiny fraction");
+  const fPush = at("push a charged particle");
+
+  const batEnter = easeOutCubic(progress(frame, fBat, 18));
+  const label9Enter = fadeIn(frame, fNineVolts, 12);
+  const smokePulse =
+    frame >= fSmoke && frame < fSmoke + 45
+      ? Math.sin(((frame - fSmoke) / fps) * Math.PI * 2.2) * 0.5 + 0.5
+      : 0;
+
+  const cellDraw = easeInOutCubic(progress(frame, fCell, 38));
+  const labelCellEnter = fadeIn(frame, fCell + 8, 12);
+  const tinyPulse =
+    frame >= fTiny ? 0.35 + 0.35 * Math.sin(((frame - fTiny) / fps) * 3.0) : 0;
+
+  const beadEnter = easeOutCubic(progress(frame, fPush, 14));
+  const beadOsc = frame >= fPush ? Math.sin(((frame - fPush) / fps) * 3.6) * 16 : 0;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle center divider line */}
+        <line
+          x1={735}
+          y1={170}
+          x2={735}
+          y2={860}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.45 * cellDraw}
+        />
+
+        {/* Neutral gray & blue 9V battery — visible from frame 0 */}
+        <Battery9V
+          cx={415}
+          cy={lerp(540, 520, batEnter)}
+          scale={lerp(1.06, 1.12, batEnter)}
+          opacity={1}
+          pulse={smokePulse}
+        />
+
+        {/* Drawn multipolar nerve cell (coral plain membrane) */}
+        <NerveCell
+          cx={1085}
+          cy={520}
+          scale={1.04}
+          opacity={cellDraw > 0.01 ? 1 : 0}
+          drawP={cellDraw}
+          pulse={tinyPulse}
+        />
+
+        {/* Charged positive particle appears on "push a charged particle" */}
+        <PositiveBead
+          cx={735 + beadOsc}
+          cy={520}
+          r={34}
+          opacity={beadEnter}
+          scale={lerp(0.6, 1, beadEnter)}
+        />
+      </svg>
+
+      <LabelBlock
+        x={415}
+        y={802}
+        width={460}
+        size={78}
+        color={PAL.blue}
+        opacity={label9Enter}
+        translateY={lerp(18, 0, label9Enter)}
+      >
+        9 volts
+      </LabelBlock>
+
+      <LabelBlock
+        x={1240}
+        y={802}
+        width={620}
+        size={64}
+        color={PAL.skin}
+        opacity={labelCellEnter}
+        translateY={lerp(18, 0, labelCellEnter)}
+      >
+        a nerve cell
+      </LabelBlock>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 2: title_card — shared BrandTitle
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// SCENE 3: s02 — Battery wired to two plates; zoomed patch of cell membrane
+// Labels: "9 volts across 1 centimeter", "0.074 volts across the membrane"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fWire = at("Wire the battery");
+  const fPlates = at("two wide");
+  const fOneCm = at("one centimeter");
+  const fEveryCell = at("Every nerve cell");
+  const fThinSkin = at("thin layer");
+  const fMembrane = at("membrane");
+  const fInside = at("inside sat about");
+  const fInsideWord = at("inside");
+  const fOutsideWord = at("outside");
+  const f74 = at("74");
+  const fBeadPlates = at("charged particle");
+  const fBeadSkin = at("in the membrane");
+  const fQuestion = at("pushed harder");
+
+  // Battery shifts smoothly from s01 position to left side
+  const batShift = easeInOutCubic(progress(frame, fWire, 24));
+  const batCx = lerp(415, 222, batShift);
+  const batCy = lerp(520, 565, batShift);
+  const batScale = lerp(1.12, 0.56, batShift);
+
+  // Plates draw in
+  const platesP = easeOutCubic(progress(frame, fPlates, 22));
+  const wireP = easeInOutCubic(progress(frame, fWire + 6, 30));
+
+  // Left plate geometry
+  const pLeft = 416;
+  const pRight = 766; // gap = 350 px
+  const pTop = 335;
+  const pBot = 710;
+  const pMidX = (pLeft + pRight) / 2;
+
+  const lblPlatesP = fadeIn(frame, fOneCm, 14);
+  const lblMembraneP = fadeIn(frame, fMembrane, 10);
+
+  // Right side: Nerve cell moves in from s01 right position, then zooms to a patch of membrane
+  const cellMove = easeInOutCubic(progress(frame, fEveryCell - 6, 22));
+  const zoomOpen = easeInOutCubic(progress(frame, fInside - 6, 26));
+  const skinBandP = easeOutCubic(progress(frame, fInside, 24));
+  const lblSkinP = fadeIn(frame, f74, 14);
+  const lblInsideP = fadeIn(frame, fInsideWord, 12);
+  const lblOutsideP = fadeIn(frame, fOutsideWord, 12);
+
+  // Cell membrane band geometry (matches plates topY/bottomY)
+  const skinX = 1384;
+  const skinW = 112;
+  const skinMidX = skinX + skinW / 2;
+
+  const zoomRingP = easeOutCubic(progress(frame, fThinSkin - 8, 16));
+  const zoomRingBreath =
+    frame >= fThinSkin && frame < fInside
+      ? 1 + 0.08 * Math.sin(((frame - fThinSkin) / fps) * 4.5)
+      : 1;
+
+  // Beads
+  const bead1P = easeOutCubic(progress(frame, fBeadPlates, 16));
+  const bead2P = easeOutCubic(progress(frame, fBeadSkin, 16));
+
+  // Question pulses
+  const qP = easeOutCubic(progress(frame, fQuestion - 4, 12));
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle vertical divider between left and right setups */}
+        <line
+          x1={960}
+          y1={140}
+          x2={960}
+          y2={940}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.45}
+        />
+
+        {/* Battery wires connecting terminals to plate sides (clear of +/− marks and bottom bracket) */}
+        {wireP > 0.01 ? (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {/* + wire (left stud terminal to left edge of left plate) */}
+            <path
+              d={`M ${batCx - 26} ${batCy - 118} L ${batCx - 26} 381 L ${pLeft - 24} 381`}
+              stroke={PAL.blue}
+              strokeWidth={7}
+              pathLength={1}
+              strokeDasharray={1}
+              strokeDashoffset={1 - wireP}
+            />
+            {/* − wire (right snap terminal over the top to right edge of right plate) */}
+            <path
+              d={`M ${batCx + 26} ${batCy - 118} L ${batCx + 26} 226 L 832 226 L 832 381 L ${pRight + 24} 381`}
+              stroke={PAL.inkMuted}
+              strokeWidth={7}
+              pathLength={1}
+              strokeDasharray={1}
+              strokeDashoffset={1 - wireP}
+            />
+          </g>
+        ) : null}
+
+        {/* Battery */}
+        <Battery9V cx={batCx} cy={batCy} scale={batScale} />
+
+        {/* Two flat metal plates */}
+        <PlatePair
+          leftX={pLeft}
+          rightX={pRight}
+          topY={pTop}
+          bottomY={pBot}
+          plateWidth={24}
+          accent={PAL.blue}
+          opacity={platesP}
+        />
+
+        {/* 1 cm distance bracket */}
+        <SpanBracket
+          x1={pLeft}
+          x2={pRight}
+          y={762}
+          color={PAL.inkMuted}
+          opacity={lblPlatesP}
+        />
+
+        {/* Right half: Nerve cell transitioning smoothly into zoomed coral membrane patch */}
+        {zoomOpen < 0.99 ? (
+          <g opacity={1 - zoomOpen * 0.85}>
+            <NerveCell
+              cx={lerp(1085, 1185, cellMove)}
+              cy={lerp(520, 505, cellMove)}
+              scale={lerp(1.04, 0.72, cellMove)}
+              zoomBox={{
+                x: -4,
+                y: -66,
+                r: 26 * zoomRingBreath,
+                opacity: zoomRingP,
+              }}
+            />
+          </g>
+        ) : null}
+
+        {/* Dashed zoom cone from mini cell straight down to top of magnified membrane slice (leaves both sides clear for "outside"/"inside") */}
+        {skinBandP > 0.05 ? (
+          <g opacity={skinBandP * 0.65}>
+            <NerveCell cx={1412} cy={208} scale={0.21} drawP={1} opacity={zoomOpen} />
+            <line
+              x1={1402}
+              y1={223}
+              x2={skinX}
+              y2={pTop}
+              stroke={PAL.inkMuted}
+              strokeWidth={3}
+              strokeDasharray="10 10"
+            />
+            <line
+              x1={1422}
+              y1={223}
+              x2={skinX + skinW}
+              y2={pTop}
+              stroke={PAL.inkMuted}
+              strokeWidth={3}
+              strokeDasharray="10 10"
+            />
+          </g>
+        ) : null}
+
+        {/* Plain coral cell membrane band (NO molecules) */}
+        <CellSkinBand
+          x={skinX}
+          width={skinW}
+          topY={pTop}
+          bottomY={pBot}
+          opacity={skinBandP}
+          pulse={lblSkinP * 0.5}
+        />
+
+        {/* Membrane span bracket */}
+        <SpanBracket
+          x1={skinX}
+          x2={skinX + skinW}
+          y={762}
+          color={PAL.inkMuted}
+          opacity={lblSkinP}
+        />
+
+        {/* Identical positive beads */}
+        <PositiveBead
+          cx={pMidX}
+          cy={(pTop + pBot) / 2}
+          r={34}
+          opacity={bead1P}
+          scale={lerp(0.4, 1, bead1P)}
+        />
+        <PositiveBead
+          cx={skinMidX}
+          cy={(pTop + pBot) / 2}
+          r={34}
+          opacity={bead2P}
+          scale={lerp(0.4, 1, bead2P)}
+        />
+      </svg>
+
+      {/* Labels (each appears when its word is spoken) */}
+      <LabelBlock
+        x={pMidX}
+        y={812}
+        width={680}
+        size={60}
+        color={PAL.blue}
+        opacity={lblPlatesP}
+        translateY={lerp(16, 0, lblPlatesP)}
+      >
+        9 volts across
+        <br />1 centimeter
+      </LabelBlock>
+
+      <LabelBlock
+        x={skinMidX}
+        y={812}
+        width={640}
+        size={60}
+        color={PAL.skin}
+        opacity={lblSkinP}
+        translateY={lerp(16, 0, lblSkinP)}
+      >
+        0.074 volts
+        <br />
+        across the membrane
+      </LabelBlock>
+
+      <LabelBlock
+        x={1060}
+        y={368}
+        width={296}
+        align="right"
+        size={60}
+        color={PAL.ink}
+        opacity={lblOutsideP}
+        translateY={lerp(12, 0, lblOutsideP)}
+      >
+        outside
+      </LabelBlock>
+
+      <LabelBlock
+        x={1524}
+        y={368}
+        width={280}
+        align="left"
+        size={60}
+        color={PAL.ink}
+        opacity={lblInsideP}
+        translateY={lerp(12, 0, lblInsideP)}
+      >
+        inside
+      </LabelBlock>
+
+      <LabelBlock
+        x={1390}
+        y={76}
+        width={740}
+        align="center"
+        size={50}
+        color={PAL.skin}
+        opacity={lblMembraneP}
+        translateY={lerp(12, 0, lblMembraneP)}
+      >
+        Membrane: thin layer<br />around the cell
+      </LabelBlock>
+
+      <QuestionBadge x={pMidX + 108} y={605} size={86} opacity={qP} scale={lerp(0.7, 1, qP)} />
+      <QuestionBadge x={skinMidX + 132} y={605} size={86} opacity={qP} scale={lerp(0.7, 1, qP)} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 4: s03_hold — Silent 5 s hold: two beads side by side, NO push arrows
+// Labels: "Which push is stronger?" (+ carried known labels from s02)
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { frame } = useScene();
+  const qEnter = fadeIn(frame, 0, 10);
+
+  // Smoothly settled side-by-side layout matching end of s02
+  const pLeft = 366;
+  const pRight = 716;
+  const pTop = 335;
+  const pBot = 710;
+  const pMidX = (pLeft + pRight) / 2;
+
+  const skinX = 1384;
+  const skinW = 112;
+  const skinMidX = skinX + skinW / 2;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <line
+          x1={960}
+          y1={235}
+          x2={960}
+          y2={940}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.45}
+        />
+
+        {/* Quiet plates pair (no push arrows) */}
+        <PlatePair
+          leftX={pLeft}
+          rightX={pRight}
+          topY={pTop}
+          bottomY={pBot}
+          plateWidth={24}
+          accent={PAL.blue}
+        />
+        <SpanBracket x1={pLeft} x2={pRight} y={762} color={PAL.inkMuted} />
+        <PositiveBead cx={pMidX} cy={(pTop + pBot) / 2} r={34} />
+
+        {/* Quiet coral membrane band (no push arrows) */}
+        <CellSkinBand x={skinX} width={skinW} topY={pTop} bottomY={pBot} />
+        <SpanBracket x1={skinX} x2={skinX + skinW} y={762} color={PAL.inkMuted} />
+        <PositiveBead cx={skinMidX} cy={(pTop + pBot) / 2} r={34} />
+      </svg>
+
+      <LabelBlock x={960} y={108} width={1120} size={74} color={PAL.ink} opacity={qEnter}>
+        Which push is stronger?
+      </LabelBlock>
+
+      <LabelBlock x={pMidX} y={812} width={660} size={60} color={PAL.blue}>
+        9 volts across
+        <br />1 centimeter
+      </LabelBlock>
+
+      <LabelBlock x={skinMidX} y={812} width={640} size={60} color={PAL.skin}>
+        0.074 volts
+        <br />
+        across the membrane
+      </LabelBlock>
+
+      <QuestionBadge x={pMidX + 108} y={605} size={86} />
+      <QuestionBadge x={skinMidX + 132} y={605} size={86} />
+
+      <CountdownRing durationSec={5} size={80} strokeWidth={6} color={PAL.ink} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 5: s04 — Analogy: long nearly-flat road vs ball tipping off a curb
+// Labels: "Big drop, spread out", "Small drop, all at once"
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, fps, durationSec, at } = useScene();
+
+  const fAnswer = at("the membrane");
+  const fWhy = at("Here's why");
+  const fRoll = at("rolling a ball");
+  const fRoad = at("drops");
+  const fKm = at("kilometer");
+  const fSliver = at("sliver of gravity");
+  const fCurb = at("Off a curb");
+  const fStraight = at("straight down");
+
+  // Brief answer highlight before transitioning smoothly into the analogy
+  const holdFade = 1 - easeInOutCubic(progress(frame, fWhy, 18));
+  const skinHighlight = 0.5 + 0.5 * Math.sin(clamp((frame - fAnswer) / 14) * Math.PI);
+
+  // Smooth shift so road sits big in center before curb enters, then glides to top half
+  const curbShift = easeInOutCubic(progress(frame, fCurb - 12, 22));
+  const roadOffsetY = lerp(210, 0, curbShift);
+
+  // Road tier (top) — exact 9 : 1000 slope!
+  const roadEnter = easeOutCubic(progress(frame, fRoll - 4, 24));
+  const roadX1 = 150;
+  const roadX2 = 1600;
+  const roadY1 = 236 + roadOffsetY;
+  const roadDropPx = (roadX2 - roadX1) * (9 / 1000); // 13.05 px -> exact 0.516°!
+  const roadY2 = roadY1 + roadDropPx;
+  const roadSlabH = 92;
+  const roadAngle = Math.atan2(roadDropPx, roadX2 - roadX1);
+  const roadYAt = (x: number) => roadY1 + ((x - roadX1) / (roadX2 - roadX1)) * roadDropPx;
+
+  const lblRoadP = fadeIn(frame, fRoad, 14);
+  const lblKmP = fadeIn(frame, fKm - 4, 14);
+
+  // Ball creeping gently along the road (stops well clear of right margin for "along the road" label)
+  const tRoad = Math.max(0, (frame - fRoll) / fps);
+  const roadBallR = 38;
+  // a ball on a slope keeps gaining speed; it is timed to be still rolling when the scene ends
+  const roadRun = Math.max(1, durationSec - fRoll / fps);
+  const roadV0 = Math.min(40, 1020 / roadRun);
+  const roadAccel = (2 * (1020 - roadV0 * roadRun)) / (roadRun * roadRun);
+  const roadXAt = (t: number) => 240 + roadV0 * t + 0.5 * roadAccel * t * t;
+  const roadBallX = roadXAt(tRoad);
+  const roadBallY = roadYAt(roadBallX) - roadBallR;
+  const sliverP = easeOutCubic(progress(frame, fSliver, 14));
+
+  // Strobe dots along the road (tight spacing = creeping speed)
+  const roadDots: number[] = [];
+  if (frame >= fSliver) {
+    const dt = 0.7;
+    const elapsed = (frame - fSliver) / fps;
+    for (let k = 0; k <= 6; k++) {
+      const tk = k * dt;
+      if (tk <= elapsed) {
+        const bx = roadXAt((fSliver - fRoll) / fps + tk);
+        if (bx < roadBallX - 24) roadDots.push(bx);
+      }
+    }
+  }
+
+  // Curb tier (bottom — large, fills lower half cleanly!)
+  const curbEnter = easeOutCubic(progress(frame, fCurb - 8, 20));
+  const lblCurbP = fadeIn(frame, fCurb, 14);
+  const curbEdgeX = 920;
+  const curbTopY = 668;
+  const curbBotY = 976;
+  const curbBallR = 38;
+
+  // Ball rolls up to curb edge, tips off at fStraight, accelerates straight down
+  // it rolls at one speed to the edge and keeps that sideways speed while it falls
+  const tRollIn = Math.max(0, (frame - (fCurb - 6)) / fps);
+  const curbV = (curbEdgeX - 6 - 580) / Math.max(0.5, (fStraight - (fCurb - 6)) / fps);
+  const tFall = Math.max(0, (frame - fStraight) / fps);
+  const fallG = 1480;
+  const curbBallX = Math.min(1700, 580 + curbV * tRollIn);
+  const curbBallY =
+    frame < fStraight
+      ? curbTopY - curbBallR
+      : Math.min(curbBotY - curbBallR, curbTopY - curbBallR + 0.5 * fallG * tFall * tFall);
+
+  // Strobe dots for falling ball (growing spacing = accelerating down!)
+  const fallDots: Array<{ x: number; y: number }> = [];
+  if (frame >= fStraight) {
+    const dt = 0.14;
+    for (let k = 0; k <= 6; k++) {
+      const tk = k * dt;
+      if (tk <= tFall) {
+        const fy = Math.min(curbBotY - curbBallR, curbTopY - curbBallR + 0.5 * fallG * tk * tk);
+        const fx = curbEdgeX - 6 + tk * curbV;
+        if (fy < curbBallY - 14 || k === 0) fallDots.push({ x: fx, y: fy });
+      }
+    }
+  }
+
+  const downArrowP = easeOutCubic(progress(frame, fStraight - 4, 12));
+  const gravArrowLen = 160; // EXACT shared scale on both balls!
+
+  return (
+    <SchematicBackdrop>
+      {/* Opening carry-over beat from s03_hold ("In the membrane, by far.") */}
+      {holdFade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: holdFade }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <g opacity={0.35}>
+              <PlatePair leftX={366} rightX={716} topY={335} bottomY={710} plateWidth={24} accent={PAL.blue} />
+              <PositiveBead cx={541} cy={522} r={34} />
+            </g>
+            <CellSkinBand x={1355} width={112} topY={335} bottomY={710} pulse={0.6 + 0.4 * skinHighlight} />
+            <PositiveBead cx={1411} cy={522} r={34} scale={1 + 0.12 * skinHighlight} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Analogy stage */}
+      {roadEnter > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          {/* TOP TIER: Long, nearly flat road (exact 9 m over 1000 m slope!) */}
+          <g opacity={roadEnter}>
+            {/* Subtle blue wedge tint showing the tiny drop from horizontal reference */}
+            <polygon
+              points={`${roadX1},${roadY1} ${roadX2},${roadY1} ${roadX2},${roadY2}`}
+              fill={PAL.blue}
+              fillOpacity={0.28}
+            />
+            {/* Horizontal reference line showing the tiny 13.7 px drop */}
+            <line
+              x1={roadX1}
+              y1={roadY1}
+              x2={roadX2}
+              y2={roadY1}
+              stroke={PAL.lineBright}
+              strokeWidth={3}
+              strokeDasharray="12 12"
+              strokeOpacity={0.65}
+            />
+            {/* Road slab (thick, bold, phone-legible) */}
+            <polygon
+              points={`${roadX1},${roadY1} ${roadX2},${roadY2} ${roadX2},${roadY2 + roadSlabH} ${roadX1},${roadY1 + roadSlabH}`}
+              fill={PAL.roadFill}
+              stroke={PAL.roadEdge}
+              strokeWidth={6}
+              strokeLinejoin="round"
+            />
+            {/* Dashed road centerline detail */}
+            <line
+              x1={roadX1 + 28}
+              y1={roadY1 + roadSlabH * 0.5}
+              x2={roadX2 - 28}
+              y2={roadY2 + roadSlabH * 0.5}
+              stroke={PAL.lineBright}
+              strokeWidth={5}
+              strokeDasharray="34 28"
+              strokeOpacity={0.38}
+            />
+            {/* Small drop indicator tick at right end */}
+            <g opacity={lblRoadP}>
+              <line
+                x1={roadX2 + 24}
+                y1={roadY1}
+                x2={roadX2 + 24}
+                y2={roadY2}
+                stroke={PAL.ink}
+                strokeWidth={7}
+              />
+              <line
+                x1={roadX2 + 12}
+                y1={roadY1}
+                x2={roadX2 + 36}
+                y2={roadY1}
+                stroke={PAL.ink}
+                strokeWidth={5}
+              />
+              <line
+                x1={roadX2 + 12}
+                y1={roadY2}
+                x2={roadX2 + 36}
+                y2={roadY2}
+                stroke={PAL.ink}
+                strokeWidth={5}
+              />
+            </g>
+
+            {/* 1 km horizontal span bracket below the road (clears gravity arrow tip) */}
+            <SpanBracket
+              x1={roadX1}
+              x2={roadX2}
+              y={roadY2 + 178}
+              color={PAL.inkMuted}
+              tickH={18}
+              strokeWidth={6}
+              opacity={lblKmP}
+            />
+
+            {/* Road strobe dots */}
+            {roadDots.map((dx, i) => (
+              <circle
+                key={`rd-${i}`}
+                cx={dx}
+                cy={roadYAt(dx) - roadBallR}
+                r={9}
+                fill={PAL.blue}
+                fillOpacity={0.55}
+              />
+            ))}
+
+            {/* Rolling ball */}
+            <circle
+              cx={roadBallX}
+              cy={roadBallY}
+              r={roadBallR}
+              fill={PAL.ink}
+              stroke={PAL.blue}
+              strokeWidth={7}
+            />
+
+            {/* Gravity pull arrow (green #83C167, exact 160 px scale shared with curb ball!) */}
+            {sliverP > 0.01 ? (
+              <g opacity={sliverP}>
+                <VectorArrow
+                  x1={roadBallX}
+                  y1={roadBallY + roadBallR + 4}
+                  x2={roadBallX}
+                  y2={roadBallY + roadBallR + 4 + gravArrowLen}
+                  color={PAL.gravity}
+                  shaftWidth={14}
+                  headLength={32}
+                  headWidth={32}
+                />
+                {/* Along-road component arrow (magnified visually for phone legibility; noted in ag_notes.md) */}
+                <VectorArrow
+                  x1={roadBallX + roadBallR + 8}
+                  y1={roadBallY}
+                  x2={roadBallX + roadBallR + 58}
+                  y2={roadBallY + Math.tan(roadAngle) * 50}
+                  color={PAL.gravity}
+                  shaftWidth={9}
+                  headLength={18}
+                  headWidth={20}
+                />
+              </g>
+            ) : null}
+          </g>
+
+          {/* BOTTOM TIER: Curb */}
+          {curbEnter > 0.01 ? (
+            <g opacity={curbEnter}>
+              {/* Sidewalk + vertical curb face + lower street */}
+              <path
+                d={`M 150 ${curbBotY} L 150 ${curbTopY} L ${curbEdgeX} ${curbTopY} L ${curbEdgeX} ${curbBotY} L 1720 ${curbBotY} L 1720 ${curbBotY + 38} L 150 ${curbBotY + 38} Z`}
+                fill={PAL.roadFill}
+                stroke={PAL.roadEdge}
+                strokeWidth={6}
+                strokeLinejoin="round"
+              />
+              {/* Highlighted sheer edge of the curb (orange #FF9F43 — membrane side!) */}
+              <line
+                x1={curbEdgeX}
+                y1={curbTopY}
+                x2={curbEdgeX}
+                y2={curbBotY}
+                stroke={PAL.skin}
+                strokeWidth={10}
+              />
+
+              {/* Free-fall strobe dots (growing vertical gaps!) */}
+              {fallDots.map((d, i) => (
+                <circle
+                  key={`fd-${i}`}
+                  cx={d.x}
+                  cy={d.y}
+                  r={9}
+                  fill={PAL.skin}
+                  fillOpacity={0.62}
+                />
+              ))}
+
+              {/* Ball tipping off curb */}
+              <circle
+                cx={curbBallX}
+                cy={curbBallY}
+                r={curbBallR}
+                fill={PAL.ink}
+                stroke={PAL.skin}
+                strokeWidth={7}
+              />
+
+              {/* Full straight-down gravity arrow (EXACT same 160 px length as road ball!) */}
+              {downArrowP > 0.01 ? (
+                <VectorArrow
+                  x1={curbBallX + curbBallR + 40}
+                  y1={curbTopY - 22}
+                  x2={curbBallX + curbBallR + 40}
+                  y2={curbTopY - 22 + gravArrowLen}
+                  color={PAL.gravity}
+                  shaftWidth={14}
+                  headLength={32}
+                  headWidth={32}
+                  opacity={downArrowP}
+                />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      <LabelBlock
+        x={150}
+        y={68 + roadOffsetY}
+        width={900}
+        align="left"
+        size={62}
+        color={PAL.blue}
+        opacity={lblRoadP}
+        translateY={lerp(16, 0, lblRoadP)}
+      >
+        Big drop, spread out
+      </LabelBlock>
+
+      {/* Road drop number: "9 m" */}
+      <LabelBlock
+        x={roadX2 + 48}
+        y={roadY1 - 24}
+        width={170}
+        align="left"
+        size={60}
+        color={PAL.blue}
+        opacity={lblRoadP}
+      >
+        9 m
+      </LabelBlock>
+
+      {/* Road length number: "1 km" */}
+      <LabelBlock
+        x={(roadX1 + roadX2) / 2}
+        y={roadY2 + 192}
+        width={260}
+        align="center"
+        size={60}
+        color={PAL.blue}
+        opacity={lblKmP}
+      >
+        1 km
+      </LabelBlock>
+
+      {/* Road arrow names: "gravity" and "along the road" */}
+      <LabelBlock
+        x={roadBallX - 216}
+        y={roadBallY + 88}
+        width={190}
+        align="right"
+        size={50}
+        color={PAL.gravity}
+        opacity={sliverP}
+      >
+        gravity
+      </LabelBlock>
+
+      <LabelBlock
+        x={roadBallX + roadBallR + 74}
+        y={roadBallY - 34}
+        width={380}
+        align="left"
+        size={50}
+        color={PAL.gravity}
+        opacity={sliverP * Math.max(0, 1 - downArrowP)}
+      >
+        along the road
+      </LabelBlock>
+
+      {/* Curb title */}
+      <LabelBlock
+        x={150}
+        y={500}
+        width={820}
+        align="left"
+        size={62}
+        color={PAL.skin}
+        opacity={lblCurbP}
+        translateY={lerp(16, 0, lblCurbP)}
+      >
+        Small drop, all at once
+      </LabelBlock>
+
+      {/* Curb gravity arrow name */}
+      <LabelBlock
+        x={curbBallX + curbBallR + 70}
+        y={curbTopY + 32}
+        width={220}
+        align="left"
+        size={50}
+        color={PAL.gravity}
+        opacity={downArrowP}
+      >
+        gravity
+      </LabelBlock>
+
+      <LabelBlock
+        x={1270}
+        y={78}
+        width={400}
+        align="right"
+        size={48}
+        color={PAL.inkDim}
+        opacity={roadEnter}
+      >
+        Not to scale
+      </LabelBlock>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 6: s05 — Gentle ramp (1 cm) vs sheer cliff (5 nm), different magnifications
+// Labels: "1 centimeter", "5 billionths of a meter"
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fStart = at("What matters");
+  const fSameWay = at("Voltage works");
+  const fDivide = at("Divide the voltage");
+  const fPreview = at("spread across");
+  const fPlateRamp = at("plate spread 9");
+  const fWholeCm = at("whole centimeter");
+  const fSkinSqueeze = at("membrane squeezes");
+  const f5Bill = at("5 billionths");
+
+  const stageIn = easeOutCubic(progress(frame, fStart, 18));
+  const refLinesP = easeOutCubic(progress(frame, fSameWay, 16));
+  const guideP = easeOutCubic(progress(frame, fDivide, 16));
+  const previewP = easeOutCubic(progress(frame, fPreview, 18));
+  const plateRampP = easeOutCubic(progress(frame, fPlateRamp, 22));
+  const lbl9VP = fadeIn(frame, fPlateRamp, 12);
+  const lblCmP = fadeIn(frame, fWholeCm - 4, 10);
+  const skinRampP = easeOutCubic(progress(frame, fSkinSqueeze, 20));
+  const lbl074VP = fadeIn(frame, fSkinSqueeze, 12);
+  const lblNmP = fadeIn(frame, f5Bill - 6, 10);
+
+  // Unused stageIn removed so s05 is visible immediately on frame 0 (FIX1 #1)
+  void fStart;
+  void stageIn;
+
+  // Left panel (plates: wide, gentle ramp)
+  const pLeft = 180;
+  const pRight = 820; // gap = 640 px
+  const pTop = 240;
+  const pBot = 735;
+  const pMidX = (pLeft + pRight) / 2;
+
+  const pRampY1 = 340; // left (+, high)
+  const pRampY2 = 630; // right (−, low): big drop, spread over 640 px
+  const pRampXEnd = lerp(pLeft, pRight, plateRampP);
+  const pRampYEnd = lerp(pRampY1, pRampY2, plateRampP);
+
+  // Right panel (membrane: heavily zoomed in, sheer cliff!)
+  const skinX = 1365;
+  const skinW = 90;
+  const skinMidX = skinX + skinW / 2;
+
+  const sRampY1 = 385; // left (+ outside, high)
+  const sRampY2 = 590; // right (− inside, low): smaller drop than the plates, over 90 px, so far steeper
+  const sRampXEnd = lerp(skinX, skinX + skinW, skinRampP);
+  const sRampYEnd = lerp(sRampY1, sRampY2, skinRampP);
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Center divider */}
+        <line
+          x1={960}
+          y1={120}
+          x2={960}
+          y2={940}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.48}
+        />
+
+        {/* LEFT PANEL: Metal plates (gentle ramp) */}
+        <PlatePair
+          leftX={pLeft}
+          rightX={pRight}
+          topY={pTop}
+          bottomY={pBot}
+          plateWidth={24}
+          accent={PAL.blue}
+        />
+
+        {/* Dashed preview trace on plates */}
+        {previewP > 0.01 ? (
+          <line
+            x1={pLeft}
+            y1={pRampY1}
+            x2={lerp(pLeft, pRight, previewP)}
+            y2={lerp(pRampY1, pRampY2, previewP)}
+            stroke={PAL.blue}
+            strokeWidth={4}
+            strokeDasharray="10 10"
+            strokeOpacity={0.45 * (1 - plateRampP * 0.6)}
+          />
+        ) : null}
+
+        {/* Rise/run dashed guides */}
+        {guideP > 0.01 ? (
+          <g stroke={PAL.inkMuted} strokeWidth={3} strokeDasharray="8 8" opacity={guideP * 0.72}>
+            <line x1={pLeft} y1={pRampY2} x2={pRight} y2={pRampY2} />
+            <line x1={pLeft} y1={pRampY1} x2={pLeft} y2={pRampY2} />
+          </g>
+        ) : null}
+
+        {/* Voltage high/low dots at plate edges */}
+        {refLinesP > 0.01 ? (
+          <g opacity={refLinesP}>
+            <circle cx={pLeft} cy={pRampY1} r={10} fill={PAL.blue} />
+            <circle cx={pRight} cy={pRampY2} r={10} fill={PAL.blue} />
+          </g>
+        ) : null}
+
+        {/* Bold gentle blue ramp */}
+        {plateRampP > 0.01 ? (
+          <line
+            x1={pLeft}
+            y1={pRampY1}
+            x2={pRampXEnd}
+            y2={pRampYEnd}
+            stroke={PAL.blue}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        <PositiveBead cx={pMidX} cy={(pRampY1 + pRampY2) / 2} r={30} ringColor={PAL.blue} />
+        <SpanBracket x1={pLeft} x2={pRight} y={778} color={PAL.inkMuted} opacity={lblCmP} />
+
+        {/* RIGHT PANEL: Magnified coral membrane (clearly different magnification!) */}
+        <g opacity={0.85}>
+          <NerveCell cx={1088} cy={220} scale={0.22} drawP={1} />
+          <line
+            x1={1088}
+            y1={204}
+            x2={skinX}
+            y2={pTop}
+            stroke={PAL.inkMuted}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+          />
+          <line
+            x1={1088}
+            y1={214}
+            x2={skinX}
+            y2={pBot}
+            stroke={PAL.inkMuted}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+          />
+        </g>
+
+        <CellSkinBand
+          x={skinX}
+          width={skinW}
+          topY={pTop}
+          bottomY={pBot}
+          pulse={skinRampP * 0.5}
+        />
+
+        {/* Rise/run dashed guides on membrane */}
+        {guideP > 0.01 ? (
+          <g stroke={PAL.inkMuted} strokeWidth={3} strokeDasharray="8 8" opacity={guideP * 0.72}>
+            <line x1={skinX} y1={sRampY2} x2={skinX + skinW} y2={sRampY2} />
+            <line x1={skinX} y1={sRampY1} x2={skinX} y2={sRampY2} />
+          </g>
+        ) : null}
+
+        {refLinesP > 0.01 ? (
+          <g opacity={refLinesP}>
+            <circle cx={skinX} cy={sRampY1} r={10} fill={PAL.skin} />
+            <circle cx={skinX + skinW} cy={sRampY2} r={10} fill={PAL.skin} />
+          </g>
+        ) : null}
+
+        {/* Bold sheer coral cliff */}
+        {skinRampP > 0.01 ? (
+          <line
+            x1={skinX}
+            y1={sRampY1}
+            x2={sRampXEnd}
+            y2={sRampYEnd}
+            stroke={PAL.skin}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        <PositiveBead cx={skinMidX} cy={(sRampY1 + sRampY2) / 2} r={30} ringColor={PAL.skin} />
+        <SpanBracket x1={skinX} x2={skinX + skinW} y={778} color={PAL.inkMuted} opacity={lblNmP} />
+      </svg>
+
+      {/* Voltage drop labels on each slope so the steeper line is not misread as more voltage */}
+      <LabelBlock
+        x={pMidX}
+        y={282}
+        width={420}
+        size={60}
+        color={PAL.blue}
+        opacity={lbl9VP}
+        translateY={lerp(12, 0, lbl9VP)}
+      >
+        9 volts
+      </LabelBlock>
+
+      <LabelBlock
+        x={1488}
+        y={456}
+        width={330}
+        align="left"
+        size={60}
+        color={PAL.skin}
+        opacity={lbl074VP}
+        translateY={lerp(12, 0, lbl074VP)}
+      >
+        0.074 volts
+      </LabelBlock>
+
+      <LabelBlock
+        x={pMidX}
+        y={822}
+        width={620}
+        size={62}
+        color={PAL.blue}
+        opacity={lblCmP}
+        translateY={lerp(16, 0, lblCmP)}
+      >
+        1 centimeter
+      </LabelBlock>
+
+      <LabelBlock
+        x={skinMidX}
+        y={822}
+        width={620}
+        size={60}
+        color={PAL.skin}
+        opacity={lblNmP}
+        translateY={lerp(16, 0, lblNmP)}
+      >
+        5 billionths
+        <br />
+        of a meter
+      </LabelBlock>
+
+      <LabelBlock
+        x={960}
+        y={64}
+        width={400}
+        size={48}
+        color={PAL.inkDim}
+        opacity={1}
+      >
+        Not to scale
+      </LabelBlock>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 7: s06 — Extend slopes to 1 m run; stub arrow vs arrow off screen
+// Labels: "900 volts per meter", "15,000,000 volts per meter", "Electric field"
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fStretch = at("Stretch each slope");
+  const fMeter = at("whole meter");
+  const f900 = at("900");
+  const f15M = at("15 million");
+  const fNoCell = at("No cell holds");
+  const fSteep = at("how steep");
+  const fParticles = at("same particle");
+  const fHarder = at("16,000");
+  const fField = at("electric field");
+
+  // Phase 1: Both slopes extend across the same horizontal 1-meter run (x: 200 -> 1660)
+  const stretchP = easeInOutCubic(progress(frame, fStretch, 40));
+  const meterLockP = easeOutCubic(progress(frame, fMeter, 14));
+  const lbl900P = fadeIn(frame, f900 - 4, 10);
+  const lbl15MP = fadeIn(frame, f15M - 6, 10);
+  const slicePulse =
+    frame >= fNoCell && frame < fNoCell + 75
+      ? Math.sin(((frame - fNoCell) / fps) * Math.PI * 2.5) * 0.5 + 0.5
+      : 0;
+  const steepPulse =
+    frame >= fSteep && frame < fParticles ? fadeIn(frame, fSteep, 14) : 0;
+
+  // Phase 2: Transition cleanly to the green push arrows (stub vs shooting off screen!)
+  const arrowModeP = easeInOutCubic(progress(frame, fParticles - 6, 22));
+  const arrowShootP = easeOutCubic(progress(frame, fHarder, 18));
+  const pushLabelP = fadeIn(frame, fHarder + 2, 10) * arrowModeP;
+  const fieldTermP = fadeIn(frame, fField - 6, 10);
+
+  const runX1 = 200;
+  const runX2 = 1660;
+  const runW = runX2 - runX1; // 1460 px common 1-meter run
+
+  // Plates gentle slope: drops 68 px over 1460 px
+  const topY1 = 282;
+  const topY2 = 350;
+  const platesCurX = lerp(840, runX2, stretchP);
+  const platesCurY = lerp(topY1 + 30, topY2, stretchP);
+
+  // Membrane sheer cliff: plunges off the bottom of the screen!
+  const botY1 = 560;
+  // Exact ratio is 14,800,000 / 900 = 16,444x steeper!
+  // On 1460 px run with plates dropping 68 px, membrane would drop 1,118,222 px -> straight off the frame.
+  const skinDropEndY = 1260;
+  const skinDropEndX = 252; // slight forward tilt so slope reads clearly as a steep cliff plunging off-screen
+  const skinLineP = easeInOutCubic(progress(frame, f15M - 16, 26));
+
+  // Push arrow scale:
+  // Plates stub arrow = 36 px (clearly visible short stub pointing right).
+  // True proportional membrane arrow would be 36 * (14,800,000 / 900) = 592,000 px!
+  // We clamp the SVG endpoint to 2250 px so it renders cleanly running far past the right frame edge (1920 px).
+  const beadStartX = 280;
+  const beadTopY = 335;
+  const beadBotY = 635;
+  const stubLen = 40;
+  const skinArrowX2 = lerp(beadStartX, 2260, arrowShootP);
+  const chevronShift = ((frame - fHarder) * 26) % 240;
+
+  const rampFade = Math.max(0, 1 - arrowModeP * 1.15);
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Phase 1: Common 1-meter horizontal run dashed end-lines */}
+        <g opacity={meterLockP * rampFade}>
+          <line
+            x1={runX1}
+            y1={180}
+            x2={runX1}
+            y2={940}
+            stroke={PAL.inkMuted}
+            strokeWidth={3}
+            strokeDasharray="10 12"
+            strokeOpacity={0.5}
+          />
+          <line
+            x1={runX2}
+            y1={180}
+            x2={runX2}
+            y2={940}
+            stroke={PAL.inkMuted}
+            strokeWidth={3}
+            strokeDasharray="10 12"
+            strokeOpacity={0.5}
+          />
+          <SpanBracket
+            x1={runX1}
+            x2={runX2}
+            y={438}
+            color={PAL.inkMuted}
+            direction="down"
+            tickH={20}
+            strokeWidth={6}
+            opacity={1}
+          />
+        </g>
+
+        {/* Top ramp (plates — gentle 900 V/m) */}
+        <g opacity={rampFade}>
+          <line
+            x1={runX1}
+            y1={topY1}
+            x2={lerp(runX1, runX2, stretchP)}
+            y2={topY1}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+            strokeOpacity={0.65}
+          />
+          <line
+            x1={runX1}
+            y1={topY1}
+            x2={platesCurX}
+            y2={platesCurY}
+            stroke={PAL.blue}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+          {/* Small vertical drop tick on right end */}
+          {lbl900P > 0.01 ? (
+            <line
+              x1={runX2}
+              y1={topY1}
+              x2={runX2}
+              y2={topY2}
+              stroke={PAL.blue}
+              strokeWidth={8}
+              opacity={lbl900P}
+            />
+          ) : null}
+          {/* Angle arc reminder */}
+          {steepPulse > 0.01 ? (
+            <path
+              d={`M ${runX1 + 110} ${topY1} A 110 110 0 0 1 ${runX1 + 110} ${topY1 + 5}`}
+              fill="none"
+              stroke={PAL.blue}
+              strokeWidth={6}
+              opacity={steepPulse}
+            />
+          ) : null}
+        </g>
+
+        {/* Bottom ramp (membrane — sheer 15,000,000 V/m plunging off bottom!) */}
+        <g opacity={rampFade}>
+          <line
+            x1={runX1}
+            y1={botY1}
+            x2={lerp(runX1, runX2, stretchP)}
+            y2={botY1}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+            strokeOpacity={0.65}
+          />
+          {/* Highlighted tiny coral slice right at the start */}
+          <rect
+            x={runX1}
+            y={botY1 - 46}
+            width={44}
+            height={118}
+            rx={10}
+            fill={PAL.skinFill}
+            stroke={PAL.skin}
+            strokeWidth={6 + slicePulse * 4}
+          />
+          {/* Sheer coral drop shooting off bottom of screen */}
+          <line
+            x1={runX1}
+            y1={botY1}
+            x2={lerp(runX1 + 12, skinDropEndX, Math.max(0.25, skinLineP))}
+            y2={lerp(botY1 + 120, skinDropEndY, Math.max(0.25, skinLineP))}
+            stroke={PAL.skin}
+            strokeWidth={14}
+            strokeLinecap="round"
+          />
+          {/* Angle arc reminder */}
+          {steepPulse > 0.01 ? (
+            <path
+              d={`M ${runX1 + 92} ${botY1} A 92 92 0 0 1 ${runX1 + 12} ${botY1 + 91}`}
+              fill="none"
+              stroke={PAL.skin}
+              strokeWidth={7}
+              opacity={steepPulse}
+            />
+          ) : null}
+        </g>
+
+        {/* Phase 2: Faint plate & membrane silhouettes + positive particles + GREEN push arrows */}
+        {arrowModeP > 0.01 ? (
+          <g opacity={arrowModeP}>
+            {/* Top plates hint */}
+            <rect x={160} y={248} width={22} height={174} rx={5} fill={PAL.plateShade} fillOpacity={0.55} />
+            <rect x={1700} y={248} width={22} height={174} rx={5} fill={PAL.plateShade} fillOpacity={0.55} />
+
+            {/* Bottom coral membrane hint */}
+            <rect
+              x={210}
+              y={548}
+              width={140}
+              height={174}
+              rx={16}
+              fill={PAL.skinFill}
+              stroke={PAL.skin}
+              strokeWidth={6}
+              strokeOpacity={0.8}
+            />
+
+            {/* Tiny green STUB arrow on the plates' particle */}
+            {arrowShootP > 0.01 ? (
+              <VectorArrow
+                x1={beadStartX + 36}
+                y1={beadTopY}
+                x2={beadStartX + 36 + stubLen * arrowShootP}
+                y2={beadTopY}
+                color={PAL.field}
+                shaftWidth={12}
+                headLength={22}
+                headWidth={24}
+              />
+            ) : null}
+
+            {/* Colossal green arrow on the membrane's particle running RIGHT OFF THE SCREEN */}
+            {arrowShootP > 0.01 ? (
+              <g>
+                <rect
+                  x={beadStartX + 36}
+                  y={beadBotY - 26}
+                  width={Math.max(0, skinArrowX2 - (beadStartX + 36))}
+                  height={52}
+                  fill={PAL.field}
+                  fillOpacity={0.14}
+                />
+                <VectorArrow
+                  x1={beadStartX + 36}
+                  y1={beadBotY}
+                  x2={skinArrowX2}
+                  y2={beadBotY}
+                  color={PAL.field}
+                  shaftWidth={22}
+                  hideHead={true}
+                />
+                {/* Moving chevrons along giant shaft emphasizing it keeps going off-screen */}
+                {arrowShootP > 0.7 ? (
+                  <g fill="none" stroke={PAL.bg} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" opacity={0.45}>
+                    {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+                      const cx = beadStartX + 120 + i * 240 + chevronShift;
+                      if (cx > 1940) return null;
+                      return <path key={i} d={`M ${cx - 12} ${beadBotY - 11} L ${cx + 2} ${beadBotY} L ${cx - 12} ${beadBotY + 11}`} />;
+                    })}
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            <PositiveBead cx={beadStartX} cy={beadTopY} r={34} />
+            <PositiveBead cx={beadStartX} cy={beadBotY} r={34} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* 1 meter bracket label across the stretched slopes */}
+      <LabelBlock
+        x={(runX1 + runX2) / 2}
+        y={452}
+        width={340}
+        align="center"
+        color={PAL.ink}
+        size={60}
+        opacity={meterLockP * rampFade}
+      >
+        1 meter
+      </LabelBlock>
+
+      {/* Arrow name: "push" when the green push arrows first appear */}
+      <LabelBlock
+        x={1080}
+        y={530}
+        width={260}
+        align="center"
+        color={PAL.field}
+        size={60}
+        opacity={pushLabelP}
+      >
+        push
+      </LabelBlock>
+
+      <LabelBlock
+        x={1140}
+        y={696}
+        width={640}
+        align="left"
+        color={PAL.field}
+        size={60}
+        opacity={pushLabelP}
+      >
+        about 16,000 times
+        <br />
+        the push
+      </LabelBlock>
+
+      {/* Readings (number >= 72 px, unit >= 60 px) */}
+      <LabelBlock
+        x={arrowModeP > 0.5 ? 460 : 1080}
+        y={arrowModeP > 0.5 ? 258 : 122}
+        width={620}
+        align={arrowModeP > 0.5 ? "left" : "center"}
+        color={PAL.blue}
+        size={60}
+        opacity={lbl900P}
+      >
+        <div style={{ fontSize: 78, lineHeight: 1.0 }}>900</div>
+        <div style={{ fontSize: 60 }}>volts per meter</div>
+      </LabelBlock>
+
+      <LabelBlock
+        x={arrowModeP > 0.5 ? 430 : 380}
+        y={arrowModeP > 0.5 ? 688 : 600}
+        width={760}
+        align="left"
+        color={PAL.skin}
+        size={60}
+        opacity={lbl15MP}
+      >
+        <div style={{ fontSize: 78, lineHeight: 1.0 }}>15,000,000</div>
+        <div style={{ fontSize: 60 }}>volts per meter</div>
+      </LabelBlock>
+
+      {/* Term: "Electric field: how steeply voltage drops" in white, placed with the readings */}
+      <LabelBlock
+        x={960}
+        y={112}
+        width={1360}
+        size={62}
+        color={PAL.ink}
+        opacity={fieldTermP}
+        translateY={lerp(14, 0, fieldTermP)}
+      >
+        Electric field: how steeply voltage drops
+      </LabelBlock>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 8: s07 — Two new pairs of plates, gaps to EXACT 20:1 scale (2 mm : 0.1 mm)
+// Labels: "12 volts, 2 millimeters", "1.5 volts, 0.1 millimeter"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const f12 = at("12 volts");
+  const f2mm = at("two millimeters");
+  const f15 = at("one and a half volts");
+  const f01mm = at("tenth of a millimeter");
+  const fQ = at("Which push is harder");
+
+  // Keep both plate pairs visible right from frame 0 (no empty frame, FIX1 #1)
+  const lblLeftP = fadeIn(frame, f2mm, 14);
+  const lblRightP = fadeIn(frame, f01mm, 14);
+  const qP = easeOutCubic(progress(frame, fQ - 4, 12));
+
+  // Brief soft focus tint when each voltage is named
+  const leftHl =
+    frame >= f12 && frame < f15
+      ? 0.45 * Math.sin(clamp((frame - f12) / 36) * Math.PI)
+      : 0;
+  const rightHl =
+    frame >= f15 && frame < fQ
+      ? 0.45 * Math.sin(clamp((frame - f15) / 36) * Math.PI)
+      : 0;
+
+  // EXACT 20 : 1 gap scale with widened narrow gap so identical particles fit cleanly:
+  // Left gap = 900 px (2 mm)
+  // Right gap = 45 px (0.1 mm) -> 900 / 45 = 20.000!
+  const topY = 305;
+  const botY = 710;
+  const midY = (topY + botY) / 2;
+
+  const aLeft = 130;
+  const aRight = 1030; // gap = 900 px
+  const aMidX = (aLeft + aRight) / 2; // 580
+
+  const bLeft = 1438;
+  const bRight = 1483; // gap = 45 px (EXACT 1/20!)
+  const bMidX = (bLeft + bRight) / 2; // 1460.5
+
+  const sameParticleR = 17; // IDENTICAL radius on both sides!
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle vertical divider */}
+        <line
+          x1={1110}
+          y1={140}
+          x2={1110}
+          y2={940}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.45}
+        />
+
+        {/* LEFT PAIR: 12 V, 2 mm (gap = 900 px) */}
+        <PlatePair
+          leftX={aLeft}
+          rightX={aRight}
+          topY={topY}
+          bottomY={botY}
+          plateWidth={24}
+          accent={PAL.blue}
+          highlight={leftHl}
+        />
+        <PositiveBead cx={aMidX} cy={midY} r={sameParticleR} haloPad={3} />
+        <SpanBracket x1={aLeft} x2={aRight} y={762} color={PAL.inkMuted} opacity={lblLeftP} />
+
+        {/* RIGHT PAIR: 1.5 V, 0.1 mm (gap = 45 px, EXACT 20:1!) */}
+        <PlatePair
+          leftX={bLeft}
+          rightX={bRight}
+          topY={topY}
+          bottomY={botY}
+          plateWidth={24}
+          accent={PAL.orange}
+          highlight={rightHl}
+        />
+        {/* Identical particle size fits comfortably inside the 45 px gap */}
+        <PositiveBead cx={bMidX} cy={midY} r={sameParticleR} haloPad={3} />
+        <SpanBracket x1={bLeft} x2={bRight} y={762} color={PAL.inkMuted} opacity={lblRightP} />
+      </svg>
+
+      <LabelBlock
+        x={aMidX}
+        y={810}
+        width={680}
+        size={60}
+        color={PAL.blue}
+        opacity={lblLeftP}
+        translateY={lerp(16, 0, lblLeftP)}
+      >
+        12 volts,
+        <br />2 millimeters
+      </LabelBlock>
+
+      <LabelBlock
+        x={bMidX}
+        y={810}
+        width={640}
+        size={60}
+        color={PAL.orange}
+        opacity={lblRightP}
+        translateY={lerp(16, 0, lblRightP)}
+      >
+        1.5 volts,
+        <br />
+        0.1 millimeter
+      </LabelBlock>
+
+      <QuestionBadge x={aMidX + 108} y={405} size={86} opacity={qP} scale={lerp(0.7, 1, qP)} />
+      <QuestionBadge x={bMidX + 128} y={405} size={86} opacity={qP} scale={lerp(0.7, 1, qP)} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 9: s08_hold — Silent 5 s hold on the two pairs (20:1 gap scale)
+// Labels: "Which pushes harder?" (+ carried known labels from s07)
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const { frame } = useScene();
+  const qEnter = fadeIn(frame, 0, 10);
+
+  const topY = 305;
+  const botY = 710;
+  const midY = (topY + botY) / 2;
+
+  const aLeft = 130;
+  const aRight = 1030;
+  const aMidX = (aLeft + aRight) / 2;
+
+  const bLeft = 1438;
+  const bRight = 1483;
+  const bMidX = (bLeft + bRight) / 2;
+
+  const sameParticleR = 17;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <line
+          x1={1110}
+          y1={235}
+          x2={1110}
+          y2={940}
+          stroke={PAL.line}
+          strokeWidth={3}
+          strokeDasharray="10 14"
+          strokeOpacity={0.45}
+        />
+
+        <PlatePair leftX={aLeft} rightX={aRight} topY={topY} bottomY={botY} plateWidth={24} accent={PAL.blue} />
+        <PositiveBead cx={aMidX} cy={midY} r={sameParticleR} haloPad={3} />
+        <SpanBracket x1={aLeft} x2={aRight} y={762} color={PAL.inkMuted} />
+
+        <PlatePair leftX={bLeft} rightX={bRight} topY={topY} bottomY={botY} plateWidth={24} accent={PAL.orange} />
+        <PositiveBead cx={bMidX} cy={midY} r={sameParticleR} haloPad={3} />
+        <SpanBracket x1={bLeft} x2={bRight} y={762} color={PAL.inkMuted} />
+      </svg>
+
+      <LabelBlock x={960} y={108} width={1080} size={74} color={PAL.ink} opacity={qEnter}>
+        Which pushes harder?
+      </LabelBlock>
+
+      <LabelBlock x={aMidX} y={810} width={680} size={60} color={PAL.blue}>
+        12 volts,
+        <br />2 millimeters
+      </LabelBlock>
+
+      <LabelBlock x={bMidX} y={810} width={640} size={60} color={PAL.orange}>
+        1.5 volts,
+        <br />
+        0.1 millimeter
+      </LabelBlock>
+
+      <QuestionBadge x={aMidX + 108} y={405} size={86} />
+      <QuestionBadge x={bMidX + 128} y={405} size={86} />
+
+      <CountdownRing durationSec={5} size={80} strokeWidth={6} color={PAL.ink} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 10: s09 — Ramps & push arrows at EXACT 2.5 : 1 scale (6,000 vs 15,000 V/m)
+// Labels: "6,000 volts per meter", "15,000 volts per meter"
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, fps, durationSec, at } = useScene();
+
+  const fAnswer = at("1.5 volts");
+  const fDivide = at("Divide each one");
+  const f6000 = at("gives 6");
+  const f15000 = at("gives 15");
+  const fWins = at("smaller voltage wins");
+
+  // Phase 1: Carry-over from s08_hold (exact 20:1 gap scale, identical particles, NO selection box!)
+  const platesFade = 1 - easeInOutCubic(progress(frame, fDivide, 20));
+  const winPulse = 0.5 + 0.5 * Math.sin(clamp((frame - fAnswer) / 14) * Math.PI);
+  void winPulse;
+
+  // Phase 2: Two equal-run voltage ramp panels side by side — EXACT 2.5 : 1 slope AND 2.5 : 1 arrows!
+  const rampModeP = easeInOutCubic(progress(frame, fDivide, 22));
+  const rampAP = easeOutCubic(progress(frame, f6000 - 8, 22));
+  const arrowAP = easeOutCubic(progress(frame, f6000 + 8, 16));
+  const lblAP = fadeIn(frame, f6000, 14);
+
+  const rampBP = easeOutCubic(progress(frame, f15000 - 8, 22));
+  const arrowBP = easeOutCubic(progress(frame, f15000 + 8, 18));
+  const lblBP = fadeIn(frame, f15000, 14);
+
+  const winGlow = fadeIn(frame, fWins, 16);
+
+  // Drift animation on both particles proportional to their exact 2.5 : 1 field!
+  const tDrift = Math.max(0, (frame - fWins) / fps);
+  // a steady push means steadily gaining speed, 2.5 times as much on the right
+  const driftU = clamp(tDrift / Math.max(1, durationSec - fWins / fps));
+  const driftA = 72 * driftU * driftU;
+  const driftB = 180 * driftU * driftU;
+
+  // Equal horizontal run dx = 520 px
+  const runW = 520;
+  const topY = 186;
+  const dyA = 140; // 6,000 V/m
+  const dyB = 350; // 15,000 V/m (EXACT 2.500 × 140!)
+
+  const ax1 = 190;
+  const ax2 = ax1 + runW; // 710
+  const bx1 = 1110;
+  const bx2 = bx1 + runW; // 1630
+
+  // Green push arrows at EXACT 2.5 : 1 length ratio
+  const arrowY = 668;
+  const lenA = 160; // 6,000 V/m
+  const lenB = 400; // 15,000 V/m (EXACT 2.500 × 160!)
+
+  return (
+    <SchematicBackdrop>
+      {/* Opening carry-over from s08_hold (20:1 gap scale, same particle size, NO box around narrow gap) */}
+      {platesFade > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: platesFade }}
+        >
+          <PlatePair leftX={130} rightX={1030} topY={305} bottomY={710} plateWidth={24} accent={PAL.blue} opacity={0.45} />
+          <PositiveBead cx={580} cy={507} r={17} haloPad={3} opacity={0.55} />
+          <PlatePair
+            leftX={1438}
+            rightX={1483}
+            topY={305}
+            bottomY={710}
+            plateWidth={24}
+            accent={PAL.orange}
+            highlight={0}
+          />
+          <PositiveBead cx={1460.5} cy={507} r={17} haloPad={3} ringColor={PAL.orange} />
+          <SpanBracket x1={130} x2={1030} y={762} color={PAL.inkMuted} />
+          <SpanBracket x1={1438} x2={1483} y={762} color={PAL.inkMuted} />
+        </svg>
+      ) : null}
+
+      {/* Equal-run ramps + proportional green push arrows */}
+      {rampModeP > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: rampModeP }}
+        >
+          {/* Center divider */}
+          <line
+            x1={960}
+            y1={120}
+            x2={960}
+            y2={960}
+            stroke={PAL.line}
+            strokeWidth={3}
+            strokeDasharray="10 14"
+            strokeOpacity={0.45}
+          />
+
+          {/* Winning panel soft orange outline */}
+          {winGlow > 0.01 ? (
+            <rect
+              x={1048}
+              y={46}
+              width={730}
+              height={920}
+              rx={26}
+              fill="rgba(255, 159, 67, 0.06)"
+              stroke={PAL.orange}
+              strokeWidth={6}
+              strokeOpacity={0.78 * winGlow}
+            />
+          ) : null}
+
+          {/* LEFT RAMP: 6,000 V/m (gentle slope, dy = 140 over dx = 520) */}
+          <g>
+            {/* Dashed horizontal top reference + vertical drop line */}
+            <line x1={ax1} y1={topY} x2={ax2} y2={topY} stroke={PAL.lineBright} strokeWidth={3} strokeDasharray="10 10" />
+            <line x1={ax2} y1={topY} x2={ax2} y2={topY + dyA} stroke={PAL.blue} strokeWidth={5} strokeDasharray="8 8" opacity={rampAP} />
+            {/* Shared reference dashed level across right panel for visual slope comparison */}
+            <line x1={bx1} y1={topY + dyA} x2={bx2} y2={topY + dyA} stroke={PAL.blue} strokeWidth={3} strokeDasharray="8 12" strokeOpacity={0.45 * rampBP} />
+
+            <line
+              x1={ax1}
+              y1={topY}
+              x2={lerp(ax1, ax2, rampAP)}
+              y2={lerp(topY, topY + dyA, rampAP)}
+              stroke={PAL.blue}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <circle cx={ax1} cy={topY} r={9} fill={PAL.blue} />
+            <circle cx={lerp(ax1, ax2, rampAP)} cy={lerp(topY, topY + dyA, rampAP)} r={9} fill={PAL.blue} />
+
+            {/* Green push arrow (160 px) */}
+            {arrowAP > 0.01 ? (
+              <VectorArrow
+                x1={ax1 + 42 + driftA}
+                y1={arrowY}
+                x2={ax1 + 42 + driftA + lenA * arrowAP}
+                y2={arrowY}
+                color={PAL.field}
+                shaftWidth={14}
+                headLength={30}
+                headWidth={30}
+              />
+            ) : null}
+            <PositiveBead cx={ax1 + 36 + driftA} cy={arrowY} r={30} />
+          </g>
+
+          {/* RIGHT RAMP: 15,000 V/m (EXACT 2.5x steeper slope, dy = 350 over dx = 520) */}
+          <g>
+            <line x1={bx1} y1={topY} x2={bx2} y2={topY} stroke={PAL.lineBright} strokeWidth={3} strokeDasharray="10 10" />
+            <line x1={bx2} y1={topY} x2={bx2} y2={topY + dyB} stroke={PAL.orange} strokeWidth={5} strokeDasharray="8 8" opacity={rampBP} />
+
+            <line
+              x1={bx1}
+              y1={topY}
+              x2={lerp(bx1, bx2, rampBP)}
+              y2={lerp(topY, topY + dyB, rampBP)}
+              stroke={PAL.orange}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <circle cx={bx1} cy={topY} r={9} fill={PAL.orange} />
+            <circle cx={lerp(bx1, bx2, rampBP)} cy={lerp(topY, topY + dyB, rampBP)} r={9} fill={PAL.orange} />
+
+            {/* Green push arrow (400 px = EXACT 2.500 × 160 px!) */}
+            {arrowBP > 0.01 ? (
+              <VectorArrow
+                x1={bx1 + 42 + driftB}
+                y1={arrowY}
+                x2={bx1 + 42 + driftB + lenB * arrowBP}
+                y2={arrowY}
+                color={PAL.field}
+                shaftWidth={14}
+                headLength={30}
+                headWidth={30}
+              />
+            ) : null}
+            <PositiveBead cx={bx1 + 36 + driftB} cy={arrowY} r={30} />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Arrow name: "push" above the first green push arrow in s09 */}
+      <LabelBlock
+        x={ax1 + 136 + driftA}
+        y={arrowY - 112}
+        width={220}
+        align="center"
+        color={PAL.field}
+        size={60}
+        opacity={arrowAP * rampModeP}
+      >
+        push
+      </LabelBlock>
+
+      <LabelBlock
+        x={(ax1 + ax2) / 2}
+        y={782}
+        width={620}
+        color={PAL.blue}
+        size={60}
+        opacity={lblAP}
+        translateY={lerp(16, 0, lblAP)}
+      >
+        <div style={{ fontSize: 78, lineHeight: 1.0 }}>6,000</div>
+        <div style={{ fontSize: 60 }}>volts per meter</div>
+      </LabelBlock>
+
+      <LabelBlock
+        x={(bx1 + bx2) / 2}
+        y={782}
+        width={620}
+        color={PAL.orange}
+        size={60}
+        opacity={lblBP}
+        translateY={lerp(16, 0, lblBP)}
+      >
+        <div style={{ fontSize: 78, lineHeight: 1.0 }}>15,000</div>
+        <div style={{ fontSize: 60 }}>volts per meter</div>
+      </LabelBlock>
+      {platesFade > 0.01 ? (
+        <>
+          <LabelBlock x={580} y={810} width={680} size={60} color={PAL.blue} opacity={platesFade}>
+            12 volts,
+            <br />2 millimeters
+          </LabelBlock>
+          <LabelBlock x={1460.5} y={810} width={640} size={60} color={PAL.orange} opacity={platesFade}>
+            1.5 volts,
+            <br />
+            0.1 millimeter
+          </LabelBlock>
+        </>
+      ) : null}
+
+      {/* Both slopes are drawn over the same distance */}
+      {rampModeP > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: rampModeP }}
+          >
+            <SpanBracket x1={ax1} x2={ax2} y={152} color={PAL.inkMuted} />
+            <SpanBracket x1={bx1} x2={bx2} y={152} color={PAL.inkMuted} />
+          </svg>
+          <LabelBlock x={(ax1 + ax2) / 2} y={66} width={320} size={60} color={PAL.ink} opacity={rampModeP}>
+            1 meter
+          </LabelBlock>
+          <LabelBlock x={(bx1 + bx2) / 2} y={66} width={320} size={60} color={PAL.ink} opacity={rampModeP}>
+            1 meter
+          </LabelBlock>
+        </>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 11: s10 — Start from plates' tall, wide 9 V gentle drop beside
+// the membrane's much shorter, nearly vertical 0.074 V drop (following s05),
+// then pull back to the whole nerve cell keeping the cliff visible.
+// Labels: "9 volts", "0.074 volts"
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, fps, durationSec, at } = useScene();
+
+  const fPushHard = at("push hard");
+  const fCliff = at("like a cliff");
+
+  // Phase 1 -> Phase 2: pull back from side-by-side slope comparison to whole nerve cell + persistent cliff
+  const pullP = easeInOutCubic(progress(frame, fPushHard - 8, Math.round(fps * 2.3)));
+
+  // Left side opening: plates' gentle blue slope fades smoothly away as whole nerve cell emerges
+  const gentleFade = Math.max(0, 1 - pullP * 1.35);
+
+  // Nerve cell emerges smoothly on left-center (clear of cliff on the right)
+  const cellEnter = easeOutCubic(progress(frame, fPushHard + 2, Math.round(fps * 1.9)));
+  const cellX = lerp(380, 495, cellEnter);
+  const cellY = 540;
+  const cellScale = lerp(0.72, 0.88, cellEnter);
+
+  // Orange cliff: much shorter than the 9 V drop (155 px vs 360 px) and nearly vertical (dx = 24 px)
+  const cliffShift = pullP;
+  const cliffTopX = lerp(1240, 1340, cliffShift);
+  const cliffDropX = cliffTopX + 24;
+  const cliffTopY = 445;
+  const cliffBotY = 600;
+
+  const restBreath = 0.28 + 0.28 * Math.sin((frame / fps) * 2.0);
+  const cliffPulse =
+    frame >= fCliff
+      ? 0.6 * Math.sin(clamp((frame - fCliff) / 22) * Math.PI)
+      : 0;
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle vertical divider during opening comparison */}
+        {gentleFade > 0.02 ? (
+          <line
+            x1={960}
+            y1={140}
+            x2={960}
+            y2={940}
+            stroke={PAL.line}
+            strokeWidth={3}
+            strokeDasharray="10 14"
+            strokeOpacity={0.45 * gentleFade}
+          />
+        ) : null}
+
+        {/* OPENING LEFT: Plates' tall, wide, gentle 9 V slope (dy = 360 px over dx = 680 px) */}
+        {gentleFade > 0.02 ? (
+          <g opacity={gentleFade} transform={`translate(${lerp(0, -140, pullP)} 0)`}>
+            {/* Subtle metal plate hints */}
+            <rect x={148} y={300} width={22} height={450} rx={6} fill={PAL.plateFill} fillOpacity={0.45} />
+            <rect x={850} y={300} width={22} height={450} rx={6} fill={PAL.plateFill} fillOpacity={0.45} />
+            {/* Horizontal top reference */}
+            <line x1={170} y1={345} x2={850} y2={345} stroke={PAL.lineBright} strokeWidth={3} strokeDasharray="10 10" strokeOpacity={0.65} />
+            {/* Tall gentle blue wedge fill */}
+            <polygon points="170,345 850,345 850,705" fill={PAL.blue} fillOpacity={0.22} />
+            {/* Bold gentle blue slope */}
+            <line x1={170} y1={345} x2={850} y2={705} stroke={PAL.blue} strokeWidth={14} strokeLinecap="round" />
+            <circle cx={170} cy={345} r={11} fill={PAL.blue} />
+            <circle cx={850} cy={705} r={11} fill={PAL.blue} />
+            <PositiveBead cx={510} cy={525} r={26} ringColor={PAL.blue} />
+          </g>
+        ) : null}
+
+        {/* Dashed magnification cone linking whole nerve cell soma membrane to the steep cliff on the right */}
+        {cellEnter > 0.15 ? (
+          <g opacity={cellEnter * 0.62}>
+            <line
+              x1={cellX + 36 * cellScale}
+              y1={cellY - 58 * cellScale}
+              x2={cliffTopX - 24}
+              y2={cliffTopY}
+              stroke={PAL.inkMuted}
+              strokeWidth={3}
+              strokeDasharray="10 10"
+            />
+            <line
+              x1={cellX + 36 * cellScale}
+              y1={cellY + 58 * cellScale}
+              x2={cliffTopX - 24}
+              y2={cliffBotY}
+              stroke={PAL.inkMuted}
+              strokeWidth={3}
+              strokeDasharray="10 10"
+            />
+          </g>
+        ) : null}
+
+        {/* Whole nerve cell pulling back smoothly on the left-center */}
+        {cellEnter > 0.01 ? (
+          <NerveCell
+            cx={cellX}
+            cy={cellY}
+            scale={cellScale}
+            opacity={cellEnter}
+            drawP={1}
+            pulse={restBreath + cliffPulse}
+          />
+        ) : null}
+
+        {/* Persistent RIGHT: Membrane's much shorter, nearly vertical 0.074 V drop (visible from frame 0 to the end) */}
+        <g>
+          {/* Soft ambient glow behind cliff face */}
+          <rect
+            x={cliffTopX - 46}
+            y={cliffTopY - 36}
+            width={240}
+            height={cliffBotY - cliffTopY + 72}
+            rx={28}
+            fill={PAL.skin}
+            fillOpacity={0.07 + 0.07 * (restBreath + cliffPulse)}
+          />
+          {/* Shaded cliff plateau & drop wedge */}
+          <polygon
+            points={`${cliffTopX - 24},${cliffTopY} ${cliffTopX},${cliffTopY} ${cliffDropX},${cliffBotY} ${cliffTopX - 24},${cliffBotY}`}
+            fill={PAL.skinFill}
+          />
+          {/* Horizontal reference line */}
+          <line
+            x1={cliffTopX - 24}
+            y1={cliffTopY}
+            x2={cliffTopX + 180}
+            y2={cliffTopY}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+            strokeOpacity={0.62}
+          />
+          {/* Bottom landing line */}
+          <line
+            x1={cliffDropX}
+            y1={cliffBotY}
+            x2={cliffTopX + 180}
+            y2={cliffBotY}
+            stroke={PAL.skin}
+            strokeWidth={6}
+            strokeOpacity={0.55}
+          />
+          {/* Sheer nearly vertical orange cliff edge */}
+          <line
+            x1={cliffTopX}
+            y1={cliffTopY}
+            x2={cliffDropX}
+            y2={cliffBotY}
+            stroke={PAL.skin}
+            strokeWidth={16 + cliffPulse * 6}
+            strokeLinecap="round"
+          />
+          {/* Top ledge cap */}
+          <line
+            x1={cliffTopX - 24}
+            y1={cliffTopY}
+            x2={cliffTopX}
+            y2={cliffTopY}
+            stroke={PAL.skin}
+            strokeWidth={14}
+            strokeLinecap="round"
+          />
+          <circle cx={cliffTopX} cy={cliffTopY} r={11} fill={PAL.skin} />
+          <circle cx={cliffDropX} cy={cliffBotY} r={11} fill={PAL.skin} />
+          <PositiveBead
+            cx={(cliffTopX + cliffDropX) / 2}
+            cy={(cliffTopY + cliffBotY) / 2}
+            r={26}
+            ringColor={PAL.skin}
+            scale={1 + 0.08 * cliffPulse}
+          />
+        </g>
+
+        {/* Subtle breathing ring on cell soma near the end of s10 */}
+        {cellEnter > 0.85 ? (
+          <circle
+            cx={cellX}
+            cy={cellY}
+            r={lerp(80, 210, clamp((frame - fps * 4.4) / (fps * Math.max(0.5, durationSec - 4.4))))}
+            fill="none"
+            stroke={PAL.skin}
+            strokeWidth={5}
+            strokeOpacity={0.28 * (1 - clamp((frame - fps * 4.4) / (fps * Math.max(0.5, durationSec - 4.4))))}
+          />
+        ) : null}
+      </svg>
+
+      {/* Labels kept through the pull-back while each drop is visible */}
+      <LabelBlock
+        x={lerp(510, 370, pullP)}
+        y={212}
+        width={380}
+        size={60}
+        color={PAL.blue}
+        opacity={gentleFade}
+      >
+        9 volts
+      </LabelBlock>
+
+      <LabelBlock
+        x={cliffTopX + 74}
+        y={640}
+        width={380}
+        size={60}
+        color={PAL.skin}
+        opacity={1}
+      >
+        0.074 volts
+      </LabelBlock>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 12: s11_end_card — shared BrandEnd
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};

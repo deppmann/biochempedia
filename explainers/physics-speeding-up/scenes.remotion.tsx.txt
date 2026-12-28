@@ -1,0 +1,2917 @@
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ASSETS,
+  GroundedCar,
+  IntervalBracket,
+  LANES,
+  LaneAxisLabels,
+  PAL,
+  PauseBadge,
+  RoadTrack,
+  SchematicBackdrop,
+  SecondsClock,
+  TopDownCar,
+  VectorArrow,
+} from "./kit";
+
+// =====================================================================
+// Shared vertical meter ticks for two-lane scenes (s02, s03_hold, s04)
+// =====================================================================
+function getLaneTicks() {
+  const minor: number[] = [];
+  const major: number[] = [];
+  for (let m = 0; m <= 100; m += 10) {
+    minor.push(LANES.xOrigin + m * LANES.pxPerM);
+  }
+  for (const m of [0, 25, 50, 75, 100]) {
+    major.push(LANES.xOrigin + m * LANES.pxPerM);
+  }
+  return { minor, major };
+}
+
+// =====================================================================
+// Shared speed reading pill placed under/beside a car
+// =====================================================================
+const SpeedPill: React.FC<{
+  numberText: string;
+  unitText?: string;
+  left: number;
+  top: number;
+  accent: string;
+  highlight?: number;
+  prevNumber?: string | null;
+}> = ({
+  numberText,
+  unitText = "meters per second",
+  left,
+  top,
+  accent,
+  highlight = 0,
+  prevNumber = null,
+}) => (
+  <div
+    style={{
+      position: "absolute",
+      left,
+      top,
+      height: 88,
+      display: "flex",
+      alignItems: "baseline",
+      justifyContent: "center",
+      gap: 12,
+      padding: "10px 22px",
+      borderRadius: 16,
+      backgroundColor: PAL.panel,
+      border: `4px solid ${highlight > 0.15 ? PAL.ink : accent}`,
+      boxShadow:
+        highlight > 0.15
+          ? `0 0 28px rgba(246, 248, 252, ${0.28 * highlight})`
+          : "0 8px 24px rgba(0,0,0,0.42)",
+      whiteSpace: "nowrap",
+    }}
+  >
+    {prevNumber !== null ? (
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: PAL.inkMuted,
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: 1.15,
+        }}
+      >
+        {prevNumber} →
+      </div>
+    ) : null}
+    <div
+      data-safe-check="true"
+      style={{
+        fontSize: 68,
+        fontWeight: FONT.weight.bold,
+        color: accent,
+        fontVariantNumeric: "tabular-nums",
+        lineHeight: 1,
+      }}
+    >
+      {numberText}
+    </div>
+    {unitText ? (
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: PAL.inkMuted,
+          lineHeight: 1.1,
+        }}
+      >
+        {unitText}
+      </div>
+    ) : null}
+  </div>
+);
+
+// =====================================================================
+// SCENE 1: s01 — Maya by a road; blue cruises from frame 0, orange pulls away; splits to 2 lanes
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const fCruiseStart = at("One car sails past", { offsetSec: -0.46 });
+  const fPullStart = at("Another is just pulling away", { offsetSec: -0.15 });
+  // Start splitting early enough so BOTH cars are visible on the two lanes when "Which of those two cars" is spoken
+  const fSplit = at("Which of those two cars", { offsetSec: -0.95 });
+  const fQuestion = at("changing faster", { offsetSec: -0.4 });
+
+  const car1Src = mediaSrc(ASSETS.car1.file);
+  const car2Src = mediaSrc(ASSETS.car2.file);
+  const mayaSrc = mediaSrc(ASSETS.maya.file);
+
+  const introFade = fadeIn(frame, 0, 8);
+  const splitP = easeInOutCubic(progress(frame, fSplit, 10));
+
+  // Phase 1: Single road across lower half, ENLARGED Maya (~1.33x) & cars (~1.4x)
+  const singleRoadY = 768;
+  const mayaH = 716;
+  const mayaW = mayaH * (ASSETS.maya.w / ASSETS.maya.h);
+  const mayaX = 112;
+  const mayaTop = singleRoadY + 262 - mayaH * ASSETS.maya.feetBottom; // nearer the viewer than the road
+  const p1CarW = 504;
+
+  // Blue car is ON SCREEN and moving at steady speed right from frame 0 (first half second)!
+  // Both passes use the EXACT SAME steady speed (680 px/s); Pass 1 exits cleanly right before Pass 2 enters.
+  const tSec = frame / fps;
+  const cruiseSpeed = 680;
+  const tCruise2Start = fCruiseStart / fps;
+  const pass1X = 560 + tSec * cruiseSpeed;
+  const showPass1 = pass1X > -420 && pass1X < 2240;
+  const tCruise2 = tSec - tCruise2Start;
+  const pass2X = -260 + tCruise2 * cruiseSpeed;
+  const showPass2 = tSec >= tCruise2Start && pass2X > -420 && pass2X < 2240;
+
+  const cruiseDots: number[] = [];
+  if (tCruise2 > 0 && splitP < 0.99) {
+    for (let k = 1; k <= 8; k++) {
+      const tk = k * 0.3;
+      if (tk <= tCruise2) {
+        const dx = -260 + tk * cruiseSpeed;
+        if (dx > 310 && dx < 1810) cruiseDots.push(dx);
+      }
+    }
+  }
+
+  // Orange car pulls away from rest: x = x0 + 0.5 * a * t^2 (NO dashed selection box!)
+  const tPull = (frame - fPullStart) / fps;
+  const pullStartX = 620;
+  const pullAccel = 260;
+  const pullX =
+    tPull <= 0 ? pullStartX : pullStartX + 0.5 * pullAccel * tPull * tPull;
+  const pullVis =
+    fadeIn(frame, Math.max(0, fPullStart - 18), 10) * (1 - splitP);
+  const pullDots: number[] = [];
+  if (tPull > 0 && splitP < 0.99) {
+    for (let k = 0; k <= 10; k++) {
+      const tk = k * 0.3;
+      if (tk <= tPull) {
+        const dx = pullStartX + 0.5 * pullAccel * tk * tk;
+        if (dx >= 320 && dx < 1810) pullDots.push(dx);
+      }
+    }
+  }
+
+  const singleTicks: number[] = [];
+  for (let tx = 160; tx <= 1800; tx += 120) singleTicks.push(tx);
+
+  // Phase 2: Two lanes on ONE scale matching s02 (cars enlarged to 332 px; no pills yet)
+  const { minor: cmpMinor, major: cmpMajor } = getLaneTicks();
+  const cmpLaneEnd = 1528;
+  const cmpCarW = 332;
+  // linear: the cruising car must not speed up or slow down
+  const cmpProgress = clamp((frame - fSplit) / Math.max(1, fps * 2.5), 0, 1);
+  const cmpTime = cmpProgress * 1.0; // ends at exact t = 1 s
+  const cmpCruiseX = LANES.xOrigin + 25 * cmpTime * LANES.pxPerM;
+  const cmpPullX = LANES.xOrigin + 2 * cmpTime * cmpTime * LANES.pxPerM;
+
+  const qEnter = easeOutCubic(progress(frame, fQuestion - 6, 12));
+  const qPulse =
+    frame >= fQuestion
+      ? 1 + 0.045 * Math.sin(((frame - fQuestion) / fps) * 4.5)
+      : 1;
+
+  return (
+    <SchematicBackdrop>
+      {/* PHASE 1: single road with Maya watching */}
+      {splitP < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - splitP }}>
+          <RoadTrack
+            xStart={96}
+            xEnd={1824}
+            roadY={singleRoadY}
+            bandHeight={96}
+            accent={PAL.roadEdge}
+            tickXs={singleTicks}
+            opacity={introFade}
+          />
+
+          {/* Strobe marks: even spacing for blue, widening for orange */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {cruiseDots.map((dx, i) => (
+              <g key={`cd-${i}`}>
+                <line
+                  x1={dx}
+                  y1={singleRoadY - 72}
+                  x2={dx}
+                  y2={singleRoadY}
+                  stroke={PAL.blue}
+                  strokeWidth={4}
+                  strokeOpacity={0.62}
+                />
+                <circle
+                  cx={dx}
+                  cy={singleRoadY - 78}
+                  r={12}
+                  fill={PAL.blue}
+                  stroke={PAL.bg}
+                  strokeWidth={3}
+                />
+              </g>
+            ))}
+            {pullDots.map((dx, i) => (
+              <g key={`pd-${i}`}>
+                <line
+                  x1={dx}
+                  y1={singleRoadY - 72}
+                  x2={dx}
+                  y2={singleRoadY}
+                  stroke={PAL.orange}
+                  strokeWidth={4}
+                  strokeOpacity={0.65}
+                />
+                <circle
+                  cx={dx}
+                  cy={singleRoadY - 78}
+                  r={12}
+                  fill={PAL.orange}
+                  stroke={PAL.bg}
+                  strokeWidth={3}
+                />
+              </g>
+            ))}
+          </svg>
+
+          {showPass1 && car1Src ? (
+            <GroundedCar
+              src={car1Src}
+              aspect={ASSETS.car1}
+              cx={pass1X}
+              roadY={singleRoadY}
+              width={p1CarW}
+              accent={PAL.blue}
+            />
+          ) : null}
+
+          {showPass2 && car1Src ? (
+            <GroundedCar
+              src={car1Src}
+              aspect={ASSETS.car1}
+              cx={pass2X}
+              roadY={singleRoadY}
+              width={p1CarW}
+              accent={PAL.blue}
+            />
+          ) : null}
+
+          {car2Src && pullX < 2240 && pullVis > 0.01 ? (
+            <GroundedCar
+              src={car2Src}
+              aspect={ASSETS.car2}
+              cx={pullX}
+              roadY={singleRoadY}
+              width={p1CarW}
+              accent={PAL.orange}
+              opacity={pullVis}
+            />
+          ) : null}
+
+          {/* Maya standing on drawn sidewalk curb — FULL COLOR, zero filter, enlarged */}
+          {mayaSrc ? (
+            <div style={{ position: "absolute", inset: 0, opacity: introFade }}>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                style={{ position: "absolute", inset: 0 }}
+              >
+                <line
+                  x1={96}
+                  y1={singleRoadY + 262}
+                  x2={336}
+                  y2={singleRoadY + 262}
+                  stroke={PAL.inkMuted}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <ellipse
+                  cx={mayaX + mayaW * ASSETS.maya.feetCenterX}
+                  cy={singleRoadY + 262}
+                  rx={84}
+                  ry={14}
+                  fill="url(#contactShadow)"
+                />
+              </svg>
+              <Img
+                src={mayaSrc}
+                style={{
+                  position: "absolute",
+                  left: mayaX,
+                  top: mayaTop,
+                  width: mayaW,
+                  height: mayaH,
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* PHASE 2: Splits cleanly into two lanes at ONE scale */}
+      {splitP > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitP }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {cmpMajor
+              .filter((tx) => tx <= cmpLaneEnd)
+              .map((tx, i) => (
+                <line
+                  key={`vg-${i}`}
+                  x1={tx}
+                  y1={LANES.upperRoadY - 166}
+                  x2={tx}
+                  y2={LANES.lowerRoadY + 95}
+                  stroke={PAL.lineBright}
+                  strokeWidth={3}
+                  strokeDasharray="10 14"
+                  strokeOpacity={0.42}
+                />
+              ))}
+          </svg>
+
+          {/* Upper lane: Cruising car */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: LANES.xStart,
+              top: LANES.upperRoadY - 246,
+              fontSize: 64,
+              fontWeight: FONT.weight.bold,
+              color: PAL.blue,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Cruising car
+          </div>
+          <RoadTrack
+            xStart={LANES.xStart}
+            xEnd={cmpLaneEnd}
+            roadY={LANES.upperRoadY}
+            bandHeight={LANES.bandHeight}
+            accent={PAL.blue}
+            tickXs={cmpMinor.filter((tx) => tx <= cmpLaneEnd)}
+            majorTickXs={cmpMajor.filter((tx) => tx <= cmpLaneEnd)}
+          />
+          {car1Src ? (
+            <GroundedCar
+              src={car1Src}
+              aspect={ASSETS.car1}
+              cx={cmpCruiseX}
+              roadY={LANES.upperRoadY}
+              width={cmpCarW}
+              accent={PAL.blue}
+            />
+          ) : null}
+
+          {/* Lower lane: Car pulling away */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: LANES.xStart,
+              top: LANES.lowerRoadY - 246,
+              fontSize: 64,
+              fontWeight: FONT.weight.bold,
+              color: PAL.orange,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Car pulling away
+          </div>
+          <RoadTrack
+            xStart={LANES.xStart}
+            xEnd={cmpLaneEnd}
+            roadY={LANES.lowerRoadY}
+            bandHeight={LANES.bandHeight}
+            accent={PAL.orange}
+            tickXs={cmpMinor.filter((tx) => tx <= cmpLaneEnd)}
+            majorTickXs={cmpMajor.filter((tx) => tx <= cmpLaneEnd)}
+          />
+          {car2Src ? (
+            <GroundedCar
+              src={car2Src}
+              aspect={ASSETS.car2}
+              cx={cmpPullX}
+              roadY={LANES.lowerRoadY}
+              width={cmpCarW}
+              accent={PAL.orange}
+            />
+          ) : null}
+
+          {/* Large "?" circle on the right — clear of top-right 120 px square */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1584,
+              top: 472,
+              width: 224,
+              height: 224,
+              borderRadius: "50%",
+              border: `6px solid ${PAL.inkMuted}`,
+              backgroundColor: PAL.panel,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transform: `scale(${lerp(0.82, 1, qEnter) * qPulse})`,
+              boxShadow: "0 18px 46px rgba(0,0,0,0.55)",
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 142,
+                fontWeight: FONT.weight.bold,
+                color: PAL.ink,
+                lineHeight: 1,
+                marginTop: -6,
+              }}
+            >
+              ?
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 2: s02 — Blue cruises true scale, re-enters at 0 m as clock starts 0->1s
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const f25 = at("25 meters every second", { offsetSec: -0.1 });
+  const f56 = at("56 miles an hour", { offsetSec: -0.1 });
+  const fSecondCar = at("second car", { offsetSec: -0.15 });
+  const fAfter1 = at("After one second", { offsetSec: -0.1 });
+  const fDoing4 = at("doing 4", { offsetSec: -0.05 });
+  const fWhich = at("which one", { offsetSec: -0.1 });
+  const fGuess = at("Take a guess", { offsetSec: -0.1 });
+
+  const car1Src = mediaSrc(ASSETS.car1.file);
+  const car2Src = mediaSrc(ASSETS.car2.file);
+
+  const { minor, major } = getLaneTicks();
+
+  // Exact real-time physics clock: 0 -> 1 s starting at fAfter1 ("After one second")
+  const tSec = frame / fps;
+  const tClockStart = fAfter1 / fps;
+  const clockActive = tSec >= tClockStart;
+  const simTime = clamp(tSec - tClockStart, 0, 1.0); // exact 1 real second!
+
+  // Blue car moves at TRUE SCALE speed (25 m/s = 315 px/s) the whole time before clock stops at 1 s!
+  // Pass 1: starts at 0 m (t=0) and cruises across the entire lane while voice describes it (exits right ~5.8 s)
+  // Pass 2: re-enters from left at the EXACT SAME speed so it crosses xOrigin (0 m) at exact t = tClockStart
+  const blueSpeedPx = 25 * LANES.pxPerM;
+  const pass1X = LANES.xOrigin + tSec * blueSpeedPx;
+  const usePass2 = tSec >= 6.4;
+  const x1 = usePass2
+    ? LANES.xOrigin + (Math.min(tSec, tClockStart + 1.0) - tClockStart) * blueSpeedPx
+    : pass1X;
+  const showBlueCar = x1 > -360 && x1 < 2240;
+
+  // Orange car waits at rest on the start line (0 m) until clock starts
+  const x2 = LANES.xOrigin + 2 * simTime * simTime * LANES.pxPerM;
+  const v2 = 4 * simTime; // 0 -> 4 m/s
+
+  // Proportional velocity arrows (pxPerMps = 15.0: 25 m/s -> 375 px, 4 m/s -> 60 px)
+  const v1ArrowLen = 25 * LANES.pxPerMps;
+  const v2ArrowLen = v2 * LANES.pxPerMps;
+
+  // Pulse highlights driven by narration
+  const bluePulse =
+    frame >= f25 && frame < f56 + 36
+      ? 0.65 + 0.35 * Math.sin(((frame - f25) / fps) * 4.5)
+      : frame >= fWhich && frame < fGuess
+        ? Math.max(0, Math.sin(((frame - fWhich) / fps) * 5.2))
+        : 0;
+
+  const orangePulse =
+    frame >= fSecondCar && frame < fAfter1 + 24
+      ? 0.65 + 0.35 * Math.sin(((frame - fSecondCar) / fps) * 4.5)
+      : frame >= fDoing4 && frame < fWhich
+        ? 0.65 + 0.35 * Math.sin(((frame - fDoing4) / fps) * 4.5)
+        : frame >= fWhich && frame < fGuess
+          ? Math.max(0, -Math.sin(((frame - fWhich) / fps) * 5.2))
+          : 0;
+
+  const showBlueReading = fadeIn(frame, Math.max(0, f25 - 12), 12);
+  const showOrangeReading = fadeIn(frame, Math.max(0, fSecondCar - 10), 12);
+  // Clock starts ONLY when blue crosses the start line at fAfter1
+  const showClock = fadeIn(frame, Math.max(0, fAfter1 - 4), 8);
+  const showQ = fadeIn(frame, Math.max(0, fWhich - 10), 10);
+  const orangeDisp = simTime >= 0.99 ? "4" : `${Math.round(v2)}`;
+
+  // Clock snap ring right when t hits 1 s
+  const clockEndFrame = fAfter1 + Math.round(fps * 1.0);
+  const clockPulse =
+    frame >= clockEndFrame && frame < clockEndFrame + 28
+      ? 1 - (frame - clockEndFrame) / 28
+      : 0;
+
+  const read1Top = LANES.upperRoadY + 132;
+  const read2Top = LANES.lowerRoadY + 132;
+  const bracketY1 = LANES.upperRoadY + 78;
+  const arrowY1 = LANES.upperRoadY + 104;
+  const bracketY2 = LANES.lowerRoadY + 78;
+  const arrowY2 = LANES.lowerRoadY + 104;
+
+  return (
+    <SchematicBackdrop>
+      {/* Shared vertical ruler lines (one scale for both lanes) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {major.map((tx, i) => (
+          <line
+            key={`m-${i}`}
+            x1={tx}
+            y1={LANES.upperRoadY - 140}
+            x2={tx}
+            y2={LANES.lowerRoadY + 86}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 14"
+            strokeOpacity={0.38}
+          />
+        ))}
+      </svg>
+
+      {/* Road mark numbers drawn ONCE between the two lanes (48 px, gray) */}
+      <LaneAxisLabels y={576} />
+
+      {/* Clock top-left — appears ONLY when the first second starts */}
+      {showClock > 0.01 ? (
+        <div style={{ opacity: showClock }}>
+          <SecondsClock timeSec={simTime} pulse={clockPulse} />
+        </div>
+      ) : null}
+
+      {/* Blue lane highlight band */}
+      {bluePulse > 0.03 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: LANES.xStart - 6,
+            top: LANES.upperRoadY - 150,
+            width: LANES.xEnd - LANES.xStart + 12,
+            height: 266,
+            borderRadius: 18,
+            border: `4px solid rgba(88, 196, 221, ${0.72 * bluePulse})`,
+            backgroundColor: `rgba(88, 196, 221, ${0.06 * bluePulse})`,
+          }}
+        />
+      ) : null}
+
+      {/* Orange lane highlight band */}
+      {orangePulse > 0.03 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: LANES.xStart - 6,
+            top: LANES.lowerRoadY - 150,
+            width: LANES.xEnd - LANES.xStart + 12,
+            height: 266,
+            borderRadius: 18,
+            border: `4px solid rgba(255, 159, 67, ${0.76 * orangePulse})`,
+            backgroundColor: `rgba(255, 159, 67, ${0.06 * orangePulse})`,
+          }}
+        />
+      ) : null}
+
+      {/* UPPER LANE: BLUE CAR */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.upperRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.blue}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Origin marker */}
+        <circle cx={LANES.xOrigin} cy={LANES.upperRoadY + 28} r={9} fill={PAL.blue} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        {/* Distance bracket & t=1 strobe mark start ONLY when clock starts */}
+        {clockActive && simTime > 0.02 ? (
+          <IntervalBracket
+            x1={LANES.xOrigin}
+            x2={LANES.xOrigin + 25 * simTime * LANES.pxPerM}
+            y={bracketY1}
+            color={PAL.blue}
+          />
+        ) : null}
+        {simTime >= 0.99 ? (
+          <g>
+            <line
+              x1={LANES.xOrigin + 25 * LANES.pxPerM}
+              y1={LANES.upperRoadY}
+              x2={LANES.xOrigin + 25 * LANES.pxPerM}
+              y2={LANES.upperRoadY + LANES.bandHeight}
+              stroke={PAL.blue}
+              strokeWidth={4}
+            />
+            <circle
+              cx={LANES.xOrigin + 25 * LANES.pxPerM}
+              cy={LANES.upperRoadY + 28}
+              r={10}
+              fill={PAL.blue}
+              stroke={PAL.bg}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+        {/* Blue velocity arrow (constant 25 m/s = 375 px) */}
+        {showBlueCar ? (
+          <VectorArrow
+            x1={x1 - LANES.carW * 0.44}
+            y1={arrowY1}
+            x2={x1 - LANES.carW * 0.44 + v1ArrowLen}
+            y2={arrowY1}
+            color={PAL.blue}
+            shaftWidth={18}
+            headLength={34}
+            headWidth={34}
+          />
+        ) : null}
+      </svg>
+      {car1Src && showBlueCar ? (
+        <GroundedCar
+          src={car1Src}
+          aspect={ASSETS.car1}
+          cx={x1}
+          roadY={LANES.upperRoadY}
+          width={LANES.carW}
+          accent={PAL.blue}
+        />
+      ) : null}
+      {showBlueReading > 0.01 ? (
+        <div style={{ opacity: showBlueReading }}>
+          <SpeedPill
+            numberText="25"
+            left={LANES.xStart}
+            top={read1Top}
+            accent={PAL.blue}
+            highlight={bluePulse}
+          />
+        </div>
+      ) : null}
+
+      {/* LOWER LANE: ORANGE CAR */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.lowerRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.orange}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <circle cx={LANES.xOrigin} cy={LANES.lowerRoadY + 28} r={9} fill={PAL.orange} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        {clockActive && simTime > 0.08 ? (
+          <IntervalBracket
+            x1={LANES.xOrigin}
+            x2={LANES.xOrigin + 2 * simTime * simTime * LANES.pxPerM}
+            y={bracketY2}
+            color={PAL.orange}
+          />
+        ) : null}
+        {simTime >= 0.99 ? (
+          <g>
+            <line
+              x1={LANES.xOrigin + 2 * LANES.pxPerM}
+              y1={LANES.lowerRoadY}
+              x2={LANES.xOrigin + 2 * LANES.pxPerM}
+              y2={LANES.lowerRoadY + LANES.bandHeight}
+              stroke={PAL.orange}
+              strokeWidth={4}
+            />
+            <circle
+              cx={LANES.xOrigin + 2 * LANES.pxPerM}
+              cy={LANES.lowerRoadY + 28}
+              r={10}
+              fill={PAL.orange}
+              stroke={PAL.bg}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+        {/* Orange velocity arrow — only drawn once v > 0 so length is always to scale */}
+        {v2ArrowLen >= 6 ? (
+          <VectorArrow
+            x1={x2 - LANES.carW * 0.44}
+            y1={arrowY2}
+            x2={x2 - LANES.carW * 0.44 + v2ArrowLen}
+            y2={arrowY2}
+            color={PAL.orange}
+            shaftWidth={18}
+            headLength={Math.min(28, v2ArrowLen * 0.52)}
+            headWidth={32}
+          />
+        ) : null}
+      </svg>
+      {car2Src ? (
+        <GroundedCar
+          src={car2Src}
+          aspect={ASSETS.car2}
+          cx={x2}
+          roadY={LANES.lowerRoadY}
+          width={LANES.carW}
+          accent={PAL.orange}
+        />
+      ) : null}
+      {showOrangeReading > 0.01 ? (
+        <div style={{ opacity: showOrangeReading }}>
+          <SpeedPill
+            numberText={orangeDisp}
+            left={LANES.xStart}
+            top={read2Top}
+            accent={PAL.orange}
+            highlight={orangePulse}
+          />
+        </div>
+      ) : null}
+
+      {/* Question badge on "which one is changing faster?" */}
+      {showQ > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1604,
+            top: 472,
+            width: 184,
+            height: 184,
+            borderRadius: "50%",
+            border: `6px solid ${PAL.inkMuted}`,
+            backgroundColor: PAL.panel,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: showQ,
+            transform: `scale(${lerp(0.84, 1, showQ)})`,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 118,
+              fontWeight: FONT.weight.bold,
+              color: PAL.ink,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+      {/* The cars are far longer than true against the 25 m marks: say so while the marks first matter */}
+      <div
+        data-safe-check="true"
+        style={{ position: "absolute", right: 120, top: 958, fontSize: 48, lineHeight: 1, color: PAL.inkMuted, opacity: fadeIn(frame, 0, 12) }}
+      >
+        Cars not to scale
+      </div>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 3: s03_hold — Silent 5 s hold frozen at t = 1 s
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const car1Src = mediaSrc(ASSETS.car1.file);
+  const car2Src = mediaSrc(ASSETS.car2.file);
+  const { minor, major } = getLaneTicks();
+
+  const x1 = LANES.xOrigin + 25 * LANES.pxPerM;
+  const x2 = LANES.xOrigin + 2 * LANES.pxPerM;
+  const v1ArrowLen = 25 * LANES.pxPerMps;
+  const v2ArrowLen = 4 * LANES.pxPerMps;
+
+  return (
+    <SchematicBackdrop>
+      {/* Shared vertical meter grid */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {major.map((tx, i) => (
+          <line
+            key={`m-${i}`}
+            x1={tx}
+            y1={LANES.upperRoadY - 140}
+            x2={tx}
+            y2={LANES.lowerRoadY + 86}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 14"
+            strokeOpacity={0.38}
+          />
+        ))}
+      </svg>
+
+      {/* Road mark numbers drawn ONCE between the two lanes (48 px, gray) */}
+      <LaneAxisLabels y={576} />
+
+      {/* Clock frozen at 1 s */}
+      <SecondsClock timeSec={1} />
+
+      {/* Question — centered cleanly away from top-right 120 px corner */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 410,
+          top: 66,
+          width: 1180,
+          textAlign: "center",
+          fontSize: 66,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Which is changing faster?
+      </div>
+
+      {/* UPPER LANE: Blue at t = 1 s */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.upperRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.blue}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <circle cx={LANES.xOrigin} cy={LANES.upperRoadY + 28} r={9} fill={PAL.blue} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        <line x1={x1} y1={LANES.upperRoadY} x2={x1} y2={LANES.upperRoadY + LANES.bandHeight} stroke={PAL.blue} strokeWidth={4} />
+        <circle cx={x1} cy={LANES.upperRoadY + 28} r={10} fill={PAL.blue} stroke={PAL.bg} strokeWidth={3} />
+        <IntervalBracket x1={LANES.xOrigin} x2={x1} y={LANES.upperRoadY + 78} color={PAL.blue} />
+        <VectorArrow
+          x1={x1 - LANES.carW * 0.44}
+          y1={LANES.upperRoadY + 104}
+          x2={x1 - LANES.carW * 0.44 + v1ArrowLen}
+          y2={LANES.upperRoadY + 104}
+          color={PAL.blue}
+          shaftWidth={18}
+          headLength={34}
+          headWidth={34}
+        />
+      </svg>
+      {car1Src ? (
+        <GroundedCar
+          src={car1Src}
+          aspect={ASSETS.car1}
+          cx={x1}
+          roadY={LANES.upperRoadY}
+          width={LANES.carW}
+          accent={PAL.blue}
+        />
+      ) : null}
+      <SpeedPill
+        numberText="25"
+        left={LANES.xStart}
+        top={LANES.upperRoadY + 132}
+        accent={PAL.blue}
+      />
+
+      {/* LOWER LANE: Orange at t = 1 s */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.lowerRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.orange}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <circle cx={LANES.xOrigin} cy={LANES.lowerRoadY + 28} r={9} fill={PAL.orange} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        <line x1={x2} y1={LANES.lowerRoadY} x2={x2} y2={LANES.lowerRoadY + LANES.bandHeight} stroke={PAL.orange} strokeWidth={4} />
+        <circle cx={x2} cy={LANES.lowerRoadY + 28} r={10} fill={PAL.orange} stroke={PAL.bg} strokeWidth={3} />
+        <IntervalBracket x1={LANES.xOrigin} x2={x2} y={LANES.lowerRoadY + 78} color={PAL.orange} />
+        <VectorArrow
+          x1={x2 - LANES.carW * 0.44}
+          y1={LANES.lowerRoadY + 104}
+          x2={x2 - LANES.carW * 0.44 + v2ArrowLen}
+          y2={LANES.lowerRoadY + 104}
+          color={PAL.orange}
+          shaftWidth={18}
+          headLength={28}
+          headWidth={32}
+        />
+      </svg>
+      {car2Src ? (
+        <GroundedCar
+          src={car2Src}
+          aspect={ASSETS.car2}
+          cx={x2}
+          roadY={LANES.lowerRoadY}
+          width={LANES.carW}
+          accent={PAL.orange}
+        />
+      ) : null}
+      <SpeedPill
+        numberText="4"
+        left={LANES.xStart}
+        top={LANES.lowerRoadY + 132}
+        accent={PAL.orange}
+      />
+
+      {/* CountdownRing in lower-right 5%-safe corner */}
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        size={92}
+        strokeWidth={7}
+        x={1732}
+        y={930}
+        color={PAL.ink}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 4: s04 — HERO SHOT: clock 1->2->3->4 s; blue stays 25, orange 4->8->12->16
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const car1Src = mediaSrc(ASSETS.car1.file);
+  const car2Src = mediaSrc(ASSETS.car2.file);
+  const { minor, major } = getLaneTicks();
+
+  const fSlowOne = at("slow one");
+  const fWatch = at("Watch one more second");
+  const fStill25 = at("still doing 25", { offsetSec: -0.35 });
+  const fZero = at("change is zero", { offsetSec: -0.1 });
+  const fNow8 = at("now it's doing eight", { offsetSec: -0.35 });
+  const fEvery = at("Every second");
+  const fGains = at("gains four more");
+
+  // ONE discrete integer second drives clock, BOTH car positions, BOTH readings,
+  // BOTH velocity arrows, and ALL distance brackets in the EXACT SAME FRAME.
+  const sec: 1 | 2 | 3 | 4 =
+    frame >= fGains ? 4 : frame >= fEvery ? 3 : frame >= fWatch ? 2 : 1;
+
+  // Physics positions on ONE scale (x_blue = 25t, x_orange = 2t^2)
+  const cx1 = LANES.xOrigin + 25 * sec * LANES.pxPerM;
+  const cx2 = LANES.xOrigin + 2 * sec * sec * LANES.pxPerM;
+
+  // Speeds tied to the exact same `sec`
+  const v2 = 4 * sec; // 4, 8, 12, 16 m/s
+  const v1ArrowLen = 25 * LANES.pxPerMps; // 375 px constant
+  const v2ArrowLen = v2 * LANES.pxPerMps; // 60, 120, 180, 240 px (equal 60 px blocks!)
+
+  // Clock ring pulse on each second snap
+  const snapFrame =
+    sec === 4 ? fGains : sec === 3 ? fEvery : sec === 2 ? fWatch : -999;
+  const snapPulse =
+    snapFrame >= 0 && frame >= snapFrame && frame < snapFrame + 24
+      ? 1 - (frame - snapFrame) / 24
+      : 0;
+
+  // Narration spotlight pulses
+  const fastHighlight =
+    frame >= fStill25 && frame < fZero + 32
+      ? 0.65 + 0.35 * Math.sin(((frame - fStill25) / fps) * 4.8)
+      : 0;
+  const slowHighlight =
+    frame >= fSlowOne && frame < fWatch
+      ? 0.65 + 0.35 * Math.sin(((frame - fSlowOne) / fps) * 4.8)
+      : frame >= fNow8 && frame < fEvery
+        ? 0.65 + 0.35 * Math.sin(((frame - fNow8) / fps) * 4.8)
+        : 0;
+
+  const showChange0 = fadeIn(frame, fZero - 4, 10);
+  const showChange4 = fadeIn(frame, fEvery - 4, 10);
+
+  // When pointing at orange ("now it's doing eight"), show "4 -> 8" right on the speed pill
+  const showPrev4 = sec === 2 && frame >= fNow8 && frame < fEvery;
+
+  return (
+    <SchematicBackdrop>
+      {/* Shared vertical meter grid */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {major.map((tx, i) => (
+          <line
+            key={`m-${i}`}
+            x1={tx}
+            y1={LANES.upperRoadY - 140}
+            x2={tx}
+            y2={LANES.lowerRoadY + 86}
+            stroke={PAL.lineBright}
+            strokeWidth={3}
+            strokeDasharray="10 14"
+            strokeOpacity={0.38}
+          />
+        ))}
+      </svg>
+
+      {/* Road mark numbers drawn ONCE between the two lanes (48 px, gray) */}
+      <LaneAxisLabels y={576} />
+
+      {/* Clock top-left */}
+      <SecondsClock timeSec={sec} pulse={snapPulse} />
+
+      {/* Highlight bands */}
+      {fastHighlight > 0.03 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: LANES.xStart - 6,
+            top: LANES.upperRoadY - 146,
+            width: LANES.xEnd - LANES.xStart + 12,
+            height: 270,
+            borderRadius: 18,
+            border: `4px solid rgba(88, 196, 221, ${0.72 * fastHighlight})`,
+            backgroundColor: `rgba(88, 196, 221, ${0.06 * fastHighlight})`,
+          }}
+        />
+      ) : null}
+
+      {slowHighlight > 0.03 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: LANES.xStart - 6,
+            top: LANES.lowerRoadY - 146,
+            width: LANES.xEnd - LANES.xStart + 12,
+            height: 270,
+            borderRadius: 18,
+            border: `4px solid rgba(255, 159, 67, ${0.76 * slowHighlight})`,
+            backgroundColor: `rgba(255, 159, 67, ${0.06 * slowHighlight})`,
+          }}
+        />
+      ) : null}
+
+      {/* ============ UPPER LANE: BLUE (constant 25 m/s) ============ */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.upperRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.blue}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <circle cx={LANES.xOrigin} cy={LANES.upperRoadY + 28} r={9} fill={PAL.blue} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        {[1, 2, 3, 4].map((s) => {
+          if (sec < s) return null;
+          const sx = LANES.xOrigin + 25 * s * LANES.pxPerM;
+          return (
+            <g key={`c1s-${s}`}>
+              <line x1={sx} y1={LANES.upperRoadY} x2={sx} y2={LANES.upperRoadY + LANES.bandHeight} stroke={PAL.blue} strokeWidth={4} />
+              <circle cx={sx} cy={LANES.upperRoadY + 28} r={10} fill={PAL.blue} stroke={PAL.bg} strokeWidth={3} />
+            </g>
+          );
+        })}
+        {[1, 2, 3, 4].map((s) => {
+          if (sec < s) return null;
+          const xPrev = LANES.xOrigin + 25 * (s - 1) * LANES.pxPerM;
+          const xCurr = LANES.xOrigin + 25 * s * LANES.pxPerM;
+          return (
+            <IntervalBracket
+              key={`b1-${s}`}
+              x1={xPrev}
+              x2={xCurr}
+              y={LANES.upperRoadY + 78}
+              color={PAL.blue}
+              strokeWidth={s === sec ? 7 : 5}
+              opacity={s === sec ? 1 : 0.72}
+            />
+          );
+        })}
+        {/* Constant 25 m/s velocity arrow */}
+        <VectorArrow
+          x1={cx1 - LANES.carW * 0.44}
+          y1={LANES.upperRoadY + 104}
+          x2={cx1 - LANES.carW * 0.44 + v1ArrowLen}
+          y2={LANES.upperRoadY + 104}
+          color={PAL.blue}
+          shaftWidth={20}
+          headLength={34}
+          headWidth={36}
+        />
+      </svg>
+
+      {car1Src ? (
+        <GroundedCar
+          src={car1Src}
+          aspect={ASSETS.car1}
+          cx={cx1}
+          roadY={LANES.upperRoadY}
+          width={LANES.carW}
+          accent={PAL.blue}
+        />
+      ) : null}
+
+      {/* Blue car's OWN row: speed reading + "Change each second: 0" beside it */}
+      <SpeedPill
+        numberText="25"
+        left={LANES.xStart}
+        top={LANES.upperRoadY + 132}
+        accent={PAL.blue}
+        highlight={fastHighlight}
+      />
+
+      {showChange0 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            right: FRAME.width - LANES.xEnd,
+            top: LANES.upperRoadY + 132,
+            height: 88,
+            display: "flex",
+            alignItems: "center",
+            padding: "0 26px",
+            borderRadius: 16,
+            backgroundColor: PAL.blueSoft,
+            border: `4px solid ${PAL.blue}`,
+            opacity: showChange0,
+            transform: `translateY(${lerp(8, 0, showChange0)}px)`,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: PAL.blue,
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+              lineHeight: 1,
+            }}
+          >
+            Change each second: 0
+          </div>
+        </div>
+      ) : null}
+
+      {/* ============ LOWER LANE: ORANGE (4, 8, 12, 16 m/s) ============ */}
+      <RoadTrack
+        xStart={LANES.xStart}
+        xEnd={LANES.xEnd}
+        roadY={LANES.lowerRoadY}
+        bandHeight={LANES.bandHeight}
+        accent={PAL.orange}
+        tickXs={minor}
+        majorTickXs={major}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <circle cx={LANES.xOrigin} cy={LANES.lowerRoadY + 28} r={9} fill={PAL.orange} stroke={PAL.bg} strokeWidth={3} opacity={0.75} />
+        {[1, 2, 3, 4].map((s) => {
+          if (sec < s) return null;
+          const sx = LANES.xOrigin + 2 * s * s * LANES.pxPerM;
+          return (
+            <g key={`c2s-${s}`}>
+              <line x1={sx} y1={LANES.lowerRoadY} x2={sx} y2={LANES.lowerRoadY + LANES.bandHeight} stroke={PAL.orange} strokeWidth={4} />
+              <circle cx={sx} cy={LANES.lowerRoadY + 28} r={10} fill={PAL.orange} stroke={PAL.bg} strokeWidth={3} />
+            </g>
+          );
+        })}
+        {[1, 2, 3, 4].map((s) => {
+          if (sec < s) return null;
+          const xPrev = LANES.xOrigin + 2 * (s - 1) * (s - 1) * LANES.pxPerM;
+          const xCurr = LANES.xOrigin + 2 * s * s * LANES.pxPerM;
+          return (
+            <IntervalBracket
+              key={`b2-${s}`}
+              x1={xPrev}
+              x2={xCurr}
+              y={LANES.lowerRoadY + 78}
+              color={PAL.orange}
+              strokeWidth={s === sec ? 7 : 5}
+              opacity={s === sec ? 1 : 0.78}
+            />
+          );
+        })}
+        {/* Growing orange velocity arrow — gains one equal 60 px (+4 m/s) block per second */}
+        <VectorArrow
+          x1={cx2 - LANES.carW * 0.44}
+          y1={LANES.lowerRoadY + 104}
+          x2={cx2 - LANES.carW * 0.44 + v2ArrowLen}
+          y2={LANES.lowerRoadY + 104}
+          color={PAL.orange}
+          shaftWidth={22}
+          headLength={sec === 1 ? 26 : 34}
+          headWidth={36}
+        />
+        {/* Crisp dark dividers showing each equal +4 m/s block */}
+        {[4, 8, 12].map((vm) => {
+          if (v2 <= vm) return null;
+          const mx = cx2 - LANES.carW * 0.44 + vm * LANES.pxPerMps;
+          return (
+            <line
+              key={`div-${vm}`}
+              x1={mx}
+              y1={LANES.lowerRoadY + 91}
+              x2={mx}
+              y2={LANES.lowerRoadY + 117}
+              stroke={PAL.bg}
+              strokeWidth={5}
+            />
+          );
+        })}
+      </svg>
+
+      {car2Src ? (
+        <GroundedCar
+          src={car2Src}
+          aspect={ASSETS.car2}
+          cx={cx2}
+          roadY={LANES.lowerRoadY}
+          width={LANES.carW}
+          accent={PAL.orange}
+        />
+      ) : null}
+
+      {/* Orange car's OWN row: speed reading + "Change each second: 4 meters per second" beside it */}
+      <SpeedPill
+        numberText={`${v2}`}
+        prevNumber={showPrev4 ? "4" : null}
+        left={LANES.xStart}
+        top={LANES.lowerRoadY + 132}
+        accent={PAL.orange}
+        highlight={slowHighlight}
+      />
+
+      {showChange4 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            right: FRAME.width - LANES.xEnd,
+            top: LANES.lowerRoadY + 132,
+            height: 88,
+            display: "flex",
+            alignItems: "center",
+            padding: "0 24px",
+            borderRadius: 16,
+            backgroundColor: PAL.orangeSoft,
+            border: `4px solid ${PAL.orange}`,
+            opacity: showChange4,
+            transform: `translateY(${lerp(8, 0, showChange4)}px)`,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: PAL.orange,
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+              lineHeight: 1,
+            }}
+          >
+            Change each second: 4 meters per second
+          </div>
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 5: s05 — Bus outline side view; Maya swaps in ONE frame on "breaks"
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const fSteady = at("drives straight and steady", { offsetSec: -0.1 });
+  const fBreaks = at("breaks"); // aligner spelling in words.json
+  const fFeel = at("feel how fast", { offsetSec: -0.1 });
+  const fChange = at("speed changing", { offsetSec: -0.2 });
+
+  const mayaBusSrc = mediaSrc(ASSETS.mayaBus.file);
+  const mayaLurchSrc = mediaSrc(ASSETS.mayaLurch.file);
+
+  const isBraking = frame >= fBreaks;
+
+  // Bus speed v(t) in normalized units [0..1] (1.0 = steady fast, decelerating cleanly after fBreaks)
+  const brakeDurFrames = Math.round(fps * 6.4);
+  const brakeP = isBraking ? clamp((frame - fBreaks) / brakeDurFrames, 0, 1) : 0;
+  // Constant deceleration down to v = 0.08 (still creeping forward while braking!)
+  const vMin = 0.08;
+  const vNow = isBraking ? lerp(1.0, vMin, brakeP) : 1.0;
+
+  // Integrate v(t) for exact road tick scrolling distance (px)
+  const maxScrollSpeed = 720; // px/s at steady cruising
+  const t = frame / fps;
+  const tBreak = fBreaks / fps;
+  const tBrakeMax = brakeDurFrames / fps;
+  let scrollPx: number;
+  if (t <= tBreak) {
+    scrollPx = maxScrollSpeed * t;
+  } else {
+    const dt = Math.min(t - tBreak, tBrakeMax);
+    const avgV = 1.0 - 0.5 * (1.0 - vMin) * (dt / tBrakeMax);
+    scrollPx = maxScrollSpeed * (tBreak + avgV * dt);
+    if (t - tBreak > tBrakeMax) {
+      scrollPx += maxScrollSpeed * vMin * (t - tBreak - tBrakeMax);
+    }
+  }
+
+  // Drawn bus geometry (side view facing RIGHT)
+  const busLeft = 180;
+  const busRight = 1720;
+  const busW = busRight - busLeft;
+  const busTop = 216;
+  const busFloorY = 748;
+  const busBodyBot = 796;
+  const roadY = 890;
+  const wheelR = 64;
+  const wheel1X = busLeft + 310;
+  const wheel2X = busRight - 310;
+  const wheelAngleDeg = (scrollPx / (2 * Math.PI * wheelR)) * 360;
+
+  // Grab pole coordinate — EXACT match for maya_lurch_1.png's built-in pole!
+  const poleCenterX = 1040;
+  const poleW = 14;
+
+  // Align both Maya poses at the exact same floor level and comfortably inside roof border
+  const lurchH = 516;
+  const lurchW = lurchH * (ASSETS.mayaLurch.w / ASSETS.mayaLurch.h);
+  const lurchLeft = poleCenterX - lurchW * ASSETS.mayaLurch.poleCenterX;
+  const lurchTop = busFloorY - lurchH * ASSETS.mayaLurch.feetBottom;
+
+  const busStandH = 472;
+  const busStandW = busStandH * (ASSETS.mayaBus.w / ASSETS.mayaBus.h);
+  const busStandLeft = poleCenterX - 196;
+  const busStandTop = busFloorY - busStandH * ASSETS.mayaBus.feetBottom;
+
+  // Velocity arrow (white — bus has no car color) pointing RIGHT beneath chassis
+  const arrowMaxLen = 440;
+  const vArrowLen = arrowMaxLen * vNow;
+  const arrowY = 964;
+  const arrowX1 = 790;
+  const accelArrowLen = 220;
+
+  // Red acceleration arrow pointing LEFT ONLY while actively decelerating
+  const showBrakeAccel = isBraking && brakeP < 0.98;
+  const changePulse =
+    frame >= fChange
+      ? 0.7 + 0.3 * Math.sin(((frame - fChange) / fps) * 6.0)
+      : frame >= fFeel
+        ? 0.55 + 0.45 * Math.sin(((frame - fFeel) / fps) * 4.0)
+        : 1;
+
+  // Road tick marks scrolling leftward
+  const tickSpacing = 120;
+  const tickOffset = scrollPx % tickSpacing;
+  const tickXs: number[] = [];
+  for (let tx = 96 - tickOffset; tx <= 1840; tx += tickSpacing) {
+    if (tx >= 96 && tx <= 1824) tickXs.push(tx);
+  }
+
+  const labelSteady = fadeIn(frame, Math.max(0, fSteady - 36), 12);
+
+  return (
+    <SchematicBackdrop>
+      {/* Top label — swaps cleanly on braking */}
+      {!isBraking && labelSteady > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 88,
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            opacity: labelSteady,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Steady: easy to stand
+        </div>
+      ) : null}
+
+      {isBraking ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 88,
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: PAL.orange,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Braking: you stumble
+        </div>
+      ) : null}
+
+      {/* Bus side-view outline (drawn diagram, heavy >= 6 px lines) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Interior dark panel */}
+        <rect
+          x={busLeft}
+          y={busTop}
+          width={busW}
+          height={busBodyBot - busTop}
+          rx={44}
+          fill="#151924"
+          stroke={PAL.ink}
+          strokeWidth={8}
+        />
+        {/* Large bus side windows (left, middle cutaway around Maya, right windshield) */}
+        <rect
+          x={busLeft + 52}
+          y={busTop + 44}
+          width={250}
+          height={230}
+          rx={18}
+          fill="#1B2232"
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+        />
+        <rect
+          x={busLeft + 340}
+          y={busTop + 44}
+          width={760}
+          height={446}
+          rx={18}
+          fill="#10141E"
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+          strokeOpacity={0.6}
+        />
+        <rect
+          x={busLeft + 1140}
+          y={busTop + 44}
+          width={250}
+          height={230}
+          rx={18}
+          fill="#1B2232"
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+        />
+        {/* Front windshield (right edge — bus travels RIGHT) */}
+        <path
+          d={`M ${busRight - 110} ${busTop + 44} L ${busRight - 10} ${busTop + 44} L ${busRight - 10} ${busTop + 274} L ${busRight - 110} ${busTop + 274} Z`}
+          fill="#1F293B"
+          stroke={PAL.inkMuted}
+          strokeWidth={4}
+        />
+        {/* Interior bus floor line */}
+        <line
+          x1={busLeft + 10}
+          y1={busFloorY}
+          x2={busRight - 10}
+          y2={busFloorY}
+          stroke={PAL.inkMuted}
+          strokeWidth={6}
+        />
+        {/* Front headlight lens on the right nose */}
+        <path
+          d={`M ${busRight - 2} ${busFloorY - 46} h 14 a 16 16 0 0 1 0 32 h -14 Z`}
+          fill={PAL.yellow}
+          opacity={0.92}
+        />
+        {/* Drawn steel grab pole (ceiling to floor at poleCenterX) */}
+        <rect
+          x={poleCenterX - poleW / 2}
+          y={busTop + 4}
+          width={poleW}
+          height={busFloorY - busTop - 4}
+          rx={4}
+          fill="#B8C0CC"
+          stroke="#475569"
+          strokeWidth={2}
+        />
+        {/* Floor bracket */}
+        <rect
+          x={poleCenterX - 18}
+          y={busFloorY - 10}
+          width={36}
+          height={10}
+          rx={3}
+          fill="#94A3B8"
+        />
+
+        {/* Road line beneath wheels */}
+        <line
+          x1={96}
+          y1={roadY}
+          x2={1824}
+          y2={roadY}
+          stroke={PAL.roadEdge}
+          strokeWidth={6}
+        />
+        {/* Scrolling street ticks (motion cue!) */}
+        {tickXs.map((tx, i) => (
+          <line
+            key={`bt-${i}`}
+            x1={tx}
+            y1={roadY}
+            x2={tx}
+            y2={roadY + 26}
+            stroke={PAL.inkMuted}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        ))}
+
+        {/* Two spinning drawn wheels resting cleanly on roadY */}
+        {[wheel1X, wheel2X].map((wx, idx) => (
+          <g
+            key={`w-${idx}`}
+            transform={`translate(${wx}, ${roadY - wheelR - 5}) rotate(${wheelAngleDeg})`}
+          >
+            <circle
+              r={wheelR}
+              fill="#121620"
+              stroke={PAL.ink}
+              strokeWidth={10}
+            />
+            <circle
+              r={wheelR * 0.42}
+              fill="#273247"
+              stroke={PAL.inkMuted}
+              strokeWidth={4}
+            />
+            {[0, 90, 180, 270].map((deg) => {
+              const r = (deg * Math.PI) / 180;
+              return (
+                <line
+                  key={deg}
+                  x1={Math.cos(r) * 18}
+                  y1={Math.sin(r) * 18}
+                  x2={Math.cos(r) * (wheelR - 12)}
+                  y2={Math.sin(r) * (wheelR - 12)}
+                  stroke={PAL.inkMuted}
+                  strokeWidth={6}
+                />
+              );
+            })}
+          </g>
+        ))}
+
+        {/* Contact shadow under Maya's feet */}
+        <ellipse
+          cx={isBraking ? lurchLeft + lurchW * 0.52 : busStandLeft + busStandW * 0.55}
+          cy={busFloorY}
+          rx={isBraking ? 98 : 48}
+          ry={10}
+          fill="url(#contactShadow)"
+        />
+
+        {/* Bus velocity arrow (WHITE, shrinks while braking) */}
+        <VectorArrow
+          x1={arrowX1}
+          y1={arrowY}
+          x2={arrowX1 + vArrowLen}
+          y2={arrowY}
+          color={PAL.ink}
+          shaftWidth={18}
+          headLength={Math.min(34, vArrowLen * 0.52)}
+          headWidth={36}
+        />
+
+        {/* Red acceleration arrow (LEFT, opposite bus travel) ONLY while braking */}
+        {showBrakeAccel ? (
+          <VectorArrow
+            x1={arrowX1 - 26}
+            y1={arrowY}
+            x2={arrowX1 - 26 - accelArrowLen}
+            y2={arrowY}
+            color={PAL.red}
+            shaftWidth={18}
+            headLength={34}
+            headWidth={36}
+            opacity={changePulse}
+          />
+        ) : null}
+      </svg>
+
+      {/* Arrow names: "velocity" (white) and "acceleration" (red when braking) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: arrowX1 + vArrowLen + 24,
+          top: arrowY - 30,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          lineHeight: 1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        velocity
+      </div>
+
+      {showBrakeAccel ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.width - (arrowX1 - 26 - accelArrowLen - 24),
+            top: arrowY - 30,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: PAL.red,
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+            opacity: changePulse,
+          }}
+        >
+          acceleration
+        </div>
+      ) : null}
+
+      {/* Maya pose swap: ONE EXACT FRAME, NEVER cross-faded! Full color, zero filter. */}
+      {!isBraking && mayaBusSrc ? (
+        <Img
+          src={mayaBusSrc}
+          style={{
+            position: "absolute",
+            left: busStandLeft,
+            top: busStandTop,
+            width: busStandW,
+            height: busStandH,
+          }}
+        />
+      ) : null}
+
+      {isBraking && mayaLurchSrc ? (
+        <Img
+          src={mayaLurchSrc}
+          style={{
+            position: "absolute",
+            left: lurchLeft,
+            top: lurchTop,
+            width: lurchW,
+            height: lurchH,
+          }}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 6: s06 — Orange car brakes (straight), then rounds a bend FROM ABOVE
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const car2Src = mediaSrc(ASSETS.car2.file);
+
+  const fAccelWord = at("acceleration", { offsetSec: -0.15 });
+  const fSpeedDir = at("speed and the direction", { offsetSec: -0.15 });
+  const fBreaks = at("breaks"); // aligner spelling in words.json
+  const fTurn = at("turns a corner", { offsetSec: -0.95 });
+  const fSteady = at("steady speed", { offsetSec: -0.1 });
+
+  const showLabel = fadeIn(frame, fAccelWord, 12);
+  const turnBlend = easeInOutCubic(progress(frame, fTurn, 16));
+
+  // ---------- Phase A: Straight road braking (enlarged 1.4x carW = 420) ----------
+  const straightRoadY = 720;
+  const carW = 420;
+  const carH = carW * (ASSETS.car2.h / ASSETS.car2.w);
+  const tSec = frame / fps;
+  const tBrakeStart = fBreaks / fps;
+  const tTurnStart = fTurn / fps;
+  const cruiseV = 70; // px/s; braking starts from this same speed
+  const brakeDur = Math.max(0.9, tTurnStart - tBrakeStart - 0.08);
+  let straightX: number;
+  let straightSpeedFrac: number;
+  if (tSec <= tBrakeStart) {
+    straightX = 420 + cruiseV * tSec;
+    straightSpeedFrac = 1.0;
+  } else {
+    const dt = clamp(tSec - tBrakeStart, 0, brakeDur);
+    const u = dt / brakeDur;
+    straightSpeedFrac = lerp(1.0, 0.14, u);
+    // distance under that falling speed: integral of cruiseV * (1 - 0.86 u)
+    straightX = 420 + cruiseV * tBrakeStart + cruiseV * brakeDur * (u - 0.43 * u * u);
+  }
+  const brakingActive = tSec >= tBrakeStart;
+  const arrowY = straightRoadY - carH * 0.48;
+  const vLenStraight = 310 * straightSpeedFrac;
+  const aLenStraight = 220;
+  const vStartStraight = straightX + carW * 0.5 + 14;
+  const aStartStraight = straightX - carW * 0.5 - 14;
+  const dirPulse =
+    frame >= fSpeedDir && frame < fBreaks
+      ? 0.72 + 0.28 * Math.sin(((frame - fSpeedDir) / fps) * 6.0)
+      : 1;
+
+  // ---------- Phase B: Road bend FROM ABOVE at steady speed ----------
+  // Sweeps clockwise from bottom-left heading UP around a 90° bend to heading RIGHT
+  // Center dot of the bend sits cleanly inside the frame at (1320, 880).
+  const arcCx = 1320;
+  const arcCy = 880;
+  const arcR = 490;
+  const roadBandW = 196;
+  const bendStartDeg = 186;
+  const bendEndDeg = 264;
+  const bendSpanSec = Math.max(0, tSec - tTurnStart);
+  const bendU = clamp(bendSpanSec / 2.8, 0, 1);
+  const thetaDeg = lerp(bendStartDeg, bendEndDeg, bendU);
+  const thetaRad = (thetaDeg * Math.PI) / 180;
+  const bendCarX = arcCx + Math.cos(thetaRad) * arcR;
+  const bendCarY = arcCy + Math.sin(thetaRad) * arcR;
+  // Clockwise derivative of (cos θ, sin θ) = (-sin θ, cos θ)
+  const tx = -Math.sin(thetaRad);
+  const ty = Math.cos(thetaRad);
+  const tangentDeg = (Math.atan2(ty, tx) * 180) / Math.PI;
+  // Unit inward normal pointing straight toward center (arcCx, arcCy)
+  const inX = -Math.cos(thetaRad);
+  const inY = -Math.sin(thetaRad);
+  const vBendLen = 280; // constant steady speed!
+  const aBendLen = 225; // constant inward acceleration!
+  const sq = 30;
+
+  // Road path: straight entry up -> 90° bend -> straight exit right
+  const roadPath = `M ${arcCx - arcR} 1120 L ${arcCx - arcR} ${arcCy} A ${arcR} ${arcR} 0 0 1 ${arcCx} ${arcCy - arcR} L 1980 ${arcCy - arcR}`;
+
+  // Dynamic upright label positions for the arrows on the bend (clear of arrowheads!)
+  const vTipX = bendCarX + tx * vBendLen;
+  const vTipY = bendCarY + ty * vBendLen;
+  const vLabelLeft = clamp(vTipX - 96, 96, 1560);
+  const vLabelTop = clamp(vTipY - 104, 162, 820);
+
+  const aTipX = bendCarX + inX * aBendLen;
+  const aTipY = bendCarY + inY * aBendLen;
+  const aLabelLeft = clamp(aTipX + 26, 96, 1480);
+  const aLabelTop = clamp(aTipY - 22, 220, 940);
+
+  return (
+    <SchematicBackdrop>
+      {/* Persistent label once "acceleration" is spoken */}
+      {showLabel > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 66,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            opacity: showLabel,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Acceleration: how fast velocity changes
+        </div>
+      ) : null}
+
+      {/* PHASE A: Straight road braking */}
+      {turnBlend < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - turnBlend }}>
+          <RoadTrack
+            xStart={96}
+            xEnd={1824}
+            roadY={straightRoadY}
+            bandHeight={88}
+            accent={PAL.orange}
+            tickXs={[240, 440, 640, 840, 1040, 1240, 1440, 1640]}
+          />
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* WHITE velocity arrow shortening while braking */}
+            <VectorArrow
+              x1={vStartStraight}
+              y1={arrowY}
+              x2={vStartStraight + vLenStraight}
+              y2={arrowY}
+              color={PAL.ink}
+              shaftWidth={18}
+              headLength={Math.min(34, vLenStraight * 0.52)}
+              headWidth={36}
+              opacity={dirPulse}
+            />
+            {/* Red acceleration arrow pointing BACKWARD when braking */}
+            {brakingActive ? (
+              <VectorArrow
+                x1={aStartStraight}
+                y1={arrowY}
+                x2={aStartStraight - aLenStraight}
+                y2={arrowY}
+                color={PAL.red}
+                shaftWidth={18}
+                headLength={34}
+                headWidth={36}
+              />
+            ) : null}
+          </svg>
+          {car2Src ? (
+            <GroundedCar
+              src={car2Src}
+              aspect={ASSETS.car2}
+              cx={straightX}
+              roadY={straightRoadY}
+              width={carW}
+              accent={PAL.orange}
+            />
+          ) : null}
+
+          {/* Arrow names in Phase A */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: clamp(vStartStraight + Math.max(20, vLenStraight * 0.12), 96, 1580),
+              top: arrowY - 82,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: PAL.ink,
+              lineHeight: 1,
+              whiteSpace: "nowrap",
+              opacity: dirPulse,
+            }}
+          >
+            velocity
+          </div>
+          {brakingActive ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                right: FRAME.width - aStartStraight,
+                top: arrowY - 82,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: PAL.red,
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              acceleration
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* PHASE B: Curved bend FROM ABOVE at steady speed */}
+      {turnBlend > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: turnBlend }}>
+          {/* "From above" indicator */}
+          <div
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 162,
+              padding: "10px 26px",
+              borderRadius: 14,
+              backgroundColor: PAL.panel,
+              border: `4px solid ${PAL.lineBright}`,
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: PAL.inkMuted,
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              From above
+            </div>
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Outer curb border */}
+            <path
+              d={roadPath}
+              fill="none"
+              stroke={PAL.roadEdge}
+              strokeWidth={roadBandW + 14}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Road asphalt surface */}
+            <path
+              d={roadPath}
+              fill="none"
+              stroke={PAL.roadFill}
+              strokeWidth={roadBandW}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Center dashed lane line */}
+            <path
+              d={roadPath}
+              fill="none"
+              stroke={PAL.roadDash}
+              strokeWidth={5}
+              strokeDasharray="28 24"
+            />
+
+            {/* Dashed guide line to inside center of the bend */}
+            <line
+              x1={bendCarX}
+              y1={bendCarY}
+              x2={arcCx}
+              y2={arcCy}
+              stroke={PAL.red}
+              strokeWidth={4}
+              strokeDasharray="12 12"
+              strokeOpacity={0.55}
+            />
+            <circle
+              cx={arcCx}
+              cy={arcCy}
+              r={14}
+              fill={PAL.red}
+              stroke={PAL.bg}
+              strokeWidth={4}
+            />
+
+            {/* Simple top-down car drawn in code */}
+            <TopDownCar
+              x={bendCarX}
+              y={bendCarY}
+              angleDeg={tangentDeg}
+              length={236}
+              width={122}
+              color={PAL.orange}
+            />
+
+            {/* Right-angle corner mark between velocity & acceleration */}
+            <path
+              d={`M ${bendCarX + tx * sq} ${bendCarY + ty * sq} L ${bendCarX + tx * sq + inX * sq} ${bendCarY + ty * sq + inY * sq} L ${bendCarX + inX * sq} ${bendCarY + inY * sq}`}
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={4}
+            />
+
+            {/* Red acceleration arrow pointing straight toward the inside of the bend */}
+            <VectorArrow
+              x1={bendCarX}
+              y1={bendCarY}
+              x2={bendCarX + inX * aBendLen}
+              y2={bendCarY + inY * aBendLen}
+              color={PAL.red}
+              shaftWidth={18}
+              headLength={34}
+              headWidth={36}
+            />
+
+            {/* WHITE velocity arrow tangent along the road — constant length */}
+            <VectorArrow
+              x1={bendCarX}
+              y1={bendCarY}
+              x2={bendCarX + tx * vBendLen}
+              y2={bendCarY + ty * vBendLen}
+              color={PAL.ink}
+              shaftWidth={18}
+              headLength={34}
+              headWidth={36}
+              opacity={
+                frame >= fSteady
+                  ? 0.8 + 0.2 * Math.sin(((frame - fSteady) / fps) * 6.0)
+                  : 1
+              }
+            />
+          </svg>
+
+          {/* Upright arrow names with opaque dark pills so they read crisply over the bend */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: vLabelLeft,
+              top: vLabelTop,
+              padding: "4px 14px",
+              borderRadius: 10,
+              backgroundColor: "rgba(15, 16, 21, 0.88)",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: PAL.ink,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            velocity
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: aLabelLeft,
+              top: aLabelTop,
+              padding: "4px 14px",
+              borderRadius: 10,
+              backgroundColor: "rgba(15, 16, 21, 0.88)",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: PAL.red,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            acceleration
+          </div>
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// Shared ball-throw stage geometry across s07, s08_hold, and s09 (enlarged ~1.3–1.4x)
+// =====================================================================
+function getThrowGeometry() {
+  const floorY = 1016;
+  const mayaH = 626;
+  const mayaW = mayaH * (ASSETS.mayaThrow.w / ASSETS.mayaThrow.h);
+  const mayaLeft = 416;
+  const mayaTop = floorY - mayaH * ASSETS.mayaThrow.feetBottom;
+  const handX = mayaLeft + mayaW * ASSETS.mayaThrow.palmX + 22;
+  const handY = mayaTop + mayaH * ASSETS.mayaThrow.palmY - 26;
+  const yTop = 124;
+  const climb = handY - yTop;
+  const ballR = 50;
+  return { floorY, mayaH, mayaW, mayaLeft, mayaTop, handX, handY, yTop, climb, ballR };
+}
+
+// =====================================================================
+// SCENE 7: s07 — Maya throws ball straight up; slows to zero at top + Paused badge
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const mayaThrowSrc = mediaSrc(ASSETS.mayaThrow.file);
+  const g = getThrowGeometry();
+
+  const fThrow = at("Maya throws a ball straight up", { offsetSec: 0.1 });
+  const fTop = at("very top", { offsetSec: -0.05 });
+  const fUp = at("upward", { offsetSec: -0.1 });
+  const fZero = at("not at all", { offsetSec: -0.1 });
+  const fDown = at("downward", { offsetSec: -0.1 });
+
+  // Exact physics: y = v0*u - 0.5*g*u^2 reaching apex at fTop
+  const tUp = Math.max(1.2, (fTop - fThrow) / fps);
+  const u = clamp((frame - fThrow) / fps, 0, tUp);
+  const frac = u / tUp;
+  // Position normalized height h = 2*frac - frac^2 (0 at hand, 1 at top)
+  const hNorm = frame < fThrow ? 0 : 2 * frac - frac * frac;
+  const ballY = g.handY - hNorm * g.climb;
+  // Velocity normalized v = 1 - frac (1 at launch, 0 at top)
+  const vNorm = frame < fThrow ? 0 : 1 - frac;
+  const maxVArrow = 230;
+  const vArrowLen = maxVArrow * vNorm;
+
+  const atTop = frame >= fTop;
+  const showAtTop = fadeIn(frame, fTop - 4, 10);
+
+  // Subtle neutral candidate symbols off to the right (NOT arrows on the ball!)
+  const showChoices = frame >= fUp - 6;
+  const activeChoice =
+    frame >= fDown ? "down" : frame >= fZero ? "zero" : frame >= fUp ? "up" : "";
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Drawn floor line */}
+        <line
+          x1={296}
+          y1={g.floorY}
+          x2={960}
+          y2={g.floorY}
+          stroke={PAL.inkMuted}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <ellipse
+          cx={g.mayaLeft + g.mayaW * ASSETS.mayaThrow.feetCenterX}
+          cy={g.floorY}
+          rx={78}
+          ry={12}
+          fill="url(#contactShadow)"
+        />
+        {/* Dashed vertical trajectory guide */}
+        <line
+          x1={g.handX}
+          y1={g.yTop}
+          x2={g.handX}
+          y2={g.handY}
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+          strokeDasharray="10 14"
+        />
+        {/* Top peak tick mark */}
+        <line
+          x1={g.handX - 108}
+          y1={g.yTop}
+          x2={g.handX + 108}
+          y2={g.yTop}
+          stroke={atTop ? PAL.ink : PAL.lineBright}
+          strokeWidth={atTop ? 5 : 3}
+        />
+
+        {/* White velocity arrow shrinking linearly to nothing at the top */}
+        {frame >= fThrow && vArrowLen >= 6 ? (
+          <VectorArrow
+            x1={g.handX + g.ballR + 28}
+            y1={ballY}
+            x2={g.handX + g.ballR + 28}
+            y2={ballY - vArrowLen}
+            color={PAL.ink}
+            shaftWidth={16}
+            headLength={Math.min(32, vArrowLen * 0.52)}
+            headWidth={34}
+          />
+        ) : null}
+
+        {/* Drawn ball */}
+        <circle
+          cx={g.handX}
+          cy={ballY}
+          r={g.ballR}
+          fill={PAL.yellow}
+          stroke={PAL.bg}
+          strokeWidth={6}
+        />
+      </svg>
+
+      {/* Maya full color, grounded on floor */}
+      {mayaThrowSrc ? (
+        <Img
+          src={mayaThrowSrc}
+          style={{
+            position: "absolute",
+            left: g.mayaLeft,
+            top: g.mayaTop,
+            width: g.mayaW,
+            height: g.mayaH,
+          }}
+        />
+      ) : null}
+
+      {/* Pause sign with "Paused" beside it while holding the instant at the top */}
+      <PauseBadge left={112} top={96} opacity={showAtTop} />
+
+      {/* "At the top" label */}
+      {showAtTop > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: g.handX + 132,
+            top: g.yTop - 40,
+            fontSize: 66,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            opacity: showAtTop,
+            whiteSpace: "nowrap",
+          }}
+        >
+          At the top
+        </div>
+      ) : null}
+
+      {/* Neutral option symbols far right as narration asks "upward, not at all, or downward?" */}
+      {showChoices ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 420,
+            display: "flex",
+            gap: 48,
+          }}
+        >
+          {[
+            { id: "up", sym: "↑" },
+            { id: "zero", sym: "0" },
+            { id: "down", sym: "↓" },
+          ].map((opt) => {
+            const lit = activeChoice === opt.id;
+            return (
+              <div
+                key={opt.id}
+                style={{
+                  width: 164,
+                  height: 164,
+                  borderRadius: "50%",
+                  border: `6px solid ${lit ? PAL.ink : PAL.lineBright}`,
+                  backgroundColor: lit
+                    ? "rgba(246, 248, 252, 0.14)"
+                    : PAL.panel,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transform: `scale(${lit ? 1.08 : 1})`,
+                }}
+              >
+                <div
+                  data-safe-check="true"
+                  style={{
+                    fontSize: 84,
+                    fontWeight: FONT.weight.bold,
+                    color: lit ? PAL.ink : PAL.inkMuted,
+                    lineHeight: 1,
+                  }}
+                >
+                  {opt.sym}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 8: s08_hold — Silent 5 s hold; ball frozen at top + Paused badge; NO arrows
+// =====================================================================
+const s08_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const mayaThrowSrc = mediaSrc(ASSETS.mayaThrow.file);
+  const g = getThrowGeometry();
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <line
+          x1={296}
+          y1={g.floorY}
+          x2={960}
+          y2={g.floorY}
+          stroke={PAL.inkMuted}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <ellipse
+          cx={g.mayaLeft + g.mayaW * ASSETS.mayaThrow.feetCenterX}
+          cy={g.floorY}
+          rx={78}
+          ry={12}
+          fill="url(#contactShadow)"
+        />
+        <line
+          x1={g.handX}
+          y1={g.yTop}
+          x2={g.handX}
+          y2={g.handY}
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+          strokeDasharray="10 14"
+        />
+        <line
+          x1={g.handX - 108}
+          y1={g.yTop}
+          x2={g.handX + 108}
+          y2={g.yTop}
+          stroke={PAL.ink}
+          strokeWidth={5}
+        />
+        {/* Ball frozen at the top — NO arrows */}
+        <circle
+          cx={g.handX}
+          cy={g.yTop}
+          r={g.ballR}
+          fill={PAL.yellow}
+          stroke={PAL.bg}
+          strokeWidth={6}
+        />
+      </svg>
+
+      {mayaThrowSrc ? (
+        <Img
+          src={mayaThrowSrc}
+          style={{
+            position: "absolute",
+            left: g.mayaLeft,
+            top: g.mayaTop,
+            width: g.mayaW,
+            height: g.mayaH,
+          }}
+        />
+      ) : null}
+
+      <PauseBadge left={112} top={96} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 440,
+          fontSize: 74,
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Up, zero, or down?
+      </div>
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        size={92}
+        strokeWidth={7}
+        x={1732}
+        y={934}
+        color={PAL.ink}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 9: s09 — Red downward arrow (fixed length!), moment ago / moment from now
+//                just below top with SHORT white velocity arrows, then slow full replay
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const mayaThrowSrc = mediaSrc(ASSETS.mayaThrow.file);
+  const g = getThrowGeometry();
+
+  const fStill = at("still changing", { offsetSec: -0.25 });
+  const fMomentAgo = at("A moment ago");
+  const fMomentNow = at("A moment from now");
+  const fGravity = at("Gravity never let go", { offsetSec: -0.2 });
+  const fReplayStart = at("Gravity never let go", { offsetSec: -0.72 });
+
+  // Fixed-length red acceleration arrow straight DOWN — NEVER changes length!
+  const aFixedLen = 210;
+  const aOpacity =
+    frame >= fGravity
+      ? 0.84 + 0.16 * Math.sin(((frame - fGravity) / fps) * 6.0)
+      : 1;
+
+  // Position & velocity choreography:
+  // 1) [0 .. fMomentAgo): Ball paused at exact top (hNorm = 1), v = 0, PauseBadge visible
+  // 2) [fMomentAgo .. fMomentNow): "A moment ago" — just below top, SHORT UP velocity arrow + "velocity"
+  // 3) [fMomentNow .. fReplayStart): "A moment from now" — just below top, SHORT DOWN velocity arrow + "velocity"
+  // 4) [fReplayStart .. end): one smooth slow replay of the whole flight (hand -> top -> hand)
+  const shortVLen = 96;
+  const replayDurSec = 2.3;
+
+  let hNorm = 1;
+  let vDir = -1; // -1 = UP, +1 = DOWN
+  let vArrowLen = 0;
+  let showPause = 1;
+  let showReplayStrobe = false;
+  let pReplay = 0;
+  let phase: "paused" | "ago" | "now" | "replay" = "paused";
+
+  if (frame < fMomentAgo) {
+    phase = "paused";
+    hNorm = 1;
+    vArrowLen = 0;
+    showPause = 1;
+  } else if (frame < fReplayStart) {
+    phase = frame < fMomentNow ? "ago" : "now";
+    // one steady clock through the top: d is time from the top, height 1 - d^2, velocity -d
+    const p = clamp((frame - fMomentAgo) / Math.max(1, fReplayStart - fMomentAgo), 0, 1);
+    const d = lerp(-0.45, 0.7, p);
+    hNorm = 1 - d * d;
+    vDir = d < 0 ? -1 : 1;
+    vArrowLen = 190 * Math.abs(d);
+    showPause = 0;
+  } else {
+    phase = "replay";
+    showPause = 0;
+    showReplayStrobe = true;
+    const tReplay = (frame - fReplayStart) / fps;
+    pReplay = clamp(tReplay / replayDurSec, 0, 1);
+    const s = 2 * pReplay - 1; // -1 -> 0 (top) -> +1
+    hNorm = 1 - s * s;
+    const vNorm = -s; // +1 up -> 0 -> -1 down
+    vDir = vNorm >= 0 ? -1 : 1;
+    vArrowLen = 190 * Math.abs(vNorm);
+  }
+
+  const ballY = g.handY - hNorm * g.climb;
+
+  // Both arrows sit cleanly to the RIGHT of the ball so neither ever crosses Maya
+  const vX = g.handX + g.ballR + 36;
+  const aX = g.handX + g.ballR + 114;
+
+  const showLabel = fadeIn(frame, Math.max(0, fStill - 6), 12);
+  const showAccelName = fadeIn(frame, 0, 10);
+  const showVelName = (phase === "ago" || phase === "now") && vArrowLen > 34 ? 1 : 0;
+
+  // Subtle strobe dots during slow full-flight replay
+  const strobeDots: number[] = [];
+  if (showReplayStrobe) {
+    for (let k = 0; k <= 8; k++) {
+      const pk = k / 8;
+      if (pk <= pReplay) {
+        const sk = 2 * pk - 1;
+        strobeDots.push(g.handY - (1 - sk * sk) * g.climb);
+      }
+    }
+  }
+
+  return (
+    <SchematicBackdrop>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <line
+          x1={296}
+          y1={g.floorY}
+          x2={960}
+          y2={g.floorY}
+          stroke={PAL.inkMuted}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <ellipse
+          cx={g.mayaLeft + g.mayaW * ASSETS.mayaThrow.feetCenterX}
+          cy={g.floorY}
+          rx={78}
+          ry={12}
+          fill="url(#contactShadow)"
+        />
+        <line
+          x1={g.handX}
+          y1={g.yTop}
+          x2={g.handX}
+          y2={g.handY}
+          stroke={PAL.lineBright}
+          strokeWidth={4}
+          strokeDasharray="10 14"
+        />
+        <line
+          x1={g.handX - 108}
+          y1={g.yTop}
+          x2={g.handX + 108}
+          y2={g.yTop}
+          stroke={PAL.ink}
+          strokeWidth={5}
+        />
+
+        {/* Strobe dots during slow replay */}
+        {strobeDots.map((dy, i) => (
+          <circle
+            key={`sd-${i}`}
+            cx={g.handX}
+            cy={dy}
+            r={9}
+            fill={PAL.yellow}
+            opacity={0.42}
+          />
+        ))}
+
+        {/* Drawn ball */}
+        <circle
+          cx={g.handX}
+          cy={ballY}
+          r={g.ballR}
+          fill={PAL.yellow}
+          stroke={PAL.bg}
+          strokeWidth={6}
+        />
+
+        {/* White velocity arrow — SHORT up/down just below top, then full replay */}
+        {vArrowLen >= 8 ? (
+          <VectorArrow
+            x1={vX}
+            y1={ballY}
+            x2={vX}
+            y2={ballY + vDir * vArrowLen}
+            color={PAL.ink}
+            shaftWidth={16}
+            headLength={Math.min(32, vArrowLen * 0.52)}
+            headWidth={34}
+          />
+        ) : null}
+
+        {/* Red acceleration arrow — ALWAYS DOWN, ONE FIXED LENGTH */}
+        <VectorArrow
+          x1={aX}
+          y1={ballY}
+          x2={aX}
+          y2={ballY + aFixedLen}
+          color={PAL.red}
+          shaftWidth={18}
+          headLength={34}
+          headWidth={36}
+          opacity={aOpacity}
+        />
+      </svg>
+
+      {mayaThrowSrc ? (
+        <Img
+          src={mayaThrowSrc}
+          style={{
+            position: "absolute",
+            left: g.mayaLeft,
+            top: g.mayaTop,
+            width: g.mayaW,
+            height: g.mayaH,
+          }}
+        />
+      ) : null}
+
+      {/* Pause sign stays while ball is held at top for the paused instant */}
+      <PauseBadge left={112} top={96} opacity={showPause} />
+
+      {/* Arrow name: "velocity" (white) left of the ball during the two near-top moments */}
+      {showVelName > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.width - (g.handX - g.ballR - 24),
+            top: clamp(ballY - 26, 80, 290),
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+            opacity: showVelName,
+          }}
+        >
+          velocity
+        </div>
+      ) : null}
+
+      {/* Arrow name: "acceleration" (red) beside the fixed downward arrow */}
+      {showAccelName > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: aX + 26,
+            top: clamp(ballY + aFixedLen * 0.48 - 24, 120, 920),
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: PAL.red,
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+            opacity: showAccelName * aOpacity,
+          }}
+        >
+          acceleration
+        </div>
+      ) : null}
+
+      {showLabel > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1140,
+            top: 382,
+            width: 680,
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: PAL.ink,
+            lineHeight: 1.2,
+            opacity: showLabel,
+          }}
+        >
+          Acceleration:
+          <br />
+          <span style={{ color: PAL.red }}>downward</span> the whole way
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// SCENE 10: s10 — Maya by the road again (enlarged); both cars pass with WHITE arrows
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, fps, mediaSrc } = useScene();
+  const car1Src = mediaSrc(ASSETS.car1.file);
+  const car2Src = mediaSrc(ASSETS.car2.file);
+  const mayaSrc = mediaSrc(ASSETS.maya.file);
+
+  const upperRoadY = 390;
+  const lowerRoadY = 824;
+  const xStart = 360;
+  const xEnd = 1824;
+  const xOrigin = 530;
+  const pxPerM = 10.6;
+  const pxPerMps = 13.5;
+  const carW = 340;
+
+  // Maya grounded at left observing both lanes — enlarged ~1.33x
+  const mayaH = 716;
+  const mayaW = mayaH * (ASSETS.maya.w / ASSETS.maya.h);
+  const mayaX = 104;
+  const floorY = 950;
+  const mayaTop = floorY - mayaH * ASSETS.maya.feetBottom;
+
+  // Physics run across t = 0 -> 4.0 s over first 5.8 s, then rest cleanly
+  const tPhys = clamp(((frame / fps) - 0.35) / 5.4, 0, 1) * 4.0;
+  const x1 = xOrigin + 25 * tPhys * pxPerM;
+  const x2 = xOrigin + 2 * tPhys * tPhys * pxPerM;
+  const v1Arrow = 25 * pxPerMps; // constant 337.5 px
+  const v2Arrow = 4 * tPhys * pxPerMps; // growing 0 -> 216 px (4 equal 54 px blocks!)
+
+  const ticks: number[] = [];
+  for (let m = 0; m <= 100; m += 20) ticks.push(xOrigin + m * pxPerM);
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack
+        xStart={xStart}
+        xEnd={xEnd}
+        roadY={upperRoadY}
+        bandHeight={66}
+        accent={PAL.blue}
+        tickXs={ticks}
+      />
+      <RoadTrack
+        xStart={xStart}
+        xEnd={xEnd}
+        roadY={lowerRoadY}
+        bandHeight={66}
+        accent={PAL.orange}
+        tickXs={ticks}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Ground line for Maya */}
+        <line
+          x1={96}
+          y1={floorY}
+          x2={336}
+          y2={floorY}
+          stroke={PAL.inkMuted}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <ellipse
+          cx={mayaX + mayaW * ASSETS.maya.feetCenterX}
+          cy={floorY}
+          rx={84}
+          ry={14}
+          fill="url(#contactShadow)"
+        />
+
+        {/* Strobe dots on each lane */}
+        {[1, 2, 3, 4].map((s) => {
+          if (tPhys < s) return null;
+          return (
+            <g key={`s-${s}`}>
+              <circle
+                cx={xOrigin + 25 * s * pxPerM}
+                cy={upperRoadY + 33}
+                r={11}
+                fill={PAL.blue}
+                stroke={PAL.bg}
+                strokeWidth={3}
+              />
+              <circle
+                cx={xOrigin + 2 * s * s * pxPerM}
+                cy={lowerRoadY + 33}
+                r={11}
+                fill={PAL.orange}
+                stroke={PAL.bg}
+                strokeWidth={3}
+              />
+            </g>
+          );
+        })}
+
+        {/* Steady WHITE velocity arrow (velocity arrows are white from s05 on) */}
+        <VectorArrow
+          x1={x1 - carW * 0.44}
+          y1={upperRoadY + 114}
+          x2={x1 - carW * 0.44 + v1Arrow}
+          y2={upperRoadY + 114}
+          color={PAL.ink}
+          shaftWidth={20}
+          headLength={34}
+          headWidth={36}
+        />
+
+        {/* Growing WHITE velocity arrow with equal +4 m/s block notches */}
+        {v2Arrow >= 8 ? (
+          <>
+            <VectorArrow
+              x1={x2 - carW * 0.44}
+              y1={lowerRoadY + 114}
+              x2={x2 - carW * 0.44 + v2Arrow}
+              y2={lowerRoadY + 114}
+              color={PAL.ink}
+              shaftWidth={20}
+              headLength={Math.min(34, v2Arrow * 0.52)}
+              headWidth={36}
+            />
+            {[4, 8, 12].map((vm) => {
+              if (vm * pxPerMps > v2Arrow - Math.min(34, v2Arrow * 0.52) - 4) return null;
+              const mx = x2 - carW * 0.44 + vm * pxPerMps;
+              return (
+                <line
+                  key={`n-${vm}`}
+                  x1={mx}
+                  y1={lowerRoadY + 102}
+                  x2={mx}
+                  y2={lowerRoadY + 126}
+                  stroke={PAL.bg}
+                  strokeWidth={5}
+                />
+              );
+            })}
+          </>
+        ) : null}
+      </svg>
+
+      {mayaSrc ? (
+        <Img
+          src={mayaSrc}
+          style={{
+            position: "absolute",
+            left: mayaX,
+            top: mayaTop,
+            width: mayaW,
+            height: mayaH,
+          }}
+        />
+      ) : null}
+
+      {car1Src ? (
+        <GroundedCar
+          src={car1Src}
+          aspect={ASSETS.car1}
+          cx={x1}
+          roadY={upperRoadY}
+          width={carW}
+          accent={PAL.blue}
+        />
+      ) : null}
+
+      {car2Src ? (
+        <GroundedCar
+          src={car2Src}
+          aspect={ASSETS.car2}
+          cx={x2}
+          roadY={lowerRoadY}
+          width={carW}
+          accent={PAL.orange}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// Brand cards (untouched, nothing of our own in them)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};
