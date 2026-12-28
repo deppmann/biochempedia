@@ -1,0 +1,315 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {AbsoluteFill, Img} from "remotion";
+import {BrandEnd, BrandTitle, SceneFrame, useScene, type SceneMap} from "../../engine/src";
+
+// Cameras are specified by the top left corner in paint coordinates and magnification.
+type View = [number,number,number];
+const wide: View = [0,0,1];
+const desk: View = [0,155,1.28];
+// Clear the guest's fingertips at left and keep all five rows in the shot.
+const boardView: View = [537,170,1.389];
+const guestView: View = [0,135,1.32];
+// Stay below the faces and keep the right edge between the grid and the grip.
+const requestView: View = [188,538,2.02];
+const handView: View = [730,430,1.7];
+const ballot: View = [457,841,2.22];
+const replay: View = [36,20,1.02];
+const street: View = [108,0,1.08];
+const lerp = (a:number,b:number,t:number)=>a+(b-a)*t;
+function ease(f:number,a:number,b:number){
+  const t=Math.max(0,Math.min(1,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+const move=(a:View,b:View,t:number):View=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
+const show=(f:number,a:number,b?:number)=>ease(f,a,a+10)*(b===undefined?1:1-ease(f,b,b+10));
+
+function Label({x,y,alpha=1,size=46,children}:{x:number;y:number;alpha?:number;size?:number;children:string}){
+  if(alpha<=0)return null;
+  return <div style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",
+    fontFamily:"Arial, sans-serif",fontSize:size,fontWeight:700,lineHeight:1.13,textAlign:"center",
+    opacity:alpha,whiteSpace:"pre",color:"#301e19",background:"#fbf1de",
+    boxShadow:"0 0 0 10px #fbf1de",borderRadius:6}}>{children}</div>;
+}
+
+type PlateProps={name:string;view:View;alpha?:number;children?:React.ReactNode;extend?:boolean};
+function Plate({name,view:[x,y,z],alpha=1,children,extend}:PlateProps){
+  const {mediaSrc}=useScene();
+  if(alpha<=0)return null;
+  const src=mediaSrc(name+".jpg");
+  if(!src)throw new Error(`Missing painting: ${name}`);
+  // The deeper s01/s03 inserts begin below the stamp. Keep the grid and print together.
+  const belowStamp=extend && y>=900;
+  return <AbsoluteFill style={{opacity:alpha,transformOrigin:"0 0",transform:`scale(${z}) translate(${-x}px,${-y}px)`}}>
+    <Img src={src} width={1920} height={1080}/>
+    {/* Give the insert a deeper sheet below the stamp, leaving the painted base intact. */}
+    {extend && <div style={{position:"absolute",top:890,left:0,width:1920,height:190,overflow:"hidden",
+      transformOrigin:"top",transform:belowStamp?"scaleY(4.35)":"scaleY(3.25)"}}>
+      <Img src={src} width={1920} height={1080} style={{position:"absolute",top:-890}}/>
+    </div>}
+    {belowStamp?<div style={{position:"absolute",inset:0,transform:"translateY(69px)"}}>{children}</div>:children}
+  </AbsoluteFill>;
+}
+
+function Calendar({old=false,advance=1,tab=0,wall=false,insert=false}:{old?:boolean;advance?:number;tab?:number;wall?:boolean;insert?:boolean}){
+  // Project each row between the two sloping edges. Leave the painted stamp margin uncovered.
+  const [l,r,L,R,y,Y]=wall?[0,320,0,320,0,168]:old?[560,913,431,987,785,935]:
+    insert?[700,1118,600,1128,861,1080]:[700,1118,600,1128,790,935];
+  const point=(c:number,row:number)=>{
+    const t=row/5;
+    return [lerp(lerp(l,L,t),lerp(r,R,t),c/7),lerp(y,Y,t)];
+  };
+  // Last column, fourth row. Draw the grid lines over the fill at every scale.
+  const day=[point(5,3),point(6,3),point(6,4),point(5,4)].join(" ");
+  const corners=[point(0,0),point(7,0),point(7,5),point(0,5)].join(" ");
+  return <div style={{position:"absolute",inset:0,transform:wall?"translate(338px, 40px)":old?
+    `translate(${(1-advance)*31}px,${(1-advance)*6}px)`:`translateY(${(1-advance)*12}px)`}}>
+    <svg width={1920} height={1080} style={{position:"absolute",overflow:"visible"}}>
+      {wall && <rect x={-15} y={-18} width={350} height={201} fill="#f6deb7" stroke="#a17751" strokeWidth={2}/>}
+      <polygon points={corners} fill="#fff4d5" fillOpacity=".48" stroke="#865c39" strokeWidth="1.7"/>
+      <polygon points={day} fill="#e89812" fillOpacity={.84*tab}/>
+      {Array.from({length:6},(_,i)=><path key={i} d={`M${point(i+1,0)} L${point(i+1,5)}`} stroke="#886545" strokeWidth="1.5"/>)}
+      {Array.from({length:4},(_,i)=><path key={i} d={`M${point(0,i+1)} L${point(7,i+1)}`} stroke="#886545" strokeWidth="1.5"/>)}
+    </svg>
+
+  </div>;
+}
+
+function Meeting({old=false,view,alpha=1,advance=1,tab=0,insert=false}:{
+  old?:boolean;view:View;alpha?:number;advance?:number;tab?:number;insert?:boolean}){
+  return <Plate name={old?"council-calendar":"school-board"} view={view} alpha={alpha} extend={insert}>
+    <Calendar old={old} advance={advance} tab={tab} insert={insert}/>
+  </Plate>;
+}
+
+// Keep the loose slip clear of the sloping left edge of the date grid.
+function Request({x=235,y=215,alpha=1}:{x?:number;y?:number;alpha?:number}){
+  if(alpha<=0)return null;
+  return <div style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%) rotate(-4deg)",
+    width:250,padding:"22px 0",border:"2px solid #a77c51",background:"#fbf1de",color:"#301e19",
+    font:"bold 42px/1.1 Arial, sans-serif",textAlign:"center",whiteSpace:"pre",opacity:alpha,
+    boxShadow:"3px 6px 9px #47220955"}}>{"Holiday\nrequest"}</div>;
+}
+
+function Holiday({view:[x,y,z],insert=false,alpha=1}:{view:View;insert?:boolean;alpha?:number}){
+  // In the wide shot the stamp leaves less than a plate's height on the paper.
+  const q=insert?[700,1118,600,1128,861,1080]:[700,1118,600,1128,790,935];
+  const [l,r,L,R,y0,Y]=q, row=3.5, t=row/5, cx0=l+(L-l)*t, cx1=r+(R-r)*t, cy=y0+(Y-y0)*t;
+  const px=cx0+(cx1-cx0)*6/7, py=cy; // right edge of the Friday cell
+  const lx=insert?(1114-x)*z+132:(1590-x)*z, ly=((insert?1014:912)-y)*z;
+  const sx=(px-x)*z, sy=(py-y)*z;
+  return <>
+    <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0,opacity:alpha,overflow:"visible"}}>
+      <path d={`M${sx+2} ${sy} L${lx-72} ${ly}`} stroke="#3a2417" strokeWidth={2.4} fill="none"/>
+    </svg>
+    <Label x={lx} y={ly} alpha={alpha}>Holiday</Label>
+  </>;
+}
+
+function Choices({alpha=1}:{alpha?:number}){
+  return <>
+    <Label x={650} y={747} alpha={alpha}>Religious council</Label>
+    <Label x={1270} y={747} alpha={alpha}>School board</Label>
+  </>;
+}
+
+const s01:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const sheet=at("school calendar"),today=at("Today"),change=at("What changed");
+  const v=move(wide,desk,.18*ease(f,0,sheet)+.82*ease(f,sheet,today));
+  return <SceneFrame>
+    <Meeting old view={v} advance={ease(f,sheet,at("one last yes")+15)}/>
+    <Meeting insert view={move([530,911,2.38],[557,914,2.46],ease(f,today,n-1))} alpha={ease(f,today,today+15)} advance={ease(f,today,change+12)}/>
+    <Label x={354} y={126} alpha={show(f,at("made-up town"),sheet)}>Made-up town</Label>
+    <Label x={720} y={84} alpha={show(f,at("religious council")-10,today)}>Religious council</Label>
+    <Label x={1460} y={870} alpha={show(f,sheet,today-10)}>School calendar</Label>
+  </SceneFrame>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const press=at("said yes"), leaders=at("religious leaders");
+  const v=move(move(wide,[0,50,1.12],ease(f,0,at("No calendar"))),desk,ease(f,at("No calendar"),n-1));
+  return <SceneFrame>
+    <Meeting old view={v} advance={.38*ease(f,0,leaders+24)+.62*ease(f,at("No calendar"),press+9)}/>
+    <Label x={344} y={111} alpha={show(f,leaders-10,at("said yes"))}>Religious council</Label>
+    <Label x={(440-v[0])*v[2]} y={(895-v[1])*v[2]} alpha={show(f,Math.min(at("authority"),n-72))}>{"Authority:\nthe last yes"}</Label>
+  </SceneFrame>;
+};
+
+const s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const board=at("The board gives"),yes=at("yes");
+  const today=at("Today"),elected=at("an elected school board"),council=at("The council");
+  const toHand=boardView;
+  const guest=move(toHand,guestView,ease(f,council,at("for things")));
+  const v=move(guest,requestView,ease(f,at("as any group")+10,n-1));
+  const P=(px:number,py:number)=>[(px-v[0])*v[2],(py-v[1])*v[2]];
+  const [yx,yy]=P(1301,792), [ax,ay]=P(1352,855);
+  const here=show(f,board,council-8);
+  return <SceneFrame>
+    <Meeting old view={desk}/>
+    <Meeting view={v} alpha={ease(f,today,today+15)}/>
+    <Label x={ax} y={ay} alpha={here*show(f,board+6)}>{"Authority:\nthe last yes"}</Label>
+    <Label x={649} y={790} alpha={show(f,elected,board-10)}>School board</Label>
+    <GuestLabel alpha={show(f,at("can still ask")+12,at("as any group"))}/>
+  </SceneFrame>;
+};
+function GuestLabel({alpha}:{alpha:number}){
+  return <Label x={460} y={88} alpha={alpha}>Religious council: can ask</Label>;
+}
+const s04:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const ask=at("asks"),agree=at("agrees"),holiday=at("religious holiday"),q=at("So who");
+  const slide=ease(f,ask,holiday);
+  // Keep the slip on the table until the reaction cut, then return to the insert.
+  if(f<agree-15)return <SceneFrame>
+    <Meeting view={move(requestView,[214,550,2.07],ease(f,0,agree-15))}/>
+    <Request x={300+210*slide} y={750} alpha={show(f,ask)}/>
+  </SceneFrame>;
+  // Cut to the board above the grip. A dissolve projects the grid across faces.
+  if(f<agree+27)return <SceneFrame>
+    <Plate name="school-board" view={move([890,85,1.865],[910,92,1.91],ease(f,agree-15,agree+27))}/>
+  </SceneFrame>;
+  const v=move([469,841,2.29],ballot,ease(f,holiday,n-1));
+  const tab=ease(f,at("goes on"),at("calendar")+14);
+  return <SceneFrame>
+    <Meeting insert view={v} tab={tab}/>
+    <Request/>
+    <Holiday insert view={v} alpha={tab}/>
+    <Choices alpha={ease(f,q,q+10)}/>
+  </SceneFrame>;
+};
+const s05_hold:React.FC=()=> <SceneFrame><Meeting insert view={ballot} tab={1}/><Request/><Holiday insert view={ballot}/><Choices/></SceneFrame>;
+
+const s06:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const answer=at("The board"),ask=at("it had to ask"),back=at("loses authority"),next=at("like the schools");
+  const definition=at("secularization");
+  const reveal=move(boardView,guestView,ease(f,ask,at("When religion")));
+  const later=move(reveal,wide,ease(f,next,n-1));
+  if(f<answer)return <SceneFrame><Meeting insert view={ballot} tab={1}/><Request/><Choices/></SceneFrame>;
+  return <SceneFrame>
+    <Meeting view={later} tab={1}/>
+    <Label x={649} y={790} alpha={1-ease(f,ask-10,ask)}>The school board</Label>
+    <Definition alpha={show(f,definition)}/>
+  </SceneFrame>;
+};
+
+function Definition({alpha}:{alpha:number}){
+  return <Label x={450} y={136} size={48} alpha={alpha}>{"One kind of secularization:\nreligion loses authority\nover part of public life"}</Label>;
+}
+
+function Sunday({view,paper=0}:{view:View;paper?:number}){
+  return <Plate name="sunday-walk" view={view}>
+    {paper>0 && <div style={{position:"absolute",left:956,top:652,transformOrigin:"0 0",
+      transform:"scale(1.24)",opacity:paper,filter:"drop-shadow(1px 3px 3px #55331c59)"}}>
+      <Calendar wall tab={1}/>
+    </div>}
+  </Plate>;
+}
+
+const s07:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const past=at("Years ago"),now=at("This Sunday"),lost=at("The council lost"),still=at("She still goes");
+  const windowView=move([774,0,1.91],[910,0,2.24],ease(f,0,past+15));
+  const earlier=move(wide,[27,0,1.016],ease(f,past,now+15));
+  const present=move([27,0,1.016],street,ease(f,now,n-1));
+  // Only consecutive paintings can be visible. Retire the past once the dissolve ends.
+  return <SceneFrame>
+    {/* The term begins 48 frames before this boundary. Allow 10 frames
+        for its entrance and at least 60 fully opaque frames across the cut. */}
+    {f<39 && <>
+      <Meeting view={wide} tab={1}/>
+      <Holiday view={wide}/>
+      <Definition alpha={1-ease(f,24,34)}/>
+    </>}
+    {f<past+15 && <Plate name="council-calendar" view={windowView} alpha={ease(f,24,39)}/>}
+    {f<now+15 && <Plate name="earlier-walk" view={earlier} alpha={ease(f,past,past+15)}/>}
+    {f>=now && <AbsoluteFill style={{opacity:ease(f,now,now+15)}}>
+      <Sunday view={present} paper={show(f,lost,still-10)}/>
+    </AbsoluteFill>}
+    <Label x={317} y={134} alpha={show(f,past,now-10)}>Years ago</Label>
+    <Label x={317} y={134} alpha={show(f,now,n-11)}>This Sunday</Label>
+  </SceneFrame>;
+};
+
+function Records({elapsed,alpha,then,now}:{elapsed:number;alpha:number;then:number;now:number}){
+  if(alpha<=0)return null;
+  return <div style={{position:"absolute",left:980,top:678,width:756,height:330,opacity:alpha,
+    background:"#fbf1de",border:"2px solid #ab8967",boxShadow:"3px 7px 13px #43271155"}}>
+    <Label x={378} y={68}>{"Compare attendance\nrecords over time"}</Label>
+    <Label x={201} y={163} alpha={then}>Then</Label>
+    <Label x={555} y={163} alpha={now}>Now</Label>
+    <svg width={756} height={330} style={{position:"absolute",inset:0}} stroke="#987451" strokeWidth={3}>
+      <path d="M378 132 V310"/>
+      {[207,241,275,309].map((y,i)=><line key={y} x1={28} y1={y} y2={y}
+        x2={28+700*ease(elapsed,10+i*13,25+i*13)}/>)}
+    </svg>
+  </div>;
+}
+
+const s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const then=at("then"),now=at("now");
+  const town=at("whole town"),records=at("compare attendance"),other=at("different question");
+  const v=move(move(street,wide,ease(f,0,records)),[41,0,1.09],ease(f,records,n-1));
+  return <SceneFrame>
+    <Sunday view={v}/>
+    <Label x={337} y={145} alpha={show(f,town,records-10)}>{"One woman\nis not a town"}</Label>
+    <Records elapsed={f-records} alpha={ease(f,records,records+14)*(1-ease(f,other,other+39))}
+      then={show(f,then)} now={show(f,now)}/>
+  </SceneFrame>;
+};
+
+// The roadway is the only uninterrupted ground shared by the two buildings.
+function Town({view,alpha=1,sign=0}:{view:View;alpha?:number;sign?:number}){
+  const [x,y,z]=view;
+  return <AbsoluteFill style={{opacity:alpha}}>
+    <Plate name="hospital-and-church" view={view}/>
+    {/* The painted board spans x483–728 and y300–460 in the 1920 frame. */}
+    <div style={{position:"absolute",left:(605-x)*z,top:(380-y)*z,
+      transform:`translate(-50%,-50%) scale(${z})`,textAlign:"center",whiteSpace:"pre",
+      fontFamily:"Arial, sans-serif",fontWeight:700,fontSize:44,lineHeight:"47px",color:"#301e19",
+      background:"#fbf1de",width:240,height:156,borderRadius:3}}>
+      {sign>.5 && <div style={{position:"absolute",top:7,width:"100%",opacity:ease(sign,.5,1)}}>{"City\nruns the"}</div>}
+      <div style={{position:"absolute",top:54+47*ease(sign,0,.5),width:"100%"}}>{sign>.5?"hospital":"Hospital"}</div>
+    </div>
+  </AbsoluteFill>;
+}
+function Premises({view=[0,0,1],first=1,second=1,full=1}:{view?:View;first?:number;second?:number;full?:number}){
+  const [vx,vy,vz]=view; const sx=(px:number)=>(px-vx)*vz, sy=(py:number)=>(py-vy)*vz;
+  return <>
+    <Label x={sx(560)} y={sy(795)} alpha={first}>Church once ran the hospital</Label>
+    <Label x={sx(560)} y={sy(905)} alpha={second}>City runs it today</Label>
+    <Label x={sx(1450)} y={sy(795)} alpha={full}>Full every Sunday</Label>
+  </>;
+}
+const townView:View=[0,0,1];
+const s09:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const town=at("another town"),church=at("a church once"),city=at("Today"),full=at("full every Sunday"),question=at("Has religion");
+  const hospital:View=[0,180,1.2];
+  const pews:View=[18,68,1.075];
+  const v=move(move(move(wide,hospital,ease(f,town,city)),pews,ease(f,city+25,full+15)),townView,ease(f,question,n-1));
+  return <SceneFrame>
+    <Plate name="sunday-walk" view={move([41,0,1.09],[124,0,1.09],ease(f,0,town+15))}/>
+    <Town view={v} alpha={ease(f,town,town+15)}/>
+    <Label x={960} y={982} alpha={show(f,town,church-10)}>Another made-up town</Label>
+    <Premises view={v} first={show(f,church)} second={show(f,at("the city runs"))} full={show(f,full)}/>
+  </SceneFrame>;
+};
+const s09_hold:React.FC=()=> <SceneFrame><Town view={townView}/><Premises view={townView}/></SceneFrame>;
+const s10:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const yes=at("Yes"),over=at("over the hospital"),full=at("full church"),rules=at("public rules"),people=at("people go");
+  const v=move(move(move(move(townView,[0,118,1.45],ease(f,yes,over+21)),[0,40,1.06],ease(f,over+21,full+4)),
+    [36,72,1.085],ease(f,full+4,people)*(.5+.5*ease(f,full+4,rules))),wide,ease(f,people,n-1));
+  return <SceneFrame>
+    <Town view={v} sign={ease(f,yes+7,over+8)}/>
+    <Premises view={v} first={1-ease(f,yes,yes+10)} second={1-ease(f,yes,yes+10)} full={1-ease(f,yes,yes+10)}/>
+  </SceneFrame>;
+};
+const s11_end_card:React.FC=()=> <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09,s09_hold,s10,s11_end_card};
