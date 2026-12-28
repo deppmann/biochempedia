@@ -1,0 +1,544 @@
+import React from "react";
+import {AbsoluteFill, Img} from "remotion";
+import {BrandTitle, BrandEnd, CountdownRing, FONT, FRAME, clamp, easeInOutCubic, lerp, useScene, type SceneMap} from "../../engine/src";
+
+const PAL = {
+  bg:"#0f1015", ink:"#F6F8FC", gridMinor:"rgba(148,163,184,.055)", gridMajor:"rgba(148,163,184,.11)"
+};
+const {ink,bg}=PAL;
+const blue="#58C4DD", orange="#FF9F43", gold="#FFD166", pull="#83C167", steel="#8999b4";
+const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="gridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="gridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#gridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+        <radialGradient id="stageVignette" cx="48%" cy="48%" r="70%">
+          <stop offset="0%" stopColor="rgba(36, 46, 68, 0.28)" />
+          <stop offset="68%" stopColor="rgba(15, 16, 21, 0.0)" />
+          <stop offset="100%" stopColor="rgba(6, 7, 10, 0.52)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#gridMajor)" />
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#stageVignette)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+const VectorArrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaftWidth?: number;
+  headLength?: number;
+  headWidth?: number;
+  casing?: boolean;
+  opacity?: number;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaftWidth = 14,
+  headLength = 28,
+  headWidth = 28,
+  casing = false,
+  opacity = 1,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 2 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const effHead = Math.min(headLength, len * 0.48);
+  const bx = x2 - ux * effHead;
+  const by = y2 - uy * effHead;
+  const headPts = `${x2},${y2} ${bx + px * (headWidth / 2)},${by + py * (headWidth / 2)} ${bx - px * (headWidth / 2)},${by - py * (headWidth / 2)}`;
+
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 1.5}
+            y2={by + uy * 1.5}
+            stroke={PAL.bg}
+            strokeWidth={shaftWidth + 10}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={headPts}
+            fill={PAL.bg}
+            stroke={PAL.bg}
+            strokeWidth={8}
+            strokeLinejoin="round"
+          />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 1.5}
+        y2={by + uy * 1.5}
+        stroke={color}
+        strokeWidth={shaftWidth}
+        strokeLinecap="butt"
+      />
+      <polygon points={headPts} fill={color} />
+    </g>
+  );
+};
+
+const word=(x:number,y:number,s:string,c=ink,size=68)=>
+  <text x={x} y={y} fill={c} textAnchor="middle" dy=".34em" fontSize={size} fontWeight={800}
+    letterSpacing={-1.4} stroke={bg} strokeWidth={10} paintOrder="stroke">{s}</text>;
+const line=(x:number,y:number,X:number,Y:number,c=steel,w=4,dash?:string)=>
+  <line x1={x} x2={X} y1={y} y2={Y} stroke={c} strokeWidth={w} strokeDasharray={dash}/>;
+const ring=(x:number,y:number,r:number,c:string,w=6)=>
+  <circle cx={x} cy={y} r={r} fill="none" stroke={c} strokeWidth={w}/>;
+const quarters=[0,.25,.5,.75,1];
+const smooth=(n:number)=>easeInOutCubic(clamp(n));
+
+// Measured geometry of input/ph-projectile/media/ana.png (1024 x 1536, side profile facing right).
+// Palm surfaces sit 927 source px above sneaker soles (y = 1512), so 1 m = 927 source px.
+const ANA = {
+  file: "ana.png",
+  w: 1024,
+  h: 1536,
+  nearPalmX: 534, // dropped (blue) ball rests here (cupped palm front, clears torso/balcony)
+  farPalmX: 844,  // thrown (orange) ball rests here
+  palmY: 585,     // average top of cupped palms (near=592, far=578)
+  feetY: 1512,    // sneaker soles on balcony slab
+  slabRightX: 382, // front edge of balcony slab (toes barely over it, so the dropped ball clears it)
+  handToFeet: 927,
+};
+
+function Clock({t}:{t:number}){
+  return <g transform="translate(168 128)">
+    <circle r={62} fill={bg} stroke={steel} strokeWidth={6}/>
+    <circle r={62} fill="none" stroke={ink} strokeWidth={8} pathLength={1}
+      strokeDasharray={`${t} 1`} transform="rotate(-90)"/>
+    {Array.from({length:12},(_,i)=><g key={i} transform={`rotate(${30*i})`}>
+      {line(0,-52,0,i%3?-45:-37,ink,i%3?4:6)}
+    </g>)}
+    <g transform={`rotate(${360*t})`}>{line(0,6,0,-42,ink,7)}</g>
+    <circle r={9} fill={ink}/>
+    {t===1 && word(0,100,"1 s",ink,64)}
+  </g>
+}
+
+function Ball({x,y,r,c,focus=0}:{x:number,y:number,r:number,c:string,focus?:number}){
+  return <g transform={`translate(${x} ${y})`}>
+    {focus>0 && <g opacity={focus}>{ring(0,0,r+12,c,5)}</g>}
+    <circle r={r} fill={c}/>
+    <circle r={r} fill="url(#shade)"/>
+    {ring(0,0,r-1.5,c,3)}
+    <path d={`M ${-.65*r} ${-.38*r} Q ${-.46*r} ${-.71*r} ${-.13*r} ${-.73*r}`}
+      stroke="white" strokeOpacity={.72} fill="none" strokeLinecap="round" strokeWidth={Math.max(2,r*.13)}/>
+  </g>
+}
+
+type FieldProps={
+  t?:number; tDrop?:number; wide?:number; fast?:boolean; pair?:number;
+  height?:number; trace?:number; steps?:number; level?:number;
+  gravity?:boolean; gravityOrangeOnly?:boolean;
+  clock?:boolean; velocity?:number; range?:number; focus?:number; flash?:number;
+  hold?:boolean; holdPos?:[number,number]; children?:React.ReactNode;
+  compare?:boolean; reset?:number; guides?:React.ReactNode;
+  showThrownTrailOnly?:boolean;
+  cam?:number; // 0 = the whole drop, 1 = close on Ana
+};
+
+// Camera close on Ana: CLOSE_Z times, with (390,300) at the middle of the frame.
+const CLOSE_Z=3.2, PX=(CLOSE_Z*390-960)/(CLOSE_Z-1), PY=(CLOSE_Z*300-540)/(CLOSE_Z-1);
+// The two balls at rest: anchored to Ana's palms (clear of her torso and balcony edge).
+const restR=(_cam:number)=>16, restLeft=(_cam:number)=>412-(ANA.farPalmX-ANA.nearPalmX)*(124/ANA.handToFeet);
+
+// Time is simulated seconds since release. Both horizontal and vertical scales
+// use the same pixels per metre. Ball centres travel 5 m down before contact.
+// Ana stands on a balcony whose floor sits exactly 1 m below her hands.
+function Field({t=0,tDrop,wide=0,fast=false,pair=1,height=1,trace=0,steps=0,
+  level=0,gravity=false,gravityOrangeOnly=false,clock=false,velocity=0,range=0,
+  focus=0,flash=0,hold=false,holdPos=[1680,520],children,compare=false,reset=0,
+  guides,showThrownTrailOnly=false,cam=0}:FieldProps){
+  const z=Math.exp(Math.log(CLOSE_Z)*cam);
+  const {mediaSrc} = useScene();
+  const anaSrc = mediaSrc(ANA.file);
+  const tB = tDrop ?? t;
+  const scale=lerp(124,72,wide);
+  const start=lerp(412,330,wide);
+  const top=lerp(254,342,wide);
+  const rWide=lerp(20,17,wide), r=lerp(rWide,16,cam);
+  const speed=fast?20:10;
+  const s = scale / ANA.handToFeet; // screen px per ana.png source px
+  const left = start - (ANA.farPalmX - ANA.nearPalmX) * s;
+  const anaLeft = start - ANA.farPalmX * s;
+  const anaTop = (top + r) - ANA.palmY * s;
+  const anaW = ANA.w * s;
+  const anaH = ANA.h * s;
+  const balconyFloor = anaTop + ANA.feetY * s; // exactly 1 m below palmY
+  const slabRight = anaLeft + ANA.slabRightX * s;
+  const slabH = lerp(20, 16, wide);
+  const railX = slabRight - 4;
+  const railTop = balconyFloor - 0.85 * scale;
+  const picketStep = lerp(62, 42, wide);
+  const pickets: number[] = [];
+  for (let px = railX - picketStep; px > 8; px -= picketStep) pickets.push(px);
+
+  const X=(u:number)=>start+speed*u*scale, Y=(u:number)=>top+5*u*u*scale;
+  const x=X(t), y=Y(t), yB=Y(tB), floor=Y(1)+rWide, bar=lerp(294,304,wide);
+  const vEnd=x+velocity*24;
+  const heightLabelY = (Math.max(balconyFloor + slabH + 40, top) + Y(1)) / 2;
+  const bothAtStart = t===0 && tB===0;
+  const showPullBlue = gravity && !gravityOrangeOnly;
+  const showPullOrange = gravity || gravityOrangeOnly;
+  const pullLen = lerp(160, 120, wide);
+  return <SchematicBackdrop>
+    <div style={{position:"absolute",left:0,top:0,width:1920,height:1080,transformOrigin:"0 0",
+      transform:cam>0?`translate(${PX*(1-z)}px, ${PY*(1-z)}px) scale(${z})`:undefined}}>
+    {/* Back SVG: balcony slab/railing, ground, horizontal release line, height bracket */}
+    <svg width={1920} height={1080} style={{position:"absolute",inset:0}}>
+      <defs>
+        <pattern id="hatch" width="32" height="30" patternUnits="userSpaceOnUse">
+          <path d="M-4 30L26 0M28 30L58 0" stroke="#44516a" strokeWidth={5}/>
+        </pattern>
+      </defs>
+      {/* Ground */}
+      <rect x={84} y={floor} width={1752} height={28} fill="url(#hatch)"/>
+      {line(84,floor,1836,floor,steel,8)}
+      {/* Release height guide behind Ana */}
+      {(bothAtStart || reset>0) && <g opacity={bothAtStart?1:reset}>
+        {line(bar+18,top,lerp(1560,1770,wide),top,steel,3,"14 14")}
+      </g>}
+      {/* Thin balcony railing behind Ana (never tints or covers her) */}
+      <g>
+        {line(0, railTop, railX, railTop, steel, 6)}
+        {line(0, balconyFloor - 0.14*scale, railX, balconyFloor - 0.14*scale, steel, 3)}
+        {pickets.map(px => <g key={px}>{line(px, railTop, px, balconyFloor, steel, 3.5)}</g>)}
+        {line(railX, railTop - 2, railX, balconyFloor + 2, steel, 6)}
+        {/* Balcony slab */}
+        <rect x={0} y={balconyFloor} width={slabRight} height={slabH} fill="url(#hatch)"/>
+        <rect x={0} y={balconyFloor} width={slabRight} height={slabH} fill="#1f2636" opacity={0.45}/>
+        {line(0, balconyFloor, slabRight, balconyFloor, steel, 7)}
+        {line(0, balconyFloor + slabH, slabRight, balconyFloor + slabH, steel, 4)}
+        {line(slabRight, balconyFloor, slabRight, balconyFloor + slabH, steel, 6)}
+        {/* Soft contact shadow under sneakers */}
+        <ellipse cx={anaLeft + 322*s} cy={balconyFloor + 1} rx={96*s} ry={4} fill="#050608" opacity={0.55}/>
+      </g>
+      {guides}
+    </svg>
+    {/* Ana painted cut-out: full color, never dimmed, tinted or veiled */}
+    {anaSrc && <Img src={anaSrc} style={{
+      position: "absolute",
+      left: anaLeft,
+      top: anaTop,
+      width: anaW,
+      height: anaH,
+      pointerEvents: "none",
+    }}/>}
+    {/* Front SVG: height bracket, trails, balls, arrows, labels, clock */}
+    <svg width={1920} height={1080} style={{position:"absolute",inset:0}}>
+      <defs>
+        <radialGradient id="shade" cx="32%" cy="24%" r="78%">
+          <stop stopColor="white" stopOpacity=".42"/>
+          <stop offset=".45" stopColor="white" stopOpacity="0"/>
+          <stop offset=".84" stopColor="#06162a" stopOpacity=".19"/>
+          <stop offset="1" stopColor="#06162a" stopOpacity=".56"/>
+        </radialGradient>
+      </defs>
+      <g opacity={height}>
+        {line(bar,top,bar,Y(1),bg,14)}
+        {line(bar,top,bar,Y(1),gold,7)}
+        {[top,Y(1)].map(h=><g key={h}>{line(bar-18,h,bar+18,h,gold,7)}</g>)}
+        {word(188,heightLabelY,"5 m up",gold,60)}
+      </g>
+      <g opacity={1-reset}>
+      {trace>0 && <g opacity={trace}>
+        {!showThrownTrailOnly && <g opacity={pair}>{line(left,top,left,yB,blue,6)}</g>}
+        <path d={`M${start} ${top} Q${(start+x)/2} ${top} ${x} ${y}`}
+          fill="none" stroke={orange} strokeWidth={6}/>
+        {!showThrownTrailOnly && quarters.filter(q=>q<=Math.min(t,tB)).map(q=><g key={q}>
+          <g opacity={pair}>
+            {line(left,Y(q),X(q),Y(q),steel,4,"15 12")}
+            <circle cx={left} cy={Y(q)} r={10} fill={blue} stroke={bg} strokeWidth={3}/>
+          </g>
+          <circle cx={X(q)} cy={Y(q)} r={12} fill={orange} stroke={bg} strokeWidth={4}/>
+        </g>)}
+      </g>}
+      {steps>0 && quarters.slice(1).map((q,i)=><g key={q} opacity={clamp(steps*4-i)}>
+        {line(X(q-.25),top-80,X(q),top-80,gold,8)}
+        {[q-.25,q].map(u=><g key={u}>
+          {line(X(u),top-96,X(u),top-64,gold,8)}
+          {line(X(u),top-60,X(u),Y(u)-18,gold,3,"10 12")}
+        </g>)}
+      </g>)}
+      {level>0 && <g opacity={level}>{line(left,yB,x,y,ink,7)}</g>}
+      {compare && <g opacity={.68}>
+        <path d={`M${start} ${top} q${5*scale} 0 ${10*scale} ${5*scale}`}
+          fill="none" stroke={orange} strokeWidth={5} strokeDasharray="12 14"/>
+        {ring(start+10*scale,Y(1),r,orange,5)}
+      </g>}
+      {/* Arrows drawn BEHIND balls so casings never cut into the spheres */}
+      <g opacity={pair}>
+        {showPullBlue && <VectorArrow x1={left} y1={yB} x2={left} y2={yB+pullLen} color={pull} casing shaftWidth={9} headWidth={22} headLength={24}/>}
+      </g>
+      {showPullOrange && <VectorArrow x1={x} y1={y} x2={x} y2={y+pullLen} color={pull} casing shaftWidth={9} headWidth={22} headLength={24}/>}
+      {velocity>0 && <VectorArrow x1={x} y1={y} x2={vEnd} y2={y} color={ink} casing shaftWidth={10} headWidth={32} headLength={28}/>}
+      {/* Dropped (blue) ball from Ana's near hand */}
+      <g opacity={pair}>
+        {tB>0 && <ellipse cx={left} cy={floor-2} rx={r*(1.5-.5*tB*tB)} ry={7} fill={blue} opacity={.16+.7*tB*tB}/>}
+        {flash>0 && <g opacity={flash}>{ring(left,yB,r+8+36*(1-flash),ink,5)}</g>}
+        <Ball x={left} y={yB} r={r} c={blue} focus={Math.max(0,-focus)}/>
+      </g>
+      {/* Thrown (orange) ball from Ana's far hand */}
+      <g>
+        {t>0 && <ellipse cx={x} cy={floor-2} rx={r*(1.5-.5*t*t)} ry={7} fill={orange} opacity={.16+.7*t*t}/>}
+        {flash>0 && <g opacity={flash}>{ring(x,y,r+8+36*(1-flash),ink,5)}</g>}
+        <Ball x={x} y={y} r={r} c={orange} focus={Math.max(0,focus)}/>
+      </g>
+      {(showPullBlue || showPullOrange) && word(x+92,y+pullLen*0.65,"pull",pull,Math.max(36,60/Math.pow(z,.6)))}
+      {velocity>0 && (level>0 || fast ? word(Math.min(x+250,1500),y-72,"sideways velocity",ink,60)
+          : word((x+vEnd)/2+10,y-68,"velocity",ink,60))}
+      </g>
+      {reset>0 && <g opacity={reset}>
+        <g opacity={pair}><Ball x={left} y={top} r={r} c={blue}/></g>
+        <Ball x={start} y={top} r={r} c={orange}/>
+      </g>}
+      {range>0 && <g opacity={range}>
+        {line(start,top+r,start,floor+70,gold,3,"13 12")}
+        {line(start,floor+66,(start+X(1))/2-130,floor+66,gold,8)}
+        {line((start+X(1))/2+130,floor+66,X(1),floor+66,gold,8)}
+        {[start,X(1)].map(u=><g key={u}>{line(u,floor+43,u,floor+88,gold,8)}</g>)}
+        {word((start+X(1))/2,floor+66,speed+" m",gold,84)}
+      </g>}
+      {clock && <g opacity={1-reset}><Clock t={t}/></g>}
+      {children}
+      {cam<.02 && word(252,984,"Balls not to scale",steel,40)}
+    </svg>
+    </div>
+    {hold && <CountdownRing x={holdPos[0]} y={holdPos[1]} size={118} strokeWidth={11} color={ink} direction="drain"/>}
+  </SchematicBackdrop>
+}
+
+const s01:React.FC=()=>{
+  const {frame:f,fps,at}=useScene();
+  const back=at("balls",{end:true});
+  const cam=1-smooth((f-back)/(1.7*fps));
+  const drop=at("lets"), toss=at("throws"), speed=at("10"), ask=at("Which");
+  const focus=f<drop ? 0 : f<toss ? -1 : 1-smooth((f-speed)/28);
+  return <Field cam={cam} height={smooth((f-back-1.2*fps)/(.5*fps))}
+    focus={focus} velocity={f>=at("straight")?10:0}>
+    {f>=drop && f<ask && word(340,112,"Dropped",blue,62)}
+    {f>=toss && word(760,368,f>=speed?"Thrown level, 10 m/s":f>=at("level")?"Thrown level":"Thrown",orange,62)}
+    {f>=ask && word(1060,670,"Which lands first?",ink,88)}
+    {f>=at("matching") && f<drop && <g opacity={1-smooth((f-at("same instant"))/18)}>
+      {[restLeft(cam),412].map((cx,i)=><g key={i}>{ring(cx,254,restR(cam)+12,ink,5)}</g>)}
+    </g>}
+  </Field>
+};
+
+const title_card:React.FC=()=> <BrandTitle/>;
+
+const s02:React.FC=()=>{
+  const {frame:f,fps,at}=useScene();
+  const cam=smooth((f-at("Gravity")+1.1*fps)/(1.1*fps))*(1-smooth((f-at("speed",{end:true}))/(1.2*fps)));
+  // Before s05, NEVER show both balls in flight together.
+  // Until "flying", BOTH balls stay resting in Ana's hands with equal green pull arrows.
+  // On "flying" .. "projectile", ONLY the thrown (orange) ball arcs out briefly.
+  const flying = at("flying");
+  const only = at("only");
+  const define = f >= at("projectile");
+  const demo = f >= flying;
+  const tOrange = demo ? 0.56 * clamp((f - flying) / 110) : 0;
+  const inspect = clamp(1 - Math.abs(f - at("heavy")) / 24);
+  const neither = f >= at("neither") && f < at("air");
+  return <Field cam={cam} t={tOrange} tDrop={0}
+    trace={demo ? 1 : 0} showThrownTrailOnly
+    gravity={!demo && f >= at("Gravity")}
+    gravityOrangeOnly={demo}
+    height={1 - smooth(f / 24)}
+    velocity={0}
+    guides={<>
+      {neither && <g opacity={1 - smooth((f - at("downward")) / 38)}>
+        {line(294, 254, 1560, 254, steel, 4, "14 12")}
+      </g>}
+    </>}>
+    {neither && <g opacity={1 - smooth((f - at("downward")) / 38)}>
+      {ring(restLeft(cam), 254, restR(cam)+12, blue, 4)}{ring(412, 254, restR(cam)+12, orange, 4)}
+    </g>}
+    {inspect > 0 && <g opacity={inspect}>
+      {ring(restLeft(cam), 254, restR(cam)+14, blue, 5)}
+      {ring(412, 254, restR(cam)+14, orange, 5)}
+    </g>}
+    {f >= only && word(960, 124, define ? "Projectile: only gravity acts in flight" : "Only gravity acts in flight", ink, 72)}
+  </Field>
+};
+
+function Options({second=false,n,win=false,opacity=1}:{second?:boolean;n:number;win?:boolean;opacity?:number}){
+  const choices:string[][]=second
+    ? [["Same time,","twice as far"],["Later,","twice as far"],["Sooner,","same spot"]]
+    : [["Dropped"],["Thrown"],["Tie"]];
+  const center=(i:number)=>second?600+460*i:690+450*i;
+  const width=second?440:410;
+  const height=second?172:120;
+  const cy=second?752:650;
+  const rx=second?48:60;
+  return <g opacity={opacity}>
+    {choices.map((lines,i)=>{
+      const active=win && i===(second?0:2);
+      const cx=center(i);
+      return i<n && <g key={lines[0]} opacity={win && !active ? .35 : 1}>
+        <rect x={cx-width/2} y={cy-height/2} width={width} height={height} rx={rx}
+          stroke={active?gold:steel} fill={active?"#48391e":"#191f2b"} strokeWidth={active?9:5}/>
+      </g>
+    })}
+    <text y={cy} textAnchor="middle" fontSize={second?64:70} fontWeight={800} letterSpacing={-1.4}>
+      {choices.slice(0,n).map((lines,i)=>{
+        const active=win && i===(second?0:2);
+        const cx=center(i);
+        const dim=win && !active ? .35 : 1;
+        return lines.length===2
+          ? <React.Fragment key={lines[0]}>
+              <tspan x={cx} y={cy-12} fill={active?gold:ink} opacity={dim}>{lines[0]}</tspan>
+              <tspan x={cx} y={cy+56} fill={active?gold:ink} opacity={dim}>{lines[1]}</tspan>
+            </React.Fragment>
+          : <tspan key={lines[0]} x={cx} y={cy+22} fill={active?gold:ink} opacity={dim}>{lines[0]}</tspan>;
+      })}
+    </text>
+  </g>
+}
+
+function Guess({n,hold=false,win=false,out=0}:{n:number;hold?:boolean;win?:boolean;out?:number}){
+  return <Field hold={hold} holdPos={[1665,742]}>
+    <g opacity={1-out}>
+      {word(960,116,"Which lands first?",ink,82)}
+      {word(830,360,"Thrown level, 10 m/s",orange,64)}
+      <Options n={n} win={win}/>
+    </g>
+  </Field>
+}
+const s03:React.FC=()=>{
+  const {frame,at}=useScene();
+  return <Guess n={[at("dropped"),at("thrown"),at("tie")].filter(a=>a<=frame).length}/>;
+};
+const s04_hold:React.FC=()=> <Guess n={3} hold/>;
+
+const s05:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const tie=at("tie"), launch=at("one")-30;
+  const t=clamp((f-launch)/30);
+  if(f<launch) return <Guess n={3} win={f>=tie} out={smooth((f-tie-6)/(launch-tie-6))}/>;
+  return <Field t={t} level={1} flash={t===1?1-clamp((f-at("one"))/22):0} clock>
+    {word(1060,116,"Tie",gold,88)}
+  </Field>
+};
+
+const s06:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const begin=at("quarter"), end=at("two and a half"), again=at("same time"), final=at("little");
+  const run=f<again?clamp((f-begin)/(end-begin)):f<final?clamp((f-again)/(at("does")-again)):
+    clamp((f-final)/(at("faster and faster",{end:true})-final));
+  const steps=(f<at("equal")?0:.5+.5*smooth((f-at("equal"))/30))*(1-smooth((f-again+17)/17));
+  const restart=[begin,again,final].find(a=>a>f);
+  return <Field t={f<begin?1:run} clock trace={f<begin?0:1} steps={steps}
+    reset={restart?smooth((f-restart+10)/10):0}
+    level={f>=again?1:0} flash={f>=at("same height")?1-clamp((f-at("same height"))/26):0}>
+    {f>=end && f<again && word(1032,962,"2.5 m each step",gold,76)}
+    {f>=at("nothing") && f<again && <g>
+      {quarters.slice(0,4).map((q,i)=><g key={q} opacity={clamp(1-Math.abs((f-at("nothing"))/17-i))}>
+        {line(412+1240*q,174,412+1240*(q+.25),174,ink,14)}
+      </g>)}
+    </g>}
+  </Field>
+};
+
+const s07:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const begin=at("pulls"), next=at("and the fall"), last=at("each");
+  const t=f<begin?1:f<next?clamp((f-begin)/(at("change the fall")-begin)):
+    f<last?clamp((f-next)/(at("work out")-next)):clamp((f-last)/(at("projectile motion",{end:true})-last));
+  const down=f>=begin && f<next && t<.72;
+  const restart=[begin,next,last].find(a=>a>f);
+  return <Field t={t} clock trace={1} gravity={down} velocity={f>=at("no sideways") && f<next && t<.58?10:0}
+    reset={restart?smooth((f-restart+10)/10):0}
+    level={f<next||f>=last?1:0} steps={f>=next?Math.floor(4*t)/4:0}>
+    {f>=at("projectile") && word(1030,962,"Projectile: only gravity acts in flight",ink,64)}
+  </Field>
+};
+
+const s08:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=at("ten meters every"), finish=at("ten meters out");
+  const t=f<start?1:clamp((f-start)/(finish-start));
+  return <Field t={t} trace={1} clock level={1} range={f>=finish?1:0} reset={f<start?smooth((f-start+12)/12):0}
+    velocity={f>=start && t<.58?10:0} steps={1-smooth(f/16)}>
+    {f>=at("height") && f<start && <g opacity={1-smooth((f-at("one"))/24)}>{line(294,254,294,874,gold,18)}</g>}
+    {f>=start && f<finish && word(1030,962,"Thrown level, 10 m/s",orange,72)}
+  </Field>
+};
+
+function Challenge({n,hold=false,fast=true,ask=true,win=false,out=0}:{n:number;hold?:boolean;fast?:boolean;ask?:boolean;win?:boolean;out?:number}){
+  return <Field pair={0} velocity={fast?20:10} hold={hold} holdPos={[1675,460]}>
+    <g opacity={1-out}>
+      {word(1160,186,fast?"20 m/s":"10 m/s",ink,82)}
+      {ask && !win && word(1060,520,"?",ink,150)}
+      <Options second n={n} win={win}/>
+    </g>
+  </Field>
+}
+const s09:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  if(f<at("throws")){
+    const fade=1-smooth((f-at("you"))/36);
+    return <Field t={1} range={fade} trace={fade} level={fade} clock={fade>.5} pair={fade} reset={1-fade}/>;
+  }
+  if(f<at("20")) return <Field pair={0} velocity={f<at("twice")?10:20} focus={1-smooth((f-at("twice"))/28)}/>;
+  return <Challenge ask={f>=at("When")} n={[at("same time"),at("later"),at("sooner")].filter(a=>a<=f).length}/>;
+};
+const s10_hold:React.FC=()=> <Challenge n={3} hold/>;
+
+const s11:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const change=at("twice"), launch=at("height"), land=at("one second");
+  if(f<change) return <Challenge n={3} win={f>=at("same")}/>;
+  const wide=smooth((f-change)/(launch-change)), t=clamp((f-launch)/(land-launch));
+  return <Field pair={0} fast wide={wide} t={t} clock trace={1} compare={f>=launch}
+    velocity={t<.58?20:0} range={f>=at("20")?1:0}
+    flash={t===1?1-clamp((f-land)/28):0}>
+    {word(1490,128,"20 m/s",ink,80)}
+    {f>=at("In that second") && quarters.slice(1).map((q,i)=>
+      <g key={q} opacity={clamp((f-at("In that second"))/11-i)}>
+        {line(330+1440*(q-.25),870,330+1440*q,870,gold,8)}
+        {[q-.25,q].map(u=><g key={u}>{line(330+1440*u,852,330+1440*u,888,gold,8)}</g>)}
+      </g>)}
+  </Field>
+};
+const s12_end_card:React.FC=()=> <BrandEnd/>;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04_hold,s05,s06,s07,s08,s09,s10_hold,s11,s12_end_card};

@@ -1,0 +1,238 @@
+import React from "react";
+import {BrandTitle,BrandEnd,useScene,findPhraseTiming,clamp,type SceneMap} from "../../engine/src";
+import {Stage,Window,Lane,Station,Hand,knob,Caption,Velocity,Slowed,white,state,Times,GloveDetail,Still,Speed,Origin,Cushion,Forces,highRadius,pixelsPerNewton} from "./helpers";
+
+const smooth=(f:number,length:number)=>{
+  const p=clamp(f/length);
+  return p*p*(3-2*p);
+};
+const camera=(k:number,x:number,y:number,tx:number,ty:number)=>
+  `translate(${x+(tx-x)*k} ${y+(ty-y)*k}) scale(${1+1.1*k}) translate(${-x} ${-y})`;
+
+// Pan past a near upright. Each set has its own moving crop so the
+// outgoing experiment has cleared before the new starting point arrives.
+function Pan({p,old,children}:{p:number;old:React.ReactNode;children:React.ReactNode}){
+  return <Window>
+    {p<1&&<g transform={`translate(${1824*p} 0)`}><Window>{old}</Window></g>}
+    {p>0&&<g transform={`translate(${1824*(p-1)} 0)`}><Window>{children}</Window></g>}
+    <g transform={`translate(${48+1824*p} 0)`}>
+      <rect x="-48" width="96" height="850" fill="#202935"/>
+      <rect x="-31" width="62" height="850" fill="url(#steel)"/>
+      <path d="M-21 100V800" stroke="#cbd2d8" strokeWidth="7"/>
+    </g>
+  </Window>;
+}
+const spaceChoices=["Stop","Keep drifting left","Turn away from the rail"];
+const spaceEndings=spaceChoices.map(choice=>choice.toLowerCase()+"?");
+function Quiz({space=false,count=3,ask=true,answer=false,fade=0,choices}:{
+  space?:boolean;count?:number;ask?:boolean;answer?:boolean;fade?:number;choices?:string[]
+}){
+  const rows=choices??(space?(answer?spaceChoices:spaceEndings):
+    ["Drop to zero at once","Stay the same","Slowly fade away"]);
+  return <g fill={white} fontSize="60" fontWeight="800">
+    {!answer&&<>
+      <path d="M914 69V111M936 69V111" stroke={white} strokeWidth="12"/>
+      <circle cx="925" cy="90" r="32" fill="none" stroke={white} strokeWidth="4"/>
+      {ask&&<text x="980" y="112" fontSize="60">?</text>}
+    </>}
+    <g opacity={1-fade}>
+      {space&&ask&&!answer&&<>
+        <rect x="96" y="723" width="1728" height="67" fill="#0f1015"/>
+        <text x="128" y="774">Does the astronaut...</text>
+      </>}
+      {!space&&ask&&<>
+        <rect x="96" y="712" width="1728" height="78" fill="#0f1015"/>
+        <text x="128" y="774">Once the stick leaves the puck, its speed will...</text>
+      </>}
+      {rows.slice(0,count).map((r,i)=>r&&<text key={i} x="128" y={852+78*i}>{r}</text>)}
+      {answer&&<path d={`M128 946h${space?495:416}`} stroke={white} strokeWidth="6"/>}
+    </g>
+  </g>;
+}
+
+const title_card:React.FC=()=> <BrandTitle/>;
+const s10_end_card:React.FC=()=> <BrandEnd line="With zero net force, speed and direction stay the same. Something that is still stays still."/>;
+
+// Use the high-air shot's 280 frames for 4.6 model seconds on every table run.
+// At release, 1400 px/m × 0.200 m/s gives 4.6 px/frame in all three shots.
+const tableFrames=280/4.6;
+const s01:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  // Keep the original tap and release cues. Rest the pad against the puck
+  // until the same half-second push used on the other two settings.
+  const contact=at("taps")+1;
+  const release=contact+Math.round((at("stop",{end:true})-contact)/3);
+  const t=(f-release)/tableFrames;
+  // Reveal the switch as the table is named, settling before contact.
+  const zoom=1-smooth(f,contact);
+  // Peel clear, then lower the same fingertip to the apron.
+  // Only reach across to the left edge of the stationary knob on the question.
+  const leave=smooth(f-release,at("pulls away")-release), lower=smooth(f-at("away"),at("What made")-at("away"));
+  const reach=smooth(f-at("What made"),43);
+  const gap=15*(1-smooth(f,contact))+155*leave;
+  const pad=state("off",Math.min(0,t)).x-1400*.041-gap;
+  return <Stage><Window>
+    <g transform={camera(zoom,410,456,680,500)}>
+      <Lane run="off" labels={!zoom} t={t}/>
+      {!zoom&&<Origin/>}
+    </g>
+  </Window>
+  <g transform={camera(zoom,410,456,680,500)}>
+    <Hand x={pad+(knob(0)-20-pad)*reach} y={456-95*leave+(725-456+95)*lower}/>
+  </g>
+  {f>=contact&&<Speed run="off" t={t}/>}</Stage>;
+};
+const s02:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const setting=smooth(f-at("a little air"),16);
+  const release=at("same speed")+11,t=(f-release)/tableFrames;
+  const peel=smooth(f-release,22);
+  // Let the low-air run reach zero before resetting for the replay.
+  const reset=at("A push",{end:true}), replay=at("Rubbing pushes")+1;
+  if(f>=reset){
+    const q=(f-replay)/tableFrames, {x,v}=state("low",q);
+    const length=pixelsPerNewton*.0022*100;
+    return <Stage>
+      <Window>
+        <Lane run="low" setting={1} t={q}/>
+        {q<0&&<Origin/>}
+        {f>=replay&&v>0&&<g transform={`translate(${x} 355)`}>
+          <path d="M0 0V56" stroke="#a64126" strokeWidth="5" strokeDasharray="8 6"/>
+          <path d={`M0 -10H${32-length}V-22L${-length} 0L${32-length} 22V10H0Z`} fill="#a64126"/>
+          <text x="22" y="20" fontSize="60" fontWeight="800" fill="#92341e">×100</text>
+        </g>}
+      </Window>
+      {f<replay+10&&<Hand x={state("low",Math.min(q,0)).x-57.4-45*(1-smooth(f-reset,17))-370*smooth(f-replay,10)}
+          y={455-100*smooth(f-replay,10)}/>}
+      {q<0&&<Caption>Replay</Caption>}
+      {q>=0&&<><Caption>Rubbing and air drag</Caption>
+      <text x="252" y="917" fill="#ffac85" fontSize="66" fontWeight="800">{v>0?"−0.0022 N":"0 N"}</text></>}
+      <Speed run="low" t={q} replay/>
+    </Stage>;
+  }
+  if(f>=at("Air helps")&&f<at("Give")-15)
+    return <Stage><Cushion air={smooth(f-at("helps"),25)}/></Stage>;
+  const initial=f<at("Air helps");
+
+  return <Stage>
+    <Window>
+      <Lane run="low" setting={setting} t={t} reset={initial?210:0}/>
+      {!initial&&<Origin/>}
+    </Window>
+    {initial?<Hand x={knob(setting)-20} y={725}/>:
+      <Hand x={state("low",Math.min(0,t)).x-57.4-75*(1-smooth(f-release+tableFrames/2+18,18))-510*peel}
+        y={455-100*peel}/>}
+    {!initial&&<Speed run="low" t={t}/>}
+  </Stage>;
+};
+
+// Match incoming speed to the entire available answer shot, including
+// the release frame at t=0 and the last frame at the specified endpoint.
+function useGlideClock(id:"s05"|"s09"){
+  const {timeline,fps}=useScene();
+  const shot=timeline.scenes.find(scene=>scene.id===id)!;
+  const ice=id==="s05";
+  const resume=Math.ceil(shot.words[ice?1:2][0]*fps);
+  return (shot.durationInFrames-1-resume)/(ice?4.6:6.4);
+}
+function IceRun({t,lift,dots}:{t:number;lift:number;dots:boolean}){
+  return <Lane run="ice" t={t} gap={12+330*lift} rise={22+290*lift} samples={dots}/>;
+}
+
+const s03:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pan=smooth(f,at("no air drag",{end:true})), release=at("leaves"), paused=f>=release;
+  const iceFrames=useGlideClock("s05");
+  const start=release-iceFrames/2, enter=at("stick gets");
+  const approach=smooth(f-enter,start-enter);
+  const t=Math.min(0,(f-release)/iceFrames);
+  const n=Number(f>=at("drop to zero at once",{end:true}))+Number(f>=at("stay the same",{end:true}))+Number(f>=at("slowly fade away",{end:true}));
+  return <Stage>
+    <Pan p={pan} old={<Lane run="low" setting={1} t={2} labels={!pan}/>}>
+      <Lane run="ice" t={t} gap={paused?12:245*(1-approach)} rise={paused?22:0}/>
+    </Pan>
+    {paused&&<Quiz count={n} ask={f>=at("does its speed")}/>}
+  </Stage>;
+};
+const s04_hold:React.FC=()=> <Stage hold><Window><Lane run="ice" t={0} gap={12} rise={22}/></Window><Quiz/></Stage>;
+const s05:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const resume=at("stays");
+  const t=Math.max(0,f-resume)/useGlideClock("s05"), lift=smooth(f-resume,57);
+  const dots=f>=at("dots")+1, v=f>=at("velocity");
+  return <Stage>
+    <Window><IceRun t={t} lift={lift} dots={dots}/></Window>
+    {dots&&!v&&<Times run="ice" t={t}/>}
+    {f>=resume&&<Slowed/>}
+    {f>=at("or to stay still")&&<Still/>}
+    {f<resume+48&&<Quiz answer={f>=resume} fade={smooth(f-resume-31,17)}/>}
+    {f>=at("inertia")?<Caption>Inertia</Caption>:f>=at("one second apart",{end:true})&&<Caption>One second apart</Caption>}
+    {v&&<Velocity run="ice" t={t}/>}
+  </Stage>;
+};
+const s06:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pan=smooth(f,at("air table",{end:true})),setting=1+smooth(f-at("air up high"),16);
+  const release=at("same");
+  const start=at("high",{end:true}), reach=smooth(f-start,release-tableFrames/2-start);
+  // Swing around the larger puck before the fingertip meets its left edge.
+  const across=1-(1-reach)**3;
+  const t=(f-release)/tableFrames;
+  const peel=smooth(f-release,18);
+  const oldT=4.6+(f+1)/useGlideClock("s05");
+  return <Stage>
+    <Pan p={pan} old={<IceRun t={oldT} lift={1} dots/>}>
+      <Lane run="high" t={t} setting={setting} labels={false} samples={t>0}/>
+    </Pan>
+    {pan===1&&<Hand x={(knob(setting)-20)*(1-across)+(state("high",Math.min(t,0)).x-highRadius)*across-510*peel}
+      y={725-273*reach-86*peel}/>}
+    {pan<1&&<g opacity={1-pan}><Caption>Inertia</Caption><Velocity run="ice" t={oldT}/></g>}
+    {f>=at("Add up")&&<Forces/>}
+    {f>=at("net force")&&<Caption>Net force: almost zero</Caption>}
+  </Stage>;
+};
+const s07:React.FC=()=>{
+  const {frame:f,at,scene,sec}=useScene();
+  const pan=smooth(f,at("space station",{end:true})),release=at("opens that hand")+1;
+  const cabinFrames=useGlideClock("s09");
+  // Drifting from the first frame; the picture holds only under the pause sign.
+  const t=(Math.min(f,release)-release)/cabinFrames;
+  // Keep the release frame fixed while the voice builds the force condition.
+  // Keep the release pose neutral. Build each line only as its words begin.
+  const spoken=(line:string)=>{
+    const {startIndex}=findPhraseTiming(scene.words,line)!;
+    return line.split(" ").filter((_,i)=>sec>=scene.words[startIndex+i][0]).join(" ");
+  };
+  // Show the gap at the rail as the narrator rules out a push.
+  const detail=spoken("Without pushing off");
+  const caption=f>=at("Pushes and pulls")?"Pushes and pulls":detail;
+  const choices=spaceEndings.map(spoken);
+  const oldT=4.6+(f+1)/tableFrames;
+  return <Stage>
+    <Pan p={pan} old={<Lane run="high" setting={2} t={oldT} samples labels={false}/>}>
+      <Station t={t} open={f>=release}/>
+    </Pan>
+    {detail&&<GloveDetail zero={f>=at("zero")}/>}
+    {caption&&f<at("zero")&&<Caption y={910}>{caption}</Caption>}
+    {pan<1&&<g opacity={1-pan}><Caption>Net force: almost zero</Caption><Forces/></g>}
+    {f>=release&&<Quiz space choices={choices} ask={f>=at("Does the astronaut")}/>}
+  </Stage>;
+};
+const s08_hold:React.FC=()=> <Stage hold><Window><Station t={0} open/></Window><GloveDetail zero/><Quiz space/></Stage>;
+const s09:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const resume=at("left");
+  const t=Math.max(0,f-resume)/useGlideClock("s09");
+  return <Stage>
+    <Window>
+      <Station t={t} open samples={f>=at("covers")+1}/>
+    </Window>
+    {f<resume&&<GloveDetail zero/>}
+    {f>=at("covers")+1&&f<at("When forces")&&<Times run="space" t={t}/>}
+    {f>=resume&&<Slowed/>}
+    {f>=at("and a still object")&&<Still/>}
+    {f<resume+50&&<Quiz space answer={f>=resume} fade={smooth(f-resume-32,18)}/>}
+    {f>=at("velocity")&&<Velocity run="space" t={t}/>}
+  </Stage>;
+};
+export const scenes:SceneMap={s01,title_card,s02,s03,s04_hold,s05,s06,s07,s08_hold,s09,s10_end_card};

@@ -1,0 +1,130 @@
+---
+const leftPull = 12;
+const mass = 8;
+const initialVelocity = -3;
+const rightPulls = [4, 8, 12, 16];
+const sampleTimes = [0, 2, 4];
+---
+<section
+  class="glide-balance"
+  aria-label="Cart pull lab"
+  data-glide-balance
+  data-left-pull={leftPull}
+  data-mass={mass}
+  data-initial-velocity={initialVelocity}
+>
+  <p>Invented settings. The left cable pulls with <strong>{leftPull} N</strong>. The cart starts at <strong>−{Math.abs(initialVelocity)} m/s</strong>. Right is positive.</p>
+
+  <form hidden>
+    <label>
+      Right cable’s pull
+      <select name="rightPull" required>
+        <option value="">Choose a pull</option>
+        {rightPulls.map((pull) => <option value={pull}>{pull} N</option>)}
+      </select>
+    </label>
+    <button type="submit">Run cart</button>
+  </form>
+  <p data-net-force role="status"></p>
+  <table hidden>
+    <caption>Cart readings</caption>
+    <thead>
+      <tr><th scope="col">Time (s)</th><th scope="col">Velocity (m/s)</th></tr>
+    </thead>
+    <tbody>
+      {sampleTimes.map((time) => (
+        <tr><th scope="row">{time}</th><td data-sample-time={time}></td></tr>
+      ))}
+    </tbody>
+  </table>
+</section>
+
+<script>
+  function runCart(rightPull: number, leftPull: number, mass: number, initialVelocity: number, times: number[]) {
+    const netForce = rightPull - leftPull;
+    const acceleration = netForce / mass;
+    const velocities = times.map((time) => initialVelocity + acceleration * time);
+    return { netForce, velocities };
+  }
+
+  function signed(value: number) {
+    if (value === 0) return '0';
+    return value > 0 ? `+${value}` : `−${Math.abs(value)}`;
+  }
+
+  for (const lab of document.querySelectorAll<HTMLElement>('[data-glide-balance]')) {
+    const form = lab.querySelector('form')!;
+    const rightPull = form.querySelector('select')!;
+    const table = lab.querySelector('table')!;
+    const result = lab.querySelector<HTMLElement>('[data-net-force]')!;
+    const samples = [...table.querySelectorAll<HTMLElement>('[data-sample-time]')];
+    const times = samples.map((cell) => Number(cell.dataset.sampleTime));
+
+    form.hidden = false;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const pull = Number(rightPull.value);
+      const { netForce, velocities } = runCart(
+        pull,
+        Number(lab.dataset.leftPull),
+        Number(lab.dataset.mass),
+        Number(lab.dataset.initialVelocity),
+        times,
+      );
+      const direction = netForce < 0 ? ' (left)' : netForce > 0 ? ' (right)' : '';
+      result.textContent = `With a ${pull} N right pull, the net force is ${signed(netForce)} N${direction}.`;
+      samples.forEach((cell, index) => {
+        cell.textContent = signed(velocities[index]);
+      });
+      table.hidden = false;
+    });
+  }
+</script>
+
+<style>
+  .glide-balance {
+    margin-block: 1.25rem;
+    padding: 1rem;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 0.75rem;
+  }
+
+  .glide-balance p {
+    margin: 0;
+  }
+
+  .glide-balance form:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+    margin-block: 0.75rem;
+  }
+
+  .glide-balance label {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .glide-balance select,
+  .glide-balance button {
+    min-height: 2.75rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid currentColor;
+    border-radius: 0.3rem;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+  }
+
+  .glide-balance button {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .glide-balance table {
+    margin-block: 0.75rem 0;
+    max-width: 20rem;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

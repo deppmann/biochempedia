@@ -1,0 +1,428 @@
+import React from "react";
+import {AbsoluteFill} from "remotion";
+import {FONT,FRAME,CountdownRing} from "../../engine/src";
+
+const PAL = {
+  bg:"#0f1015", ink:"#F6F8FC",
+  gridMinor:"rgba(148,163,184,.055)", gridMajor:"rgba(148,163,184,.11)"
+};
+export const blue="#58C4DD", green="#83C167", gold="#FFD166", white=PAL.ink;
+export const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="gridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="gridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#gridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+        <radialGradient id="stageVignette" cx="48%" cy="48%" r="70%">
+          <stop offset="0%" stopColor="rgba(36, 46, 68, 0.28)" />
+          <stop offset="68%" stopColor="rgba(15, 16, 21, 0.0)" />
+          <stop offset="100%" stopColor="rgba(6, 7, 10, 0.52)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#gridMajor)" />
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#stageVignette)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+import {useScene} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export type Trial="off"|"low"|"high"|"ice"|"space";
+const pitch=18*Math.PI/180, R=1400*.041, D=R*Math.sin(pitch), H=1400*.009*Math.cos(pitch);
+export const highRadius=R;
+// SI seconds from disengagement. 22 g puck, +.0088 N through contact.
+// At 1400 px/m release 410, stops 550/690. Center the enlarged high-air
+// glide on the table, keeping the same distances and seconds between dots.
+// Cabin 285 px/m: 1350 at release, one speed the whole way. Arrow scale 420 px/(m/s).
+export const cabinReleaseX=1350;
+export function state(run:Trial,t:number){
+  if(run==="space")return {x:cabinReleaseX-285*.55*t,v:-.55};
+  const releaseX=run==="high"?330:410;
+  if(t<0){
+    const z=Math.max(0,t+.5);
+    return {x:releaseX+1400*(-.05+.2*z*z),v:.4*z};
+  }
+  const b={off:.2,low:.1,high:.002,ice:0}[run], q=b?Math.min(t,.2/b):t;
+  return {x:releaseX+1400*(.2*q-b*q*q/2),v:Math.max(0,.2-b*q)};
+}
+export function Stage({children,hold=false}:{children:React.ReactNode;hold?:boolean}){
+  return <SchematicBackdrop><svg width="1920" height="1080" style={{position:"relative"}} strokeLinejoin="round">
+    <defs>
+      <clipPath id="window"><rect x="96" y="126" width="1728" height="664"/></clipPath>
+      {Object.entries({
+        steel:["#687589","#eff3ef","#b0bbc2","#73808e","#394554"],
+        rust:["#713729","#bc5939","#a7462b","#84351f","#55281e"],
+        cream:["#cac2ad","#eee6cf","#fff7df","#f4ead3","#d5c7ad"],
+        frost:["#82a7bd","#b8d3e2","#e6f4f9","#c7e1ed","#91b6cd"],
+        cabin:["#293647","#46586b","#334558","#2d394b","#1e2938"],
+        skin:["#ffe0b3","#eda579","#cc7954","#a5543c","#79392c"],
+        rubber:["#53606d","#292e38","#14161d","#1b1e26","#080a10"]
+      }).map(([id,colors])=><linearGradient key={id} id={id} x2="0" y2="1">
+        {colors.map((c,i)=><stop key={i} offset={i/4} stopColor={c}/>)}
+      </linearGradient>)}
+      <pattern id="holes" width="44" height="27" patternUnits="userSpaceOnUse">
+        {[[9,6],[31,19.5]].map(([x,y])=><g key={x}><ellipse cx={x} cy={y+2} rx="4" ry="2.8" fill="#fffdf0"/>
+          <ellipse cx={x} cy={y} rx="4" ry={4*Math.sin(pitch)} fill="#766c60"/></g>)}
+      </pattern>
+    </defs>
+    {children}
+  </svg>{hold&&<CountdownRing x={1588} y={820} size={204} strokeWidth={34} direction="drain" color={white}/>}</SchematicBackdrop>;
+}
+export const Window=({children}:{children:React.ReactNode})=><g clipPath="url(#window)">{children}</g>;
+// The header fits between the safe top (54) and the scene window (126).
+export function Caption({children,y=112,size=60}:{children:React.ReactNode;y?:number;size?:number}){
+  return <text x="960" y={y} fontSize={size} fontWeight="800" textAnchor="middle" fill={white}>{children}</text>;
+}
+export function Slowed(){
+  return <text x="128" y="108" fontSize="46" fontWeight="700" fill="#c3cfdd">Slow motion</text>;
+}
+export function Velocity({run,t}:{run:"ice"|"space";t:number}){
+  const {v}=state(run,t), a=v*420;
+  return <><g transform={`translate(960 825) scale(${Math.sign(a)} 1)`} fill="white">
+    <rect y="-5" width={Math.abs(a)-21} height="10"/>
+    <path transform={`translate(${Math.abs(a)} 0)`} d="M0 0L-26 -16V16Z"/>
+  </g><Caption y={910} size={66}>Velocity</Caption></>;
+}
+function Samples({run,t}:{run:Trial;t:number}){
+  return <>{(run==="space"?[0,1,2,3,4,5,6]:[0,1,2,3,4]).map(n=>{
+    const x=state(run,n).x;
+    return t>=n&&(run==="space"||Math.abs(x-state(run,t).x)>R+16)&&
+      <circle key={n} cx={x} cy={456} r="14" fill={gold} stroke="#51391a" strokeWidth="4"/>;
+  })}</>;
+}
+function Bolt({x,y}:{x:number;y:number}){
+  return <g transform={`translate(${x} ${y})`}><circle r="9" fill="url(#steel)" stroke="#38414d" strokeWidth="3"/>
+    <path d="M-4 3L4 -3" stroke="#36414b" strokeWidth="3"/></g>;
+}
+export const knob=(setting:number)=>448+setting*62;
+function Table({setting,labels}:{setting:number;labels:boolean}){
+  return <>
+    <rect x="96" y="181" width="1728" height="597" rx="30" fill="url(#rust)"/>
+    <rect x="96" y="174" width="1728" height="96" rx="21" fill="url(#steel)"/>
+    <rect x="110" y="249" width="1700" height="414" fill="url(#cream)"/>
+    <g fill="none" stroke="#b45139" strokeWidth="8" opacity=".58">
+      <ellipse cx="960" cy="456" rx="219" ry={219*Math.sin(pitch)}/>
+      <path d="M960 251V660M1810 374a265.36 82 0 0 0 0 164"/>
+    </g>
+    <rect x="110" y="249" width="1700" height="414" fill="url(#holes)"/>
+    <path d="M110 251H1810" stroke="#524639" strokeWidth="9"/>
+    {[550,690].map(x=><g key={x} transform={`translate(${x} 177)`}>
+      <rect x="-22" width="44" height="75" rx="7" fill="#303846" stroke="#151c27" strokeWidth="5"/>
+      <Bolt x={0} y={19}/><path d="M0 39V72" stroke="#f4e9ce" strokeWidth="9"/>
+    </g>)}
+    <path d="M1775 374H1824V540H1775Z" fill="#201e20" stroke="#743123" strokeWidth="8"/>
+    <path d="M1775 531V373H1824M1780 385V520" stroke="url(#steel)" strokeWidth="12" fill="none"/>
+    <rect x="96" y="645" width="1728" height="43" rx="11" fill="url(#steel)"/>
+    <path d="M110 760H1810" stroke="#55281f" strokeWidth="7"/>
+    {[142,332,721,1310,1778].map(x=><Bolt key={x} x={x} y={724}/>)}
+    {labels&&<g fontSize="60" fontWeight="800" textAnchor="middle">
+      <text x="448" y="672" fill="#202330">0</text>
+      <path d="M448 675V701" stroke="#202330" strokeWidth="6"/>
+      <text x="770" y="745" textAnchor="start" fill={white}>
+        {setting===2?"Air up high":setting===1?"A little air":setting===0?"Air off":"Air"}
+      </text>
+    </g>}
+    <rect x="395" y="690" width="230" height="72" rx="17" fill="#262630" stroke="#d5926d" strokeWidth="5"/>
+    <rect x="426" y="716" width="168" height="18" rx="9" fill="#080c12"/>
+    {[0,1,2].map(i=><path key={i} d={`M${knob(i)} 697v13`} stroke="#f0dfc4" strokeWidth="6"/>)}
+    <rect x={knob(setting)-20} y="702" width="40" height="47" rx="8" fill={gold} stroke="#161e27" strokeWidth="4"/>
+    {[-9,0,9].map(dx=><path key={dx} d={`M${knob(setting)+dx} 714v22`} stroke="#465060" strokeWidth="4"/>)}
+  </>;
+}
+function Rink(){
+  return <>
+    <rect x="96" y="126" width="2300" height="664" fill="url(#frost)"/>
+    <rect x="96" y="134" width="2300" height="186" fill="url(#cream)"/>
+    <path d="M96 149H2396" stroke="#a84331" strokeWidth="34"/>
+    {Array.from({length:10},(_,i)=><g key={i} transform={`translate(${145+i*231} 0)`}>
+      <path d="M0 166V300" stroke="#a39e92" strokeWidth="6"/>
+      <Bolt x={20} y={192}/><Bolt x={20} y={265}/>
+      <path d="M-34 355q65 31 166 21M-48 373l90 -19M20 698q47 -72 238 -77M35 695q70 -65 213 -66M63 550l112 27" stroke="white" opacity=".54" fill="none" strokeWidth="4"/>
+    </g>)}
+    <rect x="96" y="288" width="2300" height="40" fill="#cd8735"/>
+    <path d="M96 328H2396" stroke="#56768e" strokeWidth="7"/>
+    <path d="M900 329V790" stroke="#ba5f57" strokeWidth="28" opacity=".42"/>
+    <ellipse cx="900" cy="555" rx="390" ry={390*Math.sin(pitch)} fill="none" stroke="#487ca2" strokeWidth="12" opacity=".45"/>
+  </>;
+}
+export function Puck({x,lift,scale=1}:{x:number;lift:number;scale?:number}){
+  return <g transform={`translate(${x} 456) scale(${scale})`}>
+    <ellipse cy={H/2+3} rx={R+6} ry={D+3} fill="#20202b" opacity={lift>6?.13:.35}/>
+    <g transform={`translate(0 ${-lift})`}>
+      <ellipse cy={H/2} rx={R} ry={D} fill="#0c0c10"/>
+      <rect x={-R} y={-H/2} width={2*R} height={H} fill="#0c0c10"/>
+      <ellipse cy={-H/2} rx={R} ry={D} fill="url(#rubber)"/>
+      <ellipse cy={-H/2} rx={R-5} ry={D-3} fill="#222630" stroke="#454954" strokeWidth="3"/>
+      <path d="M-47 -13Q-33 -20 -12 -20M18 10l15 -2M-33 6l7 1" stroke="#909198" strokeWidth="3" fill="none"/>
+    </g>
+  </g>;
+}
+// Right hand, palm side (so no fingernails). Align the rotated pad’s rightmost point, including the 2.5 px half-stroke, to (x,y).
+export function Hand({x,y,pinch=0}:{x:number;y:number;pinch?:number}){
+  return <g transform={`translate(${x} ${y}) translate(-1.24751 -6.8742) rotate(-24)`} stroke="#71382c" strokeWidth="5" fill="url(#skin)">
+    <g transform={`translate(-260 0) scale(${1+.52*pinch} 1) translate(260 0)`}>
+      <path d="M-282 38Q-253 -28 -208 -42L-142 -68Q-110 -76 -108 -53Q-107 -38 -135 -27L-171 -6Z"/>
+    </g>
+    <path d="M-490 1000L-338 230Q-333 186 -323 134Q-325 57 -288 12Q-244 -44 -180 -33L-115 -23L-41 -22Q-3 -22 -2.5 0Q-4 17 -31 18L-122 21Q-84 23 -83 51L-104 132Q-114 164 -163 165Q-202 183 -208 224L-317 1000Z"/>
+    <path d="M-119 24Q-73 21 -72 48L-79 86Q-82 111 -105 107L-137 96M-149 62Q-102 51 -97 77L-103 122Q-110 144 -140 130L-161 124M-181 102Q-136 97 -134 119L-142 150Q-147 169 -178 160L-206 145"/>
+    <path d="M-70 -17q-7 9 -4 20M-116 -16q-11 8 -8 22M-260 47q36 -37 82 -38M-300 172q33 21 69 11M-116 41l33 6M-137 85l25 4M-174 126l25 5" stroke="#a75940" strokeWidth="4" fill="none"/>
+    <path d="M-272 24Q-254 -4 -206 -14M-172 -10L-93 -8M-302 269L-323 515" fill="none" stroke="#ffcca5" strokeWidth="10" strokeLinecap="round" opacity=".62"/>
+  </g>;
+}
+function Blade({x,lift}:{x:number;lift:number}){
+  return <g transform={`translate(${x} ${462-lift}) scale(.86 1)`}>
+    <path d="M-208 -28L-176 -449H-132L-166 -28Z" fill="url(#rust)" stroke="#312631" strokeWidth="7"/>
+    <path d="M-193 -85L-168 -420" stroke="#f2bb83" strokeWidth="8"/>
+    <path d="M-209 -90H-161Q-156 -66 -127 -66L-23 -76Q0 -76 0 -54V-8Q0 0 -10 0H-173Q-214 0 -209 -39Z" fill="url(#rubber)"/>
+    {Array.from({length:6},(_,i)=><path key={i} d={`M${-144+i*21} ${-61-i*2}l-9 ${57+i*2}`} stroke={i%2?"#c4b7a1":"#efe4ce"} strokeWidth="20"/>)}
+    <path d="M-168 -18L-98 -12M-50 -39l27 -3" stroke="#54493d" opacity=".65" strokeWidth="4"/>
+  </g>;
+}
+type LaneProps={run:Exclude<Trial,"space">;t:number;setting?:number;gap?:number;rise?:number;
+  labels?:boolean;reset?:number;lift?:number;samples?:boolean;children?:React.ReactNode};
+export function Lane({run,t,setting=0,gap=700,rise=0,labels=true,reset=0,lift=0,samples,children}:LaneProps){
+  const ice=run==="ice", x=state(run,t).x+reset;
+  const h=lift+(ice?0:setting<=1?setting:1+3*(setting-1));
+  const tangent=state(run,Math.min(t,0)).x-R;
+  return <>
+    {ice?<Rink/>:<Table setting={setting} labels={labels}/>}
+    {(run==="low"||(run==="off"&&t>=1))&&<g transform="translate(550 456)" stroke="#884128" fill="none">
+      <ellipse rx="64" ry="32" strokeWidth="6" strokeDasharray="13 7"/>
+      <path d="M0 -71V-36M0 36V74" strokeWidth="9"/>
+    </g>}
+    {samples&&<Samples run={run} t={t}/>}
+    <Puck x={x} lift={h} scale={run==="high"?highRadius/R:1}/>
+    {ice?<Blade x={tangent-gap} lift={rise}/>:gap<650&&<Hand x={tangent-gap} y={456-h-rise}/>}
+    {children}
+  </>;
+}
+
+// Draw from the cuff out, in close-up pixels. The index finger is uppermost
+// and the left thumb opens on the rail side, toward the astronaut's head.
+function OpenLeftGlove(){
+  return <g transform="translate(-130 290) scale(.266666667)" strokeLinejoin="round" strokeLinecap="round">
+    <g stroke="#775a49" strokeWidth="2.4">
+      {/* The thumb sits beyond the web between it and the index finger. */}
+      <path d="M-76 -36Q-74 -51 -87 -72C-98 -93 -86 -110 -71 -105
+        Q-60 -102 -50 -85L-21 -66L-4 -29Z" fill="url(#suitFabric)"/>
+      <path d="M-88 -74Q-78 -86 -57 -89M-83 -65Q-74 -77 -51 -81" fill="none" stroke="#a7846a"/>
+      <path d="M-89 -84Q-89 -104 -73 -101L-63 -94Q-79 -94 -89 -84" fill="#fff5e2" stroke="none"/>
+      {/* Little finger through index. Each knuckle follows its own finger. */}
+      {[[ -137,48, 8,77,.84],[-143,20,21,103,.96],[-137,-8,30,113,1],[-118,-32,39,95,1]].map(([x,y,a,l,w])=>
+        <g key={y} transform={`translate(${x} ${y}) rotate(${a}) scale(${l/100} ${w})`}>
+          <path d="M12 -17Q-6 -22 -24 -17Q-40 -20 -54 -16L-79 -15
+            C-106 -14 -107 10 -87 15L-59 17Q-44 21 -28 17Q-7 22 12 17Z" fill="url(#suitFabric)"/>
+          <path d="M-94 5Q-86 11 -73 9L-58 11L-47 9L-30 12L-13 10L6 17L-26 16L-48 17L-85 13Z"
+            stroke="none" fill="#885f4d" opacity=".38"/>
+          <path d="M-89 -5Q-85 -13 -66 -12L-61 -6L-79 -3ZM-53 -12L-32 -13L-36 -5L-51 -4Z"
+            stroke="none" fill="#fff9ec"/>
+          <path d="M-62 -15Q-68 -2 -60 16M-30 -16Q-38 -3 -29 17" fill="none" stroke="#95725c"/>
+          <path d="M-58 -13Q-64 -3 -56 12M-26 -15Q-33 -3 -25 13" fill="none" stroke="#fff4db"/>
+        </g>)}
+      <path d="M-13 -61L-47 -68Q-64 -63 -79 -57Q-94 -52 -108 -58
+        Q-133 -63 -138 -34Q-158 -27 -158 -5Q-170 12 -162 29
+        Q-169 52 -147 62C-122 74 -75 74 -44 60L-9 46Z" fill="url(#suitBack)"/>
+      <path d="M-157 39L-135 54L-96 57L-62 44L-26 18L-21 47L-76 67L-124 68L-147 60Z"
+        fill="#886052" opacity=".42" stroke="none"/>
+      <path d="M-128 -34L-107 -54L-85 -49L-64 -55L-78 -36L-109 -37Z" fill="#fff9ed" stroke="none"/>
+      {/* Raised protective ribs on the back run from knuckles to wrist. */}
+      {["M-115 -39L-57 -25","M-136 -12L-64 -2","M-142 17L-66 18","M-143 44L-74 38"].map(d=>
+        <g key={d}>
+          <path d={d} stroke="#946f59" strokeWidth="17" opacity=".65"/>
+          <path d={d} stroke="url(#suitFabric)" strokeWidth="14"/>
+          <path d={d} transform="translate(0 -4)" stroke="#fff7e3" strokeWidth="3"/>
+        </g>)}
+      <path d="M-46 -59Q-72 -3 -42 52" fill="none" stroke="#876757" strokeWidth="5"/>
+      <path d="M-42 -58Q-67 -2 -38 50" fill="none" stroke="#fff3dc" strokeWidth="4"/>
+    </g>
+  </g>;
+}
+
+function Suit({x,open,detail=false}:{x:number;open:boolean;detail?:boolean}){
+  const {mediaSrc}=useScene();
+  const body=mediaSrc("astronaut_rail.png")!, glove=mediaSrc("astronaut_open.png")!;
+  // Pivot the sleeve and body at the cuff so the sliding glove stays on the rail.
+  // No bob and no sway: every part of the astronaut moves at the one speed.
+  const tilt=13;
+  return <g transform={`translate(${x} 0)`}>
+    {!detail&&<defs>
+      <linearGradient id="suitFabric" x2="0" y2="1">
+        <stop stopColor="#d1b191"/><stop offset=".26" stopColor="#fff5e2"/>
+        <stop offset=".54" stopColor="#efdbc1"/><stop offset="1" stopColor="#a07c67"/>
+      </linearGradient>
+      <linearGradient id="suitBack" x2=".3" y2="1">
+        <stop stopColor="#fff6e8"/><stop offset=".55" stopColor="#e8ceb0"/>
+        <stop offset="1" stopColor="#b49480"/>
+      </linearGradient>
+      {/* Exclude the source glove all the way to the plate's top edge. */}
+      <clipPath id="torso"><path d="M215 0H570V913H0V330H265V253Q230 236 212 211L215 112Z"/></clipPath>
+      <clipPath id="wrist">
+        <path transform="translate(-248.733333 217.466667) scale(.266666667)"
+          d="M407 298C392 253 413 192 448 171L488 147L557 184C491 211 478 317 531 358L427 337Z"/>
+      </clipPath>
+      {/* The thumb passes behind the lower edge of the rail. */}
+      <clipPath id="grip"><path d="M-200 200H-120V255H-80V296H-131Q-144 294 -148 279L-200 260Z"/></clipPath>
+      <clipPath id="glove"><path d="M0 0H110V100H38Q8 98 8 77H0Z"/></clipPath>
+    </defs>}
+    <g transform={`translate(-130 283) rotate(${tilt}) scale(.84) translate(130 -283)`}>
+      <g transform="translate(-269 169) scale(.657 .625)" clipPath="url(#torso)">
+        <SvgImg href={body} width={570} height={913}/>
+      </g>
+    </g>
+    {open?<OpenLeftGlove/>:<g clipPath="url(#grip)">
+      <g transform="translate(-132 288) rotate(-20) scale(.65) translate(-36 -91)"
+        clipPath="url(#glove)">
+        <SvgImg href={glove} width={430} height={889}/>
+      </g>
+    </g>}
+    <g clipPath="url(#wrist)">
+      <g transform="translate(-130 283) rotate(-22) scale(.71) translate(-91 -117)">
+        <SvgImg href={body} width={570} height={913}/>
+      </g>
+    </g>
+  </g>;
+}
+export function Station({t,open,samples=false}:{t:number;open:boolean;samples?:boolean}){
+  return <>
+    <rect x="-920" y="126" width="2744" height="664" fill="#192431"/>
+    {[-902,-564,-226,112,450,788,1126,1464].map((x,i)=><g key={x} transform={`translate(${x} 139)`}>
+      <rect width="329" height="615" rx="22" fill="url(#cabin)" stroke="#627386" strokeWidth="6"/>
+      <rect x="18" y="163" width="293" height="429" rx="23" fill="none" stroke="#243143" strokeWidth="7"/>
+      {[28,301].map(u=><g key={u}><Bolt x={u} y={27}/><Bolt x={u} y={566}/></g>)}
+      {i%2===1&&<g><rect x="70" y="431" width="189" height="109" rx="13" fill="#182230" stroke="#657387" strokeWidth="6"/>
+        {[453,474,495,516].map(y=><path key={y} d={`M88 ${y}h151`} stroke="#475367" strokeWidth="10"/>)}</g>}
+    </g>)}
+    <rect x="-920" y="773" width="2744" height="17" fill="url(#steel)"/>
+    {[-750,-390,-30,330,690,1050,1640].map(x=><g key={x} transform={`translate(${x} 187)`}>
+      <rect x="-32" width="64" height="86" rx="14" fill="#1b2634" stroke="#8391a3" strokeWidth="6"/>
+      <Bolt x={0} y={17}/><rect x="-15" y="33" width="30" height="33" fill="#ab603e"/>
+    </g>)}
+    <rect x="-900" y="237" width="2635" height="18" rx="9" fill="url(#steel)" stroke="#182334" strokeWidth="3"/>
+    {samples&&<Samples run="space" t={t}/>}
+    <Suit x={state("space",t).x} open={open}/>
+  </>;
+}
+
+// A separate rail of time stamps lets us mark the instant of sampling
+// even while the puck still hides its centerline dot.
+export function Times({run,t}:{run:"ice"|"space";t:number}){
+  return <g fill={gold} fontSize="60" textAnchor="middle" fontWeight="800">
+    {[0,1,2,3,4].map(n=>t>=n&&<g key={n} transform={`translate(${state(run,n).x} 849)`}>
+      {n>0&&<path d={`M0 0H${state(run,n-1).x-state(run,n).x}`} stroke={gold} strokeWidth="6"/>}
+      <circle r="15"/><text y="87">{n} s</text>
+    </g>)}
+  </g>;
+}
+
+export function GloveDetail({zero}:{zero:boolean}){
+  return <>
+    <defs><clipPath id="detail"><rect x="210" y="319" width="629" height="400" rx="30"/></clipPath></defs>
+    <path d={`M837 380L${cabinReleaseX-199} 281`} stroke={white} strokeWidth="5"/>
+    <g clipPath="url(#detail)">
+      <rect x="210" y="319" width="629" height="400" fill="#273748"/>
+      <g transform="translate(524 427) scale(3.75) translate(-1330 -246)">
+        <rect x="1200" y="237" width="300" height="18" fill="url(#steel)" stroke="#182334" strokeWidth="3"/>
+        <Suit x={1495} open detail/>
+      </g>
+    </g>
+    <rect x="210" y="319" width="629" height="400" rx="30" fill="none" stroke={white} strokeWidth="6"/>
+    {zero&&<text x="128" y="111" fill={white} fontSize="60" fontWeight="800">Suppose: net force zero</text>}
+  </>;
+}
+
+export function Still(){
+  return <g transform="translate(1160 810)" fontWeight="800" fontSize="60" fill={white}>
+    <rect width="640" height="194" rx="26" fill="#233043" stroke="#697b92" strokeWidth="4"/>
+    <path d="M24 135H214" stroke="#bed7df" strokeWidth="14"/>
+    <g transform="translate(119 94) scale(1.55) translate(0 -456)"><Puck x={0} lift={0}/></g>
+    <text x="238" y="80">Still puck</text><text x="238" y="154">0 m/s</text>
+  </g>;
+}
+
+export function Speed({run,t,replay=false}:{run:"off"|"low";t:number;replay?:boolean}){
+  const v=state(run,t).v;
+  return <g fontSize="66" fontWeight="800" fill={white}>
+    {!replay&&t>=0&&<g textAnchor="middle">
+      <text x="960" y="112" fontSize="60">Speed to start   0.200 m/s</text>
+    </g>}
+    <text x="1000" y="917">Speed</text>
+    <text x="1260" y="917">{v===0?"0":v.toFixed(3)} m/s</text>
+    <rect x="1000" y="950" width="610" height="16" rx="8" fill="#424d5a"/>
+    <rect x="1000" y="950" width={3050*v} height="16" rx="8"/>
+    <path d="M1000 935V984" stroke={white} strokeWidth="7"/>
+    <text x="972" y="980" textAnchor="end" fontSize="60">0</text>
+  </g>;
+}
+export function Origin(){
+  return <g stroke="#2a5968" strokeWidth="8">
+    <path d="M410 344V408M410 504V585" strokeDasharray="16 10"/>
+    <path d="M386 408H434"/>
+    <text x="410" y="323" fill="#183f4b" stroke="none" textAnchor="middle" fontSize="60" fontWeight="800">Start · 0 m</text>
+  </g>;
+}
+
+export function Cushion({air}:{air:number}){
+  return <g fontSize="60" fontWeight="800" textAnchor="middle">
+    {[0,1].map(i=><g key={i} transform={`translate(${542+i*836} 478)`}>
+      <rect x="-403" y="-313" width="806" height="574" rx="28" fill="#253242" stroke="#7f90a1" strokeWidth="6"/>
+      <text y="-205" fill={white}>{i?"A little air":"Air off"}</text>
+      <rect x="-370" y="20" width="740" height="134" rx="10" fill="url(#cream)"/>
+      {/* Roughness is exaggerated. The puck tips about the right contact as the air takes its weight. */}
+      {[-270,-180,-60,60,180,270].map(x=>{
+        const top=Math.abs(x)===180?-24:Math.abs(x)===60?-9:6;
+        return <path key={x} d={`M${x-27} 24Q${x-12} ${top} ${x-6} ${top}h12Q${x+12} ${top} ${x+27} 24`}
+          fill="#e6d6b3" stroke="#a38961" strokeWidth="4"/>;
+      })}
+      {[-240,-120,0,120,240].map(x=><g key={x}>
+        <path d={`M${x} 155V20`} stroke="#52493d" strokeWidth="24"/>
+        {i===1&&<path d={`M${x} 195V${12-24*air}m-17 18l17 -18 17 18`} fill="none" stroke={blue} strokeWidth="10" opacity={air}/>}
+      </g>)}
+      <g transform={`rotate(${5*i*air} 180 -26) translate(0 -48)`}>
+        <rect x="-301" y="-48" width="602" height="68" rx="16" fill="url(#rubber)" stroke="#090e16" strokeWidth="4"/>
+        <path d="M-278 -39H278" stroke="#808895" strokeWidth="6"/>
+      </g>
+    </g>)}
+  </g>;
+}
+
+export const pixelsPerNewton=116/.216;
+export function Forces(){
+  // Side elevation below the glide. Leave a gap in the surface for the weight vector.
+  return <g transform="translate(960 906)" fontSize="52" fontWeight="800" fill={white}>
+    <rect x="-430" y="-112" width="860" height="226" rx="26" fill="#233043" stroke="#697b92" strokeWidth="4"/>
+    {[-1,1].map(sign=><g key={sign} transform={`scale(${sign} 1)`}>
+      <rect x="16" y="16" width="102" height="22" fill={blue} opacity=".35"/>
+      <path d="M16 38H156" stroke="#f4ead3" strokeWidth="10"/>
+      <path d="M32 30Q42 21 59 23H76M93 24Q110 24 127 30" stroke={blue} strokeWidth="4" fill="none" strokeLinecap="round"/>
+    </g>)}
+    <rect x="-116" y="-16" width="232" height="32" rx="8" fill="url(#rubber)" stroke="#090e16" strokeWidth="3"/>
+    <path d="M-106 -11H106" stroke="#808895" strokeWidth="4"/>
+    {[1,-1].map(sign=><path key={sign} transform={`scale(1 ${sign})`}
+      d="M-7 21V73H-20L0 100L20 73H7V21Z" fill={blue}/>)}
+    <path d="M-126 -4H-143V-12L-160 0L-143 12V4H-126Z" fill="#ffac85"/>
+    <text x="36" y="-52">Air holds it up</text>
+    <text x="36" y="94">Weight</text>
+    <text x="-178" y="17" textAnchor="end" fill="#ffac85">Rubbing</text>
+  </g>;
+}

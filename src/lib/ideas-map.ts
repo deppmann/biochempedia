@@ -52,7 +52,8 @@ function laneGlyph(ranks: Record<CourseLane, number[]>): string {
       + ranks[l].map((r) => `<line class="im-g-rung" x1="${x}" y1="${y(r).toFixed(1)}" x2="${x + 8}" y2="${y(r).toFixed(1)}"/>`).join('')
       + '</g>';
   });
-  return `<svg class="im-glyph" viewBox="0 0 44 46" width="34" height="36" aria-hidden="true" focusable="false">${s}</svg>`;
+  const width = 14 * LANES.length + 2;
+  return `<svg class="im-glyph" viewBox="0 0 ${width} 46" width="${Math.round(width * 36 / 46)}" height="36" aria-hidden="true" focusable="false">${s}</svg>`;
 }
 
 let cache: ReturnType<typeof build> | undefined;

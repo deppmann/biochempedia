@@ -1,0 +1,550 @@
+import React from "react";
+import {AbsoluteFill} from "remotion";
+import {FONT,FRAME,CountdownRing} from "../../engine/src";
+
+const PAL = {
+  bg:"#0f1015", ink:"#F6F8FC",
+  gridMinor:"rgba(148,163,184,.055)", gridMajor:"rgba(148,163,184,.11)"
+};
+export const blue="#58C4DD", green="#83C167", gold="#FFD166", white=PAL.ink;
+const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="gridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="gridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#gridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+        <radialGradient id="stageVignette" cx="48%" cy="48%" r="70%">
+          <stop offset="0%" stopColor="rgba(36, 46, 68, 0.28)" />
+          <stop offset="68%" stopColor="rgba(15, 16, 21, 0.0)" />
+          <stop offset="100%" stopColor="rgba(6, 7, 10, 0.52)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#gridMajor)" />
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#stageVignette)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+export function Label({x=960,y=106,size=74,color=white,children}:{
+  x?:number;y?:number;size?:number;color?:string;children:React.ReactNode
+}) {
+  return <text x={x} y={y} dy="0.34em" fontSize={size} fontWeight={800}
+    fill={color} textAnchor="middle" letterSpacing="-1.4">{children}</text>;
+}
+
+import {useScene} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+type P=[number,number];
+type Props={
+  wide?:number; pose?:number; effort?:number; grip?:number;
+  weight?:boolean; names?:boolean; normal?:boolean; named?:boolean; handLabel?:boolean;
+  ready?:boolean; compare?:boolean; question?:boolean; hold?:boolean; choices?:number; answer?:number;
+  rim?:number; soles?:number; rest?:number; edge?:number; vertical?:number;
+  pointer?:number; index?:number; gap?:number; torso?:number; lip?:number;
+  handsView?:number; feetView?:number; level?:boolean; support?:number; normalLabel?:boolean;
+  balance?:[number,number,number];
+  rope?:number; red?:number; hand?:number;
+};
+const ink="#161b25",red="#FC6255",sin=Math.sin,cos=Math.cos;
+const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
+const path=(points:P[])=>"M"+points.join(" L");
+// Draw the full named edge, then lift the chalk from its starting end.
+// A dark keyline keeps the trace legible on both ivory and charcoal.
+function sweep(d:string,p=0,w=16,onLight=false){
+  if(p<=0||p>=1)return null;
+  const start=Math.max(0,(p-.62)/.38),end=Math.min(1,p/.62);
+  return <g fill="none" opacity={Math.min(1,p*12,(1-p)*12)}>
+    {(onLight?[white,ink]:[ink,white]).map((color,i)=><path key={color} d={d} pathLength={1}
+      stroke={color} strokeWidth={w*(i?1:1.6)}
+      strokeDasharray={`${end-start} 2`} strokeDashoffset={-start}/>)}
+  </g>;
+}
+
+// World cm. Staggered ±16 cm pressure centres registered to the two painted
+// insoles. 42° elevation, projected horizontal basis (4.2,-1.55),(2.32,2.81).
+// Height calibrated separately to the upright plate. Counter contacts ±14 cm
+// along the short edge; rope is plumb through their midpoint.
+const shirtShift=(pose:number)=>-.038*Math.min(1,pose)*(1-.23*Math.max(0,pose-2));
+function physics({effort=0,pose=0,grip=0}:Props){
+  const project=(x:number,y:number,z:number):P=>[1070+4.2*x+2.32*y,802-1.55*x+2.81*y-4.4*z];
+  const H=200*effort,W=600,N=W-H,center=-22*H/N;
+  const right=N*(center+16)/32,left=N-right;
+  // -16L+16R+22H=0, transverse moments cancel. N=400/600/800;
+  // half-load N=500/700. Pointer -24/24/72°, intermediate 0/48°.
+  if(Math.min(left,right)<=0||Math.abs(16*(right-left)+22*H)>1e-6)throw Error("Unbalanced stance");
+  const dial=(load:number,r:number):P=>{
+    const a=(-120+.24*load)*Math.PI/180;
+    return [r*sin(a),-r*cos(a)];
+  };
+  const feet=[project(-16,0,0),project(16,0,0)];
+  const lip=(s:number)=>project(22,s,75);
+  const [axis,top]=lip(0),hook=pose>=1.74&&pose<=2.28,rope=pose>=2.75;
+  const gripY=[262,195];
+  const arm=(i:number)=>{
+    const far=i===1,[x,y]=lip(far?-14:14),gy=gripY[i];
+    // Wrist, elbow, hand rotation. At 1 hands lie along the slab, at 2
+    // fingers curl behind the fascia, at 3 they wrap the same vertical cord.
+    // Retreat past the edge before crossing the height of the stone.
+    const poses=[
+      [0,far?1139:990,far?491:518,far?1121:966,far?369:398,84],
+      [.64,x-(far?12:66),y-53,far?1080:1000,far?314:394,8],
+      [1,x+7,y-6,far?1104:1054,far?335:412,-12],
+      [1.19,x-(far?12:38),y-35,far?1073:1037,far?321:392,0],
+      [1.48,far?1090:996,far?413:490,far?1070:963,far?355:401,far?60:70],
+      [1.74,x-(far?45:98),y+(far?55:65),far?1066:990,far?374:419,far?24:32],
+      [2,x-(far?2:39),y+(far?70:48),far?1107:1020,far?376:442,far?9:0],
+      [2.28,far?1092:993,far?438:511,far?1065:963,far?358:398,far?64:66],
+      [2.62,far?1100:1017,gy+109,far?1046:979,far?361:406,-36],
+      [3,axis-27,gy+13,far?1090:1050,far?334:389,-22]
+    ];
+    const j=poses.findIndex((v,k)=>k>0&&v[0]>=pose),a=poses[j-1],b=poses[j];
+    const [,wx,wy,ex,ey,angle]=a.map((v,k)=>mix(v,b[k],(pose-a[0])/(b[0]-a[0])));
+    // The back elbow folds behind the waist. Follow the shear of the
+    // painted sleeve at the cuff instead of pinning an arm to the shoulder.
+    const cuffY=far?262:284;
+    const start:P=[(far?1107:979)+shirtShift(pose)*(427-cuffY),cuffY];
+    return {far,start,angle,hook,rope,grip,w:[wx,wy] as P,e:[ex+4*effort,ey+5*effort] as P,
+      curl:Math.max(0,Math.min(1,(pose-1.74)/.26,(2.28-pose)/.23)),flat:pose>.5&&pose<1.39};
+  };
+  return {footX:project(center,0,0)[0],feet,axis,top,lip,N,H,dial,arm,hook,rope,
+    weight:-W*.45,force:H*.45,handY:rope?gripY[1]-19:top+(hook?24:0)};
+}
+type Model=ReturnType<typeof physics>;
+function Dial({m,p}:{m:Model;p:Props}){
+  const {dial,N}=m;
+  const [zeroX,zeroY]=dial(0,20.5);
+  // Shade only the measured 600 N → current load interval, inside the
+  // ticks. The leading edge follows the projected arc, never the needle.
+  const gap=p.gap??0;
+  const arc=Array.from({length:35},(_,i)=>dial(mix(600,N,Math.min(1,gap/.72)*i/34),25));
+  const tip=dial(N,28),ref=path([dial(600,34),dial(600,39)]);
+  return <g transform="translate(884 777) scale(1 .67)">
+    <circle r={40} fill="url(#metal)" stroke={ink} strokeWidth={1.6}/>
+    <circle r={36} fill="url(#ivory)" stroke="#505968" strokeWidth={1.4}/>
+    {Array.from({length:11},(_,i)=><path key={i} d={path([dial(100*i,i%2?29:26),dial(100*i,32)])}
+      stroke="#3A3940" strokeWidth={i%2?.86:1.55}/>)}
+    <rect transform={`translate(${zeroX} ${zeroY}) scale(1 1.49)`}
+      x={-2.35} y={-3.55} width={4.7} height={7.1} rx={2.35}
+      fill="none" stroke={ink} strokeWidth={1.35}/>
+    {gap>0&&gap<1&&N!==600&&<path d={path([[0,0],...arc])+"Z"} fill={ink}
+      opacity={.86*Math.min(1,(1-gap)/.28)}/>}
+    {/* Follow the actual pointer out to the tick. Outline it from behind
+        so the green shaft stays visible at its exact angle and length. */}
+    {sweep(path([[0,0],tip]),p.pointer,10,true)}
+    {sweep(path([dial(600,27),dial(600,39)]),p.index,9,true)}
+    <path d={ref} stroke={ink} strokeWidth={3.4}/>
+    <path d={ref} stroke="white" strokeWidth={1.6}/>
+    <path d={path([[0,0],tip])} stroke="#233e27" strokeWidth={4.8}/>
+    <path d={path([[0,0],tip])} stroke={green} strokeWidth={3.2}/>
+    <circle r={5} fill={ink}/><circle r={3.2} fill={green}/>
+    <circle r={1.3} fill="#e8f6db"/>
+  </g>;
+}
+function Platform({m,p}:{m:Model;p:Props}){
+  return <>
+    <rect x={826} y={718} width={408} height={168} rx={41} fill="#08090d"/>
+    <rect x={826} y={705} width={408} height={170} rx={39} fill="url(#metal)" stroke="#64656b" strokeWidth={3}/>
+    <rect x={826} y={691} width={408} height={168} rx={39} fill="url(#ivory)" stroke="#fcf9ef" strokeWidth={3}/>
+    <rect x={835} y={699} width={390} height={152} rx={34} fill="#a59f95"/>
+    <rect x={838} y={702} width={384} height={146} rx={31} fill="url(#tread)"/>
+    <path d="M838 736 H881 A53 41 0 0 1 881 818 H838Z" fill="url(#ivory)"/>
+    <Dial m={m} p={p}/>
+    {sweep("M853 746 Q829 701 881 696 H1191 Q1229 696 1229 734 V818 Q1229 855 1190 855 H946",p.rim,4.5,true)}
+    {sweep("M826 820 Q826 859 865 859 H1195 Q1234 859 1234 820",p.edge,5,true)}
+    {/* Follow the painted outsole contours. Pressure centres are inside
+        the shoes, offset from the centres of the visible silhouettes. */}
+    <path d="M949 797 Q945 808 957 814 L992 834 Q1027 854 1057 840 L1053 831 Z
+             M1051 772 Q1046 783 1062 786 L1100 794 Q1141 808 1171 791 L1165 783 Z"
+      fill="#060811" opacity=".8"/>
+  </>;
+}
+const shadow="#683424";
+const along=([x,y]:P,[u,v]:P,d:number):P=>[x+u*d,y+v*d];
+function direction([x,y]:P,[u,v]:P):P{
+  const length=Math.hypot(u-x,v-y);
+  return [(u-x)/length,(v-y)/length];
+}
+const across=([x,y]:P):P=>[-y,x];
+function Arm({a}:{a:ReturnType<Model["arm"]>}){
+  const {start,e,w,far,angle,hook,rope,grip}=a;
+  const id=far?"far":"near",u=direction(start,e),v=direction(e,w);
+  const h:P=[cos(angle*Math.PI/180),sin(angle*Math.PI/180)];
+  const upper=(t:number,r:number)=>along(along(start,u,t),across(u),r);
+  const lower=(t:number,r:number)=>along(along(e,v,t),across(v),r);
+  const length=Math.hypot(w[0]-e[0],w[1]-e[1]);
+  const cuff=(s:number):P=>[start[0]-s*21,start[1]-s*(far?-6:6)];
+  // Two continuous contours, from the cloth opening to the heel of the
+  // palm. Round the outside of the bend and gather the inside into a fold.
+  const edge=(s:number)=>{
+    const n=across(u),m=across(v);
+    const k=17*s/Math.max(.50,1+u[0]*v[0]+u[1]*v[1]);
+    const corner=along(along(e,n,k),m,k);
+    const inside=s*(u[0]*v[1]-u[1]*v[0])>0;
+    const bend=Math.acos(Math.max(-1,Math.min(1,u[0]*v[0]+u[1]*v[1])));
+    const before=inside?along(corner,u,-7):along(e,n,17*s);
+    const after=inside?along(corner,v,7):lower(0,17*s);
+    const radius=inside?4.5:22*Math.tan(bend/4);
+    const wrist=along(along(w,h,5),across(h),11*s);
+    const heel=along(along(w,v,-13),m,11.5*s);
+    const turn=along(wrist,h,-6);
+    const join:P=[(heel[0]+turn[0])/2,(heel[1]+turn[1])/2];
+    const upperControl=along(along(before,u,-26),n,s*2.5);
+    const elbowControl=along(before,u,radius);
+    const segments=[
+      [cuff(s),along(cuff(s),u,27),upperControl,before],
+      [before,elbowControl,along(after,v,-radius),after],
+      [after,lower(length*.43,21*s),heel,join],
+      [join,turn,wrist],
+    ];
+    // Trace one side backwards so the only open edge is inside the hand.
+    if(s<0)segments.reverse().forEach(points=>points.reverse());
+    const curves=segments.map(points=>(points.length===4?"C":"Q")+points.slice(1).join(" ")).join(" ");
+    return {wrist,curves,elbowControl};
+  };
+  const inner=edge(-1),outer=edge(1);
+  const outline=`M${inner.wrist} ${inner.curves} Q${upper(-10,0)} ${cuff(1)} ${outer.curves}`;
+  const bisector=direction([0,0],[u[0]+v[0],u[1]+v[1]]);
+  const paint=(name:string,p:P,q:P,colors:string[])=>
+    <linearGradient id={id+name} gradientUnits="userSpaceOnUse" x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]}>
+      {colors.map((color,i)=><stop key={i} offset={i/(colors.length-1)} stopColor={color}/>)}
+    </linearGradient>;
+  return <g stroke={shadow} strokeWidth={1.65} filter="url(#brush)">
+    <defs>
+      {paint("upper",upper(0,-21),upper(0,21),["#b9653c","#e99b60","#da8149","#b46139","#7c3928"])}
+      {paint("lower",lower(0,-17),lower(0,17),["#bc673a","#ed9f65","#df8950","#bc683b","#8c432b"])}
+      {paint("blend",along(e,bisector,-12),along(e,bisector,19),["black","white"])}
+      {paint("palm",along(w,across(h),-18),along(w,across(h),18),["#edaa72","#dc8951","#c17240","#8e452c"])}
+      {paint("wrist",along(w,v,-22),w,["black","white"])}
+      <mask id={id+"heel"} maskUnits="userSpaceOnUse" x={900} y={150} width={400} height={460}>
+        <path d={outline} fill={`url(#${id}wrist)`} stroke="none"/>
+      </mask>
+      <mask id={id+"transition"} maskUnits="userSpaceOnUse" x={900} y={150} width={400} height={460}>
+        <path d={outline} fill={`url(#${id}blend)`} stroke="none"/>
+      </mask>
+      <clipPath id={id+"arm"}><path d={outline}/></clipPath>
+    </defs>
+    <path d={outline} fill={`url(#${id}upper)`}/>
+    <g stroke="none" clipPath={`url(#${id}arm)`}>
+      <path d={outline} fill={`url(#${id}lower)`} mask={`url(#${id}transition)`}/>
+      {!far&&<path d={`M${cuff(1)} Q${upper(9,0)} ${cuff(-1)} L${upper(-23,-31)} L${upper(-23,31)}Z`} fill="#522034" opacity=".44"/>}
+      <path d={`M${upper(11,-7)} Q${upper(36,-15)} ${along(e,u,-20)} Q${upper(32,-8)} ${upper(11,-7)}`} fill="#ffca83" opacity=".23"/>
+      <path d={`M${lower(7,-10)} Q${lower(27,-18)} ${lower(length*.87,-5)} Q${lower(36,-8)} ${lower(7,-10)}`} fill="#ffd09a" opacity=".32"/>
+      <path d={`M${lower(1,16)} Q${lower(10,9)} ${lower(length,9)} Q${lower(38,24)} ${lower(1,16)}`} fill="#863827" opacity=".28"/>
+      <path d={`M${inner.elbowControl} Q${lower(5,-9)} ${lower(13,-4)} Q${lower(6,-11)} ${inner.elbowControl}`} fill="#7c3728" opacity=".47"/>
+      <path d={outline} fill={`url(#${id}palm)`} mask={`url(#${id}heel)`}/>
+    </g>
+    <g clipPath={hook?"url(#belowLip)":undefined}>
+      <g transform={`translate(${w}) rotate(${angle})`} fill="url(#hand)">
+        <path d="M3 -10 L7 -10 L7 10 L3 10Z" stroke="none"/>
+        {rope?<RopeHand far={far} grip={grip}/>:hook?<UnderHand far={far} curl={a.curl}/>:
+          <OpenHand far={far} flat={a.flat}/>}
+      </g>
+    </g>
+  </g>;
+}
+// Four separated fingers in the plane of the slab. Mirror about the
+// wrist axis so the thumbs face one another, with the pinkies outside.
+function OpenHand({far,flat}:{far:boolean;flat:boolean}){
+  const side=far?-1:1;
+  return <g transform={`scale(1 ${side})`}>
+    {flat&&<path d="M12 3 L25 -11 L70 -10 L77 4 L64 18 L19 18Z" transform={`translate(-1 ${side*5})`} fill="#46352e" opacity=".35" stroke="none"/>}
+    <path fill={far?"url(#reverseHand)":"url(#hand)"} d="M5 -11 Q14 -12 21 -15 Q27 -17 36 -15 L63 -17
+      C71 -18 72 -11 65 -10 L39 -7 L73 -8 C80 -8 80 -1 73 0
+      L40 1 L69 2 C76 3 75 9 69 9 L38 9 L58 12 C65 13 64 19 57 19
+      L32 16 Q17 16 5 11"/>
+    <path fill="url(#skin)" d={flat?"M6 -10 Q12 -20 22 -23 L35 -29 C42 -32 46 -26 40 -22 L30 -15 Q25 -10 21 -8":
+      "M5 -10 Q12 -20 26 -21 C34 -21 34 -16 29 -14 L21 -9"}/>
+    <g stroke="none" fill="#ffbd89" opacity=".82">
+      {[[64,-13.5],[73,-4],[69,5.5],[58,15]].map(([x,y])=><ellipse key={y} cx={x} cy={y} rx={3.6} ry={2.1}/>)}
+      <path d="M9 -3 L34 -11 L15 -3 L36 -4 L14 0 L34 6Z" opacity=".58"/>
+    </g>
+  </g>;
+}
+function UnderHand({far,curl:c}:{far:boolean;curl:number}){
+  const side=far?-1:1;
+  return <>
+    {[0,1,2,3].map(i=>{
+      const y=side*(1.5-i)*9,base=23+y*.48;
+      const x=mix([68,74,70,61][i],(far?43:54)+y*.82,c);
+      const d=`M${base} ${y*.76} Q${x-8} ${y+6*c} ${x} ${y} q${9-3*c} ${-3*c} ${11-6*c} ${-18*c}`;
+      return <g key={i} fill="none">
+        <path d={d} strokeWidth={11}/>
+        <path d={d} stroke={["#eca16b","#de8c54","#cf7943","#bd6539"][far?i:3-i]} strokeWidth={8}/>
+      </g>;
+    })}
+    <path d="M5 -11 Q16 -16 26 -14 Q20 -7 29 -6 Q24 -1 34 3 Q26 9 39 14 Q18 18 5 11" stroke="none"/>
+    <path d="M5 -11 Q15 -15 24 -15 M5 11 Q20 17 34 16" fill="none"/>
+    <path fill="url(#skin)" transform={`scale(1 ${side})`} d="M4 9 Q12 20 23 22 L37 22 C45 21 45 14 38 13 L27 12 Q21 7 15 6"/>
+  </>;
+}
+function RopeHand({far,grip}:{far:boolean;grip:number}){
+  const reach=17*(1-grip);
+  return <g transform="rotate(22 28 0)">
+    <path fill="url(#hand)" d="M2.55 -1.58 Q12 -14 24 -18 Q35 -21 42 -16 L41 14 Q34 21 18 19 L10.8 18.81"/>
+    {[-14,-5,4,13].map((y,i)=>{
+      const end=45+reach-i*(i===3?1.6:.6);
+      return <path key={y} d={`M${far?40:30} ${y-4} Q${end+5} ${y-6} ${end} ${y+2} Q${end-1} ${y+6} ${far?29:31} ${y+4}`}
+        fill={far?"#df8b51":"url(#skin)"}/>;
+    })}
+    {far?<path d="M8 -5 Q18 -23 28 -19 L40 -12 C46 -7 41 -3 36 -5 L24 -9 L18 0"/>:
+      <path d="M11 -9 Q16 -20 24 -22 L37 -22 C44 -22 44 -16 38 -15 L30 -14 L23 -8"/>}
+  </g>;
+}
+function Vanity({m,p}:{m:Model;p:Props}){
+  const {mediaSrc}=useScene();
+  const {axis,lip}=m;
+  const edge=path([lip(-27),lip(35)]);
+  return <>
+    <path d="M1190 790 L1299 905 1800 803 1650 735Z" fill="#090a0e"/>
+    <SvgImg href={mediaSrc("vanity_base.png")} x={1210} y={327} width={550} height={550}/>
+    <path d={edge+" L1795 421 1635 276Z"} fill="url(#stone)" stroke="#e4e5e6" strokeWidth={5}/>
+    <path d={path([lip(35),[1795,421],[1795,445]])+" L"+lip(35).map((v,i)=>v+24*i)+"Z"} fill="#a8abb3" stroke="#cad0d6" strokeWidth={3}/>
+    <g transform="translate(1470 390) rotate(-9)">
+      <ellipse rx={205} ry={63} fill="#fdfbf4" stroke="#a8b0b9" strokeWidth={6}/>
+      <ellipse rx={181} ry={51} fill="url(#basin)"/>
+      <ellipse cy={22} rx={22} ry={9} fill="#606977" stroke="#bcc5ca" strokeWidth={4}/>
+      <path d="M-31 -55 h62" stroke="#717884" strokeWidth={18}/>
+      {["#515f6d","url(#metal)"].map((c,i)=><path key={i} d="M0 -53 V-115 Q0 -142 29 -120 L64 -93 V-73" fill="none" stroke={c} strokeWidth={28-7*i}/>)}
+      <path d="M-8 -97 L-45 -107" stroke="#8a939c" strokeWidth={12}/>
+    </g>
+    <path d={edge+" v24 L"+lip(-27).map((v,i)=>v+24*i)+"Z"} fill="#818897" stroke="#c2c9d1" strokeWidth={3}/>
+    {!m.hook&&sweep(edge,p.lip,5)}
+    <g transform={`translate(${axis} 0)`}>
+      <path d="M-44 0V45H323V0" fill="#465368" stroke="#8191a4" strokeWidth={6}/>
+      <rect x={-26} y={5} width={52} height={40} rx={6} fill="url(#metal)"/>
+      {[-14,14].map(x=><circle key={x} cx={x} cy={19} r={5} fill={ink}/>)}
+      <path d="M0 32V50" stroke="#a3b0bf" strokeWidth={12}/>
+      <circle cy={62} r={15} fill="none" stroke="#d0d8dc" strokeWidth={9}/>
+      <path d="M0 78V320" stroke="#795332" strokeWidth={20}/>
+      <path d="M0 78V320" stroke="#ddaf71" strokeWidth={15}/>
+      {Array.from({length:23},(_,i)=><path key={i} d={`M-6 ${94+i*10}l12 -6`} stroke="#ffe0a5" strokeWidth={4}/>)}
+      <rect x={-13} y={81} width={26} height={21} rx={7} fill="#ac7742"/>
+      <rect x={-11} y={306} width={22} height={20} rx={4} fill="#936644"/>
+      {sweep("M0 176 V77 A15 15 0 1 1 15 62",p.rope,10)}
+    </g>
+  </>;
+}
+function Origin({x,y,color}:{x:number;y:number;color:string}){
+  return <g transform={`translate(${x} ${y})`} fill="none">
+    {[ink,color].map((stroke,i)=><g key={stroke} stroke={stroke} strokeWidth={i?6:13}>
+      <path d="M-17 0H17"/>
+    </g>)}
+  </g>;
+}
+function Arrow({x,y,value,color,focus=0}:{x:number;y:number;value:number;color:string;focus?:number}){
+  const size=Math.min(32,Math.abs(value)*.52);
+  if(!size)return null;
+  // Shrink the shaft and casing with the last fraction of a released load.
+  const half=Math.min(5,size*.28);
+  return <g transform={`translate(${x} ${y}) scale(1 ${-Math.sign(value)})`}>
+    {/* Trace behind the complete vector. Its tip and shaft never grow. */}
+    {sweep(`M0 0V${Math.abs(value)-size*.45}`,focus,42)}
+    <path d={`M${-half} 0 H${half} V${Math.abs(value)-size} h${size*.56-half} L0 ${Math.abs(value)} l${-size*.56} ${-size} H${-half}Z`}
+      fill={color} stroke={ink} strokeWidth={2.2*half} paintOrder="stroke"/>
+  </g>;
+}
+// Copy the forces at their original scale. Stack the hand force on
+// the side it supports, so equal totals land on the same two lines.
+function Balance({m,progress}:{m:Model;progress:[number,number,number]}){
+  const [hand,gravity,platform]=progress;
+  const bottom=m.H<0?423:390,top=bottom-Math.max(-m.weight,m.N*.45);
+  const down=m.H<0;
+  const draw=(x:number,y:number,value:number,color:string,t:number)=>{
+    if(!value||!t)return null;
+    // Slide full-length copies together without implying a load change.
+    const start=value<0?135:(m.H===0?585:825);
+    return <g opacity={Math.min(1,5*t)}>
+      <Arrow x={mix(start,x,t)} y={y} value={value} color={color}/>
+      {color!==red&&<Origin x={mix(start,x,t)} y={y} color={color}/>}
+    </g>;
+  };
+  const extent=Math.max(gravity,platform);
+  return <g>
+    {extent>0&&[top,bottom].map(y=><path key={y} d={`M310 ${y} h${280*extent}`}
+      stroke="#aab3c0" strokeWidth={4} strokeDasharray="10 8"/>)}
+    {draw(down?390:510,down?top:bottom,m.force,blue,hand)}
+    {draw(390,top-Math.min(0,m.force),m.weight,red,gravity)}
+    {draw(510,bottom-Math.max(0,m.force),m.N*.45,green,platform)}
+  </g>;
+}
+function Materials(){
+  const gradients=[
+    ["metal","#5f6978","#e5e9ef","#89929d","#505969"],
+    ["ivory","#fffef4","#fff5dd","#ece5d6","#c6bdac"],
+    ["stone","#b4bac4","#f6f6f3","#d3d6d8","#e3e1d9"],
+    ["basin","#626d7a","#abb8c5","#e6eaeb","#fff"],
+    ["skin","#edaa72","#dc8951","#c17240","#8e452c"]
+  ];
+  return <defs>
+    {gradients.map(([id,...colors])=><linearGradient key={id} id={id} x2={id==="metal"?1:0} y2={id==="metal"?0:1}>
+      {colors.map((c,i)=><stop key={i} offset={i/3} stopColor={c}/>)}
+    </linearGradient>)}
+    <filter id="brush" colorInterpolationFilters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".44" numOctaves={3} result="grain"/>
+      <feColorMatrix in="grain" type="saturate" values="0"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+      <feComposite in2="SourceGraphic" operator="arithmetic" k2=".12" k3=".94"/>
+    </filter>
+    {["hand","reverseHand"].map((id,i)=><linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" x1={0} y1={i?18:-18} x2={0} y2={i?-18:18} href="#skin"/>)}
+    <pattern id="tread" width={6} height={6} patternUnits="userSpaceOnUse">
+      <rect width={6} height={6} fill="#292e37"/>
+      <rect x={1} width={3.5} height={6} fill="#434852"/>
+    </pattern>
+  </defs>;
+}
+export function View(p:Props){
+  const {mediaSrc}=useScene();
+  const {wide=1,pose=0,choices=0}=p;
+  const weight=(p.weight??true)&&!p.ready;
+  const m=physics(p),zoom=mix(3.78,1,wide);
+  // Keep the same sightline as the frame opens. The detail starts exactly
+  // over the glass and enlarges that region of the same scale, never a HUD dial.
+  const tx=mix(960-1030*3.78,0,wide),ty=mix(540-768*3.78,0,wide);
+  const lens=Math.min(1,Math.max(0,(wide-.33)/.67));
+  const cx=mix(tx+884*zoom,620,lens),cy=mix(ty+777*zoom,705,lens);
+  const mag=mix(zoom,6.35,lens),w=47.5*mag,h=29*mag;
+  // Track the outer end of the hands-free tick during the opening zoom.
+  const [refX,refY]=m.dial(600,39);
+  const markX=cx+refX*mag,markY=cy+refY*.67*mag;
+  const feet=p.feetView??0,hands=p.handsView??0;
+  const windowRect=<rect x={cx-w} y={cy-h} width={w*2} height={h*2} rx={38}/>;
+  const plate=<SvgImg href={mediaSrc("student_body.png")} x={943} y={35} width={230.51} height={815.24}/>;
+  const shift=shirtShift(pose);
+  // Extend the lower stone edge (24 px below its top) across both grips.
+  const underside=(s:number):P=>{const [x,y]=m.lip(s);return [x,y+24]};
+  // Follow the underside from the front face around the corner to the
+  // two fingertips. Use the same corner and fascia depth as the slab.
+  const corner=underside(35);
+  const front:P=[mix(corner[0],1795,.55),mix(corner[1],445,.55)];
+  // Normalize each contour separately. SVG restarts the dash pattern at
+  // each move, so one compound path would lose both traces mid-sweep.
+  const soles=["M946 818 L987 842","M1068 795 Q1125 815 1175 802"];
+  const normal=p.normal??weight;
+  const offset=m.rope||m.hook?105:153;
+  const {footX}=m,soleY=838;
+  return <SchematicBackdrop>
+    <svg width={1920} height={1080} style={{position:"relative"}} strokeLinejoin="round" strokeLinecap="round">
+      <Materials/>
+      <defs>
+        <clipPath id="lens">{windowRect}</clipPath>
+        <clipPath id="belowLip"><path d={path([underside(-100),underside(100)])+" H800 V0 Z"}/></clipPath>
+        <clipPath id="legs"><rect x={930} y={427} width={260} height={450}/></clipPath>
+        <clipPath id="shirt"><rect x={930} y={0} width={260} height={428}/></clipPath>
+      </defs>
+      <g id="stance" transform={`translate(${tx} ${ty}) scale(${zoom})`}>
+        <path d="M0 866H1920" stroke="#343846" strokeWidth={4}/>
+        <Vanity m={m} p={p}/>
+        <Platform m={m} p={p}/>
+        <Arm a={m.arm(1)}/>
+        <g clipPath="url(#legs)">{plate}</g>
+        <g clipPath="url(#shirt)" transform={`matrix(1 0 ${-shift} 1 ${427*shift} 0)`}>{plate}</g>
+        {weight&&<path d="M944 394 H1070" stroke="#d3d9df" strokeWidth={4} strokeDasharray="7 10"/>}
+        <Arm a={m.arm(0)}/>
+        {m.hook&&sweep(path([front,corner,underside(-14)]),p.lip,5)}
+        {soles.map(d=><g key={d} opacity={.92}>
+          {[p.soles,p.rest,p.vertical].map((t,i)=>t&&t<1?
+            <path key={i} d={d} pathLength={1} fill="none" stroke={white} strokeWidth={5}
+              strokeDasharray={`${Math.min(1,t*2)} 2`} opacity={Math.min(1,(1-t)*4)}/>:null)}
+        </g>)}
+        {sweep("M950 244 Q915 310 934 413",p.torso)}
+      </g>
+      {lens>0&&<>
+        <g clipPath="url(#lens)">
+          <g transform={`translate(${cx} ${cy}) scale(${mag}) translate(-884 -777)`}>
+            <Platform m={m} p={p}/>
+          </g>
+        </g>
+        <g fill="none" stroke="#c6d2df" strokeWidth={7*lens}>{windowRect}</g>
+      </>}
+      {/* The close-up and the lens share the same projected dial centre. */}
+      <text x={cx} y={cy+mag*15.2} dy=".32em" fontSize={Math.max(35,mag*7)}
+        textAnchor="middle" fontWeight={700} fill={ink}
+        textLength={mag*29} lengthAdjust="spacingAndGlyphs">newtons</text>
+      {(feet>0||hands>0)&&<g opacity={hands||feet} transform={p.names?"translate(20 11) scale(.79)":undefined}>
+        <clipPath id="contactDetail"><rect x={124} y={62} width={748} height={390} rx={36}/></clipPath>
+        <g clipPath="url(#contactDetail)">
+          <rect x={124} y={62} width={748} height={390} fill={ink}/>
+          {hands>0?
+            <use href="#stance" transform={`translate(498 257) scale(${1.8+hands*.55}) translate(-${m.axis} -${m.handY+(m.hook?23:-13)})`}/>:
+            <g transform="translate(498 257) scale(2.65) translate(-1070 -837)">
+            <Platform m={m} p={p}/>
+            <g clipPath="url(#legs)">{plate}</g>
+            {p.level===undefined&&soles.map(d=><g key={d}>{sweep(d,p.soles,7)}</g>)}
+            {p.level&&<path d="M1068 795 V845 H1130 M1068 826 H1087 V845"
+              fill="none" stroke="white" strokeWidth={4}/>}
+          </g>}
+        </g>
+        <rect x={124} y={62} width={748} height={390} rx={36} stroke="#c6d2df" strokeWidth={7} fill="none"/>
+      </g>}
+      {weight&&<>
+        <Arrow x={944} y={394} value={m.weight} color={red} focus={p.red}/>
+        {p.names&&<g stroke={ink} strokeWidth={12} paintOrder="stroke"><Label x={797} y={414} size={64} color={red}>Weight</Label></g>}
+      </>}
+      {p.balance&&<Balance m={m} progress={p.balance}/>}
+      <g transform={`translate(${markX} ${markY})`}>
+        <path d="M0 0 V-36" stroke={ink} strokeWidth={12}/>
+        <path d="M0 0 V-36" stroke={white} strokeWidth={5}/>
+        <g stroke={ink} strokeWidth={9*(1-lens)} paintOrder="stroke">
+          <Label x={-48*(1-lens)} y={-71} size={48}>hands free</Label>
+        </g>
+      </g>
+      {p.ready&&<Label x={510} y={261} size={66}>
+        {m.rope?"When the rope pulls up,":"When you pull up,"}
+      </Label>}
+      {p.question&&<Label x={510} y={340} size={66}>the reading will...</Label>}
+      {normal&&<>
+        <Arrow x={footX} y={soleY} value={m.N*.45} color={green} focus={p.support}/>
+        {p.compare&&[ink,green].map((stroke,i)=><path key={stroke} d={`M${footX-24} ${soleY+m.weight}h48`}
+          stroke={stroke} strokeWidth={i?8:16}/>)}
+        <Origin x={footX} y={soleY} color={green}/>
+        {(p.names||p.named||p.normalLabel)&&p.normalLabel!==false&&<g stroke={ink} strokeWidth={12} paintOrder="stroke">
+          <Label x={1410} y={775} size={66} color={green}>Normal force</Label>
+        </g>}
+      </>}
+      {p.named&&<>
+        {/* Offset the diagram like the weight vector so both grips and the cord stay visible. */}
+        {/* Follow the contact's leader, then the signed
+            shaft. Only the neutral outline travels, never the load. */}
+        {sweep(`M${m.axis} ${m.handY} h${offset}`,(p.hand??0)*1.7,7)}
+        <path d={`M${m.axis} ${m.handY} h${offset}`} stroke={ink} strokeWidth={6} strokeDasharray="7 10"/>
+        <path d={`M${m.axis} ${m.handY} h${offset}`} stroke="#d3d9df" strokeWidth={3} strokeDasharray="7 10"/>
+        <Arrow x={m.axis+offset} y={m.handY} value={m.force} color={blue} focus={((p.hand??0)-.28)/.72}/>
+        <Origin x={m.axis+offset} y={m.handY} color={blue}/>
+        {p.handLabel!==false&&<g stroke={ink} strokeWidth={12} paintOrder="stroke">
+          {m.rope?<Label x={1552} y={148} size={66} color={blue}>Upward force</Label>:<>
+          <Label x={m.hook?1510:1450} y={m.hook?610:120} size={66} color={blue}>Counter pushes</Label>
+          <Label x={m.hook?1510:1450} y={m.hook?684:194} size={66} color={blue}>{m.hook?"down":"up"}</Label>
+          </>}
+        </g>}
+      </>}
+      {["rise.","stay the same.","fall."].slice(0,choices).map((s,i)=>{
+        const x=400+560*i;
+        return <g key={s}>
+          <Label x={x} y={967} size={66}>{s}</Label>
+          {p.answer===i&&<path d={`M${x-100} 1015h200`} stroke={white} strokeWidth={8}/>}
+        </g>;
+      })}
+    </svg>
+    {p.hold&&<CountdownRing x={110} y={58} size={154} strokeWidth={18} opacity={1} direction="drain" color={white}/>}
+  </SchematicBackdrop>;
+}

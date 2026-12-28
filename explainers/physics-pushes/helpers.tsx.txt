@@ -1,0 +1,1194 @@
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME } from "../../engine/src";
+
+// Physics film look: dark #0f1015 stage, faint grid, painted cut-outs at full color,
+// phone-first bold typography (60 px+ labels, 72 px+ key numbers, nothing under 48 px).
+export const PAL = {
+  bg: "#0f1015",
+  panel: "rgba(18, 22, 34, 0.94)",
+  gridMinor: "rgba(148, 163, 184, 0.055)",
+  gridMajor: "rgba(148, 163, 184, 0.11)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  inkDim: "#8B9BB5",
+  line: "#3E4A64",
+  lineBright: "#6E7F9E",
+  roadFill: "#1A202D",
+  roadEdge: "#5C6D8E",
+  roadDash: "rgba(235, 241, 250, 0.34)",
+  iceTop: "rgba(88, 196, 221, 0.22)",
+  iceEdge: "#58C4DD",
+  // One color = one meaning for the whole film
+  blue: "#58C4DD", // heavier one (truck, adult)
+  blueSoft: "rgba(88, 196, 221, 0.18)",
+  orange: "#FF9F43", // lighter one (car, child)
+  orangeSoft: "rgba(255, 159, 67, 0.18)",
+  yellow: "#FFD166", // accents, pause, highlights
+  yellowSoft: "rgba(255, 209, 102, 0.16)",
+  green: "#83C167", // push (both opposing forces are equal and green)
+  greenSoft: "rgba(131, 193, 103, 0.18)",
+  red: "#FC6255", // change in velocity
+  redSoft: "rgba(252, 98, 85, 0.18)",
+  white: "#F6F8FC", // velocity
+} as const;
+
+// Exact measured pixel geometry from input/ph-pushes/media/*.png
+export const MEDIA = {
+  car: {
+    file: "car.png",
+    w: 358,
+    h: 159,
+    xMin: 4,
+    xMax: 353, // front bumper (right side)
+    yBottom: 155,
+    leftWheelX: 70.5,
+    rightWheelX: 290,
+    bumperY: 112,
+  },
+  truck: {
+    file: "truck.png",
+    w: 585,
+    h: 336,
+    xMin: 3, // front bumper (left side)
+    xMax: 581,
+    yBottom: 332,
+    leftWheelX: 119,
+    rightWheelX: 430,
+    bumperY: 272,
+  },
+  adult: {
+    file: "skater_adult.png",
+    w: 503,
+    h: 633,
+    xMin: 4,
+    xMax: 498, // right edge of palms
+    yMin: 4,
+    yBottom: 629,
+    nearSkateCx: 177.5,
+    palmY: 156, // rightmost palm center
+  },
+  child: {
+    file: "skater_child.png",
+    w: 276,
+    h: 565,
+    xMin: 3, // left edge of mittens
+    xMax: 272,
+    yMin: 4,
+    yBottom: 561,
+    nearSkateCx: 201.5,
+    palmY: 112, // leftmost palm center
+  },
+  handYou: {
+    file: "hand_you.png",
+    w: 473,
+    h: 508,
+    palmX: 460, // vertical front palm pressing face
+    sleeveYTop: 327,
+    sleeveYBot: 503,
+  },
+  handFriend: {
+    file: "hand_friend.png",
+    w: 472,
+    h: 510,
+    palmX: 11, // vertical front palm pressing face
+    sleeveYTop: 327,
+    sleeveYBot: 505,
+  },
+} as const;
+
+// Shared road physics constants: 120 px = 1 m (car 3.6 m = 432 px, truck 6.0 m = 720 px)
+export const ROAD = {
+  pxPerM: 120,
+  roadY: 720,
+  bandH: 68,
+  carLenM: 3.6,
+  truckLenM: 6.0,
+  contactX: 920, // car rear 488, front 920; truck front 920, rear 1640
+  bumpDurS: 0.1, // real duration of collision (s)
+  crushM: 0.3, // combined permanent crush (m) = 36 px at 120 px/m
+  carCrushShare: 0.65, // car takes 65% of crush (23.4 px)
+  truckCrushShare: 0.35, // truck takes 35% of crush (12.6 px)
+  originM0X: 80, // 0 m mark at x = 80 -> 2m=320, 4m=560, 6m=800, 8m=1040, 10m=1280, 12m=1520, 14m=1760
+  speedPxPerMps: 50, // white velocity & red change-in-velocity arrows: 50 px per 1 m/s (6->300, 5->250, 1->50)
+  pushArrowLen: 240, // equal green force arrows on road scenes
+} as const;
+
+// Shared ice physics constants: 450 px = 1 m (~1.45× larger; standing adult = 787.5 px ≈ 73% height)
+export const ICE = {
+  pxPerM: 450,
+  iceY: 772,
+  bandH: 72,
+  contactX: 835, // exact 1.5 m tick; palms touch flush here
+  pushDurS: 0.5, // real push duration (s)
+  adultV: 0.5, // m/s left
+  childV: 2.0, // m/s right
+  speedPxPerMps: 175, // white velocity arrows: 0.5 m/s = 87.5 px, 2.0 m/s = 350 px (exact 4:1 ratio)
+  pushArrowLen: 260, // equal green push arrows at palms (scaled up with skaters)
+  childHeightM: 1.07, // standing child bbox = 481.5 px tall
+  // Adult crouches low so palms match child's mittens at the exact same height above ice!
+  originM0X: 160, // 0m=160, 1m=610, 1.5m=835, 2m=1060, 3m=1510
+} as const;
+
+// Full-color cutout shadow ONLY — never dim, tint, veil or light a person!
+const CUTOUT_SHADOW = "drop-shadow(0 10px 22px rgba(0, 0, 0, 0.52))";
+
+/** Exact kinematics for the truck-car inelastic collision (real time t relative to impact start). */
+export function roadCollision(tRel: number) {
+  const dt = ROAD.bumpDurS;
+  if (tRel <= 0) {
+    return {
+      dxTruckM: 6.0 * tRel, // negative when tRel < 0 -> truck is to the right of contactX
+      dxCarM: 0,
+      vTruck: 6.0,
+      vCar: 0,
+      crushM: 0,
+      inBump: false,
+      afterBump: false,
+    };
+  }
+  if (tRel < dt) {
+    const tau = tRel / dt; // 0..1
+    const dxTruckM = dt * (6.0 * tau - 0.5 * tau * tau); // positive = left
+    const dxCarM = dt * (2.5 * tau * tau); // positive = left
+    const crushM = dxTruckM - dxCarM; // 0..0.30 m
+    return {
+      dxTruckM,
+      dxCarM,
+      vTruck: 6.0 - tau,
+      vCar: 5.0 * tau,
+      crushM,
+      inBump: true,
+      afterBump: false,
+    };
+  }
+  const tAfter = tRel - dt;
+  return {
+    dxTruckM: 0.55 + 5.0 * tAfter,
+    dxCarM: 0.25 + 5.0 * tAfter,
+    vTruck: 5.0,
+    vCar: 5.0,
+    crushM: ROAD.crushM,
+    inBump: false,
+    afterBump: true,
+  };
+}
+
+/** Exact kinematics for the adult-child ice push (real time t relative to push start). */
+export function icePush(tRel: number) {
+  const T = ICE.pushDurS;
+  if (tRel <= 0) {
+    return { dxAdultM: 0, dxChildM: 0, vAdult: 0, vChild: 0, inPush: false, afterPush: false };
+  }
+  if (tRel < T) {
+    const tau = tRel / T; // 0..1
+    return {
+      dxAdultM: 0.5 * ICE.adultV * T * tau * tau, // 0..0.125 m left
+      dxChildM: 0.5 * ICE.childV * T * tau * tau, // 0..0.500 m right
+      vAdult: ICE.adultV * tau,
+      vChild: ICE.childV * tau,
+      inPush: true,
+      afterPush: false,
+    };
+  }
+  const tAfter = tRel - T;
+  return {
+    dxAdultM: 0.5 * ICE.adultV * T + ICE.adultV * tAfter,
+    dxChildM: 0.5 * ICE.childV * T + ICE.childV * tAfter,
+    vAdult: ICE.adultV,
+    vChild: ICE.childV,
+    inPush: false,
+    afterPush: true,
+  };
+}
+
+export const SchematicBackdrop: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="gridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="gridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#gridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+        <radialGradient id="stageVignette" cx="50%" cy="48%" r="72%">
+          <stop offset="0%" stopColor="rgba(36, 46, 68, 0.24)" />
+          <stop offset="70%" stopColor="rgba(15, 16, 21, 0.0)" />
+          <stop offset="100%" stopColor="rgba(6, 7, 10, 0.50)" />
+        </radialGradient>
+        <radialGradient id="contactShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(0, 0, 0, 0.88)" />
+          <stop offset="65%" stopColor="rgba(0, 0, 0, 0.42)" />
+          <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#gridMajor)" />
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#stageVignette)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+export const RoadTrack: React.FC<{
+  roadY?: number;
+  bandH?: number;
+  pxPerM?: number;
+  originM0X?: number;
+  showNumbers?: boolean;
+  xStart?: number;
+  xEnd?: number;
+  opacity?: number;
+}> = ({
+  roadY = ROAD.roadY,
+  bandH = ROAD.bandH,
+  pxPerM = ROAD.pxPerM,
+  originM0X = ROAD.originM0X,
+  showNumbers = true,
+  xStart = 0,
+  xEnd = FRAME.width,
+  opacity = 1,
+}) => {
+  const ticks: { x: number; m: number; major: boolean }[] = [];
+  for (let m = 0; m <= 16; m++) {
+    const x = originM0X + m * pxPerM;
+    if (x >= xStart + 40 && x <= xEnd - 40) {
+      ticks.push({ x, m, major: m % 2 === 0 });
+    }
+  }
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <rect x={xStart} y={roadY} width={xEnd - xStart} height={bandH} fill={PAL.roadFill} />
+        <line x1={xStart} y1={roadY} x2={xEnd} y2={roadY} stroke={PAL.roadEdge} strokeWidth={6} />
+        <line
+          x1={xStart}
+          y1={roadY + bandH * 0.45}
+          x2={xEnd}
+          y2={roadY + bandH * 0.45}
+          stroke={PAL.roadDash}
+          strokeWidth={3.5}
+          strokeDasharray="28 26"
+        />
+        <line x1={xStart} y1={roadY + bandH} x2={xEnd} y2={roadY + bandH} stroke={PAL.lineBright} strokeWidth={3} />
+        {ticks.map((t) => (
+          <line
+            key={t.m}
+            x1={t.x}
+            y1={roadY}
+            x2={t.x}
+            y2={roadY + (t.major ? 22 : 12)}
+            stroke={t.major ? PAL.ink : PAL.lineBright}
+            strokeWidth={t.major ? 4 : 3}
+          />
+        ))}
+      </svg>
+      {showNumbers ? (
+        <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+          {ticks
+            .filter((t) => t.major && t.m <= 12 && t.x >= 110 && t.x <= 1700)
+            .map((t) => (
+              <text
+                key={`num-${t.m}`}
+                x={t.x}
+                y={roadY + bandH - 8}
+                textAnchor="middle"
+                fontFamily={FONT.family}
+                fontSize={48}
+                fontWeight={700}
+                fill={PAL.inkMuted}
+                opacity={0.78}
+              >
+                {t.m}
+              </text>
+            ))}
+          <text
+            x={1810}
+            y={roadY + bandH - 8}
+            textAnchor="end"
+            fontFamily={FONT.family}
+            fontSize={48}
+            fontWeight={700}
+            fill={PAL.inkMuted}
+            opacity={0.78}
+          >
+            m
+          </text>
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+export const IceTrack: React.FC<{
+  iceY?: number;
+  bandH?: number;
+  pxPerM?: number;
+  originM0X?: number;
+  showNumbers?: boolean;
+  opacity?: number;
+}> = ({
+  iceY = ICE.iceY,
+  bandH = ICE.bandH,
+  pxPerM = ICE.pxPerM,
+  originM0X = ICE.originM0X,
+  showNumbers = true,
+  opacity = 1,
+}) => {
+  const majorTicks: { x: number; m: number }[] = [];
+  const halfTicks: { x: number; m: number }[] = [];
+  for (let m = 0; m <= 10; m++) {
+    const x = originM0X + m * pxPerM;
+    if (x >= 96 && x <= 1800) majorTicks.push({ x, m });
+    const xHalf = originM0X + (m + 0.5) * pxPerM;
+    if (xHalf >= 96 && xHalf <= 1800) halfTicks.push({ x: xHalf, m: m + 0.5 });
+  }
+  const sheenXs: number[] = [];
+  for (let sx = 160; sx < FRAME.width - 120; sx += 340) sheenXs.push(sx);
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <rect x={0} y={iceY} width={FRAME.width} height={bandH} fill={PAL.iceTop} />
+        <line x1={0} y1={iceY} x2={FRAME.width} y2={iceY} stroke={PAL.iceEdge} strokeWidth={6} />
+        <line x1={0} y1={iceY + bandH} x2={FRAME.width} y2={iceY + bandH} stroke="rgba(88, 196, 221, 0.52)" strokeWidth={3} />
+        {/* Subtle crisp diagonal sheen streaks signifying slick ice */}
+        {sheenXs.map((sx, i) => (
+          <line
+            key={`sh-${i}`}
+            x1={sx}
+            y1={iceY + bandH - 10}
+            x2={sx + 48}
+            y2={iceY + 10}
+            stroke="rgba(246, 248, 252, 0.14)"
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        ))}
+        {halfTicks.map((t) => (
+          <line
+            key={`ih-${t.m}`}
+            x1={t.x}
+            y1={iceY}
+            x2={t.x}
+            y2={iceY + 12}
+            stroke={PAL.lineBright}
+            strokeWidth={3.5}
+          />
+        ))}
+        {majorTicks.map((t) => (
+          <g key={`it-${t.m}`}>
+            <line x1={t.x} y1={iceY} x2={t.x} y2={iceY + 20} stroke={PAL.ink} strokeWidth={4.5} />
+            {showNumbers && t.x <= 1680 ? (
+              <text
+                x={t.x}
+                y={iceY + bandH - 10}
+                textAnchor="middle"
+                fontFamily={FONT.family}
+                fontSize={48}
+                fontWeight={700}
+                fill={PAL.inkMuted}
+                opacity={0.84}
+              >
+                {t.m}
+              </text>
+            ) : null}
+          </g>
+        ))}
+        {showNumbers ? (
+          <text
+            x={1810}
+            y={iceY + bandH - 10}
+            textAnchor="end"
+            fontFamily={FONT.family}
+            fontSize={48}
+            fontWeight={700}
+            fill={PAL.inkMuted}
+            opacity={0.84}
+          >
+            m
+          </text>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Grounded car (facing RIGHT), unclipped rear moves accurately; front bumper clips inward by crushPx. */
+export const CarActor: React.FC<{
+  src: string;
+  frontUnclippedX: number;
+  crushPx?: number;
+  roadY?: number;
+  pxPerM?: number;
+  opacity?: number;
+}> = ({ src, frontUnclippedX, crushPx = 0, roadY = ROAD.roadY, pxPerM = ROAD.pxPerM, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const bboxW = ROAD.carLenM * pxPerM;
+  const scale = bboxW / (MEDIA.car.xMax - MEDIA.car.xMin);
+  const imgW = MEDIA.car.w * scale;
+  const imgH = MEDIA.car.h * scale;
+  const left = frontUnclippedX - MEDIA.car.xMax * scale;
+  const top = roadY - MEDIA.car.yBottom * scale;
+  const rearX = left + MEDIA.car.xMin * scale;
+  const visibleRight = frontUnclippedX - crushPx;
+  const visibleW = Math.max(0, visibleRight - left);
+  const tire1X = left + MEDIA.car.leftWheelX * scale;
+  const tire2X = left + MEDIA.car.rightWheelX * scale;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <ellipse cx={(rearX + visibleRight) / 2} cy={roadY + 4} rx={bboxW * 0.48} ry={10} fill="url(#contactShadow)" />
+        <ellipse cx={tire1X} cy={roadY + 2} rx={bboxW * 0.11} ry={6} fill="rgba(0,0,0,0.92)" />
+        <ellipse cx={tire2X} cy={roadY + 2} rx={bboxW * 0.11} ry={6} fill="rgba(0,0,0,0.92)" />
+        <line x1={rearX + 12} y1={roadY + 2} x2={visibleRight - 8} y2={roadY + 2} stroke={PAL.orange} strokeWidth={4} strokeOpacity={0.78} />
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: visibleW,
+          height: imgH,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: imgW,
+            height: imgH,
+            filter: CUTOUT_SHADOW,
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Grounded truck (facing LEFT), unclipped rear moves accurately; front bumper clips inward by crushPx. */
+export const TruckActor: React.FC<{
+  src: string;
+  frontUnclippedX: number;
+  crushPx?: number;
+  roadY?: number;
+  pxPerM?: number;
+  opacity?: number;
+}> = ({ src, frontUnclippedX, crushPx = 0, roadY = ROAD.roadY, pxPerM = ROAD.pxPerM, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const bboxW = ROAD.truckLenM * pxPerM;
+  const scale = bboxW / (MEDIA.truck.xMax - MEDIA.truck.xMin);
+  const imgW = MEDIA.truck.w * scale;
+  const imgH = MEDIA.truck.h * scale;
+  const left = frontUnclippedX - MEDIA.truck.xMin * scale;
+  const top = roadY - MEDIA.truck.yBottom * scale;
+  const rearX = left + MEDIA.truck.xMax * scale;
+  const visibleLeft = frontUnclippedX + crushPx;
+  const visibleW = Math.max(0, left + imgW - visibleLeft);
+  const tire1X = left + MEDIA.truck.leftWheelX * scale;
+  const tire2X = left + MEDIA.truck.rightWheelX * scale;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <ellipse cx={(visibleLeft + rearX) / 2} cy={roadY + 4} rx={bboxW * 0.48} ry={12} fill="url(#contactShadow)" />
+        <ellipse cx={tire1X} cy={roadY + 2} rx={bboxW * 0.09} ry={7} fill="rgba(0,0,0,0.92)" />
+        <ellipse cx={tire2X} cy={roadY + 2} rx={bboxW * 0.09} ry={7} fill="rgba(0,0,0,0.92)" />
+        <line x1={visibleLeft + 8} y1={roadY + 2} x2={rearX - 12} y2={roadY + 2} stroke={PAL.blue} strokeWidth={4} strokeOpacity={0.78} />
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          left: visibleLeft,
+          top,
+          width: visibleW,
+          height: imgH,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: left - visibleLeft,
+            top: 0,
+            width: imgW,
+            height: imgH,
+            filter: CUTOUT_SHADOW,
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Crumpled seam line shown between car & truck bumpers once crush > 0. */
+export const CrushSeam: React.FC<{
+  contactX: number;
+  roadY?: number;
+  pxPerM?: number;
+  crushM: number;
+  flash?: boolean;
+}> = ({ contactX, roadY = ROAD.roadY, pxPerM = ROAD.pxPerM, crushM, flash = false }) => {
+  if (crushM <= 0.005) return null;
+  const h = 110 * (pxPerM / 120);
+  const yBot = roadY - 24 * (pxPerM / 120);
+  const yTop = yBot - h;
+  const zig = [
+    [contactX, yTop],
+    [contactX - 6, yTop + h * 0.22],
+    [contactX + 7, yTop + h * 0.42],
+    [contactX - 5, yTop + h * 0.65],
+    [contactX + 6, yTop + h * 0.85],
+    [contactX, yBot],
+  ]
+    .map((p) => p.join(","))
+    .join(" ");
+  return (
+    <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      <polyline points={zig} fill="none" stroke={PAL.bg} strokeWidth={10} strokeLinejoin="round" />
+      <polyline points={zig} fill="none" stroke={flash ? PAL.yellow : PAL.inkMuted} strokeWidth={4.5} strokeLinejoin="round" />
+      {flash ? (
+        <g stroke={PAL.yellow} strokeWidth={5} strokeLinecap="round">
+          <line x1={contactX - 24} y1={yTop - 8} x2={contactX - 44} y2={yTop - 32} />
+          <line x1={contactX} y1={yTop - 16} x2={contactX} y2={yTop - 44} />
+          <line x1={contactX + 24} y1={yTop - 8} x2={contactX + 44} y2={yTop - 32} />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/** Exact geometry helper for skaters scaled so adult's and child's palms touch flush! */
+export function getSkaterMetrics(pxPerM = ICE.pxPerM) {
+  const childBboxH = ICE.childHeightM * pxPerM;
+  const childScale = childBboxH / (MEDIA.child.yBottom - MEDIA.child.yMin);
+  const palmAboveIce = (MEDIA.child.yBottom - MEDIA.child.palmY) * childScale;
+  const adultScale = palmAboveIce / (MEDIA.adult.yBottom - MEDIA.adult.palmY);
+  return {
+    childScale,
+    adultScale,
+    palmAboveIce,
+    childW: MEDIA.child.w * childScale,
+    childH: MEDIA.child.h * childScale,
+    adultW: MEDIA.adult.w * adultScale,
+    adultH: MEDIA.adult.h * adultScale,
+  };
+}
+
+export const SkaterAdult: React.FC<{
+  src: string;
+  palmX: number;
+  iceY?: number;
+  pxPerM?: number;
+  opacity?: number;
+}> = ({ src, palmX, iceY = ICE.iceY, pxPerM = ICE.pxPerM, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const m = getSkaterMetrics(pxPerM);
+  const left = palmX - MEDIA.adult.xMax * m.adultScale;
+  const top = iceY - MEDIA.adult.yBottom * m.adultScale;
+  const footCx = left + MEDIA.adult.nearSkateCx * m.adultScale;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <ellipse cx={footCx} cy={iceY + 3} rx={76 * (pxPerM / 260)} ry={10} fill="url(#contactShadow)" />
+        <line
+          x1={footCx - 66 * (pxPerM / 260)}
+          y1={iceY + 2}
+          x2={footCx + 66 * (pxPerM / 260)}
+          y2={iceY + 2}
+          stroke={PAL.blue}
+          strokeWidth={4}
+          strokeOpacity={0.8}
+        />
+      </svg>
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: m.adultW,
+          height: m.adultH,
+          filter: CUTOUT_SHADOW,
+        }}
+      />
+    </div>
+  );
+};
+
+export const SkaterChild: React.FC<{
+  src: string;
+  palmX: number;
+  iceY?: number;
+  pxPerM?: number;
+  opacity?: number;
+}> = ({ src, palmX, iceY = ICE.iceY, pxPerM = ICE.pxPerM, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const m = getSkaterMetrics(pxPerM);
+  const left = palmX - MEDIA.child.xMin * m.childScale;
+  const top = iceY - MEDIA.child.yBottom * m.childScale;
+  const footCx = left + MEDIA.child.nearSkateCx * m.childScale;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <ellipse cx={footCx} cy={iceY + 3} rx={58 * (pxPerM / 260)} ry={9} fill="url(#contactShadow)" />
+        <line
+          x1={footCx - 50 * (pxPerM / 260)}
+          y1={iceY + 2}
+          x2={footCx + 50 * (pxPerM / 260)}
+          y2={iceY + 2}
+          stroke={PAL.orange}
+          strokeWidth={4}
+          strokeOpacity={0.8}
+        />
+      </svg>
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: m.childW,
+          height: m.childH,
+          filter: CUTOUT_SHADOW,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Bold schematic arrow (10 px+ shaft, solid head, optional dark casing for readability over paintings). */
+export const VectorArrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaftWidth?: number;
+  headLength?: number;
+  headWidth?: number;
+  casing?: boolean;
+  opacity?: number;
+  notches?: number; // optional equal-length divider notches along shaft
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaftWidth = 14,
+  headLength = 30,
+  headWidth = 34,
+  casing = false,
+  opacity = 1,
+  notches = 0,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 3 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const effHead = Math.min(headLength, len * 0.54);
+  const bx = x2 - ux * effHead;
+  const by = y2 - uy * effHead;
+  const headPts = `${x2},${y2} ${bx + px * (headWidth / 2)},${by + py * (headWidth / 2)} ${bx - px * (headWidth / 2)},${by - py * (headWidth / 2)}`;
+
+  const notchEls: React.ReactNode[] = [];
+  if (notches > 1) {
+    for (let k = 1; k < notches; k++) {
+      const f = k / notches;
+      const nx = x1 + dx * f;
+      const ny = y1 + dy * f;
+      notchEls.push(
+        <line
+          key={k}
+          x1={nx + px * (shaftWidth * 0.9)}
+          y1={ny + py * (shaftWidth * 0.9)}
+          x2={nx - px * (shaftWidth * 0.9)}
+          y2={ny - py * (shaftWidth * 0.9)}
+          stroke={PAL.bg}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+      );
+    }
+  }
+
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 1.5}
+            y2={by + uy * 1.5}
+            stroke={PAL.bg}
+            strokeWidth={shaftWidth + 12}
+            strokeLinecap="round"
+          />
+          <polygon points={headPts} fill={PAL.bg} stroke={PAL.bg} strokeWidth={10} strokeLinejoin="round" />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 1.5}
+        y2={by + uy * 1.5}
+        stroke={color}
+        strokeWidth={shaftWidth}
+        strokeLinecap="butt"
+      />
+      <polygon points={headPts} fill={color} />
+      {notchEls}
+    </g>
+  );
+};
+
+/** Pause badge for frozen instants that would not stop in real life. */
+export const PauseBadge: React.FC<{ x?: number; y?: number; opacity?: number }> = ({
+  x = 104,
+  y = 66,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "10px 26px",
+        borderRadius: 16,
+        backgroundColor: PAL.panel,
+        border: `4px solid ${PAL.yellow}`,
+        opacity,
+        boxShadow: "0 10px 28px rgba(0,0,0,0.48)",
+      }}
+    >
+      <svg data-background="true" width={30} height={38} viewBox="0 0 30 38">
+        <rect x={2} y={2} width={9} height={34} rx={3} fill={PAL.yellow} />
+        <rect x={19} y={2} width={9} height={34} rx={3} fill={PAL.yellow} />
+      </svg>
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: PAL.yellow,
+          lineHeight: 1.05,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Paused
+      </div>
+    </div>
+  );
+};
+
+/** Clean label pill with crisp border and dark backdrop. */
+export const Pill: React.FC<{
+  text: string;
+  color: string;
+  bg?: string;
+  x?: number;
+  y?: number;
+  cx?: number;
+  fontSize?: number;
+  opacity?: number;
+  scale?: number;
+  borderWidth?: number;
+}> = ({
+  text,
+  color,
+  bg = PAL.panel,
+  x,
+  y = 0,
+  cx,
+  fontSize = 64,
+  opacity = 1,
+  scale = 1,
+  borderWidth = 4,
+}) => {
+  if (opacity <= 0.01) return null;
+  const posStyle: React.CSSProperties =
+    cx !== undefined
+      ? { left: cx, transform: `translateX(-50%) scale(${scale})`, transformOrigin: "center center" }
+      : { left: x ?? 0, transform: `scale(${scale})`, transformOrigin: "center center" };
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: y,
+        ...posStyle,
+        padding: "10px 28px",
+        borderRadius: 18,
+        backgroundColor: bg,
+        border: `${borderWidth}px solid ${color}`,
+        opacity,
+        boxShadow: "0 12px 32px rgba(0,0,0,0.48)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color,
+          lineHeight: 1.08,
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Clean drawn analog dial bathroom scale for s05. */
+export const ScaleDial: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  value: number; // 0..50
+  accent: string;
+  label?: string;
+  labelY?: number;
+  numberOffset?: number;
+  opacity?: number;
+}> = ({ cx, cy, r = 195, value, accent, label, labelY, numberOffset = 56, opacity = 1 }) => {
+  // Sweep 240 degrees: -210 deg (left bottom) -> +30 deg (right bottom)
+  const startDeg = -210;
+  const endDeg = 30;
+  const frac = Math.max(0, Math.min(1, value / 50));
+  const needleDeg = startDeg + frac * (endDeg - startDeg);
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+
+  const majorVals = [0, 10, 20, 30, 40, 50];
+  const minorTicks: number[] = [];
+  for (let v = 0; v <= 50; v += 2) {
+    if (v % 10 !== 0) minorTicks.push(v);
+  }
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Outer body */}
+        <circle cx={cx} cy={cy} r={r + 18} fill="#141824" stroke={accent} strokeWidth={8} />
+        <circle cx={cx} cy={cy} r={r} fill="#191F2E" stroke={PAL.lineBright} strokeWidth={4} />
+        {/* Colored progress arc */}
+        <path
+          d={`M ${cx + Math.cos(rad(startDeg)) * (r - 18)} ${cy + Math.sin(rad(startDeg)) * (r - 18)} A ${r - 18} ${r - 18} 0 ${frac * 240 > 180 ? 1 : 0} 1 ${cx + Math.cos(rad(needleDeg)) * (r - 18)} ${cy + Math.sin(rad(needleDeg)) * (r - 18)}`}
+          fill="none"
+          stroke={accent}
+          strokeWidth={10}
+          strokeLinecap="round"
+          strokeOpacity={0.62}
+        />
+        {/* Minor ticks */}
+        {minorTicks.map((v) => {
+          const d = startDeg + (v / 50) * (endDeg - startDeg);
+          return (
+            <line
+              key={`mt-${v}`}
+              x1={cx + Math.cos(rad(d)) * (r - 36)}
+              y1={cy + Math.sin(rad(d)) * (r - 36)}
+              x2={cx + Math.cos(rad(d)) * (r - 22)}
+              y2={cy + Math.sin(rad(d)) * (r - 22)}
+              stroke={PAL.inkMuted}
+              strokeWidth={3}
+              strokeOpacity={0.6}
+            />
+          );
+        })}
+        {/* Major ticks + crisp axis numbers placed OUTSIDE the dial sweep so the needle NEVER hides a number */}
+        {majorVals.map((v) => {
+          const d = startDeg + (v / 50) * (endDeg - startDeg);
+          const tx = cx + Math.cos(rad(d)) * (r + numberOffset);
+          const ty = cy + Math.sin(rad(d)) * (r + numberOffset) + 16;
+          return (
+            <g key={`M-${v}`}>
+              <line
+                x1={cx + Math.cos(rad(d)) * (r - 36)}
+                y1={cy + Math.sin(rad(d)) * (r - 36)}
+                x2={cx + Math.cos(rad(d)) * (r - 12)}
+                y2={cy + Math.sin(rad(d)) * (r - 12)}
+                stroke={PAL.ink}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <text
+                x={tx}
+                y={ty}
+                textAnchor="middle"
+                fontFamily={FONT.family}
+                fontSize={48}
+                fontWeight={700}
+                fill={PAL.ink}
+              >
+                {v}
+              </text>
+            </g>
+          );
+        })}
+        {/* Needle */}
+        <line
+          x1={cx - Math.cos(rad(needleDeg)) * 28}
+          y1={cy - Math.sin(rad(needleDeg)) * 28}
+          x2={cx + Math.cos(rad(needleDeg)) * (r - 32)}
+          y2={cy + Math.sin(rad(needleDeg)) * (r - 32)}
+          stroke={PAL.bg}
+          strokeWidth={16}
+          strokeLinecap="round"
+        />
+        <line
+          x1={cx - Math.cos(rad(needleDeg)) * 28}
+          y1={cy - Math.sin(rad(needleDeg)) * 28}
+          x2={cx + Math.cos(rad(needleDeg)) * (r - 32)}
+          y2={cy + Math.sin(rad(needleDeg)) * (r - 32)}
+          stroke={PAL.green}
+          strokeWidth={10}
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r={20} fill={PAL.ink} stroke={PAL.bg} strokeWidth={5} />
+      </svg>
+      {label ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx - 180,
+            top: labelY ?? cy - r - 114,
+            width: 360,
+            textAlign: "center",
+            fontSize: 68,
+            fontWeight: FONT.weight.bold,
+            color: accent,
+            lineHeight: 1.05,
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Upright flat bathroom scale seen from the side (slab) — NO springs! */
+export const ScaleSlab: React.FC<{
+  faceX: number; // pressing face X (where the two scales meet)
+  facing: "right" | "left"; // right = left scale ("You"), left = right scale ("Friend")
+  yTop: number;
+  height: number;
+  compression: number; // 0..22 px compression inside slot
+  accent: string;
+  bodyW?: number;
+  padW?: number;
+  baseGap?: number;
+}> = ({
+  faceX,
+  facing,
+  yTop,
+  height,
+  compression,
+  accent,
+  bodyW = 54,
+  padW = 24,
+  baseGap = 24,
+}) => {
+  const dir = facing === "right" ? 1 : -1;
+  const gap = Math.max(5, baseGap - compression);
+  const padX = facing === "right" ? faceX - padW : faceX;
+  const bodyX = facing === "right" ? padX - gap - bodyW : padX + padW + gap;
+  const slotX = facing === "right" ? bodyX + bodyW : padX + padW;
+  const winY = yTop + 62;
+  const winH = 128;
+  const backX = facing === "right" ? bodyX : bodyX + bodyW;
+
+  // Rubber grip ridges along the front pressing mat face
+  const ridges: number[] = [];
+  for (let ry = yTop + 34; ry <= yTop + height - 34; ry += 32) {
+    ridges.push(ry);
+  }
+
+  return (
+    <g>
+      {/* Internal recessed shadow guide bars (no springs, just sleek telescoping scale casing) */}
+      <rect
+        x={slotX - 2}
+        y={yTop + 26}
+        width={gap + 4}
+        height={height - 52}
+        fill="#0b0e15"
+        opacity={0.92}
+      />
+      <rect
+        x={slotX - 1}
+        y={yTop + 48}
+        width={gap + 2}
+        height={18}
+        rx={3}
+        fill="#2A3347"
+      />
+      <rect
+        x={slotX - 1}
+        y={yTop + height - 66}
+        width={gap + 2}
+        height={18}
+        rx={3}
+        fill="#2A3347"
+      />
+
+      {/* Base body slab (flat side profile of bathroom scale housing) */}
+      <rect
+        x={bodyX}
+        y={yTop}
+        width={bodyW}
+        height={height}
+        rx={12}
+        fill="#1D2434"
+        stroke={accent}
+        strokeWidth={5}
+      />
+      {/* Rubberized foot-feet nubs on the back edge (facing away from contact) */}
+      {[yTop + 48, yTop + height - 76].map((fy, i) => (
+        <rect
+          key={i}
+          x={facing === "right" ? backX - 8 : backX}
+          y={fy}
+          width={8}
+          height={28}
+          rx={3}
+          fill="#4A5875"
+        />
+      ))}
+      {/* Small side-view dial window recessed in the upper portion of the slab */}
+      <rect
+        x={bodyX + 10}
+        y={winY}
+        width={bodyW - 20}
+        height={winH}
+        rx={6}
+        fill="#0F1420"
+        stroke={PAL.lineBright}
+        strokeWidth={3}
+      />
+      <line
+        x1={bodyX + 14}
+        y1={winY + winH / 2}
+        x2={bodyX + bodyW - 14}
+        y2={winY + winH / 2}
+        stroke={PAL.green}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+
+      {/* Pressing platform / foot-pad slab (slides slightly inward as force increases) */}
+      <rect
+        x={padX}
+        y={yTop + 10}
+        width={padW}
+        height={height - 20}
+        rx={8}
+        fill="#263044"
+        stroke={PAL.inkMuted}
+        strokeWidth={3.5}
+      />
+      {/* Subtle accent stripe along outer rim of platform */}
+      <line
+        x1={faceX - dir * 5}
+        y1={yTop + 22}
+        x2={faceX - dir * 5}
+        y2={yTop + height - 22}
+        stroke={accent}
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeOpacity={0.85}
+      />
+      {/* Tactile foot-mat ridges along the pressing face */}
+      {ridges.map((ry, i) => (
+        <line
+          key={i}
+          x1={faceX - dir * 18}
+          y1={ry}
+          x2={faceX - dir * 9}
+          y2={ry}
+          stroke={PAL.lineBright}
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+      ))}
+    </g>
+  );
+};
+
+/** Horizontal zigzag spring connecting dial body to pressing plate in s05. */
+export const CoilSpring: React.FC<{
+  x1: number;
+  x2: number;
+  cy: number;
+  amp?: number;
+  coils?: number;
+  color?: string;
+}> = ({ x1, x2, cy, amp = 34, coils = 5, color = PAL.inkMuted }) => {
+  const step = (x2 - x1) / (coils * 2);
+  const pts: string[] = [`${x1},${cy}`];
+  for (let i = 1; i < coils * 2; i++) {
+    const x = x1 + i * step;
+    const y = cy + (i % 2 === 1 ? -amp : amp);
+    pts.push(`${x},${y}`);
+  }
+  pts.push(`${x2},${cy}`);
+  return <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" />;
+};
+
+/** Horizontal U-bracket for comparing equal arrow lengths. */
+export const EqBracket: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+  opacity?: number;
+  tickUp?: boolean;
+}> = ({ x1, x2, y, color, opacity = 1, tickUp = true }) => {
+  if (opacity <= 0.01) return null;
+  const th = tickUp ? -16 : 16;
+  return (
+    <path
+      d={`M ${x1} ${y + th} L ${x1} ${y} L ${x2} ${y} L ${x2} ${y + th}`}
+      fill="none"
+      stroke={color}
+      strokeWidth={5.5}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      opacity={opacity}
+    />
+  );
+};

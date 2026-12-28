@@ -1,0 +1,102 @@
+import React from "react";
+import {BrandTitle,BrandEnd,findPhraseTiming,useScene,type SceneMap} from "../../engine/src";
+import {View} from "./helpers";
+
+const ramp=(frames:number,seconds:number)=>{
+  const t=Math.min(1,Math.max(0,frames/(30*seconds)));
+  return t*t*(3-2*t);
+};
+// Surface annotations travel at a uniform pace. Only a physical reach,
+// load change or camera move uses the smoothstep ramp above.
+const trace=(frames:number,seconds:number)=>Math.max(0,Math.min(1,frames/(30*seconds)));
+// Round once on the film clock so a fractional scene boundary never
+// puts the first revealed frame ahead of the spoken answer.
+function useAnswerFrame(word:string){
+  const {scene,fps,globalFrame}=useScene();
+  const cue=findPhraseTiming(scene.words,word)!;
+  return globalFrame-Math.ceil((scene.startSec+cue.startSec)*fps);
+}
+const title_card:React.FC=()=> <BrandTitle/>;
+const s01:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return <View wide={ramp(f-at("Stand still"),3.7)}
+    rim={trace(f-at("bathroom scale"),2.8)} soles={trace(f-at("Keep both"),1.9)}
+    index={trace(f-at("starting"),1.55)} weight={false}/>;
+};
+const s02:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const down=useAnswerFrame("down"),weight=useAnswerFrame("weight");
+  return <View feetView={ramp(f-at("scale gives"),3.1)-ramp(f-at("needle"),2.45)}
+    level={f>=at("top is flat")}
+    support={trace(f-at("that push points"),2.05)}
+    balance={[0,ramp(f-at("gravity"),1.52),ramp(f-at("scale's push"),1.72)]}
+    torso={trace(f-at("Earth"),1.4)} weight={down>=0} names={weight>=0}
+    edge={f<at("top is flat")?trace(f-at("scale gives"),1.45):trace(f-at("top is flat"),2.1)}
+    soles={f<at("that push points")?trace(f-at("your feet"),2.75):trace(f-at("that push points"),1.15)}
+    normal={f>=at("push straight")} normalLabel={f>=at("force")}
+    vertical={trace(f-at("straight up"),1.32)} pointer={f<at("scale's push")?trace(f-at("needle"),2.4):trace(f-at("scale's push"),1.58)}
+    rest={trace(f-at("standing still"),1.95)} red={f<at("gravity")?trace(down,2.85):trace(f-at("gravity"),1.7)}
+    index={trace(f-at("balances"),1.5)}/>;
+};
+const s03:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return <View handsView={ramp(f-at("counter pushes"),1.55)-ramp(f-at("Now")+21,.7)}
+    balance={[ramp(f-at("Now"),1.55),ramp(f-at("Earth's"),1.95),ramp(f-at("scale share"),2.56)]}
+    pose={ramp(f-at("Put"),2.1)} effort={ramp(f-at("Press"),1.6)}
+    named={f>=at("Press")} handLabel={f>=at("up on")} normalLabel compare={f>=at("Watch")} lip={trace(f-at("counter pushes"),1.95)}
+    hand={f<at("share")?trace(f-at("up on"),1.78):trace(f-at("share"),2.35)}
+    soles={f<at("Watch")?trace(f-at("scale share"),1.55):trace(f-at("push at"),1.23)}
+    rest={trace(f-at("holding"),1.55)} red={trace(f-at("Earth's"),1.9)}
+    edge={trace(f-at("Watch"),1.35)}
+    gap={trace(f-at("smaller"),1.95)}/>;
+};
+const s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const release=ramp(f-at("let go"),.8);
+  return <View pose={1+.48*ramp(f-at("While"),1.55)+.52*ramp(f-at("hook"),1.72)}
+    effort={1-release} named={release<1} lip={trace(f-at("fixed"),1.75)}
+    handsView={ramp(f-at("fixed"),.9)-ramp(f-at("pull up"),.68)}
+    weight={f<at("hook")} ready={f>=at("pull up")+21} question={f>=at("free")} choices={+ (f>=at("rise"))+ +(f>=at("same"))+ +(f>=at("fall"))}/>;
+};
+const s05_hold:React.FC=()=> <View pose={2} ready question choices={3} hold/>;
+const s06:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const t=useAnswerFrame("rises");
+  return <View handsView={ramp(f-at("down on"),1.22)-ramp(f-at("That push")+18,.6)}
+    balance={[ramp(f-at("That push"),1.45),ramp(f-at("Earth's"),2.36),ramp(f-at("scale has"),2.25)]}
+    pose={2} effort={-ramp(t,1.6)} ready={t<0} question={t<0} answer={t>=0?0:undefined}
+    choices={f<at("down on")?3:0} lip={f<at("on your fingers")?trace(f-at("pull up"),2.22):trace(f-at("on your fingers"),1.94)}
+    named={t>=0} handLabel={f>=at("down on")} hand={f<at("adds")?trace(f-at("down on"),2.18):trace(f-at("adds"),2.2)}
+    red={trace(f-at("adds"),2.2)}
+    soles={trace(f-at("keep you"),1.42)} rest={trace(f-at("scale has"),1.38)}
+    gap={trace(f-at("push up harder"),1.95)}
+    index={trace(f-at("hands were free"),1.3)}/>;
+};
+const s07:React.FC=()=>{
+  const {frame:f,at,fps}=useScene();
+  const comparison=at("Compared");
+  const release=ramp(f-at("Let go"),.8);
+  return <View pose={2+.28*ramp(f-Math.max(at("counter"),at("Let go")+24),1.4)+.72*ramp(f-at("grab"),1.94)}
+    effort={release-1} named={release<1} rope={trace(f-at("fastened"),2.72)}
+    grip={ramp(f-(at("grab")+58),.4)} soles={trace(f-at("both feet"),1.58)}
+    rest={trace(f-at("scale and"),2.24)}
+    feetView={ramp(f-at("both feet"),1.68)-ramp(f-at("stand still"),(comparison-at("stand still"))/fps)}
+    index={trace(f-at("Compared"),1.44)} weight={f<at("grab")} ready={f>=comparison} question={f>=at("free")}
+    choices={+(f>=at("rise"))+ +(f>=at("same"))+ +(f>=at("fall"))}/>;
+};
+const s08_hold:React.FC=()=> <View pose={3} grip={1} ready question choices={3} hold/>;
+const s09:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const t=useAnswerFrame("falls");
+  return <View
+    support={trace(f-at("push at"),1.65)}
+    pose={3} grip={1} effort={ramp(t,1.6)} ready={t<0} question={t<0}
+    choices={f<at("rope gives")?3:0} answer={t>=0?2:undefined}
+    rope={f<at("pulls")?trace(f-at("rope gives"),1.6):trace(f-at("pulls"),1.0)} named={t>=0} handLabel={f>=at("force")}
+    soles={trace(f-at("push at"),1.3)} gap={f<at("changes")?trace(f-at("smaller"),2.6):trace(f-at("changes"),1.18)}
+    pointer={f<at("changes")?trace(f-at("A bathroom scale")-42,2.15):trace(f-at("changes"),1.18)}
+    rest={trace(f-at("While"),1.7)} red={trace(f-at("stand still"),1.55)}
+    hand={f<at("pushes or")?trace(f-at("force"),1.4):trace(f-at("pushes or"),1.55)}/>;
+};
+const s10_end_card:React.FC=()=> <BrandEnd/>;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08_hold,s09,s10_end_card};

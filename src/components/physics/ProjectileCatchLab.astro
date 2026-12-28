@@ -1,0 +1,89 @@
+<section class="catch-lab" data-catch-lab aria-label="Catch height lab" hidden>
+  <label>
+    Hand height relative to release
+    <input type="range" min="-1.2" max="1.2" step="0.2" value="0" />
+  </label>
+  <output></output>
+  <svg viewBox="0 0 375 218" width="375" height="218" aria-hidden="true">
+    <rect width="375" height="218" rx="8" fill="#fffdf8" />
+    <g class="grid">
+      <path d="M52 65H334 M52 112H334 M52 159H334 M146 20V178 M240 20V178 M334 20V178" />
+    </g>
+    <path class="axes" d="M52 20V178H334" />
+    <g class="tick-labels">
+      <text x="42" y="70" text-anchor="end">1</text>
+      <text x="42" y="117" text-anchor="end">0</text>
+      <text x="42" y="164" text-anchor="end">−1</text>
+      <text x="52" y="196" text-anchor="middle">0</text>
+      <text x="146" y="196" text-anchor="middle">2</text>
+      <text x="240" y="196" text-anchor="middle">4</text>
+      <text x="334" y="196" text-anchor="middle">6</text>
+      <text x="15" y="17">Height from release (m)</text>
+      <text x="334" y="213" text-anchor="end">Distance forward (m)</text>
+    </g>
+    <line data-hand-line class="hand-line" x1="52" x2="334" />
+    <path data-trajectory class="trajectory" />
+    <circle data-catch-point class="catch-point" r="6" />
+  </svg>
+</section>
+
+<script>
+  const sideways = 4;
+  const upward = 5.88;
+  const gravity = 9.8;
+  const scale = 47;
+
+  function descendingCatch(height: number) {
+    // The plus root of y = upward * t − gravity * t² / 2 is the descending crossing.
+    const time = (upward + Math.sqrt(upward ** 2 - 2 * gravity * height)) / gravity;
+    return { time, distance: sideways * time };
+  }
+
+  for (const lab of document.querySelectorAll<HTMLElement>('[data-catch-lab]')) {
+    const slider = lab.querySelector('input')!;
+    const output = lab.querySelector('output')!;
+    const handLine = lab.querySelector('[data-hand-line]')!;
+    const trace = lab.querySelector('[data-trajectory]')!;
+    const dot = lab.querySelector('[data-catch-point]')!;
+
+    function update() {
+      const height = slider.valueAsNumber;
+      const { time, distance } = descendingCatch(height);
+      const x = 52 + scale * distance;
+      const y = 112 - scale * height;
+      // The control point lies on the launch tangent, halfway across to the catch.
+      const controlX = 52 + scale * distance / 2;
+      const controlY = 112 - scale * upward * time / 2;
+
+      handLine.setAttribute('y1', String(y));
+      handLine.setAttribute('y2', String(y));
+      trace.setAttribute('d', `M 52 112 Q ${controlX} ${controlY} ${x} ${y}`);
+      dot.setAttribute('cx', String(x));
+      dot.setAttribute('cy', String(y));
+
+      const level = height === 0
+        ? 'At release height'
+        : `${Math.abs(height).toFixed(1)} m ${height < 0 ? 'below' : 'above'} release`;
+      slider.setAttribute('aria-valuetext', level);
+      output.textContent = `${level}. Catch after ${time.toFixed(2)} s at ${distance.toFixed(2)} m forward.`;
+    }
+
+    slider.addEventListener('input', update);
+    update();
+    lab.hidden = false;
+  }
+</script>
+
+<style>
+  .catch-lab { max-width: 375px; margin: 1.25rem auto 1.75rem; }
+  label { display: block; font-weight: 650; }
+  input { display: block; width: 100%; min-height: 34px; accent-color: #2158a4; }
+  output { display: block; min-height: 3em; margin-bottom: .35rem; }
+  svg { display: block; width: 100%; height: auto; }
+  .grid { stroke: #d8e0e8; }
+  .axes { fill: none; stroke: #69798a; }
+  .tick-labels { font: 16px Arial, sans-serif; fill: #23334b; }
+  .hand-line { stroke: #a04316; stroke-width: 1.6; stroke-dasharray: 5 4; }
+  .trajectory { fill: none; stroke: #2158a4; stroke-width: 3; }
+  .catch-point { fill: #a04316; stroke: #fffdf8; stroke-width: 1.5; }
+</style>

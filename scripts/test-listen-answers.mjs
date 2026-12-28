@@ -31,6 +31,9 @@ const NOT_ANSWERS = [
   /^(Compare the three lever layouts|Find a joint force that points in two directions|Explore a movable tendon attachment)$/,
   /^(Compare equal changes in width|Measure shear and check the flow regime|Find the speed profile with calculus)$/,
   /^(Compare a model with the sprinter’s readings|Try a different setting on the motion control|Use motion graphs to find displacement)$/,
+  /^Sources for (the lesson|the motion and the video method|the force diagrams and rocket case|the forces and units)$/,
+  /^(How the graph shows a return to the same height|Inertial viewpoints can give different velocities|Why the ideal path is a parabola)$/,
+  /^(What a video can reveal about friction|Friction ratios for starting and sliding)$/,
 ];
 test('notes, safety, data and derivations are not read, nor is a label nobody has ruled on', () => {
   for (const l of ['For teachers: Virginia standards', 'Note for teachers and families', 'If it doesn’t go as planned', 'More safety: the erosion walk', 'See all the numbers', 'Notes on the sources',

@@ -1,0 +1,985 @@
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp } from "../../engine/src";
+
+// =====================================================================
+// Palette & constants (STYLE.md + HYBRID_LOOK.md + STAGING.md)
+// One color = one meaning for the whole film.
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  panel: "rgba(15, 16, 21, 0.97)",
+  gridMinor: "rgba(148, 163, 184, 0.055)",
+  gridMajor: "rgba(148, 163, 184, 0.11)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  inkDim: "#7D8CA3",
+  floor: "#DDE6F4",
+  air: "#9BB1CE",
+  // Signal colors (strictly one meaning each)
+  book: "#58C4DD", // blue — book, 100 book pieces, 4-filter stack
+  bookDark: "#29748A",
+  bookSoft: "rgba(88, 196, 221, 0.16)",
+  paper: "#FF9F43", // orange — flat sheet, crumpled ball, 1 block, 1 filter
+  paperDark: "#A65A16",
+  paperSoft: "rgba(255, 159, 67, 0.16)",
+  speed: "#F6F8FC", // white — speed (velocity)
+  gravity: "#83C167", // green — gravity
+  drag: "#FC6255", // red — air resistance
+  height: "#FFD166", // yellow — height / timing / distance marks
+  heightSoft: "rgba(255, 209, 102, 0.16)",
+} as const;
+
+// Shared drop geometry (500 px = 1 m; 1.2 m ≈ 4 ft drop)
+// Visual prop sizes scaled ~2.5× larger for phone legibility ("Sizes not to scale");
+// drop distance, physics equations, and fall timing are unchanged.
+export const DROP = {
+  pxPerM: 500,
+  distM: 1.2,
+  releaseY: 360,
+  floorY: 960,
+  bookW: 330,
+  bookH: 54,
+  sheetW: 310,
+  sheetH: 18,
+  ballD: 64,
+  filterW: 190,
+  filterH: 72,
+} as const;
+
+// Measured geometry of Sam cut-out paintings in input/ph-falling/media/
+export const SAM = {
+  holding: {
+    file: "sam_holding.png",
+    w: 403,
+    h: 693,
+    feetBottomFrac: 687 / 693,
+    bodyCenterX: 108, // measured feet midpoint in raw px
+    bookCx: 243.5,
+    bookBottomY: 209,
+    paperCx: 329,
+    paperCy: 226,
+  },
+  empty: {
+    file: "sam_empty.png",
+    w: 324,
+    h: 689,
+    feetBottomFrac: 683 / 689,
+    bodyCenterX: 99, // measured feet midpoint in raw px
+  },
+} as const;
+
+// =====================================================================
+// Exact physics functions (g = 9.8 m/s²)
+// =====================================================================
+export const G = 9.8;
+
+export function lnCosh(u: number): number {
+  const a = Math.abs(u);
+  return a - Math.LN2 + Math.log1p(Math.exp(-2 * a));
+}
+
+/** Free fall without air drag: y = 0.5 * g * t^2, v = g * t */
+export function freeFall(t: number, maxDist = DROP.distM): { y: number; v: number; landed: boolean } {
+  const tt = Math.max(0, t);
+  const tLand = Math.sqrt((2 * maxDist) / G);
+  if (tt >= tLand) return { y: maxDist, v: G * tLand, landed: true };
+  return { y: 0.5 * G * tt * tt, v: G * tt, landed: false };
+}
+
+export const T_BOOK_LAND = Math.sqrt((2 * DROP.distM) / G); // 0.4949 s
+
+/** Quadratic drag fall: v = vt * tanh(g*t/vt), y = (vt^2/g) * ln(cosh(g*t/vt)) */
+export function dragFall(
+  t: number,
+  vt: number,
+  maxDist = DROP.distM,
+): { y: number; v: number; landed: boolean } {
+  const tt = Math.max(0, t);
+  const yRaw = ((vt * vt) / G) * lnCosh((G * tt) / vt);
+  if (yRaw >= maxDist) {
+    // Exact landing time velocity for display
+    const tL = dragLandTime(vt, maxDist);
+    return { y: maxDist, v: vt * Math.tanh((G * tL) / vt), landed: true };
+  }
+  return { y: yRaw, v: vt * Math.tanh((G * tt) / vt), landed: false };
+}
+
+export function dragLandTime(vt: number, maxDist = DROP.distM): number {
+  let lo = 0;
+  let hi = 10;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    const y = ((vt * vt) / G) * lnCosh((G * mid) / vt);
+    if (y < maxDist) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export const T_SHEET_LAND = dragLandTime(1.0, DROP.distM); // 1.2707 s
+export const T_STACK_LAND = dragLandTime(2.0, DROP.distM); // 0.7413 s
+export const T_BALL_LAND = dragLandTime(9.0, DROP.distM); // 0.5060 s (crumpled 5 g paper ball)
+
+// =====================================================================
+// Stage & common SVG components
+// =====================================================================
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="phGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.2" />
+        </pattern>
+        <pattern id="phGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#phGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.6" />
+        </pattern>
+        <radialGradient id="phVignette" cx="50%" cy="48%" r="72%">
+          <stop offset="0%" stopColor="rgba(34, 44, 66, 0.24)" />
+          <stop offset="70%" stopColor="rgba(15, 16, 21, 0)" />
+          <stop offset="100%" stopColor="rgba(6, 7, 10, 0.50)" />
+        </radialGradient>
+        <radialGradient id="phShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(0, 0, 0, 0.85)" />
+          <stop offset="60%" stopColor="rgba(0, 0, 0, 0.40)" />
+          <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+        </radialGradient>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#phGridMajor)" />
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#phVignette)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+export const FloorLine: React.FC<{
+  x1?: number;
+  x2?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x1 = 96, x2 = 1824, y = DROP.floorY, opacity = 1 }) => (
+  <g opacity={opacity}>
+    <line x1={x1} y1={y} x2={x2} y2={y} stroke={PAL.floor} strokeWidth={6} strokeLinecap="round" />
+  </g>
+);
+
+export const ReleaseLine: React.FC<{
+  x1?: number;
+  x2?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x1 = 96, x2 = 1824, y = DROP.releaseY, opacity = 0.55 }) => (
+  <line
+    x1={x1}
+    y1={y}
+    x2={x2}
+    y2={y}
+    stroke={PAL.inkDim}
+    strokeWidth={3}
+    strokeDasharray="14 12"
+    opacity={opacity}
+  />
+);
+
+/** Bold vector arrow with solid triangular head and optional dark casing */
+export const Arrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  shaftWidth?: number;
+  headLength?: number;
+  headWidth?: number;
+  casing?: boolean;
+  opacity?: number;
+  notchFractions?: number[];
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color,
+  shaftWidth = 12,
+  headLength = 26,
+  headWidth = 28,
+  casing = true,
+  opacity = 1,
+  notchFractions,
+}) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 3 || opacity <= 0.01) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const effHead = Math.min(headLength, len * 0.52);
+  const bx = x2 - ux * effHead;
+  const by = y2 - uy * effHead;
+  const pts = `${x2},${y2} ${bx + px * (headWidth / 2)},${by + py * (headWidth / 2)} ${bx - px * (headWidth / 2)},${by - py * (headWidth / 2)}`;
+
+  return (
+    <g opacity={opacity}>
+      {casing ? (
+        <>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={bx + ux * 1.5}
+            y2={by + uy * 1.5}
+            stroke={PAL.bg}
+            strokeWidth={shaftWidth + 8}
+            strokeLinecap="round"
+          />
+          <polygon points={pts} fill={PAL.bg} stroke={PAL.bg} strokeWidth={6} strokeLinejoin="round" />
+        </>
+      ) : null}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={bx + ux * 1.5}
+        y2={by + uy * 1.5}
+        stroke={color}
+        strokeWidth={shaftWidth}
+        strokeLinecap="butt"
+      />
+      <polygon points={pts} fill={color} />
+      {notchFractions
+        ? notchFractions.map((f, i) => {
+            const nx = x1 + dx * f;
+            const ny = y1 + dy * f;
+            return (
+              <line
+                key={i}
+                x1={nx - px * (shaftWidth * 0.65)}
+                y1={ny - py * (shaftWidth * 0.65)}
+                x2={nx + px * (shaftWidth * 0.65)}
+                y2={ny + py * (shaftWidth * 0.65)}
+                stroke={PAL.bg}
+                strokeWidth={4}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+/** Drawn hardcover book (crisp side/front view readable on a phone), centered at cx, bottom edge at bottomY */
+export const DrawnBook: React.FC<{
+  cx: number;
+  bottomY: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+}> = ({ cx, bottomY, width = DROP.bookW, height = DROP.bookH, opacity = 1 }) => {
+  const x = cx - width / 2;
+  const y = bottomY - height;
+  const coverH = Math.max(6, height * 0.2);
+  const spineW = Math.max(14, width * 0.085);
+  const pageLeft = x + spineW * 0.72;
+  const pageRight = x + width - Math.max(4, width * 0.025);
+  const pageTop = y + coverH * 0.85;
+  const pageBot = bottomY - coverH * 0.85;
+  const pageH = pageBot - pageTop;
+  return (
+    <g opacity={opacity}>
+      {/* Cream page block recessed slightly inside cover boards */}
+      <rect x={pageLeft} y={pageTop} width={pageRight - pageLeft} height={pageH} rx={2} fill="#EFF3F9" />
+      {/* Page edge lines */}
+      {height >= 28 ? (
+        <>
+          <line x1={pageLeft + 4} y1={pageTop + pageH * 0.25} x2={pageRight - 4} y2={pageTop + pageH * 0.25} stroke="#B8C4D6" strokeWidth={Math.max(1.5, height * 0.04)} />
+          <line x1={pageLeft + 4} y1={pageTop + pageH * 0.5} x2={pageRight - 4} y2={pageTop + pageH * 0.5} stroke="#A8B6CB" strokeWidth={Math.max(1.5, height * 0.04)} />
+          <line x1={pageLeft + 4} y1={pageTop + pageH * 0.75} x2={pageRight - 4} y2={pageTop + pageH * 0.75} stroke="#B8C4D6" strokeWidth={Math.max(1.5, height * 0.04)} />
+        </>
+      ) : null}
+      {/* Top & bottom hardcover boards */}
+      <rect x={x} y={y} width={width} height={coverH} rx={4} fill={PAL.book} />
+      <rect x={x} y={y} width={width} height={coverH * 0.35} rx={2} fill="#8ADBF0" fillOpacity={0.55} />
+      <rect x={x} y={bottomY - coverH} width={width} height={coverH} rx={4} fill={PAL.book} />
+      {/* Curved spine with subtle rib highlight */}
+      <path
+        d={`M ${x + spineW} ${y} L ${x + spineW * 0.38} ${y} Q ${x - spineW * 0.12} ${y + height / 2} ${x + spineW * 0.38} ${bottomY} L ${x + spineW} ${bottomY} Z`}
+        fill={PAL.bookDark}
+        stroke={PAL.book}
+        strokeWidth={3}
+        strokeLinejoin="round"
+      />
+      <line
+        x1={x + spineW * 0.52}
+        y1={y + coverH * 0.9}
+        x2={x + spineW * 0.52}
+        y2={bottomY - coverH * 0.9}
+        stroke="#8ADBF0"
+        strokeWidth={2.5}
+        strokeOpacity={0.45}
+      />
+      {/* Dark casing outline for separation */}
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        rx={5}
+        fill="none"
+        stroke={PAL.bg}
+        strokeWidth={3}
+        strokeOpacity={0.55}
+      />
+    </g>
+  );
+};
+
+/** Drawn flat sheet of paper (slight 3/4 view with ruled lines so it reads as paper on a phone), bottom edge at bottomY */
+export const DrawnSheet: React.FC<{
+  cx: number;
+  bottomY: number;
+  width?: number;
+  height?: number;
+  flutter?: number;
+  opacity?: number;
+}> = ({ cx, bottomY, width = DROP.sheetW, height = DROP.sheetH, flutter = 0, opacity = 1 }) => {
+  const half = width / 2;
+  const edgeThick = Math.max(5, Math.min(10, height * 0.36));
+  const faceDepth = Math.max(height - edgeThick, Math.min(34, width * 0.11));
+  const topInset = Math.min(34, width * 0.1);
+  const frontY = bottomY - edgeThick;
+  const backY = frontY - faceDepth;
+  const bend = flutter * 12;
+
+  // Front thin edge of sheet
+  const edgeD = `M ${cx - half} ${frontY + bend} Q ${cx} ${frontY - bend} ${cx + half} ${frontY + bend} L ${cx + half} ${bottomY + bend} Q ${cx} ${bottomY - bend} ${cx - half} ${bottomY + bend} Z`;
+  // Slight 3/4 flat top paper surface
+  const faceD = `M ${cx - half + topInset} ${backY + bend * 0.6} Q ${cx} ${backY - bend * 0.6} ${cx + half - topInset} ${backY + bend * 0.6} L ${cx + half} ${frontY + bend} Q ${cx} ${frontY - bend} ${cx - half} ${frontY + bend} Z`;
+
+  return (
+    <g opacity={opacity}>
+      {faceDepth >= 10 ? (
+        <>
+          <path d={faceD} fill="#FFF2E2" stroke={PAL.paper} strokeWidth={3.5} strokeLinejoin="round" />
+          {/* Faint ruled lines across the sheet surface */}
+          {[0.32, 0.64].map((f, i) => {
+            const ly = backY + (frontY - backY) * f;
+            const lxInset = topInset * (1 - f) + 12;
+            const lb = bend * (0.6 + 0.4 * f);
+            return (
+              <path
+                key={i}
+                d={`M ${cx - half + lxInset} ${ly + lb} Q ${cx} ${ly - lb * 0.6} ${cx + half - lxInset} ${ly + lb}`}
+                fill="none"
+                stroke="#E8A260"
+                strokeWidth={2}
+                strokeOpacity={0.62}
+              />
+            );
+          })}
+          {/* Tiny red margin tick on the left */}
+          <line
+            x1={cx - half + topInset * 0.72 + width * 0.12}
+            y1={backY + 3 + bend * 0.35}
+            x2={cx - half + width * 0.12}
+            y2={frontY - 3 + bend * 0.65}
+            stroke="#E58B7B"
+            strokeWidth={2}
+            strokeOpacity={0.5}
+          />
+        </>
+      ) : null}
+      <path d={edgeD} fill={PAL.paper} stroke={PAL.bg} strokeWidth={2.2} strokeOpacity={0.5} strokeLinejoin="round" />
+    </g>
+  );
+};
+
+/** Crumpled off-white paper sheet with irregular outline, soft grey facets/creases, and thin orange outline */
+export const CrumpledBall: React.FC<{
+  cx: number;
+  cy: number;
+  diameter?: number;
+  opacity?: number;
+}> = ({ cx, cy, diameter = DROP.ballD, opacity = 1 }) => {
+  const r = diameter / 2;
+  // Irregular crinkled silhouette (14 asymmetric points so it reads as crumpled paper, not a gem)
+  const angles = [0, 22, 48, 76, 102, 130, 155, 182, 206, 234, 260, 286, 314, 338];
+  const radii = [1.02, 0.84, 0.99, 0.81, 0.95, 1.04, 0.86, 0.98, 0.82, 1.03, 0.89, 0.97, 0.83, 0.96];
+  const verts = angles.map((deg, i) => {
+    const a = (deg * Math.PI) / 180;
+    return [cx + Math.cos(a) * r * radii[i], cy + Math.sin(a) * r * radii[i]] as const;
+  });
+  const pts = verts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const p = (i: number) => `${verts[i][0].toFixed(1)},${verts[i][1].toFixed(1)}`;
+  const pt = (fx: number, fy: number) => `${(cx + fx * r).toFixed(1)},${(cy + fy * r).toFixed(1)}`;
+  const outlineSw = Math.max(2.0, diameter * 0.032);
+  const creaseSw = Math.max(1.2, diameter * 0.018);
+
+  return (
+    <g opacity={opacity}>
+      {/* Base off-white crumpled sheet */}
+      <polygon
+        points={pts}
+        fill="#F2EFE8"
+        stroke="none"
+      />
+      {/* Internal folded paper facets in soft greys and bright white */}
+      <polygon
+        points={`${pt(-0.18, -0.14)} ${p(7)} ${p(8)} ${p(9)} ${p(10)} ${pt(0.06, -0.52)}`}
+        fill="#FFFFFF"
+        fillOpacity={0.78}
+      />
+      <polygon
+        points={`${pt(-0.18, -0.14)} ${pt(0.06, -0.52)} ${p(11)} ${p(12)} ${pt(0.28, -0.06)}`}
+        fill="#E1DDD4"
+        fillOpacity={0.9}
+      />
+      <polygon
+        points={`${pt(0.28, -0.06)} ${p(12)} ${p(13)} ${p(0)} ${p(1)} ${pt(0.42, 0.28)}`}
+        fill="#CEC9BF"
+        fillOpacity={0.85}
+      />
+      <polygon
+        points={`${pt(-0.18, -0.14)} ${pt(0.28, -0.06)} ${pt(0.42, 0.28)} ${pt(-0.08, 0.34)}`}
+        fill="#EAE6DE"
+        fillOpacity={0.92}
+      />
+      <polygon
+        points={`${pt(-0.08, 0.34)} ${pt(0.42, 0.28)} ${p(2)} ${p(3)} ${p(4)} ${pt(-0.14, 0.62)}`}
+        fill="#C3BEB4"
+        fillOpacity={0.82}
+      />
+      <polygon
+        points={`${pt(-0.56, 0.14)} ${pt(-0.18, -0.14)} ${pt(-0.08, 0.34)} ${pt(-0.14, 0.62)} ${p(5)} ${p(6)}`}
+        fill="#D8D4CB"
+        fillOpacity={0.85}
+      />
+      <polygon
+        points={`${pt(-0.18, -0.14)} ${pt(-0.56, 0.14)} ${p(6)} ${p(7)}`}
+        fill="#ECE8E0"
+        fillOpacity={0.9}
+      />
+      {/* Crisp thin grey crease lines radiating between folded pockets */}
+      <path
+        d={`M ${pt(-0.56, 0.14)} L ${pt(-0.18, -0.14)} L ${pt(0.06, -0.52)} L ${p(11)}
+            M ${pt(-0.18, -0.14)} L ${pt(0.28, -0.06)} L ${p(12)}
+            M ${pt(0.28, -0.06)} L ${pt(0.42, 0.28)} L ${p(1)}
+            M ${pt(-0.18, -0.14)} L ${pt(-0.08, 0.34)} L ${pt(0.42, 0.28)}
+            M ${pt(-0.08, 0.34)} L ${pt(-0.14, 0.62)} L ${p(4)}
+            M ${pt(-0.56, 0.14)} L ${p(6)}
+            M ${pt(0.06, -0.52)} L ${p(9)}
+            M ${pt(-0.34, 0.36)} L ${pt(-0.08, 0.34)}
+            M ${pt(0.18, 0.12)} L ${pt(0.62, -0.18)}`}
+        fill="none"
+        stroke="#8C9099"
+        strokeWidth={creaseSw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.88}
+      />
+      {/* Subtle darker crease shadows inside deep folds */}
+      <path
+        d={`M ${pt(-0.18, -0.14)} L ${pt(-0.08, 0.34)} L ${pt(0.42, 0.28)}
+            M ${pt(-0.56, 0.14)} L ${pt(-0.18, -0.14)} L ${pt(0.28, -0.06)}`}
+        fill="none"
+        stroke="#6E737D"
+        strokeWidth={creaseSw * 1.15}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.45}
+      />
+      {/* Thin orange outer outline only */}
+      <polygon
+        points={pts}
+        fill="none"
+        stroke={PAL.paper}
+        strokeWidth={outlineSw}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** Pleated basket coffee filter (ruffled scalloped rim, flat base, radiating accordion folds), bottom at bottomY */
+export const CoffeeFilter: React.FC<{
+  cx: number;
+  bottomY: number;
+  width?: number;
+  height?: number;
+  color: string;
+  strokeWidth?: number;
+  fillOpacity?: number;
+  opacity?: number;
+  showBackRim?: boolean;
+}> = ({
+  cx,
+  bottomY,
+  width = DROP.filterW,
+  height = DROP.filterH,
+  color,
+  strokeWidth = 5,
+  fillOpacity = 0.28,
+  opacity = 1,
+  showBackRim = true,
+}) => {
+  const rimHalf = width / 2;
+  const baseHalf = width * 0.3;
+  const topY = bottomY - height;
+  const numPleats = 9;
+  const scallopAmp = Math.max(4, height * 0.1);
+  const rimDepth = Math.max(7, height * 0.2);
+
+  // Scalloped front rim points
+  const topPts: { x: number; y: number }[] = [];
+  const botPts: { x: number; y: number }[] = [];
+  for (let i = 0; i <= numPleats; i++) {
+    const t = i / numPleats;
+    const u = t * 2 - 1; // -1..1
+    const tx = cx + u * rimHalf;
+    const curveDrop = (1 - u * u) * rimDepth * 0.55;
+    const wave = (i % 2 === 0 ? -1 : 1) * scallopAmp * 0.55;
+    topPts.push({ x: tx, y: topY + curveDrop + wave });
+    botPts.push({ x: cx + u * baseHalf, y: bottomY });
+  }
+
+  // Build scalloped front cup body path
+  let bodyD = `M ${topPts[0].x.toFixed(1)} ${topPts[0].y.toFixed(1)}`;
+  for (let i = 0; i < numPleats; i++) {
+    const p0 = topPts[i];
+    const p1 = topPts[i + 1];
+    const midX = (p0.x + p1.x) / 2;
+    const midY = (p0.y + p1.y) / 2 + (i % 2 === 0 ? scallopAmp : -scallopAmp) * 0.45;
+    bodyD += ` Q ${midX.toFixed(1)} ${midY.toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  bodyD += ` L ${cx + baseHalf} ${bottomY} L ${cx - baseHalf} ${bottomY} Z`;
+
+  // Back rim arc so the filter reads immediately as a hollow open cup
+  const backRimD = `M ${topPts[0].x.toFixed(1)} ${topPts[0].y.toFixed(1)} Q ${cx} ${(topY - rimDepth * 1.15).toFixed(1)} ${topPts[numPleats].x.toFixed(1)} ${topPts[numPleats].y.toFixed(1)}`;
+
+  return (
+    <g opacity={opacity}>
+      {/* Dark interior bowl behind front pleats */}
+      {showBackRim ? (
+        <path
+          d={`${backRimD} Q ${cx} ${(topY + rimDepth * 1.1).toFixed(1)} ${topPts[0].x.toFixed(1)} ${topPts[0].y.toFixed(1)} Z`}
+          fill={color}
+          fillOpacity={fillOpacity * 0.48}
+          stroke={color}
+          strokeWidth={Math.max(3, strokeWidth * 0.65)}
+          strokeOpacity={0.62}
+        />
+      ) : null}
+
+      {/* Main outer cup body */}
+      <path d={bodyD} fill={PAL.bg} fillOpacity={0.82} stroke="none" />
+      <path d={bodyD} fill={color} fillOpacity={fillOpacity} stroke="none" />
+
+      {/* Alternating shaded accordion pleat strips converging toward base */}
+      {Array.from({ length: numPleats }).map((_, i) => {
+        if (i % 2 === 0) return null;
+        const p0 = topPts[i];
+        const p1 = topPts[i + 1];
+        const b0 = botPts[i];
+        const b1 = botPts[i + 1];
+        const stripD = `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} L ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${b1.x.toFixed(1)} ${b1.y.toFixed(1)} L ${b0.x.toFixed(1)} ${b0.y.toFixed(1)} Z`;
+        return <path key={i} d={stripD} fill={color} fillOpacity={0.3} stroke="none" />;
+      })}
+
+      {/* Crisp radial pleat crease lines */}
+      {Array.from({ length: numPleats - 1 }).map((_, idx) => {
+        const i = idx + 1;
+        return (
+          <line
+            key={i}
+            x1={topPts[i].x}
+            y1={topPts[i].y}
+            x2={botPts[i].x}
+            y2={botPts[i].y}
+            stroke={color}
+            strokeWidth={Math.max(2.2, strokeWidth * 0.44)}
+            strokeOpacity={0.78}
+            strokeLinecap="round"
+          />
+        );
+      })}
+
+      {/* Bold outer rim, flared walls, and flat bottom outline */}
+      <path
+        d={bodyD}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** Stack of 4 nested pleated coffee filters clearly countable on a phone */
+export const CoffeeFilterStack: React.FC<{
+  cx: number;
+  bottomY: number;
+  width?: number;
+  height?: number;
+  spread?: number; // 0 = tightly nested, 1 = spread vertically for counting
+  color?: string;
+  opacity?: number;
+}> = ({ cx, bottomY, width = DROP.filterW, height = DROP.filterH, spread = 0, color = PAL.book, opacity = 1 }) => {
+  const step = 11 + spread * 24;
+  return (
+    <g opacity={opacity}>
+      {[3, 2, 1, 0].map((i) => (
+        <CoffeeFilter
+          key={i}
+          cx={cx}
+          bottomY={bottomY - i * step}
+          width={width}
+          height={height}
+          color={color}
+          strokeWidth={i === 0 ? 5.5 : 4.2}
+          fillOpacity={i === 0 ? 0.34 : 0.2}
+          showBackRim={i === 3 || spread > 0.25}
+        />
+      ))}
+    </g>
+  );
+};
+
+/** Sam cut-out standing on floorY, swapping poses cleanly in 1 frame (never dims/tints) */
+export const SamCutout: React.FC<{
+  holding: boolean;
+  bodyCenterScreenX: number;
+  floorY: number;
+  height: number;
+  holdingSrc: string | null;
+  emptySrc: string | null;
+  opacity?: number;
+}> = ({ holding, bodyCenterScreenX, floorY, height, holdingSrc, emptySrc, opacity = 1 }) => {
+  const meta = holding ? SAM.holding : SAM.empty;
+  const src = holding ? holdingSrc : emptySrc;
+  if (!src || opacity <= 0.01) return null;
+  const scale = height / meta.h;
+  const w = meta.w * scale;
+  const left = bodyCenterScreenX - meta.bodyCenterX * scale;
+  const top = floorY - height * meta.feetBottomFrac;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <ellipse
+          cx={bodyCenterScreenX + 12}
+          cy={floorY + 3}
+          rx={116}
+          ry={15}
+          fill="url(#phShadow)"
+        />
+      </svg>
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: w,
+          height,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Pause sign with word "Paused" (STYLE.md requirement whenever stopping an instant that wouldn't stop in life) */
+export const PausedBadge: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ x, y, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "10px 26px",
+        borderRadius: 16,
+        backgroundColor: PAL.panel,
+        border: `4px solid ${PAL.height}`,
+        opacity,
+      }}
+    >
+      <svg data-background="true" width={30} height={36} viewBox="0 0 30 36">
+        <rect x={2} y={2} width={10} height={32} rx={3} fill={PAL.height} />
+        <rect x={18} y={2} width={10} height={32} rx={3} fill={PAL.height} />
+      </svg>
+      <span
+        style={{
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: PAL.height,
+          lineHeight: 1.05,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Paused
+      </span>
+    </div>
+  );
+};
+
+/** Speed indicator badge ("0.5× speed") */
+export const SlowMoBadge: React.FC<{
+  x?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x = 96, y = 58, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        padding: "10px 26px",
+        borderRadius: 16,
+        backgroundColor: PAL.panel,
+        border: `4px solid ${PAL.height}`,
+        fontSize: 48,
+        fontWeight: FONT.weight.bold,
+        color: PAL.height,
+        whiteSpace: "nowrap",
+        opacity,
+      }}
+    >
+      0.5× speed
+    </div>
+  );
+};
+
+/** Crisp pill label (always >= 48px, default 60px) */
+export const PillLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color: string;
+  bg?: string;
+  border?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  scale?: number;
+}> = ({
+  text,
+  x,
+  y,
+  color,
+  bg = PAL.panel,
+  border,
+  fontSize = 60,
+  opacity = 1,
+  centered = false,
+  scale = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `${centered ? "translate(-50%, 0) " : ""}scale(${scale})`,
+        transformOrigin: centered ? "center top" : "left top",
+        padding: "8px 24px",
+        borderRadius: 16,
+        backgroundColor: bg,
+        border: border ? `4px solid ${border}` : `3px solid ${color}`,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+        opacity,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Plain bold text label directly on stage with subtle dark halo for legibility */
+export const StageText: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  align?: "left" | "center" | "right";
+}> = ({ text, x, y, color = PAL.ink, fontSize = 60, opacity = 1, centered = false, align = "left" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translate(-50%, 0)" : undefined,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+        textAlign: align,
+        fontVariantNumeric: "tabular-nums",
+        textShadow: "0 4px 18px rgba(0, 0, 0, 0.85)",
+        opacity,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Helper for smooth dashed airflow lines parting around an object */
+export const AirFlowLines: React.FC<{
+  cx: number;
+  topY: number;
+  bottomY: number;
+  halfW: number;
+  phase: number; // advances continuously upward in px
+  opacity?: number;
+}> = ({ cx, topY, bottomY, halfW, phase, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const dashOff = phase % 30;
+  const offsets = [-1.05, -0.62, -0.22, 0.22, 0.62, 1.05];
+  return (
+    <g opacity={opacity}>
+      {offsets.map((f, i) => {
+        const side = f < 0 ? -1 : 1;
+        const mag = Math.abs(f);
+        const startX = cx + f * halfW * 0.92;
+        const kneeX = cx + side * (halfW + 26 + mag * 34);
+        const d = `M ${startX} ${bottomY + 110} C ${startX} ${bottomY + 46}, ${kneeX} ${bottomY + 26}, ${kneeX} ${bottomY - 10} L ${kneeX + side * 6} ${topY - 72}`;
+        return (
+          <path
+            key={i}
+            d={d}
+            fill="none"
+            stroke={PAL.air}
+            strokeWidth={4}
+            strokeDasharray="16 14"
+            strokeDashoffset={dashOff}
+            strokeLinecap="round"
+            opacity={0.76}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Large "?" circle badge used on prediction questions and silent holds */
+export const QuestionBadge: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  pulse?: number;
+  opacity?: number;
+}> = ({ cx, cy, size = 180, pulse = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: PAL.panel,
+        border: `6px solid ${PAL.ink}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        transform: `scale(${pulse})`,
+        opacity,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.55)",
+      }}
+    >
+      <span
+        data-safe-check="true"
+        style={{
+          fontSize: Math.round(size * 0.66),
+          fontWeight: FONT.weight.bold,
+          color: PAL.ink,
+          lineHeight: 1,
+          marginTop: -6,
+        }}
+      >
+        ?
+      </span>
+    </div>
+  );
+};
+
+/** Subtle "Sizes not to scale" note (>= 48 px, inside safe margins) */
+export const NotToScaleNote: React.FC<{
+  x?: number;
+  y?: number;
+  centered?: boolean;
+  opacity?: number;
+}> = ({ x = 960, y = 970, centered = true, opacity = 0.88 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translate(-50%, 0)" : undefined,
+        fontSize: 48,
+        fontWeight: FONT.weight.semibold,
+        color: PAL.inkMuted,
+        lineHeight: 1.04,
+        whiteSpace: "nowrap",
+        textShadow: "0 3px 12px rgba(0, 0, 0, 0.9)",
+        opacity,
+      }}
+    >
+      Sizes not to scale
+    </div>
+  );
+};
+
+/** Clamp helper re-export for convenience */
+export { clamp };

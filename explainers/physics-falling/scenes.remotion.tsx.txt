@@ -1,0 +1,2047 @@
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AirFlowLines,
+  Arrow,
+  CoffeeFilter,
+  CoffeeFilterStack,
+  CrumpledBall,
+  DROP,
+  DrawnBook,
+  DrawnSheet,
+  FloorLine,
+  G,
+  NotToScaleNote,
+  PAL,
+  PausedBadge,
+  PillLabel,
+  QuestionBadge,
+  ReleaseLine,
+  SAM,
+  SamCutout,
+  SlowMoBadge,
+  Stage,
+  StageText,
+  T_BALL_LAND,
+  T_BOOK_LAND,
+  T_SHEET_LAND,
+  T_STACK_LAND,
+  dragFall,
+  freeFall,
+} from "./helpers";
+
+// =====================================================================
+// s01: Side by side (Sam holding -> 1-frame swap to empty at release)
+// Physics: book y = 4.9 t² (lands 0.495 s); sheet y = (1/9.8) ln cosh(9.8 t) (Y ≈ 572 at 0.495 s, lands 1.271 s)
+// Release starts directly at Sam's painted hands (no sideways slide), paired with enlarged comparison lanes
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const fBook = at("hardcover book");
+  const fSheet = at("flat sheet");
+  const fFourFt = at("four feet");
+  const fDrop = at("drops both");
+  const fHalfSec = at("half a second");
+  const fDrifts = at("drifts down");
+
+  const holdingSrc = mediaSrc(SAM.holding.file);
+  const emptySrc = mediaSrc(SAM.empty.file);
+
+  // Release at fDrop; 0.5× slow motion so both falls read clearly on a phone
+  const speedFactor = 0.5;
+  const released = frame >= fDrop;
+  const tPhys = released ? Math.max(0, (frame - fDrop) / fps) * speedFactor : 0;
+  const book = freeFall(tPhys);
+  const sheet = dragFall(tPhys, 1.0);
+
+  // Sam geometry on left, scaled tall (feet on floorY = 960, head safely inside y >= 54)
+  const samBodyX = 240;
+  const samHeight = 890;
+  const scaleH = samHeight / SAM.holding.h;
+  const leftH = samBodyX - SAM.holding.bodyCenterX * scaleH;
+  const topH = DROP.floorY - samHeight * SAM.holding.feetBottomFrac;
+
+  // Exact painted hand release coordinates in screen space (no sideways gap or slide!)
+  const handBookX = leftH + SAM.holding.bookCx * scaleH; // ≈ 414
+  const handBookReleaseY = topH + SAM.holding.bookBottomY * scaleH; // ≈ 346
+  const handPaperX = leftH + SAM.holding.paperCx * scaleH; // ≈ 524
+  const handPaperReleaseY = topH + SAM.holding.paperCy * scaleH; // ≈ 368
+
+  // Enlarged side-by-side comparison lanes filling the right side of the frame
+  const panelX = 716;
+  const panelW = 844;
+  const bookX = 860;
+  const sheetX = 1300;
+  const rulerX = 1590;
+
+  const bookBottomY = DROP.releaseY + book.y * DROP.pxPerM;
+  const sheetBottomY = DROP.releaseY + sheet.y * DROP.pxPerM;
+  const handBookBottomY = handBookReleaseY + (book.y / DROP.distM) * (DROP.floorY - handBookReleaseY);
+  const handPaperBottomY = handPaperReleaseY + (sheet.y / DROP.distM) * (DROP.floorY - handPaperReleaseY);
+  // Sheet position at exact instant book hits floor (t = 0.495 s -> Y ≈ 572)
+  const sheetAtBookHitY = DROP.releaseY + dragFall(T_BOOK_LAND, 1.0).y * DROP.pxPerM;
+
+  const samEnter = fadeIn(frame, 0, 10);
+  const bookLaneP = easeOutCubic(progress(frame, fBook - 4, 14));
+  const sheetLaneP = easeOutCubic(progress(frame, fSheet - 4, 14));
+  const rulerP = easeOutCubic(progress(frame, fFourFt - 6, 16));
+  const panelP = Math.max(bookLaneP, sheetLaneP);
+
+  // Landing label appearances tied to actual physics impact frames
+  const fBookLand = fDrop + Math.round((T_BOOK_LAND / speedFactor) * fps);
+  const fSheetLand = fDrop + Math.round((T_SHEET_LAND / speedFactor) * fps);
+
+  const bookTimeP = easeOutCubic(progress(frame, fBookLand, 10));
+  const sheetTimeP = easeOutCubic(progress(frame, fSheetLand, 10));
+  const gapHighlight = easeOutCubic(progress(frame, fDrifts - 6, 16));
+
+  // Clearly spaced 0.1 s strobe marks directly on the paper's own falling path (starting at k = 0 release)
+  const sheetMarks: number[] = [];
+  if (released) {
+    for (let k = 0; k <= 12; k++) {
+      const tk = k * 0.1;
+      if (tk <= tPhys) {
+        sheetMarks.push(DROP.releaseY + dragFall(tk, 1.0).y * DROP.pxPerM);
+      }
+    }
+  }
+
+  // Pulse on "half a second"
+  const halfPulse =
+    frame >= fHalfSec && frame < fHalfSec + 28
+      ? 1 + 0.08 * Math.sin(((frame - fHalfSec) / 28) * Math.PI)
+      : 1;
+
+  // Slight flutter only while the paper drifts in mid-air
+  const flutter = released && !sheet.landed ? Math.sin(tPhys * 11) * 0.65 : 0;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+
+        <ReleaseLine x1={handPaperX + 40} x2={rulerX} y={DROP.releaseY} opacity={rulerP * 0.65} />
+
+        {/* Vertical drop lanes inside enlarged view */}
+        <line
+          x1={bookX}
+          y1={DROP.releaseY}
+          x2={bookX}
+          y2={DROP.releaseY + (DROP.floorY - DROP.releaseY) * (released ? 1 : 0)}
+          stroke={PAL.book}
+          strokeWidth={4}
+          strokeDasharray="10 12"
+          opacity={0.42}
+        />
+        <line
+          x1={sheetX}
+          y1={DROP.releaseY}
+          x2={sheetX}
+          y2={DROP.releaseY + (DROP.floorY - DROP.releaseY) * (released ? 1 : 0)}
+          stroke={PAL.paper}
+          strokeWidth={4}
+          strokeDasharray="10 12"
+          opacity={0.42}
+        />
+
+        {/* 4 ft (1.2 m) yellow height dimension */}
+        {rulerP > 0.01 ? (
+          <g opacity={rulerP}>
+            <line
+              x1={rulerX}
+              y1={DROP.floorY - 8}
+              x2={rulerX}
+              y2={lerp(DROP.floorY - 8, DROP.releaseY + 8, rulerP)}
+              stroke={PAL.height}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            <line x1={rulerX - 24} y1={DROP.floorY} x2={rulerX + 24} y2={DROP.floorY} stroke={PAL.height} strokeWidth={6} strokeLinecap="round" />
+            {rulerP > 0.85 ? (
+              <line x1={rulerX - 24} y1={DROP.releaseY} x2={rulerX + 24} y2={DROP.releaseY} stroke={PAL.height} strokeWidth={6} strokeLinecap="round" />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clearly spaced 0.1 s time marks directly ON the paper's own path */}
+        {sheetMarks.map((my, i) => (
+          <g key={i} opacity={0.9}>
+            <line x1={sheetX - 18} y1={my} x2={sheetX + 18} y2={my} stroke={PAL.height} strokeWidth={3.5} strokeLinecap="round" />
+            <circle cx={sheetX} cy={my} r={5.5} fill={PAL.paper} stroke={PAL.bg} strokeWidth={2} />
+          </g>
+        ))}
+
+        {/* Faint dashed sheet silhouette at exact instant book lands (Y ≈ 572), no unnamed arrow */}
+        {book.landed ? (
+          <line
+            x1={sheetX - DROP.sheetW / 2}
+            y1={sheetAtBookHitY}
+            x2={sheetX + DROP.sheetW / 2}
+            y2={sheetAtBookHitY}
+            stroke={PAL.paper}
+            strokeWidth={5}
+            strokeDasharray="14 10"
+            opacity={0.45 + 0.55 * gapHighlight}
+          />
+        ) : null}
+
+        {/* The painted pair is in her hands until she lets go; from then on the drawn pair falls */}
+        {released ? (
+          <>
+            <DrawnBook cx={bookX} bottomY={bookBottomY} />
+            <DrawnSheet cx={sheetX} bottomY={sheetBottomY} flutter={flutter} />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Painted Sam standing on floor, 1-frame pose swap at release */}
+      <SamCutout
+        holding={!released}
+        bodyCenterScreenX={samBodyX}
+        floorY={DROP.floorY}
+        height={samHeight}
+        holdingSrc={holdingSrc}
+        emptySrc={emptySrc}
+        opacity={samEnter}
+      />
+
+      {/* Strictly <= 5 text items */}
+      <SlowMoBadge x={panelX} y={62} opacity={fadeIn(frame, fDrop, 6)} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rulerX + 26,
+          top: 604,
+          fontSize: 60,
+          fontWeight: 700,
+          color: PAL.height,
+          lineHeight: 1.15,
+          opacity: rulerP,
+          textShadow: "0 4px 16px rgba(0,0,0,0.85)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <div>4 ft</div>
+        <div>(1.2 m)</div>
+      </div>
+
+      <PillLabel
+        text="0.5 s"
+        x={bookX}
+        y={216}
+        color={PAL.book}
+        fontSize={72}
+        centered
+        opacity={bookTimeP}
+        scale={lerp(0.88, 1, bookTimeP) * halfPulse}
+      />
+      <PillLabel
+        text="1.3 s"
+        x={sheetX}
+        y={216}
+        color={PAL.paper}
+        fontSize={72}
+        centered
+        opacity={sheetTimeP}
+        scale={lerp(0.88, 1, sheetTimeP)}
+      />
+      <NotToScaleNote x={panelX + panelW / 2} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card: BrandTitle only
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02: Paper on top, guess (large zoomed-in book + narrower loose sheet)
+// Continuous transition from s01's book and sheet positions
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fSheet = at("same sheet");
+  const fBook = at("of the book");
+  const fNoEdge = at("no edge sticks out");
+  const fDrops = at("drops the book");
+  const fFloat = at("float behind");
+  const fGuess = at("Make a guess");
+
+  const emptySrc = mediaSrc(SAM.empty.file);
+  const samEnter = fadeIn(frame, 0, 10);
+
+  // Smooth zoom-in from s01 layout (0..22 frames) into large centered hero book
+  const zoomP = easeInOutCubic(progress(frame, 0, 22));
+  const poiseP = easeInOutCubic(progress(frame, fDrops - 6, 18));
+
+  const bookCx = lerp(910, 890, zoomP);
+  const bookW = lerp(DROP.bookW, 640, zoomP);
+  const bookH = lerp(DROP.bookH, 108, zoomP);
+  // Rests directly in Sam's outstretched hands (lower palm at y ≈ 457 px) throughout s02 and s03_hold
+  const heroBottomY = 460;
+
+  // Sheet slides from right side directly onto top of the book
+  const layP = easeInOutCubic(progress(frame, Math.max(8, fSheet - 8), 26));
+  const sheetW = lerp(DROP.sheetW, 536, zoomP);
+  const sheetH = lerp(DROP.sheetH, 18, zoomP);
+  const sheetCx = lerp(1280, bookCx, layP);
+  const sheetLift = (1 - layP) * 140 * Math.sin(layP * Math.PI);
+  const sheetBottomY = heroBottomY - bookH - (1 - layP) * 120 - sheetLift;
+
+  // Flush edge alignment guides on "no edge sticks out"
+  const edgeP = easeOutCubic(progress(frame, fNoEdge - 6, 14)) * (1 - progress(frame, fFloat - 8, 12));
+  const bookLabelP = easeOutCubic(progress(frame, fBook - 6, 12));
+  const paperLabelP = easeOutCubic(progress(frame, fSheet - 4, 12));
+  const questionP = easeOutCubic(progress(frame, fFloat - 6, 14));
+  const guessPulse =
+    frame >= fGuess ? 1 + 0.055 * Math.sin(((frame - fGuess) / 14) * Math.PI) : 1;
+
+  return (
+    <Stage>
+      {/* Painted Sam behind the drawn book so her outstretched hands cradle it naturally */}
+      <SamCutout
+        holding={false}
+        bodyCenterScreenX={395}
+        floorY={DROP.floorY}
+        height={890}
+        holdingSrc={null}
+        emptySrc={emptySrc}
+        opacity={samEnter}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} opacity={0.4 + 0.6 * poiseP} />
+
+        {/* Subtle vertical drop lane once "Sam drops the book" is spoken */}
+        {poiseP > 0.01 ? (
+          <>
+            <line
+              x1={bookCx - bookW * 0.42}
+              y1={heroBottomY}
+              x2={bookCx - bookW * 0.42}
+              y2={DROP.floorY}
+              stroke={PAL.inkDim}
+              strokeWidth={3}
+              strokeDasharray="12 14"
+              opacity={0.42 * poiseP}
+            />
+            <line
+              x1={bookCx + bookW * 0.42}
+              y1={heroBottomY}
+              x2={bookCx + bookW * 0.42}
+              y2={DROP.floorY}
+              stroke={PAL.inkDim}
+              strokeWidth={3}
+              strokeDasharray="12 14"
+              opacity={0.42 * poiseP}
+            />
+          </>
+        ) : null}
+
+        {/* Vertical dashed alignment guides proving no edge sticks out */}
+        {edgeP > 0.01 ? (
+          <g opacity={edgeP}>
+            <line
+              x1={bookCx - bookW / 2}
+              y1={heroBottomY - bookH - 96}
+              x2={bookCx - bookW / 2}
+              y2={heroBottomY + 46}
+              stroke={PAL.height}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+            />
+            <line
+              x1={bookCx + bookW / 2}
+              y1={heroBottomY - bookH - 96}
+              x2={bookCx + bookW / 2}
+              y2={heroBottomY + 46}
+              stroke={PAL.height}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+            />
+          </g>
+        ) : null}
+
+        <DrawnBook cx={bookCx} bottomY={heroBottomY} width={bookW} height={bookH} />
+        <DrawnSheet cx={sheetCx} bottomY={sheetBottomY} width={sheetW} height={sheetH} />
+      </svg>
+
+      {/* Labels (max 4 items) */}
+      <PillLabel
+        text="Loose paper"
+        x={bookCx}
+        y={heroBottomY - bookH - sheetH - 122}
+        color={PAL.paper}
+        fontSize={62}
+        centered
+        opacity={paperLabelP}
+      />
+      <PillLabel
+        text="Book"
+        x={bookCx}
+        y={heroBottomY + 26}
+        color={PAL.book}
+        fontSize={62}
+        centered
+        opacity={bookLabelP}
+      />
+      <PillLabel
+        text="Float behind, or stay on?"
+        x={960}
+        y={792}
+        color={PAL.ink}
+        border={PAL.inkMuted}
+        fontSize={66}
+        centered
+        opacity={questionP}
+        scale={lerp(0.92, 1, questionP)}
+      />
+      <QuestionBadge cx={1540} cy={430} size={172} pulse={guessPulse} opacity={questionP} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03_hold: Silent hold (exact continuation of s02 end frame + CountdownRing)
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { durationSec, mediaSrc } = useScene();
+  const emptySrc = mediaSrc(SAM.empty.file);
+  const bookCx = 890;
+  const bookW = 640;
+  const bookH = 108;
+  const heroBottomY = 460;
+  const sheetW = 536;
+  const sheetH = 18;
+
+  return (
+    <Stage>
+      <SamCutout
+        holding={false}
+        bodyCenterScreenX={395}
+        floorY={DROP.floorY}
+        height={890}
+        holdingSrc={null}
+        emptySrc={emptySrc}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+        <line
+          x1={bookCx - bookW * 0.42}
+          y1={heroBottomY}
+          x2={bookCx - bookW * 0.42}
+          y2={DROP.floorY}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="12 14"
+          opacity={0.42}
+        />
+        <line
+          x1={bookCx + bookW * 0.42}
+          y1={heroBottomY}
+          x2={bookCx + bookW * 0.42}
+          y2={DROP.floorY}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="12 14"
+          opacity={0.42}
+        />
+        <DrawnBook cx={bookCx} bottomY={heroBottomY} width={bookW} height={bookH} />
+        <DrawnSheet cx={bookCx} bottomY={heroBottomY - bookH} width={sheetW} height={sheetH} />
+      </svg>
+
+      <PillLabel text="Loose paper" x={bookCx} y={heroBottomY - bookH - sheetH - 122} color={PAL.paper} fontSize={62} centered />
+      <PillLabel text="Book" x={bookCx} y={heroBottomY + 26} color={PAL.book} fontSize={62} centered />
+      <PillLabel text="Float behind, or stay on?" x={960} y={792} color={PAL.ink} border={PAL.inkMuted} fontSize={66} centered />
+      <QuestionBadge cx={1540} cy={430} size={172} />
+      <CountdownRing durationSec={durationSec} size={84} strokeWidth={7} color={PAL.ink} x={1720} y={828} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04: Reveal — book & sheet fall locked together; dashed air lines part under book
+// Includes full-scale drop (left) + live magnified loupe (right) + mid-air pause beat
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fStays = at("stays on the book");
+  const fNoHeavier = at("no heavier");
+  const fAirAside = at("pushes the air aside");
+  const fNoLonger = at("no longer holds");
+
+  const speedFactor = 0.5;
+  const qFade = 1 - fadeIn(frame, 0, 10);
+
+  // Beat 1: immediate 0.5× drop locked together (fStays -> hits floor in ~1 s)
+  // Beat 2: reset cleanly at fNoHeavier (2.84 s) to Y = 360
+  // Beat 3: second 0.5× drop starts at fAirAside - 1.1 s (6.0 s), PAUSES mid-air at t = 0.30 s while air lines stream, resumes at fNoLonger!
+  const fReset = Math.max(48, fNoHeavier - 8);
+  const fDrop2 = Math.max(fReset + 20, fAirAside - Math.round(0.65 * fps));
+  const fPauseStart = fDrop2 + Math.round(0.62 * fps); // tPhys ≈ 0.31 s (mid-fall!)
+  const fResume = Math.max(fPauseStart + 36, fNoLonger);
+
+  let tPhys = 0;
+  let paused = false;
+  if (frame < fReset) {
+    tPhys = Math.max(0, (frame - 8) / fps) * speedFactor;
+  } else if (frame < fDrop2) {
+    tPhys = 0;
+  } else if (frame < fPauseStart) {
+    tPhys = ((frame - fDrop2) / fps) * speedFactor;
+  } else if (frame < fResume) {
+    tPhys = ((fPauseStart - fDrop2) / fps) * speedFactor;
+    paused = true;
+  } else {
+    tPhys = ((fPauseStart - fDrop2 + (frame - fResume)) / fps) * speedFactor;
+  }
+
+  const fall = freeFall(tPhys);
+  const isMoving = (frame >= 8 && frame < fReset && !fall.landed) || (frame >= fDrop2 && !fall.landed);
+  const airOpacity = fall.landed ? 0 : frame >= fDrop2 ? fadeIn(frame, fDrop2, 12) : isMoving ? 0.65 : 0;
+  const flowPhase = frame * 4.5;
+
+  // Left: large 2.5× drop lane
+  const laneX = 480;
+  const bookBottomY = DROP.releaseY + fall.y * DROP.pxPerM;
+
+  // Right: live magnified schematic loupe showing the paper flush on the book & parting air lines
+  const loupeCx = 1380;
+  const loupeCy = 520;
+  const loupeR = 300;
+  const zoomBookW = 430;
+  const zoomBookH = 74;
+  const zoomSheetW = 360;
+  const zoomSheetH = 22;
+  const zoomBottomY = loupeCy + 42;
+
+  // Smooth pull-back from s03 hero on first 14 frames
+  const introP = easeInOutCubic(progress(frame, 0, 14));
+  const paperPulse =
+    frame >= fNoHeavier && frame < fDrop2
+      ? 1 + 0.06 * Math.sin(((frame - fNoHeavier) / fps) * 6)
+      : 1;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="s04LoupeClip">
+            <circle cx={loupeCx} cy={loupeCy} r={loupeR - 4} />
+          </clipPath>
+          <clipPath id="s04AboveFloorClip">
+            <rect x={0} y={0} width={FRAME.width} height={DROP.floorY - 3} />
+          </clipPath>
+        </defs>
+
+        <FloorLine x1={96} x2={980} y={DROP.floorY} />
+        <ReleaseLine x1={220} x2={900} y={DROP.releaseY} />
+
+        {/* Dashed lane */}
+        <line
+          x1={laneX}
+          y1={DROP.releaseY}
+          x2={laneX}
+          y2={DROP.floorY}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="10 12"
+          opacity={0.35}
+        />
+
+        {/* Airflow lines around falling book (clipped cleanly at the floor line) */}
+        <g clipPath="url(#s04AboveFloorClip)">
+          <AirFlowLines
+            cx={laneX}
+            topY={bookBottomY - DROP.bookH - DROP.sheetH}
+            bottomY={bookBottomY}
+            halfW={DROP.bookW / 2}
+            phase={flowPhase}
+            opacity={airOpacity * 0.9}
+          />
+        </g>
+
+        {/* Falling book + locked sheet (~2.5× larger for phone clarity) */}
+        <DrawnBook cx={laneX} bottomY={bookBottomY} />
+        <DrawnSheet cx={laneX} bottomY={bookBottomY - DROP.bookH} width={DROP.sheetW * 0.88} />
+
+        {/* Connector lines to magnified loupe */}
+        <line
+          x1={laneX + DROP.bookW / 2 + 12}
+          y1={bookBottomY - DROP.bookH / 2}
+          x2={loupeCx - loupeR + 8}
+          y2={loupeCy}
+          stroke={PAL.inkDim}
+          strokeWidth={3}
+          strokeDasharray="10 10"
+          opacity={0.55 * introP}
+        />
+
+        {/* Magnified schematic loupe */}
+        <g opacity={introP}>
+          <circle cx={loupeCx} cy={loupeCy} r={loupeR} fill="#121622" stroke={PAL.inkMuted} strokeWidth={6} />
+          <g clipPath="url(#s04LoupeClip)">
+            <AirFlowLines
+              cx={loupeCx}
+              topY={zoomBottomY - zoomBookH - zoomSheetH}
+              bottomY={zoomBottomY}
+              halfW={zoomBookW / 2}
+              phase={flowPhase * 1.4}
+              opacity={airOpacity}
+            />
+            <DrawnBook cx={loupeCx} bottomY={zoomBottomY} width={zoomBookW} height={zoomBookH} />
+            <DrawnSheet
+              cx={loupeCx}
+              bottomY={zoomBottomY - zoomBookH}
+              width={zoomSheetW}
+              height={zoomSheetH}
+            />
+          </g>
+        </g>
+      </svg>
+
+      {/* Old question fading out on frame 0..10 */}
+      {qFade > 0.01 ? (
+        <QuestionBadge cx={1540} cy={430} size={172} opacity={qFade} />
+      ) : null}
+
+      <SlowMoBadge x={96} y={58} opacity={paused ? 0.35 : 1} />
+      <PausedBadge x={430} y={58} opacity={paused ? 1 : 0} />
+
+      <PillLabel
+        text="Loose paper"
+        x={loupeCx}
+        y={loupeCy - loupeR - 112}
+        color={PAL.paper}
+        fontSize={60}
+        centered
+        opacity={introP}
+        scale={paperPulse}
+      />
+      <PillLabel
+        text="Book"
+        x={loupeCx}
+        y={loupeCy + loupeR + 24}
+        color={PAL.book}
+        fontSize={60}
+        centered
+        opacity={introP}
+      />
+      <NotToScaleNote x={laneX} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05: Crumple sheet into 25 px ball (5 cm); drop beside book (500 g vs 5 g)
+// Book v_t = inf (lands 0.495 s); Ball v_t = 9.0 m/s (lands 0.506 s)
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fCrumple = at("crumples the sheet");
+  const fBall = at("tight ball");
+  const fDrop1 = at("drops it");
+  const fHundred = at("hundred times");
+  const fLand2 = at("Yet they land");
+  const fTellApart = at("tell them apart");
+
+  const bookX = 440;
+  const ballX = 960;
+  const loupeCx = 1500;
+  const loupeCy = 540;
+  const loupeR = 230;
+
+  // Crumple interpolation: 0 = flat sheet (140 px), 1 = tight ball (25 px = 5 cm)
+  const crumpleP = easeInOutCubic(progress(frame, fCrumple - 4, Math.max(24, fBall - fCrumple + 10)));
+
+  // Two 0.5× drops so both spoken beats have live motion
+  const speedFactor = 0.5;
+  const fReset2 = Math.max(fDrop1 + 48, fLand2 - 28);
+  const fDrop2 = fLand2 - 4;
+
+  let tPhys = 0;
+  let hasDropped = false;
+  if (frame >= fDrop1 && frame < fReset2) {
+    tPhys = ((frame - fDrop1) / fps) * speedFactor;
+    hasDropped = true;
+  } else if (frame >= fDrop2) {
+    tPhys = ((frame - fDrop2) / fps) * speedFactor;
+    hasDropped = true;
+  }
+
+  const book = freeFall(tPhys);
+  const ball = dragFall(tPhys, 9.0);
+  const bookBottomY = DROP.releaseY + book.y * DROP.pxPerM;
+  const ballBottomY = DROP.releaseY + ball.y * DROP.pxPerM;
+  const ballCy = ballBottomY - DROP.ballD / 2;
+
+  // Landing flash when both hit nearly together
+  const bothLanded = hasDropped && book.landed && ball.landed;
+  const fHit2 = fDrop2 + Math.round((T_BOOK_LAND / speedFactor) * fps);
+  const hitFlash =
+    frame >= fHit2 && frame < fHit2 + 24 ? 1 - (frame - fHit2) / 24 : 0;
+
+  const massP = easeOutCubic(progress(frame, fHundred - 8, 14));
+  const fBookW = lerp(DROP.sheetW, DROP.ballD, crumpleP);
+  const fBookH = lerp(DROP.sheetH, DROP.ballD, crumpleP);
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id="s05LoupeClip">
+            <circle cx={loupeCx} cy={loupeCy} r={loupeR - 4} />
+          </clipPath>
+        </defs>
+
+        <FloorLine x1={96} x2={1220} y={DROP.floorY} />
+        <ReleaseLine x1={160} x2={1220} y={DROP.releaseY} />
+
+        {/* Vertical lanes */}
+        <line x1={bookX} y1={DROP.releaseY} x2={bookX} y2={DROP.floorY} stroke={PAL.book} strokeWidth={3} strokeDasharray="10 12" opacity={0.35} />
+        <line x1={ballX} y1={DROP.releaseY} x2={ballX} y2={DROP.floorY} stroke={PAL.paper} strokeWidth={3} strokeDasharray="10 12" opacity={0.35} />
+
+        {/* Impact synchronization flash bar */}
+        {hitFlash > 0.01 ? (
+          <line
+            x1={bookX - 110}
+            y1={DROP.floorY}
+            x2={ballX + 80}
+            y2={DROP.floorY}
+            stroke={PAL.height}
+            strokeWidth={12}
+            opacity={hitFlash}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Drawn book */}
+        <DrawnBook cx={bookX} bottomY={bookBottomY} />
+
+        {/* Sheet morphing into crumpled 25 px ball */}
+        {crumpleP < 0.72 ? (
+          <DrawnSheet
+            cx={ballX}
+            bottomY={ballBottomY}
+            width={fBookW}
+            height={fBookH}
+            flutter={Math.sin(crumpleP * Math.PI * 2) * 0.6}
+            opacity={1 - clamp((crumpleP - 0.5) / 0.22)}
+          />
+        ) : null}
+        {crumpleP > 0.45 ? (
+          <CrumpledBall
+            cx={ballX}
+            cy={ballCy}
+            diameter={DROP.ballD}
+            opacity={clamp((crumpleP - 0.45) / 0.35)}
+          />
+        ) : null}
+
+        {/* Magnified loupe of crumpled ball so its creases read clearly on a phone */}
+        <g opacity={easeOutCubic(progress(frame, fCrumple + 6, 14))}>
+          <line
+            x1={ballX + DROP.ballD / 2 + 12}
+            y1={ballCy}
+            x2={loupeCx - loupeR + 8}
+            y2={loupeCy}
+            stroke={PAL.paper}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+            opacity={0.55}
+          />
+          <circle cx={loupeCx} cy={loupeCy} r={loupeR} fill="#121622" stroke={PAL.paper} strokeWidth={5} />
+          <g clipPath="url(#s05LoupeClip)">
+            <CrumpledBall cx={loupeCx} cy={loupeCy} diameter={230} />
+          </g>
+        </g>
+      </svg>
+
+      <SlowMoBadge x={96} y={58} opacity={hasDropped ? 1 : 0.45} />
+
+      <PillLabel
+        text="500 g"
+        x={bookX}
+        y={168}
+        color={PAL.book}
+        fontSize={72}
+        centered
+        opacity={massP}
+        scale={lerp(0.88, 1, massP)}
+      />
+      <PillLabel
+        text="5 g"
+        x={ballX}
+        y={168}
+        color={PAL.paper}
+        fontSize={72}
+        centered
+        opacity={massP}
+        scale={lerp(0.88, 1, massP)}
+      />
+      <PillLabel
+        text="0.5 s"
+        x={loupeCx}
+        y={loupeCy + loupeR + 28}
+        color={PAL.height}
+        fontSize={68}
+        centered
+        opacity={bothLanded && frame >= fTellApart - 12 ? 1 : 0}
+      />
+      <NotToScaleNote x={700} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06: A hundred pieces — LARGE book splits into a tight 10×10 grid keeping its outline & proportions
+// Beside 1 EXACT piece-sized sheet at the same height.
+// Equal downward green Gravity arrow on EVERY piece + the sheet.
+// Leaving air aside, ALL 101 fall side by side with identical acceleration & equal white Speed arrows,
+// landing together on the floor line in the same frame.
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fCut = at("cut into a hundred pieces");
+  const fAsHeavy = at("as heavy as the sheet");
+  const fGravity = at("Gravity pulls on every piece");
+  const fHundredPull = at("hundred times the pull");
+  const fHundredMove = at("hundred times as much to get moving");
+  const fLeaving = at("leaving air");
+  const fSpeedsUp = at("each piece speeds up");
+  const fFalling = at("Falling");
+  const fFreeFall = at("free fall");
+
+  // Large book footprint on the left, keeping hardcover book proportions & tight 10×10 gaps
+  const cols = 10;
+  const rows = 10;
+  const pieceW = 82;
+  const pieceH = 35;
+  const gapX = 10;
+  const gapY = 9;
+  const gridW = cols * pieceW + (cols - 1) * gapX; // 910 px
+  const gridH = rows * pieceH + (rows - 1) * gapY; // 431 px
+  const gridLeft = 128;
+  const gridRight = gridLeft + gridW; // 1038 px
+  const gridCx = gridLeft + gridW / 2; // 583 px
+  const startTopY = 179;
+  const startBottomY = startTopY + gridH; // 610 px — 350 px drop to floorY = 960
+
+  // One piece-sized sheet on the right (EXACT same size as one piece: 82 × 35 px!)
+  const sheetX = 1470;
+
+  // Split animation (0 = intact book, 1 = 10×10 pieces with small gaps)
+  const sliceLineP = easeOutCubic(progress(frame, fCut - 10, 14));
+  const splitP = easeInOutCubic(progress(frame, fCut - 2, 24));
+  const sheetP = easeOutCubic(progress(frame, Math.max(0, fAsHeavy - 14), 16));
+  const gravArrowP = easeOutCubic(progress(frame, fGravity - 6, 14));
+
+  // Visual emphasis for "100× the pull" (subtle bright casing glow on constant-length green arrows)
+  const pullGlow =
+    frame >= fHundredPull && frame < fHundredMove
+      ? 0.5 + 0.5 * Math.sin(((frame - fHundredPull) / fps) * 7)
+      : 0;
+
+  // Visual emphasis for "100× as much to get moving" (whole-book bounding outline showing all 100 move together)
+  const massBoxP =
+    frame >= fHundredMove - 6 && frame < fLeaving
+      ? easeOutCubic(progress(frame, fHundredMove - 6, 12)) *
+        (1 - progress(frame, fLeaving - 12, 12))
+      : 0;
+
+  // Synchronized constant-acceleration fall (leaving air aside): exact same bottom Y, exact same speed!
+  const fallDistPx = DROP.floorY - startBottomY; // 350 px
+  const fallDistM = fallDistPx / DROP.pxPerM; // 0.70 m
+  const speedFactor = 0.3;
+  const fDropStart = fSpeedsUp - 12; // starts gently just before "each piece speeds up"
+  const activeDropStart = frame >= fFalling ? fFalling : fDropStart; // replay on "Falling with only gravity acting"
+  const tDropPhys = frame >= activeDropStart ? Math.max(0, (frame - activeDropStart) / fps) * speedFactor : 0;
+  const fall = freeFall(tDropPhys, fallDistM);
+  const dropOffsetPx = fall.y * DROP.pxPerM;
+  const curTopY = startTopY + dropOffsetPx;
+  const curBottomY = startBottomY + dropOffsetPx;
+
+  // Equal downward green Gravity arrow length on ALL 100 pieces AND the 1 sheet
+  const gravLen = 30 * gravArrowP;
+
+  // Equal downward white Speed arrows (50 px per m/s; removed at the instant of landing)
+  const speedLen = frame >= activeDropStart && !fall.landed ? Math.min(186, fall.v * 50) : 0;
+  const leftSpeedX = gridRight + 66; // 1104
+  const rightSpeedX = sheetX + pieceW / 2 + 62; // 1573
+
+  // Impact flash across floor when ALL 101 hit together in the same frame
+  const tLandPhys = Math.sqrt((2 * fallDistM) / G); // 0.378 s
+  const fLand = activeDropStart + Math.round((tLandPhys / speedFactor) * fps);
+  const impactFlash = frame >= fLand && frame < fLand + 22 ? 1 - (frame - fLand) / 22 : 0;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+
+        {/* Subtle release reference line at starting height */}
+        <ReleaseLine x1={gridLeft} x2={sheetX + pieceW / 2 + 24} y={startBottomY} opacity={0.42} />
+
+        {/* Live horizontal alignment line proving all 100 pieces and the 1 sheet stay strictly level */}
+        <line
+          x1={gridRight + 8}
+          y1={curBottomY}
+          x2={sheetX - pieceW / 2 - 8}
+          y2={curBottomY}
+          stroke={PAL.height}
+          strokeWidth={3.5}
+          strokeDasharray="10 10"
+          opacity={sheetP * (fall.landed ? 0.3 : 0.72)}
+        />
+
+        {/* Yellow floor sync flash when all 101 pieces land in the same frame */}
+        {impactFlash > 0.01 ? (
+          <line
+            x1={gridLeft - 12}
+            y1={DROP.floorY}
+            x2={sheetX + pieceW / 2 + 18}
+            y2={DROP.floorY}
+            stroke={PAL.height}
+            strokeWidth={12}
+            strokeLinecap="round"
+            opacity={impactFlash}
+          />
+        ) : null}
+
+        {/* Intact LARGE hardcover book (keeping exact footprint of the 10×10 grid) */}
+        {splitP < 0.85 ? (
+          <g opacity={1 - clamp((splitP - 0.15) / 0.7)}>
+            {/* Cover outer shadow / casing */}
+            <rect
+              x={gridLeft}
+              y={startTopY}
+              width={gridW}
+              height={gridH}
+              rx={10}
+              fill={PAL.book}
+              stroke={PAL.bg}
+              strokeWidth={4}
+            />
+            {/* Top sheen along cover */}
+            <rect
+              x={gridLeft + 56}
+              y={startTopY + 12}
+              width={gridW - 76}
+              height={16}
+              rx={6}
+              fill="#94E2F5"
+              fillOpacity={0.35}
+            />
+            {/* Embossed inner book cover frame */}
+            <rect
+              x={gridLeft + 92}
+              y={startTopY + 46}
+              width={gridW - 140}
+              height={gridH - 110}
+              rx={8}
+              fill="none"
+              stroke={PAL.bookDark}
+              strokeWidth={6}
+              strokeOpacity={0.55}
+            />
+            {/* Curved darker blue spine on left */}
+            <rect
+              x={gridLeft}
+              y={startTopY}
+              width={56}
+              height={gridH}
+              rx={8}
+              fill={PAL.bookDark}
+              stroke={PAL.book}
+              strokeWidth={3}
+            />
+            <line
+              x1={gridLeft + 34}
+              y1={startTopY + 14}
+              x2={gridLeft + 34}
+              y2={startBottomY - 34}
+              stroke="#94E2F5"
+              strokeWidth={3}
+              strokeOpacity={0.45}
+            />
+            {/* Cream page-edge block peeking along bottom */}
+            <rect
+              x={gridLeft + 18}
+              y={startBottomY - 22}
+              width={gridW - 26}
+              height={18}
+              rx={3}
+              fill="#EFF3F9"
+            />
+            <line
+              x1={gridLeft + 24}
+              y1={startBottomY - 13}
+              x2={gridRight - 14}
+              y2={startBottomY - 13}
+              stroke="#B8C4D6"
+              strokeWidth={2.5}
+            />
+            {/* Crisp cut lines sweeping across the book as it splits */}
+            {sliceLineP > 0.01 ? (
+              <g opacity={sliceLineP}>
+                {Array.from({ length: cols - 1 }).map((_, c) => {
+                  const lx = gridLeft + (c + 1) * (pieceW + gapX) - gapX / 2;
+                  return (
+                    <line
+                      key={`v-${c}`}
+                      x1={lx}
+                      y1={startTopY}
+                      x2={lx}
+                      y2={lerp(startTopY, startBottomY, sliceLineP)}
+                      stroke={PAL.bg}
+                      strokeWidth={6}
+                    />
+                  );
+                })}
+                {Array.from({ length: rows - 1 }).map((_, r) => {
+                  const ly = startTopY + (r + 1) * (pieceH + gapY) - gapY / 2;
+                  return (
+                    <line
+                      key={`h-${r}`}
+                      x1={gridLeft}
+                      y1={ly}
+                      x2={lerp(gridLeft, gridRight, sliceLineP)}
+                      y2={ly}
+                      stroke={PAL.bg}
+                      strokeWidth={6}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* 100 blue equal pieces in exact book shape (small gaps open smoothly) */}
+        {splitP > 0.08 ? (
+          <g opacity={clamp((splitP - 0.08) / 0.35)}>
+            {/* Subtle book-outline box pulsing on "100 times as much to get moving" */}
+            {massBoxP > 0.01 ? (
+              <rect
+                x={gridLeft - 14}
+                y={curTopY - 14}
+                width={gridW + 28}
+                height={gridH + 28}
+                rx={16}
+                fill="none"
+                stroke={PAL.book}
+                strokeWidth={7}
+                strokeDasharray="18 12"
+                opacity={massBoxP * 0.92}
+              />
+            ) : null}
+
+            {Array.from({ length: rows }).map((_, r) =>
+              Array.from({ length: cols }).map((__, c) => {
+                // Start tightly packed in exact gridW×gridH footprint, open small gaps smoothly
+                const packedW = gridW / cols;
+                const packedH = gridH / rows;
+                const pxPacked = gridLeft + c * packedW;
+                const pyPacked = startTopY + r * packedH;
+                const pxGap = gridLeft + c * (pieceW + gapX);
+                const pyGap = startTopY + r * (pieceH + gapY);
+
+                const x = lerp(pxPacked, pxGap, splitP);
+                const y = lerp(pyPacked, pyGap, splitP) + dropOffsetPx;
+                const w = lerp(packedW, pieceW, splitP);
+                const h = lerp(packedH, pieceH, splitP);
+                const cx = x + w / 2;
+                const cy = y + h / 2;
+
+                return (
+                  <g key={`${r}-${c}`}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width={w}
+                      height={h}
+                      rx={lerp(0, 5, splitP)}
+                      fill={c === 0 ? "#41A6C2" : PAL.book}
+                      stroke={PAL.bg}
+                      strokeWidth={1.6}
+                    />
+                    {gravLen > 4 ? (
+                      <Arrow
+                        x1={cx}
+                        y1={cy - gravLen / 2}
+                        x2={cx}
+                        y2={cy + gravLen / 2}
+                        color={PAL.gravity}
+                        shaftWidth={6 + pullGlow * 2}
+                        headLength={13}
+                        headWidth={15 + pullGlow * 2}
+                        casing
+                      />
+                    ) : null}
+                  </g>
+                );
+              }),
+            )}
+          </g>
+        ) : null}
+
+        {/* 1 piece-sized sheet on the right (EXACT same 82×35 size, aligned at curBottomY!) */}
+        {sheetP > 0.01 ? (
+          <g opacity={sheetP}>
+            <rect
+              x={sheetX - pieceW / 2}
+              y={curBottomY - pieceH}
+              width={pieceW}
+              height={pieceH}
+              rx={5}
+              fill="#FFF2E2"
+              stroke={PAL.paper}
+              strokeWidth={4}
+            />
+            {/* Faint ruled sheet lines */}
+            <line
+              x1={sheetX - pieceW / 2 + 9}
+              y1={curBottomY - pieceH * 0.62}
+              x2={sheetX + pieceW / 2 - 9}
+              y2={curBottomY - pieceH * 0.62}
+              stroke="#E8A260"
+              strokeWidth={2}
+              strokeOpacity={0.55}
+            />
+            <line
+              x1={sheetX - pieceW / 2 + 9}
+              y1={curBottomY - pieceH * 0.3}
+              x2={sheetX + pieceW / 2 - 9}
+              y2={curBottomY - pieceH * 0.3}
+              stroke="#E8A260"
+              strokeWidth={2}
+              strokeOpacity={0.55}
+            />
+            {/* Identical green Gravity arrow */}
+            {gravLen > 4 ? (
+              <Arrow
+                x1={sheetX}
+                y1={curBottomY - pieceH / 2 - gravLen / 2}
+                x2={sheetX}
+                y2={curBottomY - pieceH / 2 + gravLen / 2}
+                color={PAL.gravity}
+                shaftWidth={6 + pullGlow * 2}
+                headLength={13}
+                headWidth={15 + pullGlow * 2}
+                casing
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Equal white Speed arrows on BOTH sides (identical length, tip anchored at curBottomY) */}
+        {speedLen > 8 ? (
+          <>
+            <Arrow
+              x1={leftSpeedX}
+              y1={curBottomY - speedLen}
+              x2={leftSpeedX}
+              y2={curBottomY}
+              color={PAL.speed}
+              shaftWidth={14}
+              headLength={Math.min(30, speedLen * 0.5)}
+              headWidth={32}
+            />
+            <Arrow
+              x1={rightSpeedX}
+              y1={curBottomY - speedLen}
+              x2={rightSpeedX}
+              y2={curBottomY}
+              color={PAL.speed}
+              shaftWidth={14}
+              headLength={Math.min(30, speedLen * 0.5)}
+              headWidth={32}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Labels — strictly narrator's words, <= 5 items */}
+      <PillLabel
+        text="100 pieces"
+        x={gridCx}
+        y={58}
+        color={PAL.book}
+        fontSize={62}
+        centered
+        opacity={easeOutCubic(progress(frame, fCut - 4, 14))}
+      />
+      <PillLabel
+        text="1 sheet"
+        x={sheetX}
+        y={58}
+        color={PAL.paper}
+        fontSize={62}
+        centered
+        opacity={sheetP}
+      />
+      <StageText
+        text="Gravity"
+        x={sheetX}
+        y={curBottomY - pieceH - 72}
+        color={PAL.gravity}
+        fontSize={52}
+        centered
+        opacity={gravArrowP}
+      />
+      {speedLen > 12 ? (
+        <>
+          <StageText
+            text="Speed"
+            x={leftSpeedX + 26}
+            y={clamp(curBottomY - speedLen / 2 - 28, 170, 880)}
+            color={PAL.speed}
+            fontSize={48}
+            opacity={fadeIn(frame, activeDropStart, 8)}
+          />
+          <StageText
+            text="Speed"
+            x={rightSpeedX + 26}
+            y={clamp(curBottomY - speedLen / 2 - 28, 170, 880)}
+            color={PAL.speed}
+            fontSize={48}
+            opacity={fadeIn(frame, activeDropStart, 8)}
+          />
+        </>
+      ) : null}
+      <PillLabel
+        text="Free fall: only gravity acts"
+        x={960}
+        y={260}
+        color={PAL.ink}
+        border={PAL.inkMuted}
+        fontSize={72}
+        centered
+        opacity={fadeIn(frame, fFreeFall, 6)}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07: Air pushes back — flat sheet with 0.1 s strobe marks (approaching 50 px)
+// Green "Gravity" = 180 px constant; Red "Air resistance" = 180 * v² px; White "Speed" arrow -> 1.0 m/s
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fPushes = at("pushes back");
+  const fAirRes = at("air resistance");
+  const fGrows = at("grows as they speed up");
+  const fMatches = at("soon matches");
+  const fSteady = at("nearly steady speed");
+  const fTermVel = at("terminal velocity");
+
+  const sheetX = 700;
+  const speedFactor = 0.5;
+
+  // Three crisp 0.5× drop passes tied to narration beats
+  const fPass1 = fPushes - 6;
+  const fPass2 = fGrows - 16;
+  const fPass3 = fMatches - 36;
+
+  // Each pass holds at t = 0.80 s, so the arrows never reach the floor.
+  const passStart = frame >= fPass3 ? fPass3 : frame >= fPass2 ? fPass2 : fPass1;
+  const active = frame >= fPass1;
+  const rawT = active ? Math.max(0, (frame - passStart) / fps) * speedFactor : 0;
+  const tPhys = Math.min(0.8, rawT);
+  const paused = rawT >= 0.8;
+
+  const sheet = active ? dragFall(tPhys, 1.0) : { y: 0, v: 0, landed: false };
+  const sheetBottomY = DROP.releaseY + sheet.y * DROP.pxPerM;
+  const sheetCy = sheetBottomY - DROP.sheetH / 2;
+
+  // Exact arrow lengths from STAGING.md
+  const gravLen = 180;
+  const dragLen = 180 * sheet.v * sheet.v; // approaches 180 px
+  const speedArrowLen = 160 * sheet.v; // approaches 160 px at 1.0 m/s
+
+  // Show green gravity immediately; show red air resistance as soon as it's introduced (and on drop)
+  const showDrag = frame >= fPushes - 8;
+  const showDragLabel = frame >= fAirRes - 6;
+  const showSteady = frame >= fSteady - 12;
+
+  // 0.1 s strobe marks starting at k = 0 release (21 px -> 44 px -> 49 px -> 50 px steady)
+  const marks: { y: number; t: number }[] = [];
+  if (active) {
+    for (let k = 0; k <= 12; k++) {
+      const tk = k * 0.1;
+      if (tk <= tPhys) {
+        marks.push({ t: tk, y: DROP.releaseY + dragFall(tk, 1.0).y * DROP.pxPerM });
+      }
+    }
+  }
+
+  // Right-side clean live spacing brackets for steady marks (t >= 0.4 -> 50 px apart!)
+  const steadyBrackets: { y1: number; y2: number }[] = [];
+  for (let i = 1; i < marks.length; i++) {
+    if (marks[i].t >= 0.4) {
+      steadyBrackets.push({ y1: marks[i - 1].y, y2: marks[i].y });
+    }
+  }
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+        <ReleaseLine x1={220} x2={1160} y={DROP.releaseY} />
+
+        {/* Vertical lane */}
+        <line x1={sheetX} y1={DROP.releaseY} x2={sheetX} y2={DROP.floorY} stroke={PAL.inkDim} strokeWidth={3} strokeDasharray="10 12" opacity={0.38} />
+
+        {/* Airflow lines */}
+        <AirFlowLines
+          cx={sheetX}
+          topY={sheetBottomY - DROP.sheetH - 18}
+          bottomY={sheetBottomY}
+          halfW={DROP.sheetW / 2}
+          phase={frame * 5}
+          opacity={active && !sheet.landed ? 0.55 : 0.25}
+        />
+
+        {/* Strobe marks every 0.1 s (positioned cleanly outside the 310 px wide sheet) */}
+        {marks.map((m, i) => (
+          <g key={i}>
+            <line x1={sheetX - 270} y1={m.y} x2={sheetX - 196} y2={m.y} stroke={PAL.height} strokeWidth={3.5} strokeOpacity={0.85} />
+            <circle cx={sheetX - 233} cy={m.y} r={5.5} fill={PAL.height} stroke={PAL.bg} strokeWidth={2} />
+          </g>
+        ))}
+
+        {/* Evenly spaced 50 px brackets highlighting steady speed */}
+        {showSteady
+          ? steadyBrackets.map((b, i) => (
+              <path
+                key={i}
+                d={`M ${sheetX - 284} ${b.y1 + 2} L ${sheetX - 314} ${b.y1 + 2} L ${sheetX - 314} ${b.y2 - 2} L ${sheetX - 284} ${b.y2 - 2}`}
+                fill="none"
+                stroke={PAL.height}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))
+          : null}
+
+        {/* Sheet (~2.5× larger, ruled flat paper perspective) */}
+        <DrawnSheet cx={sheetX} bottomY={sheetBottomY} flutter={active && !sheet.landed ? Math.sin(tPhys * 9) * 0.45 : 0} />
+
+        {/* Force arrows directly on the sheet (exact scale: Gravity = 180 px, Drag = 180 * v²) */}
+        <Arrow
+          x1={sheetX - 34}
+          y1={sheetBottomY}
+          x2={sheetX - 34}
+          y2={sheetBottomY + gravLen}
+          color={PAL.gravity}
+          shaftWidth={14}
+          headLength={28}
+          headWidth={32}
+        />
+        {showDrag && dragLen > 4 ? (
+          <Arrow
+            x1={sheetX + 34}
+            y1={sheetBottomY - DROP.sheetH - 18}
+            x2={sheetX + 34}
+            y2={sheetBottomY - DROP.sheetH - 18 - dragLen}
+            color={PAL.drag}
+            shaftWidth={14}
+            headLength={Math.min(28, dragLen * 0.52)}
+            headWidth={32}
+          />
+        ) : null}
+
+        {/* White Speed arrow beside sheet (separate scale: 160 px = 1.0 m/s) */}
+        {speedArrowLen > 6 ? (
+          <Arrow
+            x1={sheetX + 206}
+            y1={sheetCy}
+            x2={sheetX + 206}
+            y2={sheetCy + speedArrowLen}
+            color={PAL.speed}
+            shaftWidth={14}
+            headLength={28}
+            headWidth={32}
+          />
+        ) : null}
+
+        {/* Right-side live force comparison bars (exact SAME 180 px scale!) */}
+        <g opacity={showDragLabel ? 1 : 0.4}>
+          <line x1={1180} y1={720} x2={1790} y2={720} stroke={PAL.inkDim} strokeWidth={4} />
+          {/* Gravity bar (constant 180 px) */}
+          <rect x={1262} y={720 - gravLen} width={76} height={gravLen} rx={6} fill={PAL.gravity} />
+          {/* Air resistance bar (180 * v² px, grows cleanly from zero) */}
+          {dragLen > 0.5 ? (
+            <rect x={1552} y={720 - dragLen} width={76} height={dragLen} rx={6} fill={PAL.drag} />
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Max 5 text items */}
+      <SlowMoBadge x={96} y={58} opacity={paused ? 0 : 1} />
+      <PausedBadge x={96} y={58} opacity={paused ? 1 : 0} />
+
+      <PillLabel
+        text="Steady: 1 m/s"
+        x={1480}
+        y={156}
+        color={PAL.speed}
+        fontSize={68}
+        centered
+        opacity={easeOutCubic(progress(frame, fSteady - 12, 12))}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1480,
+          top: 286,
+          transform: "translate(-50%, 0)",
+          padding: "10px 24px",
+          borderRadius: 16,
+          backgroundColor: PAL.panel,
+          border: `4px solid ${PAL.inkMuted}`,
+          fontSize: 54,
+          fontWeight: 700,
+          color: PAL.ink,
+          lineHeight: 1.12,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+          opacity: fadeIn(frame, fTermVel, 6),
+        }}
+      >
+        <div>Terminal velocity:</div>
+        <div>steady top speed</div>
+      </div>
+      <StageText
+        text="Gravity"
+        x={1300}
+        y={748}
+        color={PAL.gravity}
+        fontSize={52}
+        centered
+        opacity={1}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1612,
+          top: 742,
+          transform: "translate(-50%, 0)",
+          fontSize: 48,
+          fontWeight: 700,
+          color: PAL.drag,
+          lineHeight: 1.12,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+          textShadow: "0 4px 18px rgba(0, 0, 0, 0.85)",
+          opacity: fadeIn(frame, fAirRes, 6),
+        }}
+      >
+        <div>Air resistance:</div>
+        <div>air pushing back</div>
+      </div>
+      <StageText
+        text="Speed"
+        x={sheetX + 236}
+        y={clamp(sheetCy + 10, 220, 740)}
+        color={PAL.speed}
+        fontSize={52}
+        opacity={speedArrowLen > 20 ? 1 : 0}
+      />
+      <NotToScaleNote x={1485} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08: Coffee filters, guess — 1 pleated filter vs 4 nested pleated filters (~2.5× larger)
+// Force arrows doubled in length & thickness: 100 px vs 400 px (exact 1:4 ratio)
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fOne = at("one paper coffee filter");
+  const fStack = at("stack of four");
+  const fTuck = at("tucked tightly");
+  const fShape = at("Same shape");
+  const fFourWeight = at("four times the weight");
+  const fWhich = at("Which lands first");
+
+  const oneX = 560;
+  const stackX = 1340;
+
+  const oneP = easeOutCubic(progress(frame, fOne - 6, 14));
+  const stackP = easeOutCubic(progress(frame, fStack - 6, 14));
+  // Spread starts at 1 (visible separate pleated cups) and tucks to 0 on "tucked tightly"
+  const spread = 1 - easeInOutCubic(progress(frame, fTuck - 4, 24));
+  const shapeGuideP = easeOutCubic(progress(frame, fShape - 4, 14)) * (1 - progress(frame, fWhich - 8, 12));
+  const weightArrowP = easeOutCubic(progress(frame, fFourWeight - 6, 14));
+  const questionP = easeOutCubic(progress(frame, fWhich - 6, 14));
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+        <ReleaseLine x1={220} x2={1700} y={DROP.releaseY} />
+
+        {/* Vertical lanes */}
+        <line x1={oneX} y1={DROP.releaseY} x2={oneX} y2={DROP.floorY} stroke={PAL.paper} strokeWidth={3} strokeDasharray="10 12" opacity={0.32 * oneP} />
+        <line x1={stackX} y1={DROP.releaseY} x2={stackX} y2={DROP.floorY} stroke={PAL.book} strokeWidth={3} strokeDasharray="10 12" opacity={0.32 * stackP} />
+
+        {/* Same-shape width bracket */}
+        {shapeGuideP > 0.01 ? (
+          <g opacity={shapeGuideP}>
+            <line x1={oneX - DROP.filterW / 2} y1={DROP.releaseY - DROP.filterH - 42} x2={oneX + DROP.filterW / 2} y2={DROP.releaseY - DROP.filterH - 42} stroke={PAL.height} strokeWidth={6} />
+            <line x1={stackX - DROP.filterW / 2} y1={DROP.releaseY - DROP.filterH - 68} x2={stackX + DROP.filterW / 2} y2={DROP.releaseY - DROP.filterH - 68} stroke={PAL.height} strokeWidth={6} />
+          </g>
+        ) : null}
+
+        {/* Single orange pleated coffee filter (190 × 72 px) */}
+        <CoffeeFilter cx={oneX} bottomY={DROP.releaseY} color={PAL.paper} opacity={oneP} />
+
+        {/* Four blue nested pleated coffee filters (190 × 72 px) */}
+        <CoffeeFilterStack cx={stackX} bottomY={DROP.releaseY} spread={spread} color={PAL.book} opacity={stackP} />
+
+        {/* Doubled true-to-scale gravity arrows: 100 px vs 400 px (exact 1:4 ratio, 24 px thick!) */}
+        {weightArrowP > 0.01 ? (
+          <>
+            <Arrow
+              x1={oneX}
+              y1={DROP.releaseY + 14}
+              x2={oneX}
+              y2={DROP.releaseY + 14 + 100 * weightArrowP}
+              color={PAL.gravity}
+              shaftWidth={24}
+              headLength={38}
+              headWidth={48}
+            />
+            <Arrow
+              x1={stackX}
+              y1={DROP.releaseY + 14}
+              x2={stackX}
+              y2={DROP.releaseY + 14 + 400 * weightArrowP}
+              color={PAL.gravity}
+              shaftWidth={24}
+              headLength={46}
+              headWidth={52}
+              notchFractions={[0.25, 0.5, 0.75]}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Max 5 items */}
+      <PillLabel text="1 filter" x={oneX} y={70} color={PAL.paper} fontSize={64} centered opacity={oneP} />
+      <PillLabel text="4 filters" x={stackX} y={70} color={PAL.book} fontSize={64} centered opacity={stackP} />
+      <StageText text="Gravity" x={stackX + 46} y={536} color={PAL.gravity} fontSize={56} opacity={weightArrowP} />
+      <PillLabel
+        text="Which first, or a tie?"
+        x={960}
+        y={808}
+        color={PAL.ink}
+        border={PAL.inkMuted}
+        fontSize={66}
+        centered
+        opacity={questionP}
+      />
+      <QuestionBadge cx={960} cy={560} size={160} opacity={questionP} />
+      <NotToScaleNote x={960} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09_hold: Silent hold (exact continuation of s08 + CountdownRing)
+// =====================================================================
+const s09_hold: React.FC = () => {
+  const { durationSec } = useScene();
+  const oneX = 560;
+  const stackX = 1340;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+        <ReleaseLine x1={220} x2={1700} y={DROP.releaseY} />
+        <line x1={oneX} y1={DROP.releaseY} x2={oneX} y2={DROP.floorY} stroke={PAL.paper} strokeWidth={3} strokeDasharray="10 12" opacity={0.32} />
+        <line x1={stackX} y1={DROP.releaseY} x2={stackX} y2={DROP.floorY} stroke={PAL.book} strokeWidth={3} strokeDasharray="10 12" opacity={0.32} />
+
+        <CoffeeFilter cx={oneX} bottomY={DROP.releaseY} color={PAL.paper} />
+        <CoffeeFilterStack cx={stackX} bottomY={DROP.releaseY} spread={0} color={PAL.book} />
+
+        <Arrow x1={oneX} y1={DROP.releaseY + 14} x2={oneX} y2={DROP.releaseY + 114} color={PAL.gravity} shaftWidth={24} headLength={38} headWidth={48} />
+        <Arrow x1={stackX} y1={DROP.releaseY + 14} x2={stackX} y2={DROP.releaseY + 414} color={PAL.gravity} shaftWidth={24} headLength={46} headWidth={52} notchFractions={[0.25, 0.5, 0.75]} />
+      </svg>
+
+      <PillLabel text="1 filter" x={oneX} y={70} color={PAL.paper} fontSize={64} centered />
+      <PillLabel text="4 filters" x={stackX} y={70} color={PAL.book} fontSize={64} centered />
+      <StageText text="Gravity" x={stackX + 46} y={536} color={PAL.gravity} fontSize={56} />
+      <PillLabel text="Which first, or a tie?" x={960} y={808} color={PAL.ink} border={PAL.inkMuted} fontSize={66} centered />
+      <QuestionBadge cx={960} cy={560} size={160} />
+      <CountdownRing durationSec={durationSec} size={84} strokeWidth={7} color={PAL.ink} x={1720} y={828} />
+      <NotToScaleNote x={960} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s10: Coffee filters, reveal (exact quadratic drag physics!)
+// Force arrows doubled in length & thickness: 100 px vs 400 px (1:4 ratio, 24 px thick!)
+// Speed arrows doubled in length & thickness: 200 px/m/s -> 200 px vs 400 px (1:2 ratio, 24 px thick!)
+// Single: v = tanh(9.8 t), lands 1.27 s
+// Stack:  v = 2 tanh(4.9 t), lands 0.74 s (single at Y ≈ 695)
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const fMatches = at("matches its weight");
+  const fFourWeight = at("weighs four times");
+  const fFourPush = at("four times the push");
+  const fFaster = at("fall faster");
+  const fDoubling = at("Doubling the speed");
+  const fTwice = at("twice,");
+
+  const oneX = 580;
+  const stackX = 1350;
+  const speedFactor = 0.5;
+  const qFade = 1 - fadeIn(frame, 0, 10);
+
+  // Two crisp 0.5× runs: immediate reveal, mid-air Paused hold at exact t = 0.58 s (stack clearly lower than single)
+  // Start Run 2 early enough that the single filter finishes its fall before the Paused steady comparison
+  const fRun2 = Math.max(fMatches + 12, fDoubling - 8 - Math.round((T_SHEET_LAND / speedFactor) * fps) - 6);
+  const compareForces = frame >= fMatches - 16 && frame < fRun2;
+  const steadyMode = compareForces || frame >= fDoubling - 8;
+
+  let tPhys = 0;
+  let runActive = false;
+  if (frame >= 6 && frame < fMatches - 16) {
+    tPhys = ((frame - 6) / fps) * speedFactor;
+    runActive = true;
+  } else if (frame >= fRun2 && frame < fDoubling - 8) {
+    tPhys = ((frame - fRun2) / fps) * speedFactor;
+    runActive = true;
+  }
+
+  const f1 = runActive ? dragFall(tPhys, 1.0) : { y: 0, v: 0, landed: false };
+  const f4 = runActive ? dragFall(tPhys, 2.0) : { y: 0, v: 0, landed: false };
+
+  const T_STEADY_HOLD = 0.58;
+  const hold1 = dragFall(T_STEADY_HOLD, 1.0); // y = 0.509 m -> 615 px, v = 1.000
+  const hold4 = dragFall(T_STEADY_HOLD, 2.0); // y = 0.878 m -> 799 px, v = 1.986
+
+  const y1Px = steadyMode ? DROP.releaseY + hold1.y * DROP.pxPerM : DROP.releaseY + f1.y * DROP.pxPerM;
+  const y4Px = steadyMode ? DROP.releaseY + hold4.y * DROP.pxPerM : DROP.releaseY + f4.y * DROP.pxPerM;
+  // Physically, once a filter rests on the floor, falling speed & air drag become 0
+  const v1 = steadyMode ? hold1.v : f1.landed ? 0 : f1.v;
+  const v4 = steadyMode ? hold4.v : f4.landed ? 0 : f4.v;
+
+  // Exact doubled force arrows (one scale: 100 px per single-filter weight!)
+  const g1 = 100;
+  const g4 = 400;
+  const d1 = 100 * v1 * v1; // max 100 px
+  const d4 = 100 * v4 * v4; // max 400 px
+
+  // Exact doubled speed arrows (one scale: 200 px per m/s!)
+  const s1Len = 200 * v1; // 200 px at 1 m/s
+  const s4Len = 200 * v4; // 400 px at 2 m/s
+
+  // Display anchors clamped cleanly inside [170, 948] keeping exact TRUE arrow lengths unchanged
+  const g1Top = clamp(y1Px - g1 / 2, 170, DROP.floorY - 12 - g1);
+  const g4Top = clamp(y4Px - g4 / 2, 170, DROP.floorY - 12 - g4);
+  const d1Bot = clamp(y1Px + d1 / 2, 170 + d1, DROP.floorY - 12);
+  const d4Bot = clamp(y4Px + d4 / 2, 170 + d4, DROP.floorY - 12);
+  const s1Top = clamp(y1Px - s1Len / 2, 170, DROP.floorY - 12 - s1Len);
+  const s4Top = clamp(y4Px - s4Len / 2, 170, DROP.floorY - 12 - s4Len);
+
+  // Position of single filter at exact instant stack lands (Y ≈ 695)
+  const oneAtStackHitY = DROP.releaseY + dragFall(T_STACK_LAND, 1.0).y * DROP.pxPerM;
+
+  const showSpeedLabels = frame >= fTwice - 12;
+  const showDragLabel = frame >= fMatches - 16 && !showSpeedLabels;
+  const pulse4G = frame >= fFourWeight && frame < fFourPush ? 1.05 : 1;
+  const pulse4D = frame >= fFourPush && frame < fFaster ? 1.05 : 1;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FloorLine x1={96} x2={1824} y={DROP.floorY} />
+        <ReleaseLine x1={220} x2={1700} y={DROP.releaseY} />
+
+        <line x1={oneX} y1={DROP.releaseY} x2={oneX} y2={DROP.floorY} stroke={PAL.paper} strokeWidth={3} strokeDasharray="10 12" opacity={0.32} />
+        <line x1={stackX} y1={DROP.releaseY} x2={stackX} y2={DROP.floorY} stroke={PAL.book} strokeWidth={3} strokeDasharray="10 12" opacity={0.32} />
+
+        {/* Snapshot line across from stack landing to single filter at Y ≈ 695 */}
+        {f4.landed && !steadyMode ? (
+          <line
+            x1={oneX - 110}
+            y1={oneAtStackHitY}
+            x2={stackX + 110}
+            y2={oneAtStackHitY}
+            stroke={PAL.height}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            opacity={0.75}
+          />
+        ) : null}
+
+        {/* Pleated coffee filters (~2.5× larger) */}
+        <CoffeeFilter cx={oneX} bottomY={y1Px} color={PAL.paper} />
+        <CoffeeFilterStack cx={stackX} bottomY={y4Px} spread={0} color={PAL.book} />
+
+        {/* Constant doubled green Gravity arrows: 100 px vs 400 px (24 px thick) */}
+        <Arrow
+          x1={oneX - 140}
+          y1={g1Top}
+          x2={oneX - 140}
+          y2={g1Top + g1}
+          color={PAL.gravity}
+          shaftWidth={24}
+          headLength={38}
+          headWidth={48}
+        />
+        <Arrow
+          x1={stackX - 140}
+          y1={g4Top}
+          x2={stackX - 140}
+          y2={g4Top + g4 * pulse4G}
+          color={PAL.gravity}
+          shaftWidth={24}
+          headLength={46}
+          headWidth={52}
+          notchFractions={[0.25, 0.5, 0.75]}
+        />
+
+        {/* Doubled red Air resistance arrows: 100 * v² px on BOTH (0 when landed, 24 px thick) */}
+        {d1 > 8 ? (
+          <Arrow
+            x1={oneX + 140}
+            y1={d1Bot}
+            x2={oneX + 140}
+            y2={d1Bot - d1}
+            color={PAL.drag}
+            shaftWidth={24}
+            headLength={Math.min(38, d1 * 0.48)}
+            headWidth={48}
+          />
+        ) : null}
+        {d4 > 8 ? (
+          <Arrow
+            x1={stackX + 140}
+            y1={d4Bot}
+            x2={stackX + 140}
+            y2={d4Bot - d4 * pulse4D}
+            color={PAL.drag}
+            shaftWidth={24}
+            headLength={Math.min(46, d4 * 0.48)}
+            headWidth={52}
+            notchFractions={d4 > 280 ? [0.25, 0.5, 0.75] : undefined}
+          />
+        ) : null}
+
+        {/* Doubled white Speed arrows: 200 px per m/s (1:2 ratio, 24 px thick, 0 when landed) */}
+        {s1Len > 12 ? (
+          <Arrow
+            x1={oneX + 206}
+            y1={s1Top}
+            x2={oneX + 206}
+            y2={s1Top + s1Len}
+            color={PAL.speed}
+            shaftWidth={24}
+            headLength={42}
+            headWidth={50}
+          />
+        ) : null}
+        {s4Len > 12 ? (
+          <Arrow
+            x1={stackX + 206}
+            y1={s4Top}
+            x2={stackX + 206}
+            y2={s4Top + s4Len}
+            color={PAL.speed}
+            shaftWidth={24}
+            headLength={46}
+            headWidth={52}
+            notchFractions={s4Len > 280 ? [0.5] : undefined}
+          />
+        ) : null}
+      </svg>
+
+      {qFade > 0.01 ? <QuestionBadge cx={960} cy={560} size={160} opacity={qFade} /> : null}
+
+      {/* Separated badges and lane labels */}
+      <SlowMoBadge x={96} y={58} opacity={steadyMode ? 0 : 1} />
+      <PausedBadge x={96} y={58} opacity={steadyMode ? 1 : 0} />
+      <PillLabel text="1 filter" x={oneX} y={58} color={PAL.paper} fontSize={58} centered />
+      <PillLabel text="4 filters" x={stackX} y={58} color={PAL.book} fontSize={58} centered />
+
+      {/* Name green Gravity arrows on BOTH left and right sides */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: oneX - 168,
+          top: clamp(g1Top + g1 / 2, 390, 880),
+          transform: "translate(-100%, -50%)",
+          fontSize: 48,
+          fontWeight: 700,
+          color: PAL.gravity,
+          lineHeight: 1.08,
+          whiteSpace: "nowrap",
+          textShadow: "0 4px 18px rgba(0, 0, 0, 0.85)",
+        }}
+      >
+        Gravity
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: stackX - 168,
+          top: clamp(g4Top + (g4 * pulse4G) / 2, 390, 880),
+          transform: "translate(-100%, -50%)",
+          fontSize: 48,
+          fontWeight: 700,
+          color: PAL.gravity,
+          lineHeight: 1.08,
+          whiteSpace: "nowrap",
+          textShadow: "0 4px 18px rgba(0, 0, 0, 0.85)",
+        }}
+      >
+        Gravity
+      </div>
+
+      {showDragLabel && d1 > 8 ? (
+        <StageText
+          text="Air resistance"
+          x={oneX + 140}
+          y={clamp(Math.min(d1Bot - d1, s1Len > 12 ? s1Top : d1Bot - d1) - 64, 175, 860)}
+          color={PAL.drag}
+          fontSize={48}
+          centered
+        />
+      ) : null}
+      {showDragLabel && d4 > 8 ? (
+        <StageText
+          text="Air resistance"
+          x={stackX + 140}
+          y={clamp(Math.min(d4Bot - d4, s4Len > 12 ? s4Top : d4Bot - d4) - 64, 175, 860)}
+          color={PAL.drag}
+          fontSize={48}
+          centered
+        />
+      ) : null}
+
+      {/* Name white Speed arrows on BOTH left and right sides */}
+      {s1Len > 12 ? (
+        <StageText
+          text="Speed"
+          x={oneX + 236}
+          y={showSpeedLabels ? s1Top + 34 : clamp(s1Top + s1Len / 2 - 28, 390, 860)}
+          color={PAL.speed}
+          fontSize={48}
+        />
+      ) : null}
+      {s4Len > 12 ? (
+        <StageText
+          text="Speed"
+          x={stackX + 236}
+          y={showSpeedLabels ? s4Top + 118 : clamp(s4Top + s4Len / 2 - 28, 390, 860)}
+          color={PAL.speed}
+          fontSize={48}
+        />
+      ) : null}
+
+      <PillLabel
+        text="1 m/s"
+        x={oneX + 236}
+        y={s1Top + 98}
+        color={PAL.speed}
+        border={PAL.paper}
+        fontSize={50}
+        opacity={showSpeedLabels ? 1 : 0}
+      />
+      <PillLabel
+        text="2 m/s"
+        x={stackX + 236}
+        y={s4Top + 184}
+        color={PAL.speed}
+        border={PAL.book}
+        fontSize={50}
+        opacity={showSpeedLabels ? 1 : 0}
+      />
+      <NotToScaleNote x={960} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11: Closing comparison — Left: no air (equal speed), Right: in air (extra weight helps)
+// ONE physical drop scale (500 px = 1 m) and ONE doubled speed arrow scale (64 px = 1 m/s) across BOTH halves!
+// =====================================================================
+const s11: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const fAir = at("But in air");
+
+  // Run cleanly from t = 0 -> 0.34 s at gentle slow motion, then hold mid-air so NO arrows touch the floor!
+  const tPhys = clamp((frame / fps) * 0.25, 0, 0.34);
+  const paused = tPhys >= 0.34;
+  const bFree = freeFall(tPhys, 1.0);
+  const f1 = dragFall(tPhys, 1.0, 1.0);
+  const f4 = dragFall(tPhys, 2.0, 1.0);
+
+  const leftDim = frame >= fAir ? 0.42 : 1;
+  const rightDim = frame >= fAir ? 1 : 0.45;
+
+  const yBase = 345;
+  const floorY = 880;
+  const scale = DROP.pxPerM; // 500 px = 1 m exact film scale
+  const speedScale = 64; // ONE doubled scale for ALL four white speed arrows (64 px per m/s)
+
+  const bY = yBase + bFree.y * scale;
+  const f1Y = yBase + f1.y * scale;
+  const f4Y = yBase + f4.y * scale;
+
+  return (
+    <Stage>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <line x1={960} y1={66} x2={960} y2={896} stroke={PAL.inkDim} strokeWidth={4} strokeDasharray="14 14" opacity={0.65} />
+
+        {/* LEFT: Without air (book + crumpled ball fall together, equal speed arrows) */}
+        <g opacity={leftDim}>
+          <FloorLine x1={120} x2={880} y={floorY} />
+          <ReleaseLine x1={160} x2={840} y={yBase} />
+          <DrawnBook cx={310} bottomY={bY} width={280} height={46} />
+          <CrumpledBall cx={690} cy={bY - DROP.ballD / 2} diameter={DROP.ballD} />
+          <Arrow x1={310} y1={bY + 12} x2={310} y2={bY + 12 + bFree.v * speedScale} color={PAL.speed} shaftWidth={20} headLength={36} headWidth={44} />
+          <Arrow x1={690} y1={bY + 12} x2={690} y2={bY + 12 + bFree.v * speedScale} color={PAL.speed} shaftWidth={20} headLength={36} headWidth={44} />
+        </g>
+
+        {/* RIGHT: In air (1 pleated filter vs 4 nested pleated filters, SAME 64 px per m/s arrow scale) */}
+        <g opacity={rightDim}>
+          <FloorLine x1={1040} x2={1800} y={floorY} />
+          <ReleaseLine x1={1080} x2={1760} y={yBase} />
+          <CoffeeFilter cx={1260} bottomY={f1Y} color={PAL.paper} />
+          <CoffeeFilterStack cx={1590} bottomY={f4Y} spread={0} color={PAL.book} />
+          <Arrow x1={1260} y1={f1Y + 12} x2={1260} y2={f1Y + 12 + f1.v * speedScale} color={PAL.speed} shaftWidth={20} headLength={28} headWidth={36} />
+          <Arrow x1={1590} y1={f4Y + 12} x2={1590} y2={f4Y + 12 + f4.v * speedScale} color={PAL.speed} shaftWidth={20} headLength={34} headWidth={42} />
+        </g>
+      </svg>
+
+      {/* Large comparison headers */}
+      <StageText text="Without air" x={500} y={56} color={PAL.ink} fontSize={76} centered opacity={leftDim} />
+      <StageText text="In air" x={1420} y={56} color={PAL.ink} fontSize={76} centered opacity={rightDim} />
+
+      <PillLabel text="500 g" x={310} y={150} color={PAL.book} fontSize={54} centered opacity={leftDim} />
+      <PillLabel text="5 g" x={690} y={150} color={PAL.paper} fontSize={54} centered opacity={leftDim} />
+      <PillLabel text="1 m/s" x={1260} y={150} color={PAL.paper} fontSize={54} centered opacity={rightDim} />
+      <PillLabel text="2 m/s" x={1590} y={150} color={PAL.book} fontSize={54} centered opacity={rightDim} />
+      <PausedBadge x={840} y={918} opacity={paused ? 1 : 0} />
+      <NotToScaleNote x={1520} y={972} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s12_end_card: BrandEnd only
+// =====================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09_hold,
+  s10,
+  s11,
+  s12_end_card,
+};

@@ -1,0 +1,1865 @@
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CarActor,
+  CrushSeam,
+  EqBracket,
+  ICE,
+  IceTrack,
+  MEDIA,
+  PAL,
+  PauseBadge,
+  Pill,
+  ROAD,
+  RoadTrack,
+  ScaleDial,
+  ScaleSlab,
+  SchematicBackdrop,
+  SkaterAdult,
+  SkaterChild,
+  TruckActor,
+  VectorArrow,
+  getSkaterMetrics,
+  roadCollision,
+} from "./helpers";
+
+// =====================================================================
+// s01: The bump (parking lot truck hits small parked car)
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, fps, sec, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+
+  const fRolls = at("A big delivery truck", { offsetSec: -0.25 });
+  const fImpact = at("jolts backward", { offsetSec: -0.1 });
+  const tImpactS = fImpact / fps;
+
+  // Uniform 0.12× slow speed so viewer cleanly sees approach, crush, and post-impact coast inside safe frame
+  const timeScale = 0.12;
+  const tRel = (sec - tImpactS) * timeScale;
+  const k = roadCollision(tRel);
+
+  const carFrontUnclippedX = ROAD.contactX - k.dxCarM * ROAD.pxPerM;
+  const truckFrontUnclippedX = ROAD.contactX - k.dxTruckM * ROAD.pxPerM;
+  const carCrushPx = k.crushM * ROAD.carCrushShare * ROAD.pxPerM;
+  const truckCrushPx = k.crushM * ROAD.truckCrushShare * ROAD.pxPerM;
+  const seamX = carFrontUnclippedX - carCrushPx;
+
+  const roadEnter = easeOutCubic(progress(frame, 0, 14));
+  const truckEnter = fadeIn(frame, Math.max(0, fRolls - 10), 10);
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack opacity={roadEnter} />
+      <CarActor
+        src={carSrc}
+        frontUnclippedX={carFrontUnclippedX}
+        crushPx={carCrushPx}
+        opacity={roadEnter}
+      />
+      <TruckActor
+        src={truckSrc}
+        frontUnclippedX={truckFrontUnclippedX}
+        crushPx={truckCrushPx}
+        opacity={truckEnter}
+      />
+      <CrushSeam contactX={seamX} crushM={k.crushM} flash={k.inBump} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// title_card: Shared STEMhop BrandTitle
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02: Replay, freeze at contact ("Paused"), masses, "Which pushes harder?"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, fps, sec, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+
+  const fTruckMass = at("mass of 5");
+  const fCarMass = at("car has 1");
+  const fMassDef = at("Mass is how much stuff");
+  const fHarder = at("More mass is harder");
+  const fBump = at("During the bump");
+  const fWhich = at("which one pushes harder");
+  const fOptTruck = at("other The truck");
+  const fOptCar = at("the car or");
+  const fOptEq = at("two pushes equal");
+
+  // Approach during first 2.0 s, freeze strictly at contact (tRel = 0)
+  const freezeSec = 2.0;
+  const tRel = Math.min(0, (sec - freezeSec) * 0.14);
+  const k = roadCollision(tRel);
+  const frozen = sec >= freezeSec;
+
+  const carFrontX = ROAD.contactX - k.dxCarM * ROAD.pxPerM;
+  const truckFrontX = ROAD.contactX - k.dxTruckM * ROAD.pxPerM;
+
+  const fPause = Math.round(freezeSec * fps);
+  const pauseOp = fadeIn(frame, fPause, 10);
+  const truckMassP = easeOutCubic(progress(frame, fTruckMass, 12));
+  const carMassP = easeOutCubic(progress(frame, fCarMass, 12));
+  const whichP = easeOutCubic(progress(frame, fWhich, 12));
+
+  // Subtle motion beats during narration (no dimming/tinting of vehicles!)
+  const truckMassPulse =
+    frame >= fHarder && frame < fBump
+      ? 1 + 0.06 * Math.sin(((frame - fHarder) / fps) * 4.5)
+      : frame >= fOptTruck && frame < fOptCar
+        ? 1.07
+        : 1;
+  const carMassPulse = frame >= fOptCar && frame < fOptEq ? 1.08 : 1;
+
+  const defHighlight =
+    frame >= fMassDef && frame < fHarder
+      ? 0.55 + 0.45 * Math.sin(((frame - fMassDef) / fps) * 3.8)
+      : 0;
+  const bumpHighlight = fadeIn(frame, fBump, 10);
+  const qMarkP = easeOutCubic(progress(frame, fWhich, 12));
+  const qPulse = frame >= fOptEq ? 1 + 0.06 * Math.sin(((frame - fOptEq) / fps) * 4.5) : 1;
+
+  const truckCenter = truckFrontX + 360;
+  const carCenter = carFrontX - 216;
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack />
+      {/* Subtle mass bracket lines under labels during "Mass is how much stuff" */}
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {defHighlight > 0.02 ? (
+          <>
+            <rect
+              x={truckFrontX + 12}
+              y={ROAD.roadY - 404}
+              width={696}
+              height={396}
+              rx={16}
+              fill="none"
+              stroke={PAL.blue}
+              strokeWidth={5}
+              strokeDasharray="16 12"
+              strokeOpacity={defHighlight * 0.7}
+            />
+            <rect
+              x={carFrontX - 426}
+              y={ROAD.roadY - 190}
+              width={420}
+              height={182}
+              rx={14}
+              fill="none"
+              stroke={PAL.orange}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+              strokeOpacity={defHighlight * 0.7}
+            />
+          </>
+        ) : null}
+        {/* Subtle option highlight outline when narrator says "The truck" / "the car" / "equal" */}
+        {frame >= fOptTruck && frame < fOptCar ? (
+          <rect
+            x={truckFrontX + 4}
+            y={ROAD.roadY - 416}
+            width={712}
+            height={412}
+            rx={16}
+            fill="none"
+            stroke={PAL.blue}
+            strokeWidth={6}
+            strokeOpacity={0.9}
+          />
+        ) : null}
+        {frame >= fOptCar && frame < fOptEq ? (
+          <rect
+            x={carFrontX - 434}
+            y={ROAD.roadY - 196}
+            width={432}
+            height={192}
+            rx={14}
+            fill="none"
+            stroke={PAL.orange}
+            strokeWidth={6}
+            strokeOpacity={0.9}
+          />
+        ) : null}
+        {/* Dashed vertical contact seam once "During the bump" is spoken */}
+        {bumpHighlight > 0.01 ? (
+          <line
+            x1={ROAD.contactX}
+            y1={ROAD.roadY - 310}
+            x2={ROAD.contactX}
+            y2={ROAD.roadY + 6}
+            stroke={PAL.yellow}
+            strokeWidth={5}
+            strokeDasharray="14 12"
+            strokeOpacity={bumpHighlight * 0.85}
+          />
+        ) : null}
+      </svg>
+
+      <CarActor src={carSrc} frontUnclippedX={carFrontX} />
+      <TruckActor src={truckSrc} frontUnclippedX={truckFrontX} />
+
+      {/* Pause badge */}
+      {frozen ? <PauseBadge opacity={pauseOp} /> : null}
+
+      {/* Question banner — clear of PauseBadge (left) and top-right 120 px square */}
+      <Pill
+        text="Which pushes harder?"
+        color={PAL.white}
+        cx={1040}
+        y={66}
+        fontSize={64}
+        opacity={whichP}
+      />
+
+      {/* Mass labels (big & crisp!) */}
+      <Pill
+        text="5,000 kg"
+        color={PAL.blue}
+        bg={PAL.blueSoft}
+        cx={truckCenter}
+        y={204}
+        fontSize={74}
+        opacity={truckMassP}
+        scale={truckMassPulse}
+      />
+      <Pill
+        text="1,000 kg"
+        color={PAL.orange}
+        bg={PAL.orangeSoft}
+        cx={carCenter - 30}
+        y={394}
+        fontSize={74}
+        opacity={carMassP}
+        scale={carMassPulse}
+      />
+
+      {/* Neutral "?" circle at contact — zero hint at answer, no push arrows yet! */}
+      {qMarkP > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: ROAD.contactX - 58,
+            top: ROAD.roadY - 226,
+            width: 116,
+            height: 116,
+            borderRadius: "50%",
+            backgroundColor: PAL.panel,
+            border: `5px solid ${PAL.yellow}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: qMarkP,
+            transform: `scale(${lerp(0.75, 1, qMarkP) * qPulse})`,
+            boxShadow: "0 14px 36px rgba(0,0,0,0.58)",
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 80,
+              fontWeight: FONT.weight.bold,
+              color: PAL.yellow,
+              lineHeight: 1,
+              marginTop: -4,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s03_hold: Silent 5 s guess hold (exact same frozen contact pose)
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { frame, fps, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+  const qPulse = 1 + 0.045 * Math.sin((frame / fps) * 3.8);
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack />
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <line
+          x1={ROAD.contactX}
+          y1={ROAD.roadY - 310}
+          x2={ROAD.contactX}
+          y2={ROAD.roadY + 6}
+          stroke={PAL.yellow}
+          strokeWidth={5}
+          strokeDasharray="14 12"
+          strokeOpacity={0.85}
+        />
+      </svg>
+      <CarActor src={carSrc} frontUnclippedX={ROAD.contactX} />
+      <TruckActor src={truckSrc} frontUnclippedX={ROAD.contactX} />
+      <PauseBadge />
+      <Pill text="Which pushes harder?" color={PAL.white} cx={1040} y={66} fontSize={64} />
+      <Pill text="5,000 kg" color={PAL.blue} bg={PAL.blueSoft} cx={ROAD.contactX + 360} y={204} fontSize={74} />
+      <Pill text="1,000 kg" color={PAL.orange} bg={PAL.orangeSoft} cx={ROAD.contactX - 246} y={394} fontSize={74} />
+      <div
+        style={{
+          position: "absolute",
+          left: ROAD.contactX - 58,
+          top: ROAD.roadY - 226,
+          width: 116,
+          height: 116,
+          borderRadius: "50%",
+          backgroundColor: PAL.panel,
+          border: `5px solid ${PAL.yellow}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: `scale(${qPulse})`,
+          boxShadow: "0 14px 36px rgba(0,0,0,0.58)",
+        }}
+      >
+        <div data-safe-check="true" style={{ fontSize: 80, fontWeight: FONT.weight.bold, color: PAL.yellow, lineHeight: 1, marginTop: -4 }}>
+          ?
+        </div>
+      </div>
+      <CountdownRing durationSec={5} size={112} strokeWidth={11} color={PAL.yellow} x={1708} y={912} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s04: Equal and opposite green push arrows appear in the EXACT SAME FRAME
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+
+  const fTruckPush = at("truck pushes on the car");
+  const fCarPush = at("car pushes back on the truck");
+  const fHard = at("just as hard");
+  const fCant = at("can't push on anything");
+  const fLaw = at("Newton's third law");
+
+  const arrowY = ROAD.roadY - 82; // right through bumper contact height
+  const len = ROAD.pushArrowLen; // 240 px each — exact same length!
+
+  const leftPulse =
+    frame >= fTruckPush && frame < fCarPush
+      ? 1 + 0.06 * Math.sin(((frame - fTruckPush) / fps) * 6.5)
+      : frame >= fCant
+        ? 1 + 0.045 * Math.sin(((frame - fCant) / fps) * 5.2)
+        : 1;
+  const rightPulse =
+    frame >= fCarPush && frame < fHard
+      ? 1 + 0.06 * Math.sin(((frame - fCarPush) / fps) * 6.5)
+      : frame >= fCant
+        ? 1 + 0.045 * Math.sin(((frame - fCant) / fps) * 5.2)
+        : 1;
+
+  const eqBracketOp = easeOutCubic(progress(frame, fHard, 14));
+  const truckLblOp = easeOutCubic(progress(frame, fTruckPush, 10));
+  const carLblOp = easeOutCubic(progress(frame, fCarPush, 10));
+  const lawOp = easeOutCubic(progress(frame, fLaw, 10));
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack />
+      <CarActor src={carSrc} frontUnclippedX={ROAD.contactX} />
+      <TruckActor src={truckSrc} frontUnclippedX={ROAD.contactX} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Contact plane */}
+        <line
+          x1={ROAD.contactX}
+          y1={ROAD.roadY - 260}
+          x2={ROAD.contactX}
+          y2={ROAD.roadY + 4}
+          stroke={PAL.yellow}
+          strokeWidth={5}
+          strokeDasharray="12 10"
+          strokeOpacity={0.78}
+        />
+
+        {/* Two IDENTICAL green push arrows appear at frame 0 simultaneously! */}
+        <VectorArrow
+          x1={ROAD.contactX - 4}
+          y1={arrowY}
+          x2={ROAD.contactX - 4 - len}
+          y2={arrowY}
+          color={PAL.green}
+          shaftWidth={16}
+          headLength={36}
+          headWidth={38}
+          casing
+        />
+        <VectorArrow
+          x1={ROAD.contactX + 4}
+          y1={arrowY}
+          x2={ROAD.contactX + 4 + len}
+          y2={arrowY}
+          color={PAL.green}
+          shaftWidth={16}
+          headLength={36}
+          headWidth={38}
+          casing
+        />
+
+        {/* Equal-length comparison brackets beneath both arrows */}
+        <EqBracket
+          x1={ROAD.contactX - 4 - len}
+          x2={ROAD.contactX - 4}
+          y={ROAD.roadY + 104}
+          color={PAL.green}
+          opacity={eqBracketOp}
+        />
+        <EqBracket
+          x1={ROAD.contactX + 4}
+          x2={ROAD.contactX + 4 + len}
+          y={ROAD.roadY + 104}
+          color={PAL.green}
+          opacity={eqBracketOp}
+        />
+
+        {/* Vertical dashed leaders connecting labels to arrows (clean of road numbers 6 & 8!) */}
+        {truckLblOp > 0.01 ? (
+          <line
+            x1={704}
+            y1={arrowY + 24}
+            x2={704}
+            y2={852}
+            stroke={PAL.green}
+            strokeWidth={3.5}
+            strokeDasharray="8 8"
+            strokeOpacity={truckLblOp * 0.72}
+          />
+        ) : null}
+        {carLblOp > 0.01 ? (
+          <line
+            x1={1136}
+            y1={arrowY + 24}
+            x2={1136}
+            y2={852}
+            stroke={PAL.green}
+            strokeWidth={3.5}
+            strokeDasharray="8 8"
+            strokeOpacity={carLblOp * 0.72}
+          />
+        ) : null}
+      </svg>
+
+      <PauseBadge />
+
+      {/* Added key term label when spoken */}
+      <Pill
+        text="Newton's third law"
+        color={PAL.yellow}
+        bg={PAL.yellowSoft}
+        cx={1040}
+        y={66}
+        fontSize={64}
+        opacity={lawOp}
+      />
+
+      {/* First time push arrows appear: name the arrow! */}
+      <Pill
+        text="push"
+        color={PAL.green}
+        bg={PAL.greenSoft}
+        cx={ROAD.contactX}
+        y={214}
+        fontSize={64}
+      />
+
+      {/* Arrow identity labels cleanly below the road track so vehicles are unobstructed */}
+      <Pill
+        text="Truck on car"
+        color={PAL.green}
+        bg={PAL.panel}
+        cx={650}
+        y={858}
+        fontSize={60}
+        opacity={truckLblOp}
+        scale={leftPulse}
+      />
+      <Pill
+        text="Car on truck"
+        color={PAL.green}
+        bg={PAL.panel}
+        cx={1190}
+        y={858}
+        fontSize={60}
+        opacity={carLblOp}
+        scale={rightPulse}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s05: Two upright flat bathroom scales pressed face to face by painted hands
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const handYouSrc = mediaSrc(MEDIA.handYou.file) ?? "";
+  const handFriendSrc = mediaSrc(MEDIA.handFriend.file) ?? "";
+
+  const fScales = at("two bathroom scales");
+  const fFace = at("face to face");
+  const fPush = at("You push");
+  const fSame = at("Both scales show");
+  const fHarder = at("Push harder");
+
+  // Slide scales inward face-to-face smoothly
+  const slideP = easeInOutCubic(progress(frame, fFace, 22));
+  const slideGap = lerp(96, 0, slideP); // press together flush at center
+
+  // Both needles read IDENTICALLY at every frame and climb together across two loads
+  const dampedRise = (tFrames: number, dur: number, target: number, wobbleAmp: number) => {
+    if (tFrames <= 0) return 0;
+    const u = tFrames / dur;
+    if (u < 1) return target * easeOutCubic(u);
+    const over = (tFrames - dur) / fps;
+    return target + wobbleAmp * Math.sin(over * 12) * Math.exp(-over * 4.5);
+  };
+
+  let reading = 0;
+  if (frame >= fHarder) {
+    reading = 20 + dampedRise(frame - fHarder, 24, 20.0, 1.2);
+  } else if (frame >= fPush) {
+    reading = dampedRise(frame - fPush, 22, 20.0, 1.2);
+  }
+
+  // Equal compression per scale (0..18 px); Friend holds STILL, so You's hand moves right by 2 * comp
+  const comp = (reading / 40) * 18;
+  const bodyW = 54;
+  const padW = 24;
+  const baseGap = 24;
+  const totalRestW = bodyW + baseGap + padW; // 102 px
+
+  const slabYTop = 212;
+  const slabH = 592; // bottom at 804
+  const rightBackX = 960 + totalRestW; // strictly FIXED (Friend holds still!)
+  const rightFaceX = rightBackX - (totalRestW - comp);
+  const leftFaceX = rightFaceX - slideGap;
+  const leftBackX = leftFaceX - (totalRestW - comp);
+  const seamX = (leftFaceX + rightFaceX) / 2;
+
+  // Painted hands scaled proportionally to the upright slabs; palms press flush against scale backs
+  const handScale = 0.86;
+  const handTop = 368;
+  const youW = MEDIA.handYou.w * handScale;
+  const youH = MEDIA.handYou.h * handScale;
+  const youLeft = leftBackX - (MEDIA.handYou.palmX - 4) * handScale;
+  const youSleeveTop = handTop + 328 * handScale;
+  const youSleeveH = (503 - 328) * handScale;
+
+  const friendW = MEDIA.handFriend.w * handScale;
+  const friendH = MEDIA.handFriend.h * handScale;
+  const friendLeft = rightBackX - (MEDIA.handFriend.palmX + 4) * handScale;
+  const friendSleeveTop = handTop + 328 * handScale;
+  const friendSleeveH = (504 - 328) * handScale;
+
+  // Round needle dials turned toward the viewer, cleanly linked to each slab's side dial window
+  const dialR = 136;
+  const dialCy = 418;
+  const dialCxL = 492 - slideGap * 0.45 + comp * 0.5;
+  const dialCxR = 1428;
+  const winYTop = slabYTop + 62;
+  const winYBot = winYTop + 128;
+
+  const enterOp = fadeIn(frame, 0, 12);
+  const labelScaleOp = fadeIn(frame, Math.max(0, fScales - 8), 10);
+  const sameOp = easeOutCubic(progress(frame, fSame, 14));
+  const arrowLen = (reading / 40) * 185;
+
+  return (
+    <SchematicBackdrop>
+      {/* Background projection cones, upright scales, and force arrows */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, opacity: enterOp }}
+      >
+        <defs>
+          <linearGradient id="coneLeft" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="rgba(88, 196, 221, 0.22)" />
+            <stop offset="100%" stopColor="rgba(88, 196, 221, 0.08)" />
+          </linearGradient>
+          <linearGradient id="coneRight" x1="100%" y1="0%" x2="0%" y2="0%">
+            <stop offset="0%" stopColor="rgba(255, 159, 67, 0.22)" />
+            <stop offset="100%" stopColor="rgba(255, 159, 67, 0.08)" />
+          </linearGradient>
+        </defs>
+
+        {/* Subtle projection cones connecting each slab's side dial window to its turned-forward round dial */}
+        <polygon
+          points={`${dialCxL + 96},${dialCy - 110} ${leftBackX + 10},${winYTop} ${leftBackX + 10},${winYBot} ${dialCxL + 114},${dialCy + 82}`}
+          fill="url(#coneLeft)"
+          stroke={PAL.blue}
+          strokeWidth={2.5}
+          strokeDasharray="10 8"
+          strokeOpacity={0.55}
+        />
+        <polygon
+          points={`${dialCxR - 96},${dialCy - 110} ${rightBackX - 10},${winYTop} ${rightBackX - 10},${winYBot} ${dialCxR - 114},${dialCy + 82}`}
+          fill="url(#coneRight)"
+          stroke={PAL.orange}
+          strokeWidth={2.5}
+          strokeDasharray="10 8"
+          strokeOpacity={0.55}
+        />
+
+        {/* Subtle pointer ticks from "Bathroom scale" label toward both upright slabs */}
+        {labelScaleOp > 0.01 ? (
+          <g stroke={PAL.inkMuted} strokeWidth={3.5} strokeOpacity={labelScaleOp * 0.72} strokeLinecap="round">
+            <line x1={890} y1={146} x2={leftFaceX - 44} y2={slabYTop - 10} />
+            <line x1={1030} y1={146} x2={rightFaceX + 44} y2={slabYTop - 10} />
+          </g>
+        ) : null}
+
+        {/* Two upright flat bathroom scales (slabs), pressed face to face */}
+        <ScaleSlab
+          faceX={leftFaceX}
+          facing="right"
+          yTop={slabYTop}
+          height={slabH}
+          compression={comp}
+          accent={PAL.blue}
+          bodyW={bodyW}
+          padW={padW}
+          baseGap={baseGap}
+        />
+        <ScaleSlab
+          faceX={rightFaceX}
+          facing="left"
+          yTop={slabYTop}
+          height={slabH}
+          compression={comp}
+          accent={PAL.orange}
+          bodyW={bodyW}
+          padW={padW}
+          baseGap={baseGap}
+        />
+
+        {/* Flush contact highlight once pressed face to face */}
+        {slideGap < 4 ? (
+          <line
+            x1={seamX}
+            y1={slabYTop + 12}
+            x2={seamX}
+            y2={slabYTop + slabH - 12}
+            stroke={PAL.yellow}
+            strokeWidth={4}
+            strokeOpacity={reading > 1 ? 0.85 : 0.45}
+          />
+        ) : null}
+
+        {/* Equal opposing green push arrows directly below the slabs, driven by reading */}
+        {arrowLen > 12 ? (
+          <>
+            <VectorArrow
+              x1={seamX - 6}
+              y1={844}
+              x2={seamX - 6 - arrowLen}
+              y2={844}
+              color={PAL.green}
+              shaftWidth={14}
+              headLength={30}
+              headWidth={32}
+              casing
+            />
+            <VectorArrow
+              x1={seamX + 6}
+              y1={844}
+              x2={seamX + 6 + arrowLen}
+              y2={844}
+              color={PAL.green}
+              shaftWidth={14}
+              headLength={30}
+              headWidth={32}
+              casing
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Unified arms: sleeve extension bar + painted hand fade in together as one piece via Remotion <Img> */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: enterOp,
+          filter: "drop-shadow(0 10px 22px rgba(0, 0, 0, 0.52))",
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: -8,
+            top: youSleeveTop,
+            width: Math.max(0, youLeft + 88),
+            height: youSleeveH,
+            background:
+              "linear-gradient(180deg, rgba(65,90,108,0.55) 0%, #2E456F 1.5%, #447AAA 4%, #3D73A6 9%, #3970A5 16%, #265D96 26%, #215791 39%, #1E548F 52%, #1C508B 66%, #164882 78%, #16467E 88%, #26568A 95%, #2B4B75 98%, rgba(108,116,134,0.5) 100%)",
+            WebkitMaskImage: "linear-gradient(to right, black 0%, black calc(100% - 34px), transparent 100%)",
+            maskImage: "linear-gradient(to right, black 0%, black calc(100% - 34px), transparent 100%)",
+          }}
+        />
+        <Img
+          src={handYouSrc}
+          style={{
+            position: "absolute",
+            left: youLeft,
+            top: handTop,
+            width: youW,
+            height: youH,
+            WebkitMaskImage: "linear-gradient(to right, transparent 0px, black 64px)",
+            maskImage: "linear-gradient(to right, transparent 0px, black 64px)",
+          }}
+        />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: enterOp,
+          filter: "drop-shadow(0 10px 22px rgba(0, 0, 0, 0.52))",
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: friendLeft + friendW - 80,
+            top: friendSleeveTop,
+            width: Math.max(0, FRAME.width - (friendLeft + friendW - 80) + 8),
+            height: friendSleeveH,
+            background:
+              "linear-gradient(180deg, rgba(121,103,102,0.55) 0%, #AF5936 1.5%, #E88D4C 4%, #EB904F 9%, #EB8B4A 16%, #E87F3D 26%, #E57736 39%, #E67836 52%, #E37B3B 66%, #D86F35 78%, #CF6636 88%, #D27345 95%, #AD5832 98%, rgba(114,96,102,0.5) 100%)",
+            WebkitMaskImage: "linear-gradient(to left, black 0%, black calc(100% - 34px), transparent 100%)",
+            maskImage: "linear-gradient(to left, black 0%, black calc(100% - 34px), transparent 100%)",
+          }}
+        />
+        <Img
+          src={handFriendSrc}
+          style={{
+            position: "absolute",
+            left: friendLeft,
+            top: handTop,
+            width: friendW,
+            height: friendH,
+            WebkitMaskImage: "linear-gradient(to left, transparent 0px, black 64px)",
+            maskImage: "linear-gradient(to left, transparent 0px, black 64px)",
+          }}
+        />
+      </div>
+
+      {/* Round needle dials turned toward the viewer (identical reading at every frame!) */}
+      <ScaleDial
+        cx={dialCxL}
+        cy={dialCy}
+        r={dialR}
+        numberOffset={48}
+        value={reading}
+        accent={PAL.blue}
+        opacity={enterOp}
+      />
+      <ScaleDial
+        cx={dialCxR}
+        cy={dialCy}
+        r={dialR}
+        numberOffset={48}
+        value={reading}
+        accent={PAL.orange}
+        opacity={enterOp}
+      />
+
+      {/* Labels: "Bathroom scale" once, plus "You" and "Friend" */}
+      <Pill
+        text="Bathroom scale"
+        color={PAL.ink}
+        bg={PAL.panel}
+        cx={960}
+        y={58}
+        fontSize={54}
+        borderWidth={3.5}
+        opacity={labelScaleOp}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: dialCxL - 180,
+          top: 120,
+          width: 360,
+          textAlign: "center",
+          fontSize: 66,
+          fontWeight: FONT.weight.bold,
+          color: PAL.blue,
+          lineHeight: 1.05,
+          opacity: enterOp,
+        }}
+      >
+        You
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: dialCxR - 180,
+          top: 120,
+          width: 360,
+          textAlign: "center",
+          fontSize: 66,
+          fontWeight: FONT.weight.bold,
+          color: PAL.orange,
+          lineHeight: 1.05,
+          opacity: enterOp,
+        }}
+      >
+        Friend
+      </div>
+
+      <Pill
+        text="Same reading"
+        color={PAL.yellow}
+        bg={PAL.yellowSoft}
+        cx={960}
+        y={892}
+        fontSize={60}
+        opacity={sameOp}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s06: Slow motion (10× slower) velocity arrows + push arrows ONLY during 1.0 s impact
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, fps, sec, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+
+  const fRolls = at("rolls in at 6");
+  const fSix = at("at 6");
+  const fBump = at("The bump");
+  const fRightAfter = at("Right after");
+  const fFive = at("together at 5");
+
+  const tImpactStartS = fBump / fps; // 1.00 s on screen = 0.10 s real time!
+  // Exact uniform 10× slow motion throughout s06 (no speed jumps!)
+  const tRel = (sec - tImpactStartS) * 0.1;
+  const k = roadCollision(tRel);
+
+  const carFrontX = ROAD.contactX - k.dxCarM * ROAD.pxPerM;
+  const truckFrontX = ROAD.contactX - k.dxTruckM * ROAD.pxPerM;
+  const carCrushPx = k.crushM * ROAD.carCrushShare * ROAD.pxPerM;
+  const truckCrushPx = k.crushM * ROAD.truckCrushShare * ROAD.pxPerM;
+  const seamX = carFrontX - carCrushPx;
+
+  const truckArrowLen = k.vTruck * ROAD.speedPxPerMps; // 300 px -> 250 px
+  const carArrowLen = k.vCar * ROAD.speedPxPerMps; // 0 px -> 250 px
+  const truckArrowAnchorX = truckFrontX + 430;
+  const truckArrowY = 208;
+  const carArrowAnchorX = carFrontX - 42;
+  const carArrowY = 446;
+
+  const showVelOp = fadeIn(frame, fRolls, 10);
+  // Synchronize both speed numbers continuously through the bump so momentum holds every frame:
+  // truck loss = 6 - vTruck (0.0..1.0), car gain = 5 × truck loss (0.0..5.0)
+  const lossStep = Math.round(clamp(6.0 - k.vTruck, 0, 1) * 10) / 10;
+  const truckSpeedText = k.afterBump ? "5 m/s" : !k.inBump ? "6 m/s" : `${(6.0 - lossStep).toFixed(1)} m/s`;
+  const carSpeedText = k.afterBump ? "5 m/s" : !k.inBump ? "0 m/s" : `${(5.0 * lossStep).toFixed(1)} m/s`;
+  const show6Op = frame >= fSix ? 1 : fadeIn(frame, fRolls, 10);
+  const showCarVelOp = fadeIn(frame, fRolls + 12, 12);
+  const showVelNameOp = frame >= fRolls && frame < fRightAfter ? fadeIn(frame, fRolls, 10) : clamp(1 - progress(frame, fRightAfter, 10));
+  const fivePulse = frame >= fFive ? 1 + 0.05 * Math.sin(((frame - fFive) / fps) * 4.5) : 1;
+
+  // Show green push arrows ONLY during the impact (0.1 s real = 1.0 s on screen)
+  const pushY = ROAD.roadY - 82;
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack />
+      <CarActor src={carSrc} frontUnclippedX={carFrontX} crushPx={carCrushPx} />
+      <TruckActor src={truckSrc} frontUnclippedX={truckFrontX} crushPx={truckCrushPx} />
+      <CrushSeam contactX={seamX} crushM={k.crushM} flash={k.inBump} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Push arrows appear ONLY during impact (1.0 s on screen) */}
+        {k.inBump ? (
+          <>
+            <VectorArrow
+              x1={seamX - 4}
+              y1={pushY}
+              x2={seamX - 4 - ROAD.pushArrowLen}
+              y2={pushY}
+              color={PAL.green}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={38}
+              casing
+            />
+            <VectorArrow
+              x1={seamX + 4}
+              y1={pushY}
+              x2={seamX + 4 + ROAD.pushArrowLen}
+              y2={pushY}
+              color={PAL.green}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={38}
+              casing
+            />
+          </>
+        ) : null}
+
+        {/* Truck white velocity arrow (6 m/s = 300 px -> 5 m/s = 250 px) */}
+        {showVelOp > 0.01 ? (
+          <VectorArrow
+            x1={truckArrowAnchorX}
+            y1={truckArrowY}
+            x2={truckArrowAnchorX - truckArrowLen}
+            y2={truckArrowY}
+            color={PAL.white}
+            shaftWidth={14}
+            headLength={32}
+            headWidth={34}
+            casing
+            opacity={showVelOp}
+          />
+        ) : null}
+
+        {/* Car white velocity arrow (0 -> 5 m/s = 250 px) */}
+        {showCarVelOp > 0.01 ? (
+          carArrowLen < 8 ? (
+            <circle cx={carArrowAnchorX - 180} cy={carArrowY} r={12} fill={PAL.white} opacity={showCarVelOp} />
+          ) : (
+            <VectorArrow
+              x1={carArrowAnchorX}
+              y1={carArrowY}
+              x2={carArrowAnchorX - carArrowLen}
+              y2={carArrowY}
+              color={PAL.white}
+              shaftWidth={14}
+              headLength={32}
+              headWidth={34}
+              casing
+              opacity={showCarVelOp}
+            />
+          )
+        ) : null}
+      </svg>
+
+      {/* Top-left "Slow motion" badge */}
+      <Pill text="Slow motion" color={PAL.yellow} bg={PAL.panel} x={104} y={66} fontSize={54} />
+
+      {/* First appearance of white velocity arrow: name it! */}
+      {showVelNameOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.max(104, Math.min(1480, truckArrowAnchorX - truckArrowLen / 2 - 140)),
+            top: truckArrowY + 26,
+            width: 280,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: PAL.white,
+            opacity: showVelNameOp,
+          }}
+        >
+          velocity
+        </div>
+      ) : null}
+
+      {/* Truck speed reading */}
+      <Pill
+        text={truckSpeedText}
+        color={PAL.white}
+        cx={Math.max(240, Math.min(1680, truckArrowAnchorX - truckArrowLen / 2))}
+        y={truckArrowY - 124}
+        fontSize={68}
+        opacity={show6Op}
+        scale={k.afterBump ? fivePulse : 1}
+      />
+
+      {/* Car speed reading */}
+      <Pill
+        text={carSpeedText}
+        color={PAL.white}
+        cx={carArrowLen < 8 ? carArrowAnchorX - 180 : Math.max(210, carArrowAnchorX - carArrowLen / 2)}
+        y={carArrowY - 122}
+        fontSize={68}
+        opacity={showCarVelOp}
+        scale={k.afterBump ? fivePulse : 1}
+      />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s07: Velocity changes (red arrows: 1 vs 5) + "1/5 the mass, 5 × the change"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+
+  const fT65 = at("went from 6 to 5");
+  const fChg1 = at("changed by 1");
+  const fC05 = at("went from 0 to 5");
+  const fChg5 = at("changed by 5");
+  const fEqualPush = at("equally hard push");
+  const fFifth = at("has one");
+  const fFiveTimes = at("changed five times");
+  const fMomentum = at("momentum");
+  const fLost = at("truck lost");
+  const fMom5k = at("gained 5");
+  const lostOp = easeOutCubic(progress(frame, fLost, 10));
+  const gainOp = easeOutCubic(progress(frame, fMom5k - 20, 10)); // "The car gained"
+
+  // Clean centered pose after the bump (permanent 0.30 m crush intact!)
+  const carFrontX = 830;
+  const carCrushPx = ROAD.crushM * ROAD.carCrushShare * ROAD.pxPerM;
+  const truckCrushPx = ROAD.crushM * ROAD.truckCrushShare * ROAD.pxPerM;
+  const seamX = carFrontX - carCrushPx;
+  const truckFrontX = seamX - truckCrushPx;
+
+  const arrowY = 236;
+  const carVelY = 446;
+  const redY = ROAD.roadY + 106; // cleanly below road band & meter numbers, inside bottom safe margin
+
+  const tChgOp = easeOutCubic(progress(frame, fChg1, 12));
+  const cChgOp = easeOutCubic(progress(frame, fChg5, 12));
+  const pushOp =
+    frame >= fEqualPush && frame < fFifth
+      ? fadeIn(frame, fEqualPush, 10)
+      : frame >= fFifth
+        ? clamp(1 - progress(frame, fFifth, 12))
+        : 0;
+  const labelClearOut = clamp(1 - progress(frame, fFifth - 14, 8));
+  const takeawayOp = easeOutCubic(progress(frame, fFifth, 12));
+  const showNotches = frame >= fFiveTimes;
+  const momOp = easeOutCubic(progress(frame, fMomentum, 10));
+
+  const truckArrowRight = truckFrontX + 540;
+  const carArrowRight = carFrontX - 40;
+  const truckRedStart = truckFrontX + 335;
+  const carRedStart = carFrontX - 105;
+
+  const pushY = ROAD.roadY - 82;
+
+  return (
+    <SchematicBackdrop>
+      <RoadTrack />
+      <CarActor src={carSrc} frontUnclippedX={carFrontX} crushPx={carCrushPx} />
+      <TruckActor src={truckSrc} frontUnclippedX={truckFrontX} crushPx={truckCrushPx} />
+      <CrushSeam contactX={seamX} crushM={ROAD.crushM} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Brief equal green push arrows on "equally hard push" */}
+        {pushOp > 0.01 ? (
+          <g opacity={pushOp}>
+            <VectorArrow
+              x1={seamX - 4}
+              y1={pushY}
+              x2={seamX - 4 - ROAD.pushArrowLen}
+              y2={pushY}
+              color={PAL.green}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={38}
+              casing
+            />
+            <VectorArrow
+              x1={seamX + 4}
+              y1={pushY}
+              x2={seamX + 4 + ROAD.pushArrowLen}
+              y2={pushY}
+              color={PAL.green}
+              shaftWidth={16}
+              headLength={36}
+              headWidth={38}
+              casing
+            />
+          </g>
+        ) : null}
+
+        {/* Truck velocity before (dashed 6 m/s = 300 px) and after (solid 5 m/s = 250 px) */}
+        <line
+          x1={truckArrowRight}
+          y1={arrowY}
+          x2={truckArrowRight - 300}
+          y2={arrowY}
+          stroke={PAL.yellow}
+          strokeWidth={10}
+          strokeDasharray="16 10"
+          strokeOpacity={0.78}
+        />
+        <line
+          x1={truckArrowRight - 300}
+          y1={arrowY - 18}
+          x2={truckArrowRight - 300}
+          y2={arrowY + 18}
+          stroke={PAL.yellow}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeOpacity={0.9}
+        />
+        <VectorArrow
+          x1={truckArrowRight}
+          y1={arrowY}
+          x2={truckArrowRight - lerp(300, 250, easeOutCubic(progress(frame, fT65, 20)))}
+          y2={arrowY}
+          color={PAL.white}
+          shaftWidth={14}
+          headLength={32}
+          headWidth={34}
+          casing
+        />
+
+        {/* Car velocity after (solid 5 m/s = 250 px) */}
+        <VectorArrow
+          x1={carArrowRight}
+          y1={carVelY}
+          x2={carArrowRight - lerp(0, 250, easeOutCubic(progress(frame, fC05, 20)))}
+          y2={carVelY}
+          color={PAL.white}
+          shaftWidth={14}
+          headLength={32}
+          headWidth={34}
+          casing
+        />
+
+        {/* RED change-in-velocity arrow UNDER TRUCK: 50 px RIGHT ("Changed by 1") */}
+        <VectorArrow
+          x1={truckRedStart}
+          y1={redY}
+          x2={truckRedStart + 50}
+          y2={redY}
+          color={PAL.red}
+          shaftWidth={16}
+          headLength={22}
+          headWidth={30}
+          opacity={tChgOp}
+        />
+
+        {/* RED change-in-velocity arrow UNDER CAR: 250 px LEFT ("Changed by 5") — exact 5× ratio! */}
+        <VectorArrow
+          x1={carRedStart}
+          y1={redY}
+          x2={carRedStart - 250}
+          y2={redY}
+          color={PAL.red}
+          shaftWidth={16}
+          headLength={32}
+          headWidth={34}
+          opacity={cChgOp}
+          notches={showNotches ? 5 : 0}
+        />
+      </svg>
+
+      <PauseBadge />
+
+      {/* Takeaway pill (top center, clear of PauseBadge & top-right 120 px square) */}
+      <Pill
+        text="1/5 the mass, 5 × the change"
+        color={PAL.yellow}
+        bg={PAL.yellowSoft}
+        cx={1080}
+        y={66}
+        fontSize={60}
+        opacity={takeawayOp}
+      />
+
+      {/* Added key term labels when spoken */}
+      <Pill
+        text="Momentum = mass × velocity"
+        color={PAL.yellow}
+        bg={PAL.panel}
+        x={104}
+        y={196}
+        fontSize={54}
+        opacity={momOp}
+      />
+
+      {/* First red arrow name: "change in velocity" (clears before takeaway banner arrives) */}
+      {tChgOp > 0.01 && labelClearOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: truckRedStart - 190,
+            top: redY + 130,
+            width: 440,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: PAL.red,
+            opacity: tChgOp * labelClearOut,
+          }}
+        >
+          change in velocity
+        </div>
+      ) : null}
+
+      {/* Speed readings (cleared completely before takeaway banner fades in) */}
+      <Pill text="5 m/s" color={PAL.white} cx={truckArrowRight - 125} y={arrowY - 124} fontSize={64} opacity={labelClearOut} />
+      <Pill text="5 m/s" color={PAL.white} cx={carArrowRight - 125} y={carVelY - 124} fontSize={64} opacity={fadeIn(frame, fC05, 10) * labelClearOut} />
+
+      {/* Red change readings */}
+      <Pill
+        text="Changed by 1"
+        color={PAL.red}
+        bg={PAL.redSoft}
+        cx={truckRedStart + 25}
+        y={redY + 28}
+        fontSize={64}
+        opacity={tChgOp * (1 - lostOp)}
+        scale={
+          frame >= fChg1 && frame < fC05
+            ? 1 + 0.04 * Math.sin(((frame - fChg1) / fps) * 4.5)
+            : frame >= fLost && frame < fMom5k
+              ? 1 + 0.05 * Math.sin(((frame - fLost) / fps) * 4.5)
+              : 1
+        }
+      />
+      <Pill
+        text="Changed by 5"
+        color={PAL.red}
+        bg={PAL.redSoft}
+        cx={carRedStart - 125}
+        y={redY + 28}
+        fontSize={64}
+        opacity={cChgOp * (1 - gainOp)}
+        scale={frame >= fFiveTimes ? 1 + 0.05 * Math.sin(((frame - fFiveTimes) / fps) * 4.5) : 1}
+      />
+      <Pill text="lost 5,000 kg·m/s" color={PAL.red} bg={PAL.redSoft} cx={truckRedStart + 75} y={redY + 28} fontSize={56} opacity={lostOp} />
+      <Pill text="gained 5,000 kg·m/s" color={PAL.red} bg={PAL.redSoft} cx={carRedStart - 180} y={redY + 28} fontSize={56} opacity={gainOp} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s08: Ice guess (adult & child palms touching, frozen at first frame of push)
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const adultSrc = mediaSrc(MEDIA.adult.file) ?? "";
+  const childSrc = mediaSrc(MEDIA.child.file) ?? "";
+  const m = getSkaterMetrics();
+
+  const fPalms = at("palms together");
+  const fMass = at("four times the child's mass");
+  const fPush = at("The adult pushes");
+  const fHalf = at("half a meter");
+  const fQ1 = at("quarter of that speed", { offsetSec: -0.1 });
+  const fQ2 = at("the same speed");
+  const fQ3 = at("four times that speed");
+
+  const palmY = ICE.iceY - m.palmAboveIce;
+  const pushArrowY = palmY + 84; // scaled down cleanly over torso/coat so BOTH skaters' faces stay unobstructed!
+  const pushOp = easeOutCubic(progress(frame, fPush, 10));
+  const halfOp = easeOutCubic(progress(frame, fHalf, 12));
+  const massOp = easeOutCubic(progress(frame, fMass, 12));
+  const palmGlow = frame >= fPalms && frame < fPush ? 0.65 + 0.35 * Math.sin(((frame - fPalms) / fps) * 5) : 0;
+
+  const q1Op = easeOutCubic(progress(frame, fQ1, 10));
+  const q2Op = easeOutCubic(progress(frame, fQ2, 10));
+  const q3Op = easeOutCubic(progress(frame, fQ3, 10));
+
+  const adultVArrowLen = ICE.adultV * ICE.speedPxPerMps; // 87.5 px
+  const adultVArrowRight = 352;
+  const adultVArrowY = 426;
+
+  return (
+    <SchematicBackdrop>
+      <IceTrack />
+      <SkaterAdult src={adultSrc} palmX={ICE.contactX} />
+      <SkaterChild src={childSrc} palmX={ICE.contactX} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Contact highlight ring on "palms together" */}
+        {palmGlow > 0.01 ? (
+          <circle cx={ICE.contactX} cy={palmY} r={46} fill="none" stroke={PAL.yellow} strokeWidth={7} strokeOpacity={palmGlow} />
+        ) : null}
+
+        {/* Equal green push arrows at first frame of push (dropped below faces with palm contact tick!) */}
+        {pushOp > 0.01 ? (
+          <g opacity={pushOp}>
+            <line
+              x1={ICE.contactX}
+              y1={palmY}
+              x2={ICE.contactX}
+              y2={pushArrowY + 14}
+              stroke={PAL.yellow}
+              strokeWidth={5.5}
+              strokeDasharray="12 10"
+            />
+            <VectorArrow
+              x1={ICE.contactX - 5}
+              y1={pushArrowY}
+              x2={ICE.contactX - 5 - ICE.pushArrowLen}
+              y2={pushArrowY}
+              color={PAL.green}
+              shaftWidth={22}
+              headLength={48}
+              headWidth={52}
+              casing
+            />
+            <VectorArrow
+              x1={ICE.contactX + 5}
+              y1={pushArrowY}
+              x2={ICE.contactX + 5 + ICE.pushArrowLen}
+              y2={pushArrowY}
+              color={PAL.green}
+              shaftWidth={22}
+              headLength={48}
+              headWidth={52}
+              casing
+            />
+          </g>
+        ) : null}
+
+        {/* Adult white velocity arrow: 0.5 m/s = 87.5 px LEFT (clear left of adult!) */}
+        {halfOp > 0.01 ? (
+          <VectorArrow
+            x1={adultVArrowRight}
+            y1={adultVArrowY}
+            x2={adultVArrowRight - adultVArrowLen}
+            y2={adultVArrowY}
+            color={PAL.white}
+            shaftWidth={18}
+            headLength={32}
+            headWidth={38}
+            casing
+            opacity={halfOp}
+          />
+        ) : null}
+      </svg>
+
+      {pushOp > 0.01 ? <PauseBadge opacity={pushOp} /> : null}
+
+      <Pill
+        text="4 × the mass"
+        color={PAL.blue}
+        bg={PAL.blueSoft}
+        cx={ICE.contactX - 180}
+        y={84}
+        fontSize={64}
+        opacity={massOp}
+      />
+
+      <Pill
+        text="0.5 m/s"
+        color={PAL.white}
+        cx={adultVArrowRight - adultVArrowLen / 2 - 4}
+        y={300}
+        fontSize={62}
+        opacity={halfOp}
+      />
+
+      {/* Hidden child speed: clean "?" circle — nothing hints at the answer! */}
+      {halfOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: ICE.contactX + 275,
+            top: 320,
+            width: 126,
+            height: 126,
+            borderRadius: "50%",
+            backgroundColor: PAL.panel,
+            border: `5px solid ${PAL.white}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: halfOp,
+          }}
+        >
+          <div data-safe-check="true" style={{ fontSize: 82, fontWeight: FONT.weight.bold, color: PAL.white, lineHeight: 1, marginTop: -4 }}>
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Three separate answer choice pills, each appearing as the narrator says it */}
+      <div
+        style={{
+          position: "absolute",
+          left: 104,
+          right: 244,
+          top: 904,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 24,
+        }}
+      >
+        {(
+          [
+            { text: "A quarter as fast", op: q1Op },
+            { text: "The same speed", op: q2Op },
+            { text: "Four times as fast", op: q3Op },
+          ] as const
+        ).map((c) => (
+          <div
+            key={c.text}
+            style={{
+              padding: "12px 26px",
+              borderRadius: 18,
+              backgroundColor: PAL.panel,
+              border: `4px solid ${PAL.yellow}`,
+              opacity: c.op,
+              transform: `scale(${lerp(0.92, 1, c.op)})`,
+              transformOrigin: "center center",
+              boxShadow: "0 12px 28px rgba(0,0,0,0.48)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 50,
+                fontWeight: FONT.weight.bold,
+                color: PAL.white,
+                lineHeight: 1.08,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {c.text}
+            </div>
+          </div>
+        ))}
+      </div>
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s09_hold: Silent 5 s ice guess hold (exact same frozen pose)
+// =====================================================================
+const s09_hold: React.FC = () => {
+  const { frame, fps, mediaSrc } = useScene();
+  const adultSrc = mediaSrc(MEDIA.adult.file) ?? "";
+  const childSrc = mediaSrc(MEDIA.child.file) ?? "";
+  const m = getSkaterMetrics();
+  const palmY = ICE.iceY - m.palmAboveIce;
+  const pushArrowY = palmY + 84;
+  const adultVArrowLen = ICE.adultV * ICE.speedPxPerMps;
+  const adultVArrowRight = 352;
+  const adultVArrowY = 426;
+  const qPulse = 1 + 0.045 * Math.sin((frame / fps) * 3.8);
+
+  return (
+    <SchematicBackdrop>
+      <IceTrack />
+      <SkaterAdult src={adultSrc} palmX={ICE.contactX} />
+      <SkaterChild src={childSrc} palmX={ICE.contactX} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <line
+          x1={ICE.contactX}
+          y1={palmY}
+          x2={ICE.contactX}
+          y2={pushArrowY + 14}
+          stroke={PAL.yellow}
+          strokeWidth={5.5}
+          strokeDasharray="12 10"
+        />
+        <VectorArrow
+          x1={ICE.contactX - 5}
+          y1={pushArrowY}
+          x2={ICE.contactX - 5 - ICE.pushArrowLen}
+          y2={pushArrowY}
+          color={PAL.green}
+          shaftWidth={22}
+          headLength={48}
+          headWidth={52}
+          casing
+        />
+        <VectorArrow
+          x1={ICE.contactX + 5}
+          y1={pushArrowY}
+          x2={ICE.contactX + 5 + ICE.pushArrowLen}
+          y2={pushArrowY}
+          color={PAL.green}
+          shaftWidth={22}
+          headLength={48}
+          headWidth={52}
+          casing
+        />
+        <VectorArrow
+          x1={adultVArrowRight}
+          y1={adultVArrowY}
+          x2={adultVArrowRight - adultVArrowLen}
+          y2={adultVArrowY}
+          color={PAL.white}
+          shaftWidth={18}
+          headLength={32}
+          headWidth={38}
+          casing
+        />
+      </svg>
+
+      <PauseBadge />
+      <Pill text="4 × the mass" color={PAL.blue} bg={PAL.blueSoft} cx={ICE.contactX - 180} y={84} fontSize={64} />
+      <Pill text="0.5 m/s" color={PAL.white} cx={adultVArrowRight - adultVArrowLen / 2 - 4} y={300} fontSize={62} />
+      <div
+        style={{
+          position: "absolute",
+          left: ICE.contactX + 275,
+          top: 320,
+          width: 126,
+          height: 126,
+          borderRadius: "50%",
+          backgroundColor: PAL.panel,
+          border: `5px solid ${PAL.white}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: `scale(${qPulse})`,
+        }}
+      >
+        <div data-safe-check="true" style={{ fontSize: 82, fontWeight: FONT.weight.bold, color: PAL.white, lineHeight: 1, marginTop: -4 }}>
+          ?
+        </div>
+      </div>
+
+      {/* Same three separate pills as s08 */}
+      <div
+        style={{
+          position: "absolute",
+          left: 104,
+          right: 244,
+          top: 904,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 24,
+        }}
+      >
+        {["A quarter as fast", "The same speed", "Four times as fast"].map((label) => (
+          <div
+            key={label}
+            style={{
+              padding: "12px 26px",
+              borderRadius: 18,
+              backgroundColor: PAL.panel,
+              border: `4px solid ${PAL.yellow}`,
+              boxShadow: "0 12px 28px rgba(0,0,0,0.48)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 50,
+                fontWeight: FONT.weight.bold,
+                color: PAL.white,
+                lineHeight: 1.08,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {label}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <CountdownRing durationSec={5} size={112} strokeWidth={11} color={PAL.yellow} x={1708} y={900} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s10: Ice answer (linear 0.5 s push -> glide 0.5 m/s left, 2 m/s right)
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, fps, sec, at, mediaSrc } = useScene();
+  const adultSrc = mediaSrc(MEDIA.adult.file) ?? "";
+  const childSrc = mediaSrc(MEDIA.child.file) ?? "";
+  const m = getSkaterMetrics();
+
+  const fTwo = at("two meters every second");
+  const fPushBack = at("pushes back on the adult");
+  const fJustLong = at("just as long");
+  const fQuarter = at("one quarter of the mass");
+  const fFourTimes = at("changes four times");
+
+  const tPushBackS = fPushBack / fps;
+  const tQuarterS = fQuarter / fps;
+  const tBeat1Release = 0.35; // brief contact pause before separating on beat 1
+
+  // 3 clear physics beats:
+  // - While palms are flush in contact (inContactHold), show green push arrows + Paused badge (no velocity arrows).
+  // - The instant palms part, adult is at 0.5 m/s left and child is at 2.0 m/s right, gliding at EXACT constant speed
+  //   with zero acceleration, zero deceleration, and zero freezing clamp!
+  let tGlide = 0;
+  let inContactHold = false;
+  let showPushHighlight = false;
+  if (sec < tPushBackS) {
+    if (sec < tBeat1Release) {
+      inContactHold = true;
+    } else {
+      tGlide = (sec - tBeat1Release) * 0.15; // uniform slow-motion constant-velocity glide
+    }
+  } else if (sec < tQuarterS) {
+    // Beat 2: hold the exact contact moment (palms flush, zero gap!) with Paused badge from the very first frame
+    inContactHold = true;
+    showPushHighlight = true;
+  } else {
+    // Beat 3: constant-velocity glide all the way to the end of the scene (with 4× notches from fFourTimes)
+    tGlide = (sec - tQuarterS) * 0.11;
+  }
+
+  const dxAdultM = inContactHold ? 0 : ICE.adultV * tGlide;
+  const dxChildM = inContactHold ? 0 : ICE.childV * tGlide;
+  const vAdult = inContactHold ? 0 : ICE.adultV;
+  const vChild = inContactHold ? 0 : ICE.childV;
+  const adultPalmX = ICE.contactX - dxAdultM * ICE.pxPerM;
+  const childPalmX = ICE.contactX + dxChildM * ICE.pxPerM;
+  const palmGapPx = childPalmX - adultPalmX;
+  const palmsTouching = inContactHold && palmGapPx <= 0.5;
+  const palmY = ICE.iceY - m.palmAboveIce;
+  const pushArrowY = palmY + 84;
+
+  const adultArrowLen = vAdult * ICE.speedPxPerMps; // 87.5 px constant during glide
+  const childArrowLen = vChild * ICE.speedPxPerMps; // 350 px constant during glide (exact 4× adult arrow!)
+  const adultVArrowRight = adultPalmX - 420; // tracks adult at exact constant velocity
+  const adultVArrowY = 426;
+  const childVArrowLeft = childPalmX + 20;
+  const childVArrowY = 240;
+
+  const twoOp = fadeIn(frame, Math.max(0, fTwo - 10), 10);
+  const showNotches = frame >= fFourTimes;
+  const bracketOp = palmsTouching && showPushHighlight ? fadeIn(frame, fPushBack, 12) : 0;
+  const justLongPulse = frame >= fJustLong && frame < fQuarter ? 1 + 0.05 * Math.sin(((frame - fJustLong) / fps) * 5) : 1;
+
+  return (
+    <SchematicBackdrop>
+      <IceTrack />
+      <SkaterAdult src={adultSrc} palmX={adultPalmX} />
+      <SkaterChild src={childSrc} palmX={childPalmX} />
+
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        {/* Equal green push arrows ONLY while palms are flush in contact (removed at the first gap!) */}
+        {palmsTouching ? (
+          <>
+            <line
+              x1={ICE.contactX}
+              y1={palmY}
+              x2={ICE.contactX}
+              y2={pushArrowY + 14}
+              stroke={PAL.yellow}
+              strokeWidth={5.5}
+              strokeDasharray="12 10"
+            />
+            <VectorArrow
+              x1={adultPalmX - 5}
+              y1={pushArrowY}
+              x2={adultPalmX - 5 - ICE.pushArrowLen}
+              y2={pushArrowY}
+              color={PAL.green}
+              shaftWidth={22}
+              headLength={48}
+              headWidth={52}
+              casing
+            />
+            <VectorArrow
+              x1={childPalmX + 5}
+              y1={pushArrowY}
+              x2={childPalmX + 5 + ICE.pushArrowLen}
+              y2={pushArrowY}
+              color={PAL.green}
+              shaftWidth={22}
+              headLength={48}
+              headWidth={52}
+              casing
+            />
+          </>
+        ) : null}
+
+        {/* Equal-length comparison brackets ONLY while palms are touching during "just as hard, for just as long" */}
+        {bracketOp > 0.01 ? (
+          <>
+            <EqBracket x1={adultPalmX - 5 - ICE.pushArrowLen} x2={adultPalmX - 5} y={pushArrowY + 90} color={PAL.green} opacity={bracketOp} />
+            <EqBracket x1={childPalmX + 5} x2={childPalmX + 5 + ICE.pushArrowLen} y={pushArrowY + 90} color={PAL.green} opacity={bracketOp} />
+          </>
+        ) : null}
+
+        {/* Adult white velocity arrow (0 -> 87.5 px LEFT) */}
+        {!inContactHold ? (
+          <VectorArrow
+            x1={adultVArrowRight}
+            y1={adultVArrowY}
+            x2={adultVArrowRight - adultArrowLen}
+            y2={adultVArrowY}
+            color={PAL.white}
+            shaftWidth={18}
+            headLength={32}
+            headWidth={38}
+            casing
+          />
+        ) : null}
+
+        {/* Child white velocity arrow (0 -> 350 px RIGHT, exact 4× adult arrow!) */}
+        {!inContactHold ? (
+          <VectorArrow
+            x1={childVArrowLeft}
+            y1={childVArrowY}
+            x2={childVArrowLeft + childArrowLen}
+            y2={childVArrowY}
+            color={PAL.white}
+            shaftWidth={18}
+            headLength={32}
+            headWidth={38}
+            casing
+            notches={showNotches ? 4 : 0}
+          />
+        ) : null}
+      </svg>
+
+      {inContactHold && palmsTouching ? <PauseBadge /> : null}
+
+      <Pill
+        text="4 × the mass"
+        color={PAL.blue}
+        bg={PAL.blueSoft}
+        cx={Math.max(320, adultPalmX - 210)}
+        y={84}
+        fontSize={64}
+      />
+
+      {!inContactHold && adultArrowLen > 8 ? (
+        <Pill
+          text="0.5 m/s"
+          color={PAL.white}
+          cx={Math.max(255, adultVArrowRight - adultArrowLen / 2)}
+          y={300}
+          fontSize={62}
+        />
+      ) : null}
+
+      {!inContactHold && childArrowLen > 40 ? (
+        <Pill
+          text="2 m/s"
+          color={PAL.white}
+          cx={Math.min(1635, childVArrowLeft + Math.max(175, childArrowLen / 2))}
+          y={104}
+          fontSize={72}
+          opacity={twoOp}
+          scale={showNotches ? justLongPulse : 1}
+        />
+      ) : null}
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s11: Takeaway dual-pair recap (both pairs frozen at contact with equal green push arrows!)
+// =====================================================================
+const s11: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const carSrc = mediaSrc(MEDIA.car.file) ?? "";
+  const truckSrc = mediaSrc(MEDIA.truck.file) ?? "";
+  const adultSrc = mediaSrc(MEDIA.adult.file) ?? "";
+  const childSrc = mediaSrc(MEDIA.child.file) ?? "";
+
+  const fHarder = at("without pushing any harder");
+
+  // Top half: road pair right at contact (86 px = 1 m)
+  const topY = 448;
+  const topScale = 86;
+  const topContactX = 880;
+
+  // Bottom half: ice pair palms touching right at push start (290 px = 1 m, ~1.38× larger!)
+  const botY = 972;
+  const botScale = 290;
+  const botContactX = 880;
+  const m = getSkaterMetrics(botScale);
+  const palmY = botY - m.palmAboveIce;
+  const icePushArrowY = palmY + 54;
+
+  const pushPulse = frame >= fHarder ? 1 + 0.06 * Math.sin(((frame - fHarder) / fps) * 6.5) : 1;
+  const roadArrowLen = 165 * pushPulse;
+  const iceArrowLen = 228 * pushPulse;
+
+  return (
+    <SchematicBackdrop>
+      {/* Top: Truck & Car */}
+      <RoadTrack roadY={topY} bandH={44} pxPerM={topScale} originM0X={144} showNumbers={false} />
+      <CarActor src={carSrc} frontUnclippedX={topContactX} roadY={topY} pxPerM={topScale} />
+      <TruckActor src={truckSrc} frontUnclippedX={topContactX} roadY={topY} pxPerM={topScale} />
+
+      {/* Bottom: Adult & Child */}
+      <IceTrack iceY={botY} bandH={46} pxPerM={botScale} originM0X={120} showNumbers={false} />
+      <SkaterAdult src={adultSrc} palmX={botContactX} iceY={botY} pxPerM={botScale} />
+      <SkaterChild src={childSrc} palmX={botContactX} iceY={botY} pxPerM={botScale} />
+
+      {/* Equal green opposing push arrows on BOTH pairs AT CONTACT */}
+      <svg data-background="true" width={FRAME.width} height={FRAME.height} style={{ position: "absolute", inset: 0 }}>
+        <VectorArrow x1={topContactX - 4} y1={topY - 58} x2={topContactX - 4 - roadArrowLen} y2={topY - 58} color={PAL.green} shaftWidth={14} headLength={30} headWidth={32} casing />
+        <VectorArrow x1={topContactX + 4} y1={topY - 58} x2={topContactX + 4 + roadArrowLen} y2={topY - 58} color={PAL.green} shaftWidth={14} headLength={30} headWidth={32} casing />
+
+        <line x1={botContactX} y1={palmY} x2={botContactX} y2={icePushArrowY + 12} stroke={PAL.yellow} strokeWidth={4.5} strokeDasharray="9 7" />
+        <VectorArrow x1={botContactX - 4} y1={icePushArrowY} x2={botContactX - 4 - iceArrowLen} y2={icePushArrowY} color={PAL.green} shaftWidth={18} headLength={38} headWidth={42} casing />
+        <VectorArrow x1={botContactX + 4} y1={icePushArrowY} x2={botContactX + 4 + iceArrowLen} y2={icePushArrowY} color={PAL.green} shaftWidth={18} headLength={38} headWidth={42} casing />
+      </svg>
+
+      <PauseBadge />
+      <Pill text="5,000 kg" color={PAL.blue} bg={PAL.blueSoft} cx={topContactX + 266} y={58} fontSize={56} />
+      <Pill text="1,000 kg" color={PAL.orange} bg={PAL.orangeSoft} cx={topContactX - 156} y={214} fontSize={56} />
+      <Pill text="4 × the mass" color={PAL.blue} bg={PAL.blueSoft} cx={botContactX - 140} y={518} fontSize={56} />
+    </SchematicBackdrop>
+  );
+};
+
+// =====================================================================
+// s12_end_card: Shared STEMhop BrandEnd
+// =====================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09_hold,
+  s10,
+  s11,
+  s12_end_card,
+};
