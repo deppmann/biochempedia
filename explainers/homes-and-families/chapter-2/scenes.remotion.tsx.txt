@@ -1,0 +1,209 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {Img} from "remotion";
+import {BrandTitle, BrandEnd, CountdownRing, useScene, type SceneMap} from "../../engine/src";
+
+// Zoom and displacement in output pixels. Linear combinations of full-bleed
+// transforms keep the four edges covered throughout a move.
+type View = [number, number, number];
+type Stop = [number, View];
+const wide: View = [1,0,0];
+const page: View = [1.67,160,360];
+const keys: View = [1.75,75,355];
+const homes: View = [1.04,60,15];
+// Keep the bottom tread and the lower threshold inside the building view.
+const landing: View = [1.05,94,43];
+// Keep the floor bag and the standing parent's head in the same shot.
+const comparison: View = [1.04,65,43];
+const workDoor: View = [1.065,124,70];
+const homework: View = [1.39,0,0];
+const ease = (frame:number, start:number, length=15) => {
+  const p = Math.max(0,Math.min(1,(frame-start)/length));
+  return p*p*(3-2*p);
+};
+function track(frame:number, ...stops:Stop[]):View {
+  for(let i=1;i<stops.length;i++){
+    const [a,from]=stops[i-1], [b,to]=stops[i];
+    if(frame<=b){
+      const p=ease(frame,a,b-a);
+      return from.map((v,k)=>v+(to[k]-v)*p) as View;
+    }
+  }
+  return stops[stops.length-1][1];
+}
+
+const Stage:React.FC<{children?:React.ReactNode}>=({children})=> <div id="stemhop-stage" style={{position:"absolute",left:0,top:0,width:1920,height:1080,overflow:"hidden"}}>{children}</div>;
+
+const room="upstairs-homework.jpg", stairs="granddad-on-stairs.jpg";
+const handoff="homework-handoff.jpg", building="two-households.jpg";
+
+const Painting:React.FC<{src:string; view:View; opacity?:number; detail?:boolean; bag?:number; doorway?:number; inset?:{src:string;w:number;h:number;l:number;t:number;a:number}}> =
+({src,view:[z,x,y],opacity=1,detail,bag=0,doorway=1,inset})=>{
+  const {mediaSrc}=useScene();
+  if(opacity<=0) return null;
+  return <div style={{position:"absolute",inset:0,overflow:"hidden",opacity}}>
+    <div style={{position:"absolute",inset:0,transformOrigin:"0 0",
+      maskImage:doorway<1 ? `linear-gradient(to right, black 1280px, rgba(0,0,0,${doorway}) 1360px)` : undefined,
+      transform:`translate(${-x}px,${-y}px) scale(${z})`}}>
+      <Img src={mediaSrc(src)!} style={{display:"block",width:1920,height:1080}}/>
+      {bag>0 && <Img src={mediaSrc("schoolbag.png")!} style={{position:"absolute",
+        left:1064,top:779-28*(1-bag),width:210,height:293,opacity:bag,filter:"drop-shadow(5px 5px 4px #43211280)"}}/>}
+      {inset && inset.a>0 && <div style={{position:"absolute",left:1370,top:76,width:438,height:438,opacity:inset.a,
+        overflow:"hidden",borderRadius:"50%",boxShadow:"0 0 0 5px #ffedcc, 0 4px 12px #51290755"}}>
+        <Img src={mediaSrc(inset.src)!} style={{position:"absolute",width:inset.w,height:inset.h,left:inset.l,top:inset.t}}/>
+      </div>}
+      {detail && <div style={{position:"absolute",left:1370,top:76,width:438,height:438,
+        overflow:"hidden",borderRadius:"50%",boxShadow:"0 0 0 5px #ffedcc, 0 4px 12px #51290755"}}>
+        <Img src={mediaSrc(handoff)!} style={{position:"absolute",width:941,height:529,left:-111,top:-34}}/>
+      </div>}
+    </div>
+  </div>;
+};
+
+const ink="#352334";
+const Words:React.FC<{x:number;y:number;alpha:number;children:React.ReactNode;plate?:boolean}> =
+({x,y,alpha,children,plate})=>alpha<=0?null:<div style={{position:"absolute",left:x,top:y,...(plate?{background:"#fff4de",padding:"2px 18px",borderRadius:12}:{}),
+  transform:"translateX(-50%)",opacity:alpha,fontFamily:"Arial, sans-serif",fontSize:46,
+  lineHeight:"58px",fontWeight:700,color:ink,whiteSpace:"nowrap",textAlign:"center"}}>{children}</div>;
+
+const Guess:React.FC<{alpha:number;pick?:number}>=({alpha,pick=0})=><>
+  <Words x={1250} y={70} alpha={alpha}>Who helps the rest{" "}<br/>of the afternoon?</Words>
+  <Words x={1250} y={215} alpha={alpha*(1-pick)}>The parent does it alone</Words>
+  {alpha>0 && pick>0 && <div style={{position:"absolute",left:1250-270,top:310,width:540,height:76,borderRadius:12,background:"#f2d27a",opacity:alpha*pick}}/>}
+  <Words x={1250} y={320} alpha={alpha}>Need to see who helps</Words>
+</>;
+
+const s01:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const v=track(f,[0,[1.29,490,140]],[at("home from school"),[1.22,260,100]],
+    [at("sits down"),[1.09,0,45]],[at("who helps"),[1.32,0,128]],
+    [n-1,[1.4,0,168]]);
+  return <Stage>
+    <Painting src={room} view={v}/>
+    <Words x={1190*v[0]-v[1]} y={122} alpha={ease(f,at("made-up story"),10)*(1-ease(f,at("sits down"),10))}>Made-up story</Words>
+  </Stage>;
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const v=track(f,[0,[1.12,0,56]],[at("right page")+20,[1.37,60,156]],
+    [at("caregiving"),[1.42,95,184]],[n-1,page]);
+  return <Stage>
+    <Painting src={room} view={v}/>
+    <Words x={1500} y={98} alpha={ease(f,at("caregiving"),10)*(1-ease(f,n-14,10))}>
+      Caregiving ={" "}<br/>looking after someone
+    </Words>
+  </Stage>;
+};
+
+const s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const ph=at("live in the upstairs apartment"), hs=at("household"), out=at("separate apartment downstairs"), list=at("A list of everyone who lives upstairs"), back=at("No other adult");
+  const v=track(f,[0,page],[at("live in the upstairs apartment"),[1.55,130,278]],
+    [out+15,wide],[at("household"),[1.05,40,18]],[list,[1.1,70,30]],[back,[1.15,85,68]],[back+30,[1.41,160,190]],
+    [back+45,[1.5,110,240]],[n-1,keys]);
+  const cut=track(f,[ph,landing],[out,landing],[at("everyone who lives"),wide],
+    [at("household"),homes],[list,landing],[back+15,[1.05,40,14]]);
+  const hh=f>=list?0:ease(f,hs,10), up=f>=list?ease(f,list,10):0;
+  const gate=1-ease(f,back,10);
+  return <Stage>
+    <Painting src={room} view={v}/>
+    <Painting src={building} view={cut} opacity={ease(f,ph,12)*gate}
+      inset={{src:room,w:1202,h:676,l:-169,t:-81,a:ease(f,ph+6,12)*(1-ease(f,hs,8))}}/>
+    <Words x={1650*cut[0]-cut[1]} y={100*cut[0]-cut[2]} alpha={hh*gate}>
+      Household:{" "}<br/>everyone{" "}<br/>sharing{" "}<br/>one home
+    </Words>
+    <Words x={1620*cut[0]-cut[1]} y={170*cut[0]-cut[2]} alpha={up*gate}>
+      Upstairs list:{" "}<br/>parent{" "}<br/><span style={{opacity:ease(f,at("the child"),8)}}>and child</span>
+    </Words>
+    <Words x={1575*cut[0]-cut[1]} y={730*cut[0]-cut[2]} alpha={ease(f,out+10,10)*gate*(1-ease(f,list,10))}>
+      Downstairs{" "}<br/>apartment
+    </Words>
+  </Stage>;
+};
+
+const s04:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const v=track(f,[0,keys],[at("who helps with homework"),[1.52,90,240]],
+    [at("the parent does it alone"),[1.24,58,119]],[at("need to see who helps"),wide]);
+  return <Stage>
+    <Painting src={room} view={v}/>
+    <Guess alpha={ease(f,at("need to see who helps",{end:true}),10)}/>
+  </Stage>;
+};
+const s05_hold:React.FC=()=>{
+  const {frame,durationInFrames}=useScene();
+  return <Stage>
+    <Painting src={room} view={wide}/>
+    <Guess alpha={1}/>
+    <CountdownRing x={1310} y={379} size={80} color={ink} trackColor="#35233430"
+      opacity={ease(frame,0,9)*(1-ease(frame,durationInFrames-11,10))}/>
+  </Stage>;
+};
+
+const s06:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const climb=at("comes up"), sit=at("sits with the child"), leave=at("parent leaves for work"),
+    list=at("The list for"), upEnd=at("upstairs apartment",{end:true}), out=at("grandfather out");
+  const rail=track(f,[climb,[1.015,28,16]],[sit,wide]);
+  const v=track(f,[0,wide],[sit,[1.205,370,221]],[sit+25,[1.205,370,221]],[leave,[1.065,124,70]],[list,[1.045,85,48]]);
+  const seated=ease(f,sit,12);
+  const doorway=f>=leave?1:0;
+  const house=ease(f,list,14);
+  const drift=track(f,[list,wide],[upEnd,[1.02,0,-4]],[n-1,[1.04,24,0]]);
+  return <Stage>
+    {f<sit+15 && <Painting src={room} view={wide}/>}
+    <Guess alpha={1-ease(f,climb,10)} pick={ease(f,at("You need"),8)}/>
+    {f<sit+15 && <Painting src={stairs} view={rail} opacity={ease(f,climb)}/>}
+    {doorway<1 && f>=sit && <Painting src={room} view={v} opacity={seated}/>}
+    <Painting src={handoff} view={v} opacity={seated} doorway={doorway}/>
+    <Painting src={building} view={drift} opacity={house}
+      inset={{src:handoff,w:1202,h:676,l:-219,t:-56,a:ease(f,at("one at the table")-8,10)}}/>
+    <Words x={1620*drift[0]-drift[1]} y={170*drift[0]-drift[2]} alpha={ease(f,upEnd-18,10)*house*(1-ease(f,at("on this afternoon"),10))}>
+      Upstairs list:{" "}<br/>parent{" "}<br/>and child
+    </Words>
+    <div style={{position:"absolute",left:1575*drift[0]-drift[1]-190,top:730*drift[0]-drift[2]-8,width:380,height:132,borderRadius:14,background:"#f2d27a",opacity:ease(f,at("one at the table"),8)*house*.9}}/>
+    <Words x={1575*drift[0]-drift[1]} y={730*drift[0]-drift[2]} alpha={ease(f,out,10)*house}>
+      Downstairs:{" "}<br/>grandfather
+    </Words>
+  </Stage>;
+};
+
+const s07:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const point=at("points to the next problem"), write=at("starts to write"),
+    pay=at("without pay"), help=at("there to help"), work=at("go to work");
+  const v=track(f,[point,[1.48,156,135]],[write,[1.68,246,377]],
+    [pay,[1.55,208,183]],[help,homework],[help+26,[1.16,90,56]],
+    [work,workDoor],[n-1,comparison]);
+  const clear=1-ease(f,n-11,10);
+  return <Stage>
+    <Painting src={handoff} view={v}/>
+    <Painting src={building} detail view={track(f,[0,homes],[point+15,landing])}
+      opacity={1-ease(f,point)}/>
+    <Words plate x={520*v[0]-v[1]} y={175*v[0]-v[2]} alpha={ease(f,pay,10)*clear}>Unpaid care</Words>
+    <Words x={1245*v[0]-v[1]} y={367*v[0]-v[2]} alpha={ease(f,work,10)*clear}>Paid work</Words>
+  </Stage>;
+};
+
+const s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const away=at("lives elsewhere"),care=at("that unpaid work"),close=at("who lives there");
+  const v=track(f,[0,comparison],[away+15,workDoor],
+    [care,comparison],[at("paid work possible"),workDoor],
+    [at("who cares for a child")-36,[1.16,100,56]],
+    [at("who cares for a child"),homework],[at("shows up"),[1.59,202,284]],
+    [close+15,[1.51,173,178]]);
+  const cut=track(f,[away,landing],[at("share the work")+26,wide],
+    [care+15,homes],[close,landing],[n-1,wide]);
+  return <Stage>
+    <Painting src={handoff} view={v}/>
+    <Painting src={building} view={cut} detail
+      opacity={ease(f,away)*(1-ease(f,care))+ease(f,close)}/>
+  </Stage>;
+};
+
+const s09_end_card:React.FC=()=> <BrandEnd />;
+export const scenes:SceneMap={s01, title_card, s02, s03, s04, s05_hold, s06, s07, s08, s09_end_card};
