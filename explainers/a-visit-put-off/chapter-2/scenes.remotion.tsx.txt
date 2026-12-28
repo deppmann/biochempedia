@@ -1,0 +1,193 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {Img} from "remotion";
+import {BrandEnd, BrandTitle, useScene, type SceneMap} from "../../engine/src";
+
+const box=(left:number,top:number,width:number,height:number):React.CSSProperties=>
+  ({position:"absolute",left,top,width,height});
+const full=box(0,0,1920,1080);
+const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
+function ease(t:number){
+  t=Math.max(0,Math.min(1,t));
+  return t*t*(3-2*t);
+}
+const ramp=(frame:number)=>(start:number,length=11)=>ease((frame-start)/length);
+const paper="linear-gradient(120deg,#fff9e7,#f9e8c7)";
+const shadow="1px 4px 8px #4e280e47";
+const type=(size:number):React.CSSProperties=>({
+  font:"bold "+size+"px/1.04 Arial, sans-serif",color:"#392c23",letterSpacing:"-1px",
+  display:"flex",alignItems:"center",justifyContent:"center",whiteSpace:"pre",textAlign:"center"
+});
+
+function Plate({words,x=1598,y=280,w=442,size=46,alpha=1}:{
+  words:string;x?:number;y?:number;w?:number;size?:number;alpha?:number
+}){
+  if(alpha<=0)return null;
+  const h=words.split("\n").length*size*1.04+(words.endsWith("?")?8:32);
+  return <div style={{...box(x-w/2,y-h/2,w,h),...type(size),opacity:alpha,
+    background:paper,borderRadius:6,boxShadow:shadow}}>{words}</div>;
+}
+
+type Money={fee?:number;cash?:number;drop?:number};
+function Amounts({fee=0,cash=0,drop=0}:Money){
+  if(!fee&&!cash)return null;
+  const zero=686, pixels=5.25;
+  const price=mix(60,30,drop);
+  if(price<30||price>60||60*pixels!==2*30*pixels||40*pixels*3!==60*pixels*2)
+    throw Error("Inconsistent dollar scale");
+  function bar(x:number,value:number,opacity:number,color:string,title:string){
+    if(!opacity)return null;
+    const height=value*pixels;
+    return <div style={{opacity}}>
+      <div style={{...box(x-78,zero-height,156,height),background:color,
+        boxShadow:"inset 0 0 0 2px #40230c33, 2px 0 5px #512d1233"}}/>
+      <div data-fixed-number="Spoken example in dollars, measured by continuous height"
+        style={{...box(x-105,zero+10,210,154),...type(38),background:paper,boxShadow:shadow,borderRadius:5}}>
+        {title}
+      </div>
+    </div>;
+  }
+  return <>
+    {bar(1480,price,fee,"#bd591e",drop===0?"Her part:\n$60":drop===1?"Her part:\n$30":"Her part:")}
+    {bar(1712,40,cash,"#34765a","Left until\npayday:\n$40")}
+    <div style={{...box(1375,zero,442,5),background:"#493525",opacity:fee}}/>
+  </>;
+}
+
+const today=862,payday=1198;
+function Calendar({x,word,word2,mixw=0,light,tab,alpha,under=0}:{x:number;word:string;word2?:string;mixw?:number;light:number;tab?:string;alpha:number;under?:number}){
+  return <div style={{...box(x-135,109,270,376),background:paper,boxShadow:shadow,
+    borderRadius:5,outline:"3px solid #916240",borderTop:"16px solid #985039",boxSizing:"border-box"}}>
+    <div style={{...box(0,0,270,360),borderRadius:4,opacity:light,
+      boxShadow:"0 0 0 9px #ffcb58, 0 0 24px 9px #ffce6380"}}/>
+    <div style={{...box(0,265,270,94),...type(54),borderTop:"2px solid #b6926c"}}>{mixw>0.5&&word2?word2:word}</div>
+    {tab&&<div style={{...(under?box(17,392,236,66):box(190,450,350,72)),...type(37),background:paper,boxShadow:shadow,opacity:alpha}}>{tab}</div>}
+  </div>;
+}
+
+// The painted phone pose already has a clipped sheet. Fit the lettering to it
+// and let the same reminder travel between the two calendar leaves.
+function Note({late,hand,covered}:{late:number;hand:number;covered:number}){
+  // Stay clear of the seated face until the phone pose takes over.
+  const x=mix(mix(today,payday,late),497,hand**2);
+  const y=mix(148,323,hand**(4+3*late))-18*Math.sin(Math.PI*late);
+  const w=mix(222,146,hand),h=mix(222,178,hand);
+  const sealWidth=w-24;
+  return <div style={box(x-w/2,y,w,h)}>
+    <div style={{...box(0,0,w,h),background:"linear-gradient(120deg,#ffe9ab,#f6cf83)",
+      boxShadow:shadow,opacity:1-ease((hand-.96)/.04)}}>
+      <div style={{...box(w/2-27,-22,54,34),background:"#625447",borderRadius:7,boxShadow:shadow}}/>
+    </div>
+    <div style={{...box(0,mix(17,12,hand),w,mix(103,88,hand)),...type(mix(48,40,hand)),
+      transform:"translateY("+((1-ease(covered*2))*43)+"px)"}}>Call{"\n"}clinic</div>
+    <div style={{...box(12,h-mix(91,78,hand),sealWidth,mix(81,75,hand)),...type(35),
+      border:"2px solid #82412b",boxSizing:"border-box",borderRadius:10,color:"#713420",
+      background:"#fff2cf",opacity:ease(covered*2-1)*(1-hand)}}>Visit{"\n"}covered</div>
+  </div>;
+}
+
+type Props=Money & {
+  zoom:number; seated?:number; phone?:number; hand?:number; late?:number; covered?:number;
+  question?:number; sheets?:number; week?:number; work?:number; children?:React.ReactNode;
+};
+function Kitchen({zoom,seated=0,phone=0,hand=0,late=0,covered=1,question=0,sheets=1,
+  week=0,work=0,children,...money}:Props){
+  const {mediaSrc}=useScene();
+  const picture=(name:string,opacity:number,clipPath?:string)=>opacity>0?
+    <Img src={mediaSrc(name+".jpg")!} style={{...full,opacity,clipPath}}/>:null;
+  return <>
+    <div style={{...full,transformOrigin:"right top",transform:"scale("+zoom+")"}}>
+      {picture("fridge-note",seated<1&&phone<1?1:0)}
+      {picture("table-bill",phone<1?seated:0)}
+      {picture("phone-call",phone)}
+      <div style={{...full,opacity:sheets}}>
+        <Calendar x={today} word="Today" light={question} tab={work?"Working":"Opening this week"} alpha={work||week} under={work?1:0}/>
+        <Calendar x={payday} word="Payday" word2="Day off" mixw={work} light={question} alpha={0}/>
+      </div>
+      <Note late={late} hand={hand} covered={covered}/>
+      {/* Keep the painted fingers in front of the top edge of the paper. */}
+      {picture("fridge-note",(1-seated)*(1-phone),
+        "path('M710 167Q738 108 769 107L816 108L825 120L820 130L796 131L787 145Q807 139 801 151Q763 183 742 187L710 204Z')")}
+    </div>
+    <Amounts {...money}/>
+    <Plate words="Where does the note go?" x={841} y={90} w={682} size={44} alpha={question}/>
+    {children}
+  </>;
+}
+
+const wide=1.105,guess=1.19,close=1.245,call=1.125;
+const both={fee:1,cash:1};
+const reduced={...both,drop:1};
+const deductible="Deductible: you pay\nfirst, then the\nplan pays";
+const delay="Cost-related\ndelay: cost\npostpones care";
+const only="Only the price\nchanged";
+
+let s01:React.FC=()=>{
+  const {p,frame,at}=useScene();
+  return <Kitchen zoom={mix(1.02,1.21,.7*ease(p)+.3*ramp(frame)(at("a day later"),95))} covered={0}/>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+
+let s02:React.FC=()=>{
+  const {frame,at,p}=useScene(),r=ramp(frame);
+  return <Kitchen zoom={mix(1.21,wide,ease(p))} covered={r(at("covered"),20)}>
+    <Plate words={"Copay: set amount\nper visit"} y={335} alpha={r(at("a set amount per"))*(1-r(at("Or you may pay")))}/>
+    <Plate words={deductible} y={335} size={42} alpha={r(at("some covered care"))}/>
+  </Kitchen>;
+};
+let s03:React.FC=()=>{
+  const {frame,at,p}=useScene(),r=ramp(frame);
+  return <Kitchen zoom={mix(wide,1.04,ease(p))} seated={r(at("For this visit"),18)}
+    week={r(at("this week"))*(1-r(at("once her bills")))} fee={r(at("$60"))} cash={r(at("$40 left"))}>
+    <Plate words={deductible} y={335} size={42} alpha={1-r(0)}/>
+  </Kitchen>;
+};
+let s04:React.FC=()=>{
+  const {frame,at,p}=useScene();
+  return <Kitchen {...both} zoom={mix(1.04,guess,ease(p))} seated={1} question={ramp(frame)(at("what happens"))}/>;
+};
+let s05_hold:React.FC=()=> <Kitchen {...both} zoom={guess} seated={1} question={1}/>;
+let s06:React.FC=()=>{
+  const {frame,at,p}=useScene(),r=ramp(frame);
+  const start=at("It moves"),land=at("to payday",{end:true});
+  return <Kitchen {...both} seated={1} zoom={mix(guess,close,ease(p))}
+    late={r(start,land-start)} question={1-r(start)}>
+    <Plate words={delay} y={258} alpha={r(at("cost-related delay"))}/>
+  </Kitchen>;
+};
+let s07:React.FC=()=>{
+  const {frame,at,p}=useScene(),r=ramp(frame);
+  return <Kitchen {...both} seated={1} zoom={mix(close,guess,ease(p))}
+    late={1-r(at("change one thing"),36)} drop={r(at("$30"),34)}>
+    <Plate words={delay} y={258} alpha={1-r(0)}/>
+  </Kitchen>;
+};
+let s07_hold:React.FC=()=> <Kitchen {...reduced} seated={1} zoom={guess}/>;
+let s08:React.FC=()=>{
+  const {frame,at,p}=useScene(),r=ramp(frame);
+  const start=at("She calls today");
+  return <Kitchen {...reduced} seated={1} zoom={mix(guess,call,ease(p))} hand={frame>=start+12?1:0} phone={frame>=start+12?1:0}>
+    <Plate words={only} alpha={r(at("only the price"))}/>
+  </Kitchen>;
+};
+let s09:React.FC=()=>{
+  const {frame,at,p,durationInFrames}=useScene(),r=ramp(frame);
+  const shift=at("work"),exit=durationInFrames-29;
+  const bars=1-r(at("isn't always money"),16);
+  return <Kitchen seated={1} zoom={mix(call,guess,ease(p))} fee={bars} cash={bars} drop={1}
+    phone={1-r(shift-17,10)} hand={1-r(shift-24,24)}
+    late={r(shift+7,37)} work={r(shift)} sheets={1}>
+    <Plate words={only} alpha={1-r(0)}/>
+    <Plate words={"Ask what would\nchange it"} y={338} alpha={r(at("ask"))}/>
+  </Kitchen>;
+};
+let s10:React.FC=()=>{
+  const {frame,at,p}=useScene();
+  return <Kitchen zoom={mix(guess,1.05,ease(p))} phone={1} hand={1} sheets={0}>
+    <Plate words="Access to care" x={1130} y={395} w={555} size={62} alpha={ramp(frame)(at("access to care"))}/>
+  </Kitchen>;
+};
+const s11_end_card:React.FC=()=> <BrandEnd />;
+const W=(C:React.FC):React.FC=>()=> <div id="stemhop-stage" style={{...full,overflow:"hidden"}}><C/></div>;
+s01=W(s01); s02=W(s02); s03=W(s03); s04=W(s04); s05_hold=W(s05_hold); s06=W(s06); s07=W(s07); s07_hold=W(s07_hold); s08=W(s08); s09=W(s09); s10=W(s10);
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s07_hold,s08,s09,s10,s11_end_card};

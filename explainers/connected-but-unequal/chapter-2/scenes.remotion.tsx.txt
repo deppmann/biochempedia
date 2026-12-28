@@ -1,0 +1,313 @@
+// ===== chart.tsx =====
+import React from 'react';
+import {Img,staticFile} from 'remotion';
+import {camera,full,ink,label,mix,slip,type View} from './painting';
+import {coasts,land,project} from './geography';
+
+// One plain arc over the map from Bangladesh to the United States. It is not a shipping route.
+const arc=(t:number)=>{const a=project(90.2,22.3),c=[1100,-60],b=project(-74,40.4);
+  return [0,1].map(j=>(1-t)*(1-t)*a[j]+2*t*(1-t)*c[j]+t*t*b[j]);};
+const waypoints=Array.from({length:24},(_,i)=>arc(i/23));
+function point(p:number){
+  const idx=p*(waypoints.length-1),i=Math.min(waypoints.length-2,Math.floor(idx));
+  return waypoints[i].map((a,j)=>mix(a,waypoints[i+1][j],idx-i));
+}
+type Props={v:View,route?:number,returning?:boolean,historical?:boolean,year?:number,us?:number,uk?:number,fr?:number,bd?:number,imports?:number,quota?:number,opening?:number};
+export function Chart({v,route=0,returning=false,historical=false,year=0,us=0,uk=0,fr=0,bd=0,imports=0,quota=0,opening=0}:Props){
+  const [k,a,b]=v;
+  const sx=(x:number)=>k*x-(k-1)*a*1920,sy=(y:number)=>k*y-(k-1)*b*1080;
+  const [x,y]=point(route);
+  const path=waypoints.filter((_,i)=>i<route*(waypoints.length-1)).concat([[x,y]]);
+  const tint={US:us,GB:uk,FR:fr,BD:bd};
+  function tag(name:string,lon:number,lat:number,dx:number,dy:number,o:number,half:number){
+    if(o<=0)return null;
+    const [px0,py0]=project(lon,lat);const u=sx(px0),w=sy(py0);
+    const tx=Math.min(1816-half,Math.max(104+half,u+dx)),ty=Math.min(980,Math.max(100,w+dy));
+    const beside=Math.abs(ty-w)<45;
+    const endX=beside?tx+half+10:Math.min(tx+half-18,Math.max(tx-half+18,u));
+    return <>
+      <svg style={{...full,opacity:o}}>
+        <path d={'M'+u+' '+w+' L'+endX+' '+(beside?ty:ty+(w>ty?36:-36))} fill="none" stroke={ink} strokeWidth={3}/>
+        <circle cx={u} cy={w} r={5} fill={ink}/>
+      </svg>
+      {label(tx,ty,o,name)}
+    </>;
+  }
+  return <div style={{...full,background:historical?'#bcd3d6':'#9dbec6',overflow:'hidden'}}>
+    <div style={camera(v)}>
+      <svg style={full} viewBox="0 0 1920 1080">
+        <defs>
+          <linearGradient id="water" x2=".25" y2="1"><stop stopColor={historical?'#dce7e4':'#d4e5dd'}/><stop offset="1" stopColor={historical?'#9fbfc6':'#82afba'}/></linearGradient>
+          <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="900" y2="1300"><stop stopColor="#f5ead2"/><stop offset="1" stopColor="#e0c49a"/></linearGradient>
+        </defs>
+        <rect width="1920" height="1080" fill="url(#water)"/>
+        <g stroke="#897658" strokeLinejoin="round" strokeWidth="1.1" fill="url(#paper)" fillRule="evenodd">
+          {Object.entries(land).map(([id,d])=><path key={id} d={d}/>)}
+          {Object.entries(tint).map(([id,o])=><path key={id} d={coasts[id]} fill={id==='BD'?'#aa4934':'#22606b'} stroke="#423c32" strokeWidth="1.6" opacity={o}/>)}
+        </g>
+        {!historical&&<polyline points={path.map(p=>p.join(',')).join(' ')} fill="none" stroke="#244e70" strokeLinejoin="round" strokeWidth="4"/>}
+      </svg>
+    </div>
+    {opening>0&&<div style={{...full,height:218,opacity:opening,background:'linear-gradient(#d4e5dd 65%, transparent)'}}/>}
+    {!historical&&(returning?slip(sx(x),sy(y),318,4):
+      <Img src={staticFile('shirt.png')} style={{position:'absolute',left:sx(x)-72,top:sy(y)-68,width:144,filter:'drop-shadow(1px 5px 4px #193d5577)'}}/>)}
+    {label(960,105,imports,'Imports: goods from abroad',ink,54)}
+    {label(960,105,quota,'Import quota: limit on imports',ink,54)}
+    {label(220,925,year,<span data-fixed-number="Historical year">1985</span>,ink,62)}
+    {tag('United States',-108,38,-75,310,us,165)}
+    {tag('Britain',-2,54,-200,0,uk,90)}
+    {tag('France',2,47,-228,38,fr,90)}
+    {tag('Bangladesh',90.3,24,-166,-112,bd,155)}
+  </div>;
+}
+
+// ===== geography.ts =====
+// Natural Earth 1:50m country outlines (public domain), from world-atlas 2.0.2, projected with Natural Earth I.
+// Built by map-data/build_geography.py. Chart pixels: x=1040+450*x(lon,lat), y=647-450*y(lon,lat).
+export const project=(lon:number,lat:number):[number,number]=>{const l=lon*Math.PI/180,f=lat*Math.PI/180,f2=f*f,f4=f2*f2;
+  const x=l*(0.8707-0.131979*f2+f4*(-0.013791+f4*(0.003971*f2-0.001529*f4)));
+  const y=f*(1.007226+f2*(0.015085+f4*(-0.044475+0.028874*f2-0.005916*f4)));
+  return [1040+450*x,647-450*y];};
+// (outline path data omitted here: Natural Earth 1:50m via world-atlas 2.0.2, public domain; see map-data/build_geography.py in the production kit)
+
+// ===== painting.tsx =====
+import React from 'react';
+import {Img, staticFile} from 'remotion';
+
+export const ease=(n:number)=>{const u=Math.max(0,Math.min(1,n));return u*u*(3-2*u)};
+export const fade=(f:number,start:number,d=11)=>ease((f-start)/d);
+export const mix=(a:number,b:number,u:number)=>a+(b-a)*u;
+export const full:React.CSSProperties={position:'absolute',inset:0,width:1920,height:1080};
+export type View=[number,number,number]; // magnification and normalized horizontal / vertical pan
+export const pan=(a:View,b:View,u:number):View=>[mix(a[0],b[0],u),mix(a[1],b[1],u),mix(a[2],b[2],u)];
+export function camera([k,x,y]:View){
+  return {...full,transformOrigin:'0 0',transform:'translate('+((1-k)*1920*x)+'px,'+((1-k)*1080*y)+'px) scale('+k+')'};
+}
+export const ink='#272936';
+export function label(x:number,y:number,o:number,words:React.ReactNode,color=ink,size=48,left=false,pad?:string){
+  if(o<=0)return null;
+  return <div style={{position:'absolute',left:x,top:y,transform:left?'translate(0,-50%)':'translate(-50%,-50%)',fontFamily:'Arial, sans-serif',fontWeight:700,fontSize:size,lineHeight:1.16,whiteSpace:'nowrap',color,opacity:o,textShadow:color==='#fff4da'?'0 2px 5px #4c230d':'none',background:color==='#fff4da'?'#4c230d':'#fbf1de',padding:pad!==undefined?pad:typeof words==='string'?0:'6px 22px',borderRadius:14,boxShadow:color==='#fff4da'?'0 0 0 10px #4c230d':'0 0 0 10px #fbf1de'}}>{words}</div>;
+}
+export const photo=(name:string,opacity=1)=><Img src={staticFile(name+'.jpg')} style={{...full,opacity}}/>;
+export const stacks=[155,438,706,970,1237,1502,1777];
+const bays=stacks.slice(0,4);
+const start=14, pitch=269.5;
+const mark='M-6 -9 L-2.5 -10 L0 -6.5 L2.5 -10 L6 -9 L13 -4 L10 1 L7 -1 V10 H-7 V-1 L-10 1 L-13 -4Z';
+// A button-up shirt: collar wings and three buttons in the paper colour, so it is not read as a T-shirt.
+export function Shirt({fill,detail='#fbf1de'}:{fill:string,detail?:string}){
+  return <g>
+    <path d={mark} fill={fill}/>
+    <path d="M-2.5 -10 L0 -6.5 L-3.4 -4 L-6.2 -8.4Z M2.5 -10 L0 -6.5 L3.4 -4 L6.2 -8.4Z" fill={detail}/>
+    <path d="M0 -6.5 V10" stroke={detail} strokeWidth=".8" fill="none"/>
+    {[-2,2.5,7].map(y=><circle key={y} cx="0" cy={y} r="1.05" fill={detail}/>)}
+  </g>;
+}
+export function marks(n:number,focus=0){
+  return <svg width="100%" height="100%" viewBox="0 0 280 40" preserveAspectRatio="none" style={{position:'absolute',inset:0}}>
+    {stacks.slice(0,n).map((v,i)=><g key={v} transform={'translate('+(26+i*38)+' 20) scale('+(1+(i===0 ? .32*focus : 0))+')'}><Shirt fill={i===0 && focus>.5?'#98361c':'#244c77'}/></g>)}
+  </svg>
+}
+export function slip(x:number,y:number,w:number,n:number,o=1,focus=0){
+  return <div style={{position:'absolute',left:x-w/2,top:y-w/14,width:w,height:w/7,opacity:o,filter:'drop-shadow(1px 4px 4px #462c2255)'}}>
+    <Img src={staticFile('order-slip.png')} style={{width:'100%',height:'100%'}}/>{marks(n,focus)}
+  </div>;
+}
+function bracket(tall:boolean){
+  const h=tall?190:40;
+  return <svg style={{...full,filter:'drop-shadow(0px 2px 2px #442209)'}} viewBox="0 0 1920 1080">
+    <g transform={'translate('+start+' '+(tall?653:930)+')'} fill="none" stroke="#ffe08a" strokeWidth={tall?8:6} strokeLinejoin="round">
+      {bays.map((v,i)=><path key={v} data-counted="room-bays" d={'M'+pitch*i+' '+(-h)+' v'+h+' h'+pitch+(i===bays.length-1?' v-'+h:'')}/>)}
+    </g>
+  </svg>
+}
+export function room(){
+  const count=bays.length;
+  if(count!==4||start+pitch*count!==1092)throw Error('Bracket does not fit the four stacks');
+  return <><span>Room for</span> <span data-counter="room-bays">{count}</span> <span>bundles</span></>;
+}
+export function EmptyDesk({v,o}:{v:View,o:number}){
+  // The uninterrupted strip of tabletop begins at row 890. Enlarge only its grain.
+  return <div style={camera(v)}>
+    <div style={{...full,transformOrigin:'top left',transform:'scaleY(6) translateY(-900px)'}}>{photo('buyer-seven')}</div>
+    <div style={{...full,opacity:o,transform:'translateX(407px)'}}>{bracket(true)}</div>
+    {label(960,360,o,room(),'#fff4da',48)}
+  </div>
+}
+export function Buyer({v,cut=0,example=1,count=0,limit=0,paper=0,focus=0,us=0}:{
+  v:View,cut?:number,example?:number,count?:number,limit?:number,paper?:number,focus?:number,us?:number
+}){
+  const records=stacks.map((x,i)=>({x,active:cut<.5||i<bays.length}));
+  const n=records.filter(r=>r.active).length;
+  if(n!==(cut<.5?7:4)||records.length!==7)throw Error('Order and painting disagree');
+  return <>
+    <div style={camera(v)}>
+      {photo('buyer-seven')}{cut>0&&photo('buyer-four',cut)}
+      {records.map(({x,active})=><div key={x} data-counted={active?'order-bundles':'order-bundles-rest'} style={{position:'absolute',left:x-120,top:658,width:240,height:214}}/>)}
+      {limit>0&&<div style={{...full,opacity:limit}}>{bracket(false)}</div>}
+      {paper>0&&slip(limit?1475:495,977,limit?600:760,n,paper,focus)}
+      {focus>0&&<svg style={{...full,opacity:focus}}><path d="M155 881V920" stroke="#ffe08a" strokeWidth="6"/></svg>}
+    </div>
+    {label(1490,120,example,'Made-up order sizes')}
+    {label(1490,196,us,'United States')}
+    {label(limit?1490:1420,limit?245:965,count,<><span data-counter="order-bundles" data-total={records.length}>{n}</span> bundles</>,limit?ink:'#fff4da',54)}
+    {label(555,984,limit,room(),'#fff4da')}
+  </>
+}
+
+export const wide:View=[1,0,0];
+export function Floor({v,ghost=0,spot=0,dim1=0,dim2=0,smaller=0,change=0,ticket=0,ticketLabel=1,place=0,illustration=0,one=0,two=0,answer=0,evening=false,question=0}:{
+  v:View,ghost?:number,spot?:number,dim1?:number,dim2?:number,smaller?:number,change?:number,ticket?:number,ticketLabel?:number,place?:number,illustration?:number,one?:number,two?:number,answer?:number,evening?:boolean,question?:number
+}){
+  const [k,x,y]=v;
+  const cx=365*k-(k-1)*1920*x,cy=810*k-(k-1)*1080*y;
+  // Follow the flat top left of the diagonal table edge, above the front lip.
+  const ticketY=cy+124*k;
+  const vis=ticket*ticketLabel*ease((cx-250)/60)*ease((998-ticketY)/18);
+  return <>
+    <div style={camera(v)}>
+      {photo(evening?'dhaka-evening':'dhaka-workshop')}
+      {spot>0&&<div style={{...full,opacity:spot,background:'radial-gradient(ellipse 430px 330px at 395px 780px, #1f1a2c00 0%, #1f1a2c00 55%, #1f1a2cb8 100%)'}}/>}
+      {dim1>0&&<div style={{position:'absolute',left:1250,top:60,width:800,height:960,background:'radial-gradient(ellipse at 50% 55%, #1f1a2c 0%, #1f1a2c99 45%, #1f1a2c00 72%)',opacity:.75*dim1}}/>}
+      {dim2>0&&<div style={{position:'absolute',left:780,top:80,width:900,height:980,background:'radial-gradient(ellipse at 50% 55%, #1f1a2c 0%, #1f1a2c99 45%, #1f1a2c00 72%)',opacity:.75*dim2}}/>}
+      {change>0&&<>{photo('dhaka-smaller-order',change)}
+        <div style={{position:'absolute',left:608,top:631,width:219,height:33,transform:'rotate(-1.8deg)',opacity:change}}>{marks(4)}</div></>}
+      {ticket>0&&<svg style={{...full,opacity:ticket}}>
+        <g transform="translate(365 807)" style={{filter:'drop-shadow(1px 3px 2px #48240766)'}}>
+          <g opacity={1-smaller}>
+            <path d="M-37 0V-90L-29 -98H29L37 -90V0Z" fill="#f2c878" stroke="#734629" strokeWidth="2"/>
+            <g transform="translate(0 -53) scale(1.65)"><Shirt fill="#87512d" detail="#f2c878"/></g>
+          </g>
+          {smaller>0&&<g opacity={smaller} transform="scale(1.22)">
+            <path d="M-68 0V-56L-62 -62H62L68 -56V0Z" fill="#f2c878" stroke="#734629" strokeWidth="2"/>
+            {[0,1,2,3].map(i=><g key={i} transform={'translate('+(-45+i*30)+' -31) scale(1.05)'}><Shirt fill="#87512d" detail="#f2c878"/></g>)}
+            {ghost>0&&<g opacity={ghost}>
+              <path d="M68 -62H152V0H68" fill="#f2c87855" stroke="#734629" strokeWidth="2" strokeDasharray="6 5"/>
+              {[4,5,6].map(i=><g key={i} transform={'translate('+(-45+i*30)+' -31) scale(1.05)'} opacity=".45"><Shirt fill="#87512d" detail="#f2c878"/></g>)}
+            </g>}
+          </g>}
+          <rect x="-14" y="-8" width="28" height="17" rx="4" fill="none" stroke="#665042" strokeWidth="4"/>
+        </g></svg>}
+    </div>
+    {label(illustration?1100:961,105,place,'Dhaka')}
+    {label(1120,126,question,<>Whose jobs could{' '}<br/>the rule affect?</>,ink,52,true,'0')}
+    <div style={{...full,transformOrigin:'left top',transform:'scaleX(.88)'}}>
+      {label(Math.max(232,cx-140*k)/.88,ticketY,vis*(1-smaller),'Earlier order',ink,46)}
+      {label(Math.max(232,cx-140*k)/.88,ticketY,vis*smaller,'Smaller order',ink,46)}
+    </div>
+    {label(1120,236,one*(1-.62*answer),'Buying country jobs only',ink,44,true)}
+    {label(1120,302,two,'Jobs in Dhaka too',answer>.25?'#89301c':ink,44,true)}
+    {answer>0&&<div style={{position:'absolute',left:1120,top:332,width:400,height:5,background:'#89301c',opacity:answer*two}}/>}
+  </>
+}
+
+// ===== scenes.tsx =====
+import React from 'react';
+import {BrandTitle,BrandEnd,CountdownRing,SceneFrame,useScene,type SceneMap} from '../../engine/src';
+import {Buyer,EmptyDesk,Floor,fade,full,ink,label,pan,wide,type View} from './painting';
+import {Chart} from './chart';
+
+const layer=(opacity:number,children:React.ReactNode)=>opacity>0?<div style={{...full,opacity,overflow:'hidden'}}>{children}</div>:null;
+const title_card: React.FC = () => <BrandTitle />;
+const s10_end_card: React.FC = () => <BrandEnd />;
+const delta:View=[2.23,.99,.61];
+const cape:View=[1.3,.62,.02];
+const s01:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const sew=at('sews shirts'),start=at('store abroad'),buyer=at("buyer's country"),limit=at('limit how many'),ask=at('can a rule');
+  const map=fade(f,start,15);
+  const v=pan(pan([1.22,.34,.48],[1.76,.33,.55],fade(f,0,sew+12)),[2.47,.34,.6],fade(f,sew,43));
+  const view=pan(pan([2.23,.99,.53],[1.94,.88,.3],fade(f,start,limit-start)),cape,fade(f,limit,d-limit));
+  return <SceneFrame>{map<1&&<Floor v={v}/>}
+    {layer(map,<Chart v={view} bd={1-fade(f,buyer+20,35)} route={.16*fade(f,start,limit-start)+.18*fade(f,limit,ask-limit)+.14*fade(f,ask,d-ask)}/>)}</SceneFrame>;
+};
+const s02:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const imports=at('called imports',{offsetSec:.26}),quota=at('quota'),date=at('1985');
+  const us=at('United States'),dest=at('had limits'),source=at('from Bangladesh');
+  const v=pan(cape,wide,fade(f,date,d-date-2));
+  return <SceneFrame><Chart v={v} route={.48+.52*fade(f,-15,dest+15)}
+    imports={fade(f,imports)*(1-fade(f,quota-11))} quota={fade(f,quota)*(1-fade(f,date-10))}
+    year={fade(f,date)} uk={fade(f,at('Britain'))} fr={fade(f,at('France'))}
+    us={fade(f,us)} bd={fade(f,source)} opening={fade(f,imports-11)*(1-fade(f,date))}/></SceneFrame>;
+};
+const wood:View=[1.15,.48,.6];
+const s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const made=at('made up'),us=at('United States'),wants=at('wants'),bundles=at('bundles of shirts');
+  const each=at('each mark'),first=at('one bundle'),here=at('in DACA'),work=at('workers are finishing');
+  const earlier=at('earlier order'),next=at('next shipment'),end=at('the new limit');
+  const desk=fade(f,made,15),floor=fade(f,here,16),leave=fade(f,end,16);
+  // The outside bundles reach almost to both edges of the painting.
+  const view=pan([1.009,.42,.15],wide,fade(f,made,wants-made));
+  const floorView=pan(pan([1.23,.14,.73],[1.04,.27,.69],fade(f,work-12,next-work+12)),[1.32,.38,.67],fade(f,next,end-next+16));
+  return <SceneFrame>
+    {desk<1&&<Chart v={wide} year={1} uk={1} fr={1} us={1} bd={1} route={1}/>}
+    {layer(desk*(1-Math.floor(floor)),<Buyer v={pan(view,[1.006,.5,1],fade(f,each,here-each))}
+      us={fade(f,us)*(1-fade(f,bundles))} count={fade(f,bundles-6)}
+      paper={fade(f,bundles)} focus={fade(f,first)*(1-fade(f,here-11))}/>)}
+    {layer(floor*(1-Math.floor(leave)),<Floor v={floorView} place={1} ticket={fade(f,earlier)}/>)}
+    {layer(leave,<Buyer v={wide}/>)}
+  </SceneFrame>;
+};
+const s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const room=at('room for'),start=at('could the rule'),jobs=at('jobs only'),pick=at('pick one');
+  const floor=fade(f,start,jobs-start);
+  return <SceneFrame>{floor<1&&<Buyer v={wide} limit={fade(f,room,14)}/>}
+    {layer(floor,<Floor v={pan([1.13,.36,.61],wide,fade(f,start,pick-start+15))} place={1-fade(f,start+6,12)} ticket={1} ticketLabel={1-fade(f,start+6,12)}
+      one={fade(f,at('only in'))} two={fade(f,at('jobs in Dhaka'))} question={fade(f,start+6,12)}/>)}</SceneFrame>;
+};
+const s05_hold:React.FC=()=>{
+  const {frame,durationInFrames}=useScene();
+  return <SceneFrame><Floor v={wide} place={0} ticket={1} ticketLabel={0} one={1} two={1} question={1}/>
+    <CountdownRing x={1540} y={285} size={76} color="#653e2c" trackColor="#98613344" direction="drain" opacity={fade(frame,-1,8)*fade(durationInFrames-frame,0,8)}/></SceneFrame>;
+};
+const s06:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const answer=at('Jobs in DACA'),back=at('to stay within'),cut=at('cuts the order'),four=at('four');
+  // The earlier “limit, the buyer cuts” also matches through punctuation.
+  const send=at('factory gets'),arrive=at('buyer had planned',{end:true}),skill=at('how well'),again=at('limit the buyer has');
+  const choices=1-fade(f,back-11);
+  const desk=fade(f,back,15),chart=fade(f,send,14),line=fade(f,skill-13,13),recall=fade(f,again-15,15),end=fade(f,d-22,16);
+  const journey=fade(f,send,arrive-send);
+  return <SceneFrame>
+    {desk<1&&<Floor v={pan(wide,[1.06,.35,.6],fade(f,0,back+12))} place={0} ticket={1} ticketLabel={0} one={choices} two={choices} question={choices} answer={fade(f,answer)}/>}
+    {desk>0&&chart<1&&layer(desk,<Buyer v={pan([1.006,.5,.8],wide,fade(f,back,cut-back))} count={1} limit={1} paper={1} cut={fade(f,four-16,16)}/>)}
+    {chart>0&&line<1&&layer(chart,<Chart v={pan([1,.99,.61],delta,fade(f,arrive-28,skill-arrive+24))} route={1-journey} returning/>)}
+    {line>0&&recall<1&&layer(line,<Floor ticket={1} v={pan([1.35,.36,.54],[1.75,.32,.55],fade(f,skill-13,again-skill+15))}/>)}
+    {recall>0&&end<1&&layer(recall,<Buyer v={wide} example={fade(f,again+5,9)} count={fade(f,again+5,9)} limit={1} cut={1}/>)}
+    {layer(end,<Chart v={delta} route={0} returning/>)}
+  </SceneFrame>;
+};
+const s07:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const floor=at('a sewing floor'),receive=at('smaller order'),hands=at('skilled workers');
+  const seam=at('finish their seams'),alone=at('no other orders'),little=at('too little work'),running=at('keep every machine'),jobs=at('lose their jobs');
+  const inside=fade(f,floor-15,16);
+  let v=pan([1.06,.32,.52],[1.3,.2,.76],fade(f,floor-15,receive-floor+15));
+  // A slow look from the stand to the three workers and back, while the voice gives the numbers.
+  const only=at('only four'),seven=at('seven');
+  v=pan(v,[1.62,.52,.5],fade(f,only,seven-only+12));
+  v=pan(v,[1.3,.2,.76],fade(f,seven+8,hands-seven-6));
+  v=pan(v,[1.21,.155,.81],fade(f,little,running-little+15));
+  v=pan(v,wide,fade(f,running+15,jobs-running));
+  return <SceneFrame>{inside<1&&<Chart v={pan(delta,[2.45,.99,.59],fade(f,0,floor))} route={0} returning/>}
+    {layer(inside,<Floor v={v} place={1} illustration={fade(f,floor)} ticket={1}
+      smaller={fade(f,receive,16)} />)}
+    {layer(inside,<>{label(1560,95,fade(f,alone,10),'No other orders?',ink,44)}{label(1560,170,fade(f,little,10),'Too little work',ink,44)}</>)}</SceneFrame>;
+};
+const s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const date=at('1985'),us=at('United States'),uk=at('Britain'),fr=at('France'),bd=at('Bangladesh');
+  const shut=at('Factories'),women=at('many women'),vote=at('they had no vote');
+  const map=fade(f,0,date),returning=f>=vote?1:0;
+  const v=pan([1.12,.13,.22],wide,fade(f,date,shut-date));
+  const chart=<Chart v={f<shut?v:pan(wide,[1.07,.32,.25],fade(f,vote,d-vote))} historical
+    year={fade(f,date)} us={fade(f,us)} uk={fade(f,uk)} fr={fade(f,fr)} bd={fade(f,bd)}/>;
+  return <SceneFrame>{map<1&&<Floor v={wide} smaller={1} ticket={1} ticketLabel={0} place={1} illustration={1}/>}
+    {f<shut?layer(map,chart):<>
+      {returning<1&&<Floor evening illustration={1} v={pan(pan([1.45,.69,.51],[1.26,.38,.49],fade(f,shut,women-shut)),wide,fade(f,women,vote-women+12))}/>}
+      {layer(returning,chart)}</>}</SceneFrame>;
+};
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s10_end_card};
+

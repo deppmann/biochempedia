@@ -1,0 +1,189 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { BrandTitle, BrandEnd, CountdownRing, useScene, type SceneMap } from "../../engine/src";
+
+const plates = ["returns_set_down.jpg", "returns_catch.jpg", "returns_welcome.jpg",
+  "later_interruption.jpg", "later_friendly_point.jpg", "returns_shove.jpg", "later_book_down.jpg"] as const;
+type View = [zoom: number, left: number, top: number];
+const wide: View = [1, 0, 0];
+const desk: View = [1.21, 56, 95];
+const caught: View = [1.23, 157, 87];
+const guess: View = [1.39, 187, 117];
+const welcome: View = [1.26, 105, 91];
+const interrupted: View = [1.36, 170, 110];
+const ink = "#191f20";
+
+function ease(frame: number, start: number, end: number) {
+  const t = Math.min(1, Math.max(0, (frame-start)/Math.max(1,end-start)));
+  return t*t*(3-2*t);
+}
+const fade = (frame: number, start: number) => ease(frame,start,start+10);
+
+// Source coordinates, shared by every layer including the afternoon shadow.
+function track(frame: number, ...keys: [number, View][]): View {
+  let view = keys[0][1];
+  for (let i=1; i<keys.length; i++) {
+    const [end, next] = keys[i];
+    const t = ease(frame,keys[i-1][0],end);
+    view = view.map((n,j) => n+(next[j]-n)*t) as View;
+    if (frame <= end) break;
+  }
+  return view;
+}
+
+const Desk: React.FC<{view: View; plate: number; mix?: number; afternoon?: number; extra?: [number, number];
+  children?: React.ReactNode}> = ({view,plate,mix=0,afternoon=0,extra,children}) => {
+  const {mediaSrc} = useScene();
+  const [z,x,y] = view;
+  return <AbsoluteFill id="stemhop-stage" style={{overflow:"hidden",color:ink,fontFamily:"Arial, sans-serif",
+    fontSize:46,fontWeight:600,letterSpacing:-1,lineHeight:"52px"}}>
+    <AbsoluteFill style={{transformOrigin:"0 0",transform:`scale(${z}) translate(${-x}px,${-y}px)`}}>
+      {[plate,plate+1].map((id,i) => plates[id] && <Img key={id} src={mediaSrc(plates[id])}
+        style={{position:"absolute",inset:0,width:1920,height:1080,opacity:i ? mix : 1}}/>)}
+      {extra && extra[1]>0 && <Img src={mediaSrc(plates[extra[0]])}
+        style={{position:"absolute",inset:0,width:1920,height:1080,opacity:extra[1]}}/>}
+      {afternoon>0 && <AbsoluteFill style={{
+        clipPath:"polygon(610px 944px, 1100px 954px, 1420px 933px, 1680px 894px, 1920px 848px, 1920px 1080px, 610px 1080px)",
+        opacity:afternoon*.17}}>
+        <div style={{position:"absolute",left:680+300*afternoon,top:830,width:1010,height:330,
+          transform:"skewX(-39deg)",filter:"blur(14px)",
+          background:"linear-gradient(90deg,#44392c 0% 26%,transparent 26% 53%,#44392c 53% 58%,transparent 58% 86%,#44392c 86%)"}}/>
+      </AbsoluteFill>}
+    </AbsoluteFill>
+    {children}
+  </AbsoluteFill>;
+};
+
+// Anchor to clear wall between the left lamp and the clerk. Type stays at screen size.
+const Wall: React.FC<{view:View; opacity:number; children:React.ReactNode}> =
+  ({view:[z,x,y],opacity,children}) => opacity<=0 ? null :
+  <div style={{position:"absolute",right:1920-(998-x)*z,top:Math.max(58,(169-y)*z),
+    textAlign:"right",whiteSpace:"nowrap",opacity,background:"#fbf1de",boxShadow:"0 0 0 12px #fbf1de",borderRadius:6,}}>{children}</div>;
+
+function definition(view:View,opacity:number,surface=false) {
+  return <Wall view={view} opacity={opacity}>
+    <div style={{fontWeight:800}}>{surface ? "Surface acting:" : "Emotional labor:"}</div>
+    {surface ? <>sounding friendly{" "}<br/>while still annoyed</> :
+      <>managing feelings{" "}<br/>or expressions for pay</>}
+  </Wall>;
+}
+
+function choices(view:View,opacity:number,later=false) {
+  return <Wall view={view} opacity={opacity}>
+    <div style={{fontWeight:800,marginBottom:15}}>
+      {later ? <>Which part takes{" "}<br/>emotional labor here?</> :
+        <>Can the clerk greet the customer{" "}<br/>warmly while he still feels annoyed?</>}
+    </div>
+    <div style={{fontWeight:500}}>{later ? "Sorting the books" : "Warm while annoyed"}</div>
+    <div style={{fontWeight:500,marginTop:14,lineHeight:"48px"}}>
+      {later ? <>Answering kindly{" "}<br/>while bothered</> : "Stop feeling annoyed first"}
+    </div>
+  </Wall>;
+}
+
+const Comparison: React.FC<{view:View;opacity:number;later?:boolean}> =
+  ({view:[z,x,y],opacity,later=false}) => {
+    const {mediaSrc} = useScene();
+    if (opacity<=0) return null;
+    const r=151;
+    const cx=(1420-x)*z, cy=(294-y)*z;
+    const faceX=later ? 1139 : 1126, faceY=later ? 309 : 321;
+    const scale=1.08;
+    return <AbsoluteFill style={{opacity}}>
+      <div style={{position:"absolute",left:cx-r,top:cy-r,width:r*2,height:r*2,
+        overflow:"hidden",borderRadius:"50%",outline:"4px solid "+ink}}>
+        <Img src={mediaSrc(plates[later ? 3 : 1])} style={{position:"absolute",
+          width:1920*scale,height:1080*scale,left:r-faceX*scale,top:r-faceY*scale}}/>
+      </div>
+      <div style={{position:"absolute",left:cx-120,width:240,textAlign:"center",top:cy+r+14,background:"#fbf1de",boxShadow:"0 0 0 12px #fbf1de",borderRadius:6,}}>What he feels</div>
+      <div style={{position:"absolute",right:1920-(1002-x)*z,top:(341-y)*z-26,background:"#fbf1de",boxShadow:"0 0 0 12px #fbf1de",borderRadius:6,}}>What he shows</div>
+    </AbsoluteFill>;
+  };
+
+const s01: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const view=track(frame,[0,wide],[at("the clerk's job"),[1.065,16,39]],[d-1,[1.14,85,64]]);
+  return <Desk plate={0} view={view}/>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const view=track(frame,[0,wide],[at("take back books"),[1.035,8,21]],
+    [at("managing what you feel"),[1.14,76,79]],[d-1,desk]);
+  const term=at("emotional labor");
+  return <Desk plate={0} view={view}>
+    <Wall view={view} opacity={fade(frame,at("made-up library"))*(1-fade(frame,term-13))}>Fictional example</Wall>
+    {definition(view,fade(frame,term))}
+  </Desk>;
+};
+
+const s03: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const stop=at("catches");
+  const view=track(frame,[at("shoves"),desk],[stop+15,[1.23,183,100]],
+    [at("fingers tighten"),[1.25,196,92]],[at("the customer stays"),[1.34,218,117]],
+    [at("waiting")+37,[1.31,146,105]],[d-1,caught]);
+  const shove=at("shoves");
+  const push=ease(frame,shove-3,shove+9)*(1-ease(frame,stop,stop+12));
+  return <Desk plate={0} mix={ease(frame,stop,stop+15)} extra={[5,push]} view={view}>
+    {definition(view,1-fade(frame,0))}
+  </Desk>;
+};
+
+const s04: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const view=track(frame,[0,caught],[d-1,guess]);
+  return <Desk plate={1} view={view}>{choices(view,fade(frame,at("stop feeling annoyed first")))}</Desk>;
+};
+const s05_hold: React.FC = () => {
+  const {frame,durationInFrames:d}=useScene();
+  return <Desk plate={1} view={guess}>
+    {choices(guess,1)}
+    <CountdownRing x={1680} y={242} size={86} strokeWidth={7} color={ink}
+      trackColor="rgba(25,31,32,.22)" opacity={fade(frame,0)*(1-fade(frame,d-11))}/>
+  </Desk>;
+};
+
+const s06: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const release=at("loosens his grip"), open=at("opens one hand"), voice=at("warm voice");
+  const term=at("surface acting");
+  const view=track(frame,[0,guess],[release,[1.405,212,133]],[voice,[1.39,229,124]],
+    [term,[1.33,174,111]],[d-1,welcome]);
+  return <Desk plate={1} mix={ease(frame,release,open)} view={view}>
+    {choices(view,1-fade(frame,at("He can do it")))}
+    <Comparison view={view} opacity={fade(frame,voice)*(1-fade(frame,term-10))}/>
+    {definition(view,fade(frame,term),true)}
+  </Desk>;
+};
+
+const s07: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const later=at("Later that day");
+  const view=track(frame,[0,welcome],[at("sorting the returned books")+32,[1.2,128,106]],
+    [at("the interruption bothers him"),[1.17,48,85]],[at("which part"),[1.28,151,76]],
+    [d-1,interrupted]);
+  return <Desk plate={2} mix={ease(frame,later,later+17)} afternoon={ease(frame,later,later+49)} view={view}>
+    {definition(view,1-fade(frame,later),true)}
+    {choices(view,fade(frame,at("or answering kindly")),true)}
+  </Desk>;
+};
+
+const s08: React.FC = () => {
+  const {frame,at,durationInFrames:d}=useScene();
+  const reply=at("you can leave"), point=at("right here"), explain=at("Hiding his annoyance");
+  const view=track(frame,[at("He sets the book down"),interrupted],[reply,[1.41,213,128]],
+    [explain,[1.37,208,115]],[at("in that moment"),[1.32,163,101]],
+    [d-1,[1.4,234,135]]);
+  const down=at("He sets the book down"), friendly=at("you can leave")+4;
+  const set=ease(frame,down,down+10)*(1-ease(frame,friendly-4,friendly+8));
+  return <Desk plate={3} mix={ease(frame,friendly-4,friendly+8)} extra={[6,set]} afternoon={1} view={view}>
+    {choices(view,1-fade(frame,friendly-4),true)}
+    <Comparison later view={view} opacity={fade(frame,explain)*(1-fade(frame,at("Hiding a feeling")))}/>
+  </Desk>;
+};
+const s09_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09_end_card};

@@ -1,0 +1,2907 @@
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, FRAME, clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+
+// =====================================================================
+// PALETTE — strictly one color, one meaning, for the entire film
+// =====================================================================
+export const PAL = {
+  bg: "#0f1015",
+  gridMinor: "rgba(148, 163, 184, 0.042)",
+  gridMajor: "rgba(148, 163, 184, 0.082)",
+  ink: "#F6F8FC",
+  inkMuted: "#BCC7DA",
+  inkDim: "#7D8CA3",
+
+  // Enzymes (cool muted violet-blue folded proteins #6C78B8 — clearly distinct from teeth, cyan threonine & orange isoleucine)
+  enzymeFill: "#6C78B8",
+  enzymeLight: "#8F9AD3",
+  enzymeRim: "#B3BCE8",
+  enzymeShade: "#46508A",
+  enzymeEdge: "#2A3059",
+  enzymeLabel: "#BCC4EE",
+  enzymeInk: "#F6F8FC",
+  pocketDark: "#1B1F38",
+
+  // Threonine (input molecule) — blue
+  thr: "#58C4DD",
+  thrLight: "#98DFEF",
+  thrEdge: "#1D6F88",
+
+  // Isoleucine (end product & feedback signal) — orange
+  iso: "#FF9F43",
+  isoLight: "#FFC887",
+  isoEdge: "#A85410",
+
+  // Half-made intermediates (distinct muted hues between blue and orange)
+  int1: "#7CB7BE",
+  int2: "#95BF9B",
+  int3: "#C5C083",
+  int4: "#E2B167",
+  intEdge: "#4A4336",
+
+  // Unnamed small molecules joining later steps (quiet neutral)
+  helperDot: "#A4B2C9",
+  helperEdge: "#56637A",
+
+  // Flow arrows
+  flow: "#DCE4F0",
+  flowDim: "#7A869B",
+
+  // Fault / brake on wrong step / mutant changed amino acid
+  fault: "#FC6255",
+  faultSoft: "rgba(252, 98, 85, 0.2)",
+
+  // Two flavor compounds in s06 (distinct from threonine blue & isoleucine orange)
+  flavorA: "#E88FAF",
+  flavorAEdge: "#8E3E5C",
+  flavorB: "#68D3B4",
+  flavorBEdge: "#21745D",
+
+  // Protein chain beads in s05
+  protBead1: "#B4A7D6",
+  protBead2: "#8FAADC",
+  protBead3: "#A9D18E",
+  protEdge: "#3C4657",
+
+  // Choice pill chrome
+  pillBg: "rgba(22, 26, 38, 0.94)",
+  pillBorder: "#5A6780",
+} as const;
+
+// Measured native sizes of painted cut-outs (never upscale past these!)
+export const MEDIA = {
+  yeast: { file: "yeast.png", w: 1250, h: 1246 },
+  sake: { file: "sake.png", w: 1034, h: 1250 },
+} as const;
+
+// Deterministic helper (no Math.random anywhere)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =====================================================================
+// BACKDROP STAGE (#0f1015 + faint schematic grid)
+// =====================================================================
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      backgroundColor: PAL.bg,
+      fontFamily: FONT.family,
+      color: PAL.ink,
+      overflow: "hidden",
+    }}
+  >
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <pattern id="aabGridMinor" width="48" height="48" patternUnits="userSpaceOnUse">
+          <path d="M 48 0 L 0 0 0 48" fill="none" stroke={PAL.gridMinor} strokeWidth="1.1" />
+        </pattern>
+        <pattern id="aabGridMajor" width="192" height="192" patternUnits="userSpaceOnUse">
+          <rect width="192" height="192" fill="url(#aabGridMinor)" />
+          <path d="M 192 0 L 0 0 0 192" fill="none" stroke={PAL.gridMajor} strokeWidth="1.5" />
+        </pattern>
+      </defs>
+      <rect width={FRAME.width} height={FRAME.height} fill="url(#aabGridMajor)" />
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// ON-SCREEN LABEL (drawn OUTSIDE camera transform, >= 48 px, quiet bg)
+// =====================================================================
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  targetX?: number;
+  targetY?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  leaderColor?: string;
+  maxWidth?: number;
+  lineHeight?: number;
+  bgPad?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ink,
+  fontSize = 50,
+  opacity = 1,
+  align = "left",
+  targetX,
+  targetY,
+  leaderStartX,
+  leaderStartY,
+  leaderColor,
+  maxWidth,
+  lineHeight = 1.14,
+  bgPad = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasLeader = targetX !== undefined && targetY !== undefined;
+  const sx = leaderStartX ?? x;
+  const sy = leaderStartY ?? y + fontSize * 0.72;
+  const lc = leaderColor ?? color;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {hasLeader ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={PAL.bg}
+            strokeWidth={11}
+            strokeLinecap="round"
+          />
+          <line
+            x1={sx}
+            y1={sy}
+            x2={targetX}
+            y2={targetY}
+            stroke={lc}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={targetX} cy={targetY} r={9} fill={lc} stroke={PAL.bg} strokeWidth={3} />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${tx})`,
+          maxWidth,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight: 700,
+          lineHeight,
+          color,
+          textAlign: align,
+          letterSpacing: "-0.012em",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          backgroundColor: bgPad ? "rgba(15, 16, 21, 0.9)" : undefined,
+          padding: bgPad ? "6px 16px" : undefined,
+          borderRadius: bgPad ? 12 : undefined,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// CHOICE PILL (identical neutral appearance during holds!)
+// =====================================================================
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  fontSize?: number;
+  opacity?: number;
+  borderColor?: string;
+  textColor?: string;
+  bgColor?: string;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  width = 340,
+  fontSize = 48,
+  opacity = 1,
+  borderColor = PAL.pillBorder,
+  textColor = PAL.ink,
+  bgColor = PAL.pillBg,
+  centered = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        transform: centered ? "translate(-50%, -50%)" : "translateY(-50%)",
+        padding: "20px 26px",
+        borderRadius: 22,
+        backgroundColor: bgColor,
+        border: `5px solid ${borderColor}`,
+        textAlign: "center",
+        fontFamily: FONT.family,
+        fontSize,
+        fontWeight: 700,
+        color: textColor,
+        letterSpacing: "-0.01em",
+        boxShadow: "0 12px 30px rgba(0, 0, 0, 0.48)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =====================================================================
+// PAINTED CUT-OUT WRAPPERS (NEVER dimmed, tinted, or upscaled!)
+// =====================================================================
+export const PaintedYeast: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ cx, cy, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.yeast.w);
+  const h = w * (MEDIA.yeast.h / MEDIA.yeast.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.yeast.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// Full-frame painted yeast cell that zooms seamlessly INTO its painted interior,
+// darkened evenly behind the line with the cell wall visible only at the left & right edges (NO dark oval!).
+export const YeastInteriorBackdrop: React.FC<{
+  zoomP: number; // 0 = whole cell ~1000 px tall centered; 1 = zoomed in filling frame with wall only at left & right edges
+  opacity?: number;
+}> = ({ zoomP, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const z = clamp(zoomP);
+  const baseW = 1003;
+  // Zoom far enough that top/bottom walls are well outside the frame and the cell wall shows only at the left & right edges
+  const targetW = 2660;
+  const w = lerp(baseW, targetW, z);
+  const h = w * (MEDIA.yeast.h / MEDIA.yeast.w);
+  const cx = lerp(960, 910, z);
+  const cy = lerp(540, 500, z);
+  const veilOp = easeInOutCubic(clamp((z - 0.18) / 0.72));
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          left: cx - w / 2,
+          top: cy - h / 2,
+          width: w,
+          height: h,
+          filter: z < 0.85 ? "drop-shadow(0 18px 38px rgba(0, 0, 0, 0.65))" : undefined,
+        }}
+      >
+        <Img
+          src={mediaSrc(MEDIA.yeast.file)}
+          style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+        />
+      </div>
+
+      {/* Even full-frame darkening behind the assembly line — NO dark oval or mouth shape */}
+      {veilOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "#0f1015",
+            opacity: veilOp * 0.72,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+export const PaintedSake: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ cx, cy, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const w = Math.min(width, MEDIA.sake.w);
+  const h = w * (MEDIA.sake.h / MEDIA.sake.w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6))",
+      }}
+    >
+      <Img
+        src={mediaSrc(MEDIA.sake.file)}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// MOLECULES — distinct, consistent shapes from first frame to last
+// =====================================================================
+
+// Threonine (blue rounded diamond / capsule with right tab)
+export const ThreonineSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <path
+        d="M -22 -14 L 4 -14 L 22 0 L 4 14 L -22 14 C -28 14 -30 8 -30 0 C -30 -8 -28 -14 -22 -14 Z"
+        fill={PAL.thr}
+        stroke={PAL.thrEdge}
+        strokeWidth={4.5}
+        strokeLinejoin="round"
+      />
+      <circle cx={-12} cy={-4} r={4.5} fill={PAL.thrLight} opacity={0.8} />
+    </g>
+  );
+};
+
+// Isoleucine (ONE unmistakable orange chamfered hexagon with distinctive top tab that clicks into enzyme 1's bottom pocket!)
+export const IsoleucineSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+  rotation?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1, rotation = 0 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotation}) scale(${scale})`} opacity={opacity}>
+      <path
+        d="M -11 -22 L 11 -22 L 16 -12 L 24 0 L 14 16 L -14 16 L -24 0 L -16 -12 Z"
+        fill={PAL.iso}
+        stroke={PAL.isoEdge}
+        strokeWidth={4.5}
+        strokeLinejoin="round"
+      />
+      <circle cx={-7} cy={-6} r={4.5} fill={PAL.isoLight} opacity={0.78} />
+    </g>
+  );
+};
+
+// Half-made intermediate shapes evolving step by step (stage 1..4)
+export const IntermediateSVG: React.FC<{
+  stage: 1 | 2 | 3 | 4;
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ stage, cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const fill =
+    stage === 1 ? PAL.int1 : stage === 2 ? PAL.int2 : stage === 3 ? PAL.int3 : PAL.int4;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      {stage === 1 ? (
+        <rect
+          x={-18}
+          y={-13}
+          width={36}
+          height={26}
+          rx={10}
+          fill={fill}
+          stroke={PAL.intEdge}
+          strokeWidth={4}
+        />
+      ) : null}
+      {stage === 2 ? (
+        <>
+          <rect
+            x={-19}
+            y={-13}
+            width={38}
+            height={26}
+            rx={10}
+            fill={fill}
+            stroke={PAL.intEdge}
+            strokeWidth={4}
+          />
+          <circle cx={14} cy={-14} r={7.5} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.5} />
+        </>
+      ) : null}
+      {stage === 3 ? (
+        <>
+          <polygon
+            points="-20,-12 8,-15 22,0 10,15 -20,13"
+            fill={fill}
+            stroke={PAL.intEdge}
+            strokeWidth={4}
+            strokeLinejoin="round"
+          />
+          <circle cx={-8} cy={-15} r={7} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.5} />
+          <circle cx={13} cy={14} r={6.5} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.5} />
+        </>
+      ) : null}
+      {stage === 4 ? (
+        <>
+          <path
+            d="M -20 -13 L 10 -15 L 24 0 L 14 15 L -16 15 L -24 0 Z"
+            fill={fill}
+            stroke={PAL.intEdge}
+            strokeWidth={4}
+            strokeLinejoin="round"
+          />
+          <circle cx={-10} cy={-16} r={6.5} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.2} />
+          <circle cx={10} cy={-16} r={6.5} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.2} />
+          <circle cx={15} cy={15} r={6.5} fill={PAL.helperDot} stroke={PAL.intEdge} strokeWidth={3.2} />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// Flavor compound A (soft rose two-lobe molecule) for s06
+export const FlavorASVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <line x1={-16} y1={0} x2={16} y2={0} stroke={PAL.flavorAEdge} strokeWidth={9} strokeLinecap="round" />
+      <circle cx={-18} cy={0} r={16} fill={PAL.flavorA} stroke={PAL.flavorAEdge} strokeWidth={4.5} />
+      <circle cx={18} cy={0} r={13} fill={PAL.flavorA} stroke={PAL.flavorAEdge} strokeWidth={4.5} />
+      <circle cx={-23} cy={-5} r={4.5} fill="#F9C9DB" opacity={0.8} />
+    </g>
+  );
+};
+
+// Flavor compound B (soft teal branched molecule) for s06
+export const FlavorBSVG: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <line x1={0} y1={0} x2={-18} y2={-14} stroke={PAL.flavorBEdge} strokeWidth={8} strokeLinecap="round" />
+      <line x1={0} y1={0} x2={18} y2={-14} stroke={PAL.flavorBEdge} strokeWidth={8} strokeLinecap="round" />
+      <line x1={0} y1={0} x2={0} y2={19} stroke={PAL.flavorBEdge} strokeWidth={8} strokeLinecap="round" />
+      <circle cx={0} cy={0} r={13} fill={PAL.flavorB} stroke={PAL.flavorBEdge} strokeWidth={4.2} />
+      <circle cx={-18} cy={-14} r={10.5} fill={PAL.flavorB} stroke={PAL.flavorBEdge} strokeWidth={4} />
+      <circle cx={18} cy={-14} r={10.5} fill={PAL.flavorB} stroke={PAL.flavorBEdge} strokeWidth={4} />
+      <circle cx={0} cy={19} r={10.5} fill={PAL.flavorB} stroke={PAL.flavorBEdge} strokeWidth={4} />
+    </g>
+  );
+};
+
+// =====================================================================
+// THICK/THIN FLOW ARROW (7 px slowed -> 28 px fast!)
+// =====================================================================
+const FlowArrow: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  flowRate: number; // 0.15 (slowed) .. 1.0 (full fast)
+  color?: string;
+  opacity?: number;
+}> = ({ x1, x2, y, flowRate, color = PAL.flow, opacity = 1 }) => {
+  const t = clamp((flowRate - 0.12) / 0.88);
+  const shaft = lerp(6, 18, t);
+  const headW = lerp(20, 36, t);
+  const headL = lerp(13, 19, t);
+  const tip = x2;
+  const bx = tip - headL;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y}
+        x2={bx + 2}
+        y2={y}
+        stroke={color}
+        strokeWidth={shaft}
+        strokeLinecap="butt"
+      />
+      <polygon points={`${tip},${y} ${bx},${y - headW / 2} ${bx},${y + headW / 2}`} fill={color} />
+    </g>
+  );
+};
+
+// =====================================================================
+// FIXED GEOMETRY CONSTANTS FOR THE GIANT 5-STEP ASSEMBLY LINE
+// Folded violet-blue protein enzymes, WIDER than tall, same AREA as before:
+//   E1 ~ 314 x 281 px (~75k px²), E2–E5 ~ 256 x 222 px (~48.5k px²)
+//   Clear ~44 px arrow gaps between every pair of neighbors!
+// =====================================================================
+export const LINE = {
+  y: 490,
+  e1X: 270,
+  stepXs: [270, 598, 896, 1194, 1492] as const,
+  badgeY: 282,
+  pileX: 1776,
+  pileBaseY: 678,
+  allostericPocketY: 490 + 92,  // smooth inner rounded dome ceiling of E1's bottom pocket
+  dockedIsoY: 490 + 126,        // center of docked scale=1.55 isoleucine (top tab touches ceiling at y=582!)
+  mutantSpotX: 270 + 96,
+  mutantSpotY: 490 - 78,
+  returnPath: "M 1776 692 L 1776 760 Q 1776 800 1736 800 L 310 800 Q 270 800 270 760 L 270 676",
+} as const;
+
+// Deterministic countable 3-column grid slots for finished isoleucine hexagons (scale 1.40)
+export function getPileSlot(index: number): { x: number; y: number } {
+  const cols = 3;
+  const row = Math.floor(index / cols);
+  const col = index % cols;
+  const xOff = (col - 1) * 68;
+  const yOff = -30 - row * 58;
+  return { x: LINE.pileX + xOff, y: LINE.pileBaseY + yOff };
+}
+
+// =====================================================================
+// ENZYME 1 — Threonine deaminase (FIXED OUTLINE! NEVER REDRAWN!)
+// Wider than tall (~314 x 281 px), 4 uneven folded-protein lobes
+// Left pocket = active site (fits scale 1.68 threonine)
+// Bottom pocket = SMOOTH ROUNDED POCKET shaped for the hexagon (NO two legs!)
+// =====================================================================
+const ENZYME1_PATH = `
+  M -110 -116
+  C -72 -148, -10 -144, 24 -120
+  C 64 -146, 128 -134, 148 -88
+  C 166 -46, 162 2, 150 32
+  C 162 72, 138 122, 90 130
+  C 66 134, 52 132, 42 120
+  C 34 102, 22 92, 0 92
+  C -22 92, -34 102, -42 120
+  C -56 134, -92 136, -124 112
+  C -150 92, -156 64, -150 36
+  L -110 26
+  L -82 0
+  L -110 -26
+  L -150 -36
+  C -156 -72, -138 -96, -110 -116
+  Z
+`;
+
+export const Enzyme1SVG: React.FC<{
+  cx?: number;
+  cy?: number;
+  scale?: number;
+  rockDeg?: number;
+  highlightAllosteric?: number;
+  highlightActive?: number;
+  highlightRing?: number;
+  mutantSpot?: number;
+  mutantSpotScale?: number;
+  gradId?: string;
+}> = ({
+  cx = LINE.e1X,
+  cy = LINE.y,
+  scale = 1,
+  rockDeg = 0,
+  highlightAllosteric = 0,
+  highlightActive = 0,
+  highlightRing = 0,
+  mutantSpot = 0,
+  mutantSpotScale = 1,
+  gradId = "enz1BodyGrad",
+}) => (
+  <g transform={`translate(${cx} ${cy}) rotate(${rockDeg}) scale(${scale})`}>
+    <defs>
+      <radialGradient id={gradId} cx="36%" cy="28%" r="76%" fx="34%" fy="26%">
+        <stop offset="0%" stopColor={PAL.enzymeLight} />
+        <stop offset="48%" stopColor={PAL.enzymeFill} />
+        <stop offset="100%" stopColor={PAL.enzymeShade} />
+      </radialGradient>
+    </defs>
+
+    {/* Optional outer focus ring (e.g. step 1 brake highlight) */}
+    {highlightRing > 0.01 ? (
+      <ellipse
+        cx={0}
+        cy={-4}
+        rx={182}
+        ry={160}
+        fill="none"
+        stroke={PAL.iso}
+        strokeWidth={9}
+        opacity={highlightRing}
+      />
+    ) : null}
+
+    {/* Main violet-blue folded-protein body — IDENTICAL shape whether inhibited or active! */}
+    <path
+      d={ENZYME1_PATH}
+      fill={`url(#${gradId})`}
+      stroke={PAL.enzymeEdge}
+      strokeWidth={6}
+      strokeLinejoin="round"
+    />
+
+    {/* Subtle lighter rim tracing inside the outer edge (keeps gaps clean & wide!) */}
+    <path
+      d={ENZYME1_PATH}
+      fill="none"
+      stroke={PAL.enzymeRim}
+      strokeWidth={3.5}
+      strokeLinejoin="round"
+      opacity={0.48}
+      transform="scale(0.955)"
+    />
+
+    {/* Soft upper-left inner rim highlight */}
+    <path
+      d="M -104 -106 C -68 -134, -12 -130, 18 -110"
+      fill="none"
+      stroke={PAL.enzymeRim}
+      strokeWidth={11}
+      strokeLinecap="round"
+      opacity={0.62}
+    />
+    <path
+      d="M 42 -118 C 72 -132, 118 -122, 134 -86"
+      fill="none"
+      stroke={PAL.enzymeRim}
+      strokeWidth={9}
+      strokeLinecap="round"
+      opacity={0.48}
+    />
+    {/* Soft inner fold shading creases */}
+    <path
+      d="M -88 84 C -58 64, -22 60, 18 68 C 56 76, 94 74, 122 54"
+      fill="none"
+      stroke={PAL.enzymeShade}
+      strokeWidth={13}
+      strokeLinecap="round"
+      opacity={0.55}
+    />
+    <path
+      d="M 22 -110 C 8 -82, 10 -48, 28 -26"
+      fill="none"
+      stroke={PAL.enzymeShade}
+      strokeWidth={9}
+      strokeLinecap="round"
+      opacity={0.34}
+    />
+
+    {/* Active-site rim accent (left pocket where threonine enters) */}
+    {highlightActive > 0.01 ? (
+      <path
+        d="M -148 -36 L -110 -26 L -82 0 L -110 26 L -148 36"
+        fill="none"
+        stroke={PAL.thr}
+        strokeWidth={12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={highlightActive}
+      />
+    ) : null}
+
+    {/* Allosteric-site rim accent (smooth rounded bottom pocket where isoleucine docks) */}
+    {highlightAllosteric > 0.01 ? (
+      <path
+        d="M -46 122 C -34 102, -22 92, 0 92 C 22 92, 34 102, 46 122"
+        fill="none"
+        stroke={PAL.iso}
+        strokeWidth={12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={highlightAllosteric}
+      />
+    ) : null}
+
+    {/* Mutant changed amino acid spot (s06) — visibly away from BOTH pockets! */}
+    {mutantSpot > 0.01 ? (
+      <g transform={`translate(96 -78) scale(${mutantSpotScale})`} opacity={mutantSpot}>
+        <circle cx={0} cy={0} r={34} fill={PAL.faultSoft} stroke={PAL.fault} strokeWidth={7} />
+        <circle cx={0} cy={0} r={16} fill={PAL.fault} stroke={PAL.bg} strokeWidth={4} />
+      </g>
+    ) : null}
+  </g>
+);
+
+// 4 distinct wider-than-tall folded-protein silhouettes for enzymes 2–5 (~256 x 222 px, ~48.5k px² area each!)
+const ENZYME_BLOB_SPECS = [
+  {
+    // E2: 3-lobe asymmetric fold (big upper-left shoulder, drooping right lobe)
+    path: `
+      M -90 -91
+      C -50 -122, 17 -114, 54 -87
+      C 95 -103, 130 -66, 124 -17
+      C 134 27, 114 83, 66 101
+      C 21 116, -27 95, -66 103
+      C -109 111, -134 72, -124 23
+      C -132 -23, -122 -66, -90 -91
+      Z
+    `,
+    rim: "M -84 -78 C -48 -106, 8 -100, 44 -78",
+    fold1: "M -82 54 C -36 74, 34 76, 88 52",
+    fold2: "M 36 -74 C 18 -46, 20 -18, 42 4",
+    bw: 124,
+    bh: 108,
+  },
+  {
+    // E3: 4 uneven bulges (tucked upper waist, plump lower-right & upper-left lobes)
+    path: `
+      M -100 -75
+      C -75 -117, -17 -117, 13 -88
+      C 46 -113, 104 -100, 119 -56
+      C 131 -21, 119 12, 127 46
+      C 131 88, 88 117, 40 106
+      C 6 98, -25 111, -65 102
+      C -108 92, -132 54, -127 10
+      C -134 -27, -123 -54, -100 -75
+      Z
+    `,
+    rim: "M -90 -66 C -68 -100, -24 -100, 4 -78",
+    fold1: "M -86 48 C -42 68, 22 72, 82 58",
+    fold2: "M 10 -78 C -6 -48, -4 -14, 18 10",
+    bw: 126,
+    bh: 108,
+  },
+  {
+    // E4: 3 uneven kidney-like folds (high right dome, wider left bulge, gentle lower arch)
+    path: `
+      M -109 -62
+      C -85 -103, -33 -95, 2 -107
+      C 50 -122, 111 -99, 124 -47
+      C 138 6, 122 68, 80 95
+      C 37 118, -16 93, -52 105
+      C -95 114, -132 83, -126 33
+      C -134 -6, -128 -35, -109 -62
+      Z
+    `,
+    rim: "M -92 -56 C -62 -86, -14 -82, 20 -94",
+    fold1: "M -86 58 C -38 72, 28 70, 86 48",
+    fold2: "M -18 -78 C -2 -44, -16 -12, 6 16",
+    bw: 126,
+    bh: 108,
+  },
+  {
+    // E5: 4 uneven lobes (wide upper right, softer left, compact belly)
+    path: `
+      M -93 -81
+      C -62 -112, -12 -102, 19 -112
+      C 66 -124, 118 -93, 126 -43
+      C 135 8, 114 44, 120 70
+      C 114 104, 64 114, 21 101
+      C -17 114, -73 112, -104 79
+      C -130 52, -133 4, -122 -35
+      C -118 -56, -108 -68, -93 -81
+      Z
+    `,
+    rim: "M -82 -70 C -50 -96, -8 -90, 26 -98",
+    fold1: "M -78 48 C -34 72, 28 74, 84 52",
+    fold2: "M 22 -84 C 8 -54, 14 -24, -8 4",
+    bw: 124,
+    bh: 108,
+  },
+] as const;
+
+const EnzymeBlobSVG: React.FC<{
+  cx: number;
+  cy: number;
+  rockDeg: number;
+  seed: number;
+  brakeMark?: number;
+}> = ({ cx, cy, rockDeg, seed, brakeMark = 0 }) => {
+  const spec = ENZYME_BLOB_SPECS[(seed - 1) % ENZYME_BLOB_SPECS.length];
+  const gradId = `enzBlobGrad-${seed}`;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rockDeg})`}>
+      <defs>
+        <radialGradient id={gradId} cx="36%" cy="28%" r="76%" fx="34%" fy="26%">
+          <stop offset="0%" stopColor={PAL.enzymeLight} />
+          <stop offset="48%" stopColor={PAL.enzymeFill} />
+          <stop offset="100%" stopColor={PAL.enzymeShade} />
+        </radialGradient>
+      </defs>
+
+      {/* Main muted violet-blue folded-protein body */}
+      <path
+        d={spec.path}
+        fill={`url(#${gradId})`}
+        stroke={PAL.enzymeEdge}
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+      />
+
+      {/* Subtle lighter rim tracing inside the outer edge (keeps gaps clean & wide!) */}
+      <path
+        d={spec.path}
+        fill="none"
+        stroke={PAL.enzymeRim}
+        strokeWidth={3.2}
+        strokeLinejoin="round"
+        opacity={0.46}
+        transform="scale(0.945)"
+      />
+
+      {/* Lighter upper rim highlight + soft inner fold shading */}
+      <path
+        d={spec.rim}
+        fill="none"
+        stroke={PAL.enzymeRim}
+        strokeWidth={10}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+      <path
+        d={spec.fold1}
+        fill="none"
+        stroke={PAL.enzymeShade}
+        strokeWidth={12}
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+      <path
+        d={spec.fold2}
+        fill="none"
+        stroke={PAL.enzymeShade}
+        strokeWidth={8.5}
+        strokeLinecap="round"
+        opacity={0.34}
+      />
+
+      {/* Optional crisp brake pause frame when testing brake on step 5 (s05) */}
+      {brakeMark > 0.01 ? (
+        <g opacity={brakeMark}>
+          <rect
+            x={-spec.bw * 1.04}
+            y={-spec.bh * 1.06}
+            width={spec.bw * 2.08}
+            height={spec.bh * 2.12}
+            rx={44}
+            fill="rgba(252, 98, 85, 0.16)"
+            stroke={PAL.fault}
+            strokeWidth={9}
+          />
+          <rect x={-44} y={-54} width={28} height={108} rx={10} fill={PAL.fault} stroke={PAL.bg} strokeWidth={4} />
+          <rect x={16} y={-54} width={28} height={108} rx={10} fill={PAL.fault} stroke={PAL.bg} strokeWidth={4} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Numbered box sitting cleanly in SCREEN SPACE above each enzyme (never scales below 44 px!)
+const StepBoxBadgeScreen: React.FC<{
+  num: number;
+  sx: number;
+  sy: number;
+  accent?: string;
+  opacity?: number;
+}> = ({ num, sx, sy, accent = PAL.enzymeEdge, opacity = 1 }) => {
+  // Never emit text clipped outside the 5% safe zone during camera zooms
+  if (opacity <= 0.01 || sx < 130 || sx > 1790 || sy < 90 || sy > 990) return null;
+  const box = 64;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: sx - box / 2,
+        top: sy - box / 2,
+        width: box,
+        height: box,
+        borderRadius: 14,
+        backgroundColor: "#1E2331",
+        border: `5px solid ${accent}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <span
+        data-fixed-number="step number"
+        style={{
+          fontFamily: FONT.family,
+          fontSize: 44,
+          fontWeight: 700,
+          lineHeight: 1,
+          color: PAL.ink,
+        }}
+      >
+        {num}
+      </span>
+    </div>
+  );
+};
+
+// =====================================================================
+// THE SHARED, CONTINUOUS ASSEMBLY LINE WORLD
+// Driven by continuous props so scenes flow seamlessly without jumps!
+// =====================================================================
+export interface AssemblyLineProps {
+  /** Monotonic seconds clock for continuous flowing beads & rocking */
+  clockSec: number;
+  /** Phase value that integrates flow rate smoothly without jumping! */
+  flowPhase: number;
+  /** Current flow speed & arrow thickness (0.18 = slowed, 1.0 = full) */
+  flowRate: number;
+  /** How many finished isoleucine beads sit in the pile (0..21) */
+  pileCount: number;
+  /** Show the orange feedback return arrow path (0..1) */
+  returnArrowOp?: number;
+  /** Progress along return arrow (0..1) for traveling feedback isoleucine bead (null = hidden) */
+  feedbackBeadP?: number | null;
+  /** Show an orange isoleucine bead snugly docked in enzyme 1's allosteric pocket */
+  dockedIsoOp?: number;
+  /** Optional offset for docked bead letting go / falling down-right */
+  dockedIsoOffset?: { x: number; y: number };
+  /** Imported orange isoleucine bead approaching enzyme 1 from the left/bottom (s08) */
+  importedDockBead?: { x: number; y: number; opacity: number } | null;
+  /** Highlight rims on enzyme 1 */
+  highlightActive?: number;
+  highlightAllosteric?: number;
+  highlightE1Ring?: number;
+  /** Mutant changed amino acid dot on enzyme 1 (s06) */
+  mutantSpot?: number;
+  /** Brake bar on step 5 (s05 counterfactual) */
+  brakeStep5?: number;
+  /** Piled-up half-made intermediates behind step 5 (0..1) */
+  pileUpAmount?: number;
+  /** Coral X drawn over the piled-up intermediates behind step 5 (0..1) */
+  pileUpCross?: number;
+  /** Camera transform: center world point (camX, camY) with zoom camScale */
+  camX?: number;
+  camY?: number;
+  camScale?: number;
+  /** Screen position shift when shown beside yeast.png (s01, s07) */
+  screenCenterX?: number;
+  screenCenterY?: number;
+  /** Hide step badges if zoomed very close */
+  badgeOpacity?: number;
+  /** Subtle extra glow on the finished isoleucine pile */
+  pileHighlight?: number;
+  /** Optional drawn protein chain growing on the right (s05) */
+  proteinProgress?: number;
+  /** Dim enzyme 1 flow gently? NEVER dim painted images; flow arrows stay crisp! */
+  opacity?: number;
+}
+
+export const AssemblyLineWorld: React.FC<AssemblyLineProps> = ({
+  clockSec,
+  flowPhase,
+  flowRate,
+  pileCount,
+  returnArrowOp = 0,
+  feedbackBeadP = null,
+  dockedIsoOp = 0,
+  dockedIsoOffset = { x: 0, y: 0 },
+  importedDockBead = null,
+  highlightActive = 0,
+  highlightAllosteric = 0,
+  highlightE1Ring = 0,
+  mutantSpot = 0,
+  brakeStep5 = 0,
+  pileUpAmount = 0,
+  pileUpCross: _pileUpCross = 0,
+  camX = 960,
+  camY = 540,
+  camScale = 1,
+  screenCenterX = 960,
+  screenCenterY = 540,
+  badgeOpacity = 1,
+  pileHighlight = 0,
+  proteinProgress = 0,
+  opacity = 1,
+}) => {
+  // Smooth rocking rate tied to flowRate (slower rocking when enzyme 1 is inhibited!)
+  const e1Rock = Math.sin(flowPhase * 3.4) * (flowRate < 0.45 ? 1.5 : 3.8);
+  const getBlobRock = (idx: number) => {
+    // Steps 2–4 keep lively rocking if step 5 is braked; otherwise follow line rate
+    const active = brakeStep5 > 0.3 && idx < 4 ? 1.0 : flowRate;
+    return Math.sin(flowPhase * 3.2 + idx * 1.1) * (active < 0.45 ? 1.4 : 3.4);
+  };
+
+  // Compute position along the thick feedback return arrow path
+  const evalReturnPath = (t: number): { x: number; y: number } => {
+    const p = clamp(t);
+    if (p < 0.1) {
+      return { x: LINE.pileX, y: lerp(692, 800, p / 0.1) };
+    }
+    if (p < 0.88) {
+      return { x: lerp(LINE.pileX, LINE.e1X, (p - 0.1) / 0.78), y: 800 };
+    }
+    return { x: LINE.e1X, y: lerp(800, LINE.dockedIsoY, (p - 0.88) / 0.12) };
+  };
+
+  // Unnamed helper dots joining steps 2, 3, 4 (bigger, crisp!)
+  const helperJoin = (stepIdx: number, offset: number) => {
+    const sx = LINE.stepXs[stepIdx];
+    const phase = (flowPhase * 0.65 + offset) % 1;
+    const x = lerp(sx - 66, sx - 8, easeInOutCubic(phase));
+    const y = lerp(310, 360, easeInOutCubic(phase));
+    const op = phase < 0.12 ? phase / 0.12 : phase > 0.82 ? (1 - phase) / 0.18 : 1;
+    return (
+      <circle
+        key={`h-${stepIdx}-${offset}`}
+        cx={x}
+        cy={y}
+        r={14}
+        fill={PAL.helperDot}
+        stroke={PAL.helperEdge}
+        strokeWidth={4}
+        opacity={op * 0.94}
+      />
+    );
+  };
+
+  // Flowing beads along each segment driven by flowPhase (deterministic!)
+  const segSpeed = 0.52;
+  const flowPos = (segOffset: number, slot: number) => ((flowPhase * segSpeed + segOffset + slot * 0.5) % 1);
+  const segFade = (t: number) => (t < 0.14 ? t / 0.14 : t > 0.86 ? (1 - t) / 0.14 : 1);
+
+  // Number of visible beads per segment reduces visibly when flowRate slows down!
+  const slotsToDraw = flowRate < 0.45 ? [0] : [0, 1];
+
+  // Giant crowded pile-up of half-made stage-4 intermediates behind stopped step 5 (s05 — NO red X!)
+  const pileUpSlots = [
+    { x: 1344, y: 490 },
+    { x: 1316, y: 432 },
+    { x: 1372, y: 428 },
+    { x: 1316, y: 548 },
+    { x: 1372, y: 552 },
+    { x: 1336, y: 374 },
+    { x: 1388, y: 372 },
+    { x: 1336, y: 606 },
+    { x: 1388, y: 608 },
+    { x: 1298, y: 326 },
+    { x: 1364, y: 328 },
+    { x: 1364, y: 660 },
+    { x: 1300, y: 658 },
+    { x: 1334, y: 710 },
+    { x: 1388, y: 706 },
+    { x: 1384, y: 490 },
+  ];
+
+  // Drawn protein chain beads growing along upper-right quiet space (s05)
+  const proteinBeadCount = Math.floor(clamp(proteinProgress) * 8);
+
+  // Project world coordinates to screen coordinates for crisp non-scaling step badges
+  const toScreenX = (wx: number) => screenCenterX + (wx - camX) * camScale;
+  const toScreenY = (wy: number) => screenCenterY + (wy - camY) * camScale;
+
+  // Keep unused prop referenced cleanly
+  void _pileUpCross;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <g
+          transform={`translate(${screenCenterX} ${screenCenterY}) scale(${camScale}) translate(${-camX} ${-camY})`}
+        >
+        {/* Thick feedback return arrow (14 px orange — isoleucine returning to enzyme 1's allosteric pocket!) */}
+        {returnArrowOp > 0.01 ? (
+          <g opacity={returnArrowOp}>
+            <path
+              d={LINE.returnPath}
+              fill="none"
+              stroke={PAL.bg}
+              strokeWidth={26}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={LINE.returnPath}
+              fill="none"
+              stroke={PAL.iso}
+              strokeWidth={14}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Bold arrowhead pointing UP into enzyme 1's bottom rounded allosteric pocket */}
+            <polygon points={`${LINE.e1X},654 ${LINE.e1X - 24},692 ${LINE.e1X + 24},692`} fill={PAL.iso} />
+          </g>
+        ) : null}
+
+        {/* Unnamed small molecules joining steps 2, 3, 4 */}
+        {[1, 2, 3].map((stepIdx) => helperJoin(stepIdx, stepIdx * 0.31))}
+
+        {/* Moving BIG molecules along the line (~1.7-1.8x larger!) */}
+        {slotsToDraw.map((slot) => {
+          const tIn = flowPos(0.0, slot);
+          return (
+            <ThreonineSVG
+              key={`thr-${slot}`}
+              cx={lerp(36, 114, tIn)}
+              cy={LINE.y}
+              scale={1.58}
+              opacity={segFade(tIn)}
+            />
+          );
+        })}
+        {(brakeStep5 > 0.3 ? [0, 1] : slotsToDraw).map((slot) => {
+          const t1 = flowPos(0.22, slot);
+          const t2 = flowPos(0.45, slot);
+          const t3 = flowPos(0.68, slot);
+          return (
+            <React.Fragment key={`int-row-${slot}`}>
+              <IntermediateSVG stage={1} cx={lerp(432, 466, t1)} cy={LINE.y} scale={1.36} opacity={segFade(t1)} />
+              <IntermediateSVG stage={2} cx={lerp(728, 762, t2)} cy={LINE.y} scale={1.36} opacity={segFade(t2)} />
+              <IntermediateSVG stage={3} cx={lerp(1028, 1062, t3)} cy={LINE.y} scale={1.36} opacity={segFade(t3)} />
+            </React.Fragment>
+          );
+        })}
+        {brakeStep5 < 0.35
+          ? slotsToDraw.map((slot) => {
+              const t4 = flowPos(0.84, slot);
+              const tOut = flowPos(0.12, slot);
+              return (
+                <React.Fragment key={`int4-row-${slot}`}>
+                  <IntermediateSVG stage={4} cx={lerp(1324, 1360, t4)} cy={LINE.y} scale={1.36} opacity={segFade(t4)} />
+                  <IsoleucineSVG cx={lerp(1624, 1662, tOut)} cy={LINE.y} scale={1.4} opacity={segFade(tOut)} />
+                </React.Fragment>
+              );
+            })
+          : null}
+
+        {/* Enzyme 1 (threonine deaminase) — fixed outline, wider-than-tall folded protein */}
+        <Enzyme1SVG
+          rockDeg={e1Rock}
+          highlightActive={highlightActive}
+          highlightAllosteric={highlightAllosteric}
+          highlightRing={highlightE1Ring}
+          mutantSpot={mutantSpot}
+        />
+
+        {/* Enzymes 2–5 (4 distinct wider-than-tall folded proteins) */}
+        {[1, 2, 3, 4].map((idx) => (
+          <EnzymeBlobSVG
+            key={idx}
+            cx={LINE.stepXs[idx]}
+            cy={LINE.y}
+            rockDeg={getBlobRock(idx)}
+            seed={idx}
+            brakeMark={idx === 4 ? brakeStep5 : 0}
+          />
+        ))}
+
+        {/* Flow arrows drawn cleanly in the clear gaps between neighbors so every arrowhead stays visible */}
+        <FlowArrow x1={26} x2={116} y={LINE.y} flowRate={flowRate} color={PAL.thr} />
+        <FlowArrow x1={428} x2={468} y={LINE.y} flowRate={brakeStep5 > 0.3 ? 1.0 : flowRate} />
+        <FlowArrow x1={725} x2={765} y={LINE.y} flowRate={brakeStep5 > 0.3 ? 1.0 : flowRate} />
+        <FlowArrow x1={1025} x2={1065} y={LINE.y} flowRate={brakeStep5 > 0.3 ? 1.0 : flowRate} />
+        <FlowArrow x1={1321} x2={1361} y={LINE.y} flowRate={brakeStep5 > 0.3 ? 1.0 : flowRate} />
+        <FlowArrow
+          x1={1622}
+          x2={1666}
+          y={LINE.y}
+          flowRate={brakeStep5 > 0.3 ? 0.16 : flowRate}
+          color={PAL.iso}
+        />
+
+        {/* HUGE crowded pile-up of half-made intermediates behind stopped step 5 (s05 — NO red X!) */}
+        {pileUpAmount > 0.01 ? (
+          <g>
+            {pileUpSlots.map((slot, i) => {
+              const show = clamp((pileUpAmount * pileUpSlots.length - i) / 1.15);
+              if (show <= 0.01) return null;
+              return (
+                <IntermediateSVG
+                  key={`pu-${i}`}
+                  stage={4}
+                  cx={slot.x + Math.sin(clockSec * 1.9 + i * 1.7) * 3}
+                  cy={slot.y + Math.cos(clockSec * 1.5 + i) * 3.2}
+                  scale={1.42 * show}
+                  opacity={show}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Finished isoleucine tray & BIG countable hexagon pile */}
+        <g>
+          {pileHighlight > 0.01 ? (
+            <rect
+              x={LINE.pileX - 114}
+              y={LINE.pileBaseY - Math.max(160, Math.ceil(Math.max(1, pileCount) / 3) * 58 + 24)}
+              width={228}
+              height={Math.max(160, Math.ceil(Math.max(1, pileCount) / 3) * 58 + 24) + 18}
+              rx={28}
+              fill="rgba(255, 159, 67, 0.12)"
+              stroke={PAL.iso}
+              strokeWidth={7}
+              opacity={pileHighlight}
+            />
+          ) : null}
+          {/* Bold shelf tray holding the countable isoleucine hexagons */}
+          <path
+            d={`M ${LINE.pileX - 108} ${LINE.pileBaseY - 10} L ${LINE.pileX - 108} ${LINE.pileBaseY + 14} L ${LINE.pileX + 108} ${LINE.pileBaseY + 14} L ${LINE.pileX + 108} ${LINE.pileBaseY - 10}`}
+            fill="none"
+            stroke={PAL.iso}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.86}
+          />
+          {Array.from({ length: Math.min(21, Math.max(0, Math.round(pileCount))) }).map((_, i) => {
+            const s = getPileSlot(i);
+            return (
+              <IsoleucineSVG
+                key={`pile-${i}`}
+                cx={s.x}
+                cy={s.y}
+                scale={1.4}
+              />
+            );
+          })}
+        </g>
+
+        {/* Growing protein chain using free isoleucine beads (s05) */}
+        {proteinProgress > 0.02 ? (
+          <g transform={`translate(${LINE.pileX - 18} 200)`}>
+            {Array.from({ length: proteinBeadCount }).map((_, i) => {
+              const bx = -240 + i * 52;
+              const by = Math.sin(i * 1.15) * 18;
+              const isIso = i % 3 === 1;
+              return (
+                <g key={`prot-${i}`}>
+                  {i > 0 ? (
+                    <line
+                      x1={bx - 52}
+                      y1={Math.sin((i - 1) * 1.15) * 18}
+                      x2={bx}
+                      y2={by}
+                      stroke={PAL.inkMuted}
+                      strokeWidth={8}
+                    />
+                  ) : null}
+                  {isIso ? (
+                    <IsoleucineSVG cx={bx} cy={by} scale={1.1} />
+                  ) : (
+                    <circle
+                      cx={bx}
+                      cy={by}
+                      r={22}
+                      fill={i % 2 === 0 ? PAL.protBead1 : PAL.protBead2}
+                      stroke={PAL.protEdge}
+                      strokeWidth={5}
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Traveling BIG orange isoleucine hexagon along the thick return arrow */}
+        {feedbackBeadP !== null && feedbackBeadP >= 0 && feedbackBeadP <= 1 ? (
+          <IsoleucineSVG
+            cx={evalReturnPath(feedbackBeadP).x}
+            cy={evalReturnPath(feedbackBeadP).y}
+            scale={1.55}
+          />
+        ) : null}
+
+        {/* Docked BIG orange isoleucine hexagon touching enzyme 1's bottom allosteric notch */}
+        {dockedIsoOp > 0.01 ? (
+          <IsoleucineSVG
+            cx={LINE.e1X + dockedIsoOffset.x}
+            cy={LINE.dockedIsoY + dockedIsoOffset.y}
+            scale={1.55}
+            opacity={dockedIsoOp}
+          />
+        ) : null}
+
+        {/* Imported BIG orange isoleucine hexagon approaching enzyme 1 (identical shape & color, s08!) */}
+        {importedDockBead && importedDockBead.opacity > 0.01 ? (
+          <IsoleucineSVG
+            cx={importedDockBead.x}
+            cy={importedDockBead.y}
+            scale={1.55}
+            opacity={importedDockBead.opacity}
+          />
+        ) : null}
+      </g>
+    </svg>
+
+      {/* Screen-space numbered step boxes (always crisp >= 44 px, clipped safely during zooms!) */}
+      {LINE.stepXs.map((wx, idx) => (
+        <StepBoxBadgeScreen
+          key={`badge-${idx}`}
+          num={idx + 1}
+          sx={toScreenX(wx)}
+          sy={toScreenY(LINE.badgeY)}
+          accent={
+            idx === 0 && (highlightE1Ring > 0.2 || dockedIsoOp > 0.3)
+              ? PAL.iso
+              : idx === 4 && brakeStep5 > 0.3
+                ? PAL.fault
+                : PAL.enzymeFill
+          }
+          opacity={badgeOpacity}
+        />
+      ))}
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => (
+  <Held key={String(props.href)} {...props} />
+);
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  FRAME,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AssemblyLineWorld,
+  ChoicePill,
+  Enzyme1SVG,
+  FlavorASVG,
+  FlavorBSVG,
+  IsoleucineSVG,
+  LINE,
+  Label,
+  PAL,
+  PaintedSake,
+  Stage,
+  YeastInteriorBackdrop,
+} from "./shared";
+
+// =====================================================================
+// s01 — Hook (11.35 s)
+// Open HUGE on painted yeast (~1000 px tall), then zoom INTO it without a cut;
+// the giant 5-step line appears right inside the cell (rim visible at edges).
+// Labels: "Isoleucine", "Steps of the line" (NO cell part named!)
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSteps = at("in steps");
+  const tIso = at("isoleucin");
+  const tMaterials = at("materials");
+  const tEnergy = at("energy");
+  const tSlow = at("slow the line");
+
+  // Smooth continuous zoom INTO the painted yeast cell (0 -> 1), NO cut!
+  const zoomP = easeInOutCubic(progress(frame, 16, 62));
+  const lineReveal = easeOutCubic(progress(frame, 44, 42));
+
+  // Supply tray appears as the line arrives, then visibly drains during "materials and energy" -> end
+  const trayEnter = easeOutCubic(progress(frame, Math.max(0, tSteps - 12), 24));
+  const drainP1 = easeInOutCubic(progress(frame, Math.max(0, tMaterials - 16), 36));
+  const drainP2 = easeInOutCubic(progress(frame, Math.max(0, tSlow - 12), 42));
+  const supplyCount = Math.max(2, Math.round(8 - drainP1 * 4 - drainP2 * 2));
+
+  // Unnamed helper-molecule clusters under steps 2, 3, 4 drain as they feed the line
+  const helperDrain = easeInOutCubic(
+    progress(frame, Math.max(0, tMaterials - 8), Math.max(36, tEnergy - tMaterials + 34))
+  );
+  const helperRemaining = Math.max(0, Math.round(4 * (1 - helperDrain)));
+
+  // Output isoleucine pile grows in clear, countable steps from 1 up to 15 hexagons (5 rows of 3!)
+  const growSteps = easeInOutCubic(progress(frame, Math.max(0, tIso + 8), 46));
+  const growMat = easeInOutCubic(progress(frame, Math.max(0, tMaterials - 10), 48));
+  const growEnd = easeInOutCubic(progress(frame, Math.max(0, tSlow - 16), 44));
+  const pileCount = Math.min(15, Math.max(1, Math.round(1 + growSteps * 4 + growMat * 5 + growEnd * 5)));
+
+  const qEnter = easeOutCubic(progress(frame, tSlow - 6, 18));
+  const qOp = fadeIn(frame, tSlow - 6, 14);
+
+  // Subtle scale-up as the giant line comes into focus inside the cell
+  const lineScale = lerp(0.56, 1.0, lineReveal);
+  const lineOpacity = fadeIn(frame, 44, 24);
+
+  // Compact blue threonine supply tray positioned cleanly beneath the blue input arrow
+  const supplyTrayX = 96;
+  const supplyTrayY = 748;
+  const supplyTrayW = 286;
+  const supplyTrayH = 152;
+  const thrSlots = Array.from({ length: 8 }).map((_, i) => {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    return {
+      x: supplyTrayX + 46 + col * 66,
+      y: supplyTrayY + supplyTrayH - 42 - row * 62,
+    };
+  });
+
+  // Step 2, 3, 4 helper supply trays (unnamed small molecules feeding the line!)
+  const helperStepXs = [LINE.stepXs[1], LINE.stepXs[2], LINE.stepXs[3]];
+
+  return (
+    <Stage>
+      {/* Full-frame painted yeast cell zooming smoothly INTO its interior chamber (rim visible at edges!) */}
+      <YeastInteriorBackdrop zoomP={zoomP} opacity={fadeIn(frame, 0, 10)} />
+
+      {/* Supply trays + backing frame inside the cell (drawn behind the giant enzymes) */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Blue threonine raw-material supply tray */}
+        {trayEnter > 0.01 ? (
+          <g transform={`translate(0 ${lerp(32, 0, trayEnter)})`} opacity={trayEnter}>
+            {/* Feeder arrow rising cleanly into the blue input arrow */}
+            <line
+              x1={106}
+              y1={supplyTrayY - 4}
+              x2={106}
+              y2={538}
+              stroke={PAL.thr}
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <polygon points="106,522 88,554 124,554" fill={PAL.thr} />
+            <rect
+              x={supplyTrayX}
+              y={supplyTrayY}
+              width={supplyTrayW}
+              height={supplyTrayH}
+              rx={18}
+              fill="rgba(22, 27, 40, 0.94)"
+              stroke={PAL.thr}
+              strokeWidth={5.5}
+            />
+            {thrSlots.map((slot, i) => {
+              if (i >= supplyCount) return null;
+              return (
+                <g key={`s01-thr-${i}`} transform={`translate(${slot.x} ${slot.y}) scale(0.98)`}>
+                  <path
+                    d="M -22 -14 L 4 -14 L 22 0 L 4 14 L -22 14 C -28 14 -30 8 -30 0 C -30 -8 -28 -14 -22 -14 Z"
+                    fill={PAL.thr}
+                    stroke={PAL.thrEdge}
+                    strokeWidth={4.5}
+                    strokeLinejoin="round"
+                  />
+                  <circle cx={-12} cy={-4} r={4.5} fill={PAL.thrLight} opacity={0.8} />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Unnamed helper-molecule trays under steps 2, 3, 4 */}
+        {trayEnter > 0.01 ? (
+          <g transform={`translate(0 ${lerp(28, 0, trayEnter)})`} opacity={trayEnter}>
+            {helperStepXs.map((hx, idx) => (
+              <g key={`s01-help-${idx}`}>
+                <line
+                  x1={hx}
+                  y1={744}
+                  x2={hx}
+                  y2={628}
+                  stroke={PAL.helperDot}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <polygon points={`${hx},612 ${hx - 14},638 ${hx + 14},638`} fill={PAL.helperDot} />
+                <rect
+                  x={hx - 78}
+                  y={748}
+                  width={156}
+                  height={98}
+                  rx={16}
+                  fill="rgba(22, 27, 40, 0.92)"
+                  stroke={PAL.helperEdge}
+                  strokeWidth={4.5}
+                />
+                {Array.from({ length: 4 }).map((_, bi) => {
+                  if (bi >= helperRemaining) return null;
+                  const bx = hx - 32 + (bi % 2) * 64;
+                  const by = 776 + Math.floor(bi / 2) * 42;
+                  return (
+                    <circle
+                      key={`hd-${idx}-${bi}`}
+                      cx={bx}
+                      cy={by}
+                      r={14}
+                      fill={PAL.helperDot}
+                      stroke={PAL.helperEdge}
+                      strokeWidth={4}
+                    />
+                  );
+                })}
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {/* Backing tray hugging the growing countable isoleucine pile */}
+        {trayEnter > 0.01 ? (
+          <g opacity={trayEnter * 0.92}>
+            <rect
+              x={LINE.pileX - 112}
+              y={LINE.pileBaseY - Math.max(120, Math.ceil(pileCount / 3) * 58 + 20)}
+              width={224}
+              height={Math.max(120, Math.ceil(pileCount / 3) * 58 + 20) + 14}
+              rx={22}
+              fill="rgba(255, 159, 67, 0.11)"
+              stroke={PAL.iso}
+              strokeWidth={5.5}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* GIANT 5-step assembly line inside the cell */}
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={sec * 1.15}
+        flowRate={1.0}
+        pileCount={pileCount}
+        camX={960}
+        camY={540}
+        camScale={lineScale}
+        screenCenterX={960}
+        screenCenterY={540}
+        badgeOpacity={lineReveal}
+        opacity={lineOpacity}
+      />
+
+      {/* Question mark medallion when the hook question begins */}
+      {qOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1292,
+            top: 124,
+            transform: `translate(-50%, -50%) scale(${lerp(0.62, 1, qEnter)})`,
+            width: 118,
+            height: 118,
+            borderRadius: "50%",
+            border: `8px solid ${PAL.ink}`,
+            backgroundColor: "rgba(22, 27, 40, 0.96)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: FONT.family,
+            fontSize: 74,
+            fontWeight: 700,
+            color: PAL.ink,
+            opacity: qOp,
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Allowed labels — NO cell part named! Dark backing keeps contrast crisp over yeast rim */}
+      <Label
+        text="Steps of the line"
+        x={700}
+        y={68}
+        align="center"
+        fontSize={52}
+        color={PAL.enzymeLabel}
+        opacity={fadeIn(frame, tSteps, 12)}
+        leaderStartX={700}
+        leaderStartY={140}
+        targetX={LINE.stepXs[1]}
+        targetY={LINE.badgeY - 38}
+        leaderColor={PAL.enzymeLabel}
+        bgPad={true}
+      />
+      <Label
+        text="Isoleucine"
+        x={1555}
+        y={68}
+        align="center"
+        fontSize={54}
+        color={PAL.iso}
+        opacity={fadeIn(frame, tIso, 12)}
+        leaderStartX={1620}
+        leaderStartY={142}
+        targetX={LINE.pileX}
+        targetY={Math.max(260, LINE.pileBaseY - Math.ceil(pileCount / 3) * 58 - 22)}
+        leaderColor={PAL.iso}
+        bgPad={true}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop title card (3.8 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Zoom into giant Enzyme 1, threonine -> changed -> step by step -> isoleucine (12.0 s)
+// Labels: "Threonine", "First enzyme: threonine deaminase", "Isoleucine"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tThr = at("threonine");
+  const tFirstEnz = at("first enzyme");
+  const tMore = at("More enzymes");
+  const tIso = at("isoleucine");
+
+  // Continuous zoom into giant enzyme 1 (555 px tall on screen!), then pull back across steps 2–5
+  const zoomInP = easeInOutCubic(progress(frame, Math.max(0, tThr - 26), 44));
+  const pullBackP = easeInOutCubic(progress(frame, Math.max(0, tMore - 12), 58));
+
+  const camScale = lerp(lerp(1.0, 1.46, zoomInP), 1.0, pullBackP);
+  const camX = lerp(lerp(960, 435, zoomInP), 960, pullBackP);
+  const camY = lerp(lerp(540, 515, zoomInP), 540, pullBackP);
+  const scY = lerp(lerp(540, 610, zoomInP), 540, pullBackP);
+
+  const pileCount = Math.min(12, 5 + Math.floor(sec * 0.55));
+
+  // Labels live in quiet top band, clear of enzyme 1, step badges & top-right Hex corner mark
+  const thrOp = fadeIn(frame, tThr, 12) * fadeOut(frame, tMore + 8, 12);
+  const enzOp = fadeIn(frame, tFirstEnz, 12) * fadeOut(frame, tMore + 14, 12);
+  const isoOp = fadeIn(frame, tIso - 10, 12);
+
+  return (
+    <Stage>
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={sec * 1.15}
+        flowRate={1.0}
+        pileCount={pileCount}
+        highlightActive={zoomInP * (1 - pullBackP)}
+        camX={camX}
+        camY={camY}
+        camScale={camScale}
+        screenCenterX={960}
+        screenCenterY={scY}
+        badgeOpacity={lerp(1, 0.94, zoomInP - pullBackP)}
+      />
+
+      <Label
+        text="Threonine"
+        x={122}
+        y={86}
+        fontSize={56}
+        color={PAL.thr}
+        opacity={thrOp}
+        leaderStartX={255}
+        leaderStartY={162}
+        targetX={476}
+        targetY={540}
+        leaderColor={PAL.thr}
+      />
+      <Label
+        text="First enzyme: threonine deaminase"
+        x={1200}
+        y={58}
+        maxWidth={680}
+        align="center"
+        fontSize={46}
+        color={PAL.enzymeLabel}
+        opacity={enzOp}
+        leaderStartX={1060}
+        leaderStartY={180}
+        targetX={902}
+        targetY={436}
+        leaderColor={PAL.enzymeLabel}
+      />
+      <Label
+        text="Isoleucine"
+        x={1580}
+        y={72}
+        align="center"
+        fontSize={56}
+        color={PAL.iso}
+        opacity={isoOp}
+        leaderStartX={1635}
+        leaderStartY={146}
+        targetX={LINE.pileX}
+        targetY={LINE.pileBaseY - Math.ceil(pileCount / 3) * 58 - 18}
+        leaderColor={PAL.iso}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Giant line running with isoleucine piling up; question with 3 choices (9.825 s)
+// Labels: "First step", "Middle step", "Last step"
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tEnough = at("enough isoleucine");
+  const tFirst = at("first step");
+  const tMiddle = at("in the middle");
+  const tLast = at("at the last");
+
+  const pileCount = Math.min(12, 8 + Math.floor(sec * 0.6));
+  const pileGlow =
+    frame >= tEnough - 8 && frame < tFirst
+      ? Math.sin(clamp((frame - (tEnough - 8)) / 56) * Math.PI) * 0.9
+      : 0;
+
+  return (
+    <Stage>
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={14 + sec * 1.1}
+        flowRate={1.0}
+        pileCount={pileCount}
+        pileHighlight={pileGlow}
+        camX={960}
+        camY={540}
+        camScale={1.0}
+        screenCenterX={960}
+        screenCenterY={540}
+      />
+
+      {/* Neutral choice pills aligned cleanly under steps 1, 3, and 5 (zero hints!) */}
+      <ChoicePill
+        text="First step"
+        x={LINE.stepXs[0]}
+        y={890}
+        width={310}
+        fontSize={48}
+        opacity={fadeIn(frame, tFirst, 10)}
+      />
+      <ChoicePill
+        text="Middle step"
+        x={LINE.stepXs[2]}
+        y={890}
+        width={340}
+        fontSize={48}
+        opacity={fadeIn(frame, tMiddle, 10)}
+      />
+      <ChoicePill
+        text="Last step"
+        x={LINE.stepXs[4]}
+        y={890}
+        width={300}
+        fontSize={48}
+        opacity={fadeIn(frame, tLast, 10)}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03_hold — Silent 5 s hold (still, zero hints!)
+// Labels: "First step", "Middle step", "Last step"
+// =====================================================================
+const s03_hold: React.FC = () => {
+  const { sec } = useScene();
+  return (
+    <Stage>
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={24.8 + sec * 0.14}
+        flowRate={1.0}
+        pileCount={12}
+        camX={960}
+        camY={540}
+        camScale={1.0}
+        screenCenterX={960}
+        screenCenterY={540}
+      />
+      <ChoicePill text="First step" x={LINE.stepXs[0]} y={890} width={310} fontSize={48} opacity={1} />
+      <ChoicePill text="Middle step" x={LINE.stepXs[2]} y={890} width={340} fontSize={48} opacity={1} />
+      <ChoicePill text="Last step" x={LINE.stepXs[4]} y={890} width={300} fontSize={48} opacity={1} />
+      <CountdownRing durationSec={5} startFrame={0} x={1716} y={900} size={94} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — THE CARRYING PICTURE: feedback inhibition on giant enzyme 1 (24.625 s)
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tBrake = at("the break");
+  const tOwnSpot = at("own spot");
+  const tWhereThr = at("where threonine goes");
+  const tAllo = at("allosteric site");
+  const tDocks = at("docks there");
+  const tSlows = at("enzyme slows down");
+  const tLess = at("Less threonine");
+  const tFeedback = at("feedback inhibition");
+
+  // Choices fade out cleanly on reveal (12 frames)
+  const otherFade = fadeOut(frame, 0, 12);
+  const firstRing = fadeIn(frame, Math.max(0, tBrake - 6), 16) * fadeOut(frame, tOwnSpot, 14);
+
+  // Thick 14 px return arrow appears right as isoleucine heads back toward step 1
+  const returnOp = fadeIn(frame, Math.max(0, tOwnSpot - 24), 22);
+
+  // Smooth zoom IN to giant Enzyme 1 to inspect BOTH separate sites, then PULL BACK to full line thinning!
+  const zoomInP = easeInOutCubic(progress(frame, Math.max(0, tOwnSpot - 16), 54));
+  const pullBackP = easeInOutCubic(progress(frame, Math.max(0, tLess - 26), 56));
+  const camScale = lerp(lerp(1.0, 1.52, zoomInP), 1.0, pullBackP);
+  const camX = lerp(lerp(960, 465, zoomInP), 960, pullBackP);
+  const camY = lerp(lerp(540, 545, zoomInP), 540, pullBackP);
+
+  // Single BIG orange isoleucine hexagon travels cleanly back along return arrow and DOCKS snugly!
+  const travelStart = Math.max(0, tOwnSpot - 8);
+  const travelDur = Math.max(45, tDocks - travelStart + 6);
+  const travelP = progress(frame, travelStart, travelDur);
+  const hasDocked = frame >= travelStart + travelDur;
+
+  // Integrated flow phase: visibly slows smoothly from 1.0 down to 0.18 right after docking!
+  const slowP = easeInOutCubic(progress(frame, tDocks + 4, 40));
+  const flowRate = lerp(1.0, 0.18, slowP);
+  const dockSec = (tDocks + 4) / 30;
+  const flowPhase =
+    sec <= dockSec
+      ? sec * 1.15
+      : dockSec * 1.15 + (sec - dockSec) * lerp(1.15, 0.24, clamp((sec - dockSec) / 1.4));
+
+  const activeRim = fadeIn(frame, tWhereThr - 14, 16) * fadeOut(frame, tFeedback - 10, 14);
+  const alloRim = fadeIn(frame, tOwnSpot + 10, 16);
+
+  const activeLabelOp = fadeIn(frame, tWhereThr - 8, 12) * fadeOut(frame, tLess - 8, 12);
+  const alloLabelOp = fadeIn(frame, tAllo - 6, 12) * fadeOut(frame, tFeedback - 18, 12);
+  const feedbackLabelOp = fadeIn(frame, tFeedback - 4, 14);
+
+  // Anchor leader endpoints in world space so they stay locked to Enzyme 1's pockets during pull-back
+  const activeWx = 465 + (486 - 960) / 1.52;
+  const activeWy = 545 + (436 - 540) / 1.52;
+  const activeTargetX = 960 + (activeWx - camX) * camScale;
+  const activeTargetY = 540 + (activeWy - camY) * camScale;
+
+  const alloWx = 465 + (720 - 960) / 1.52;
+  const alloWy = 545 + (636 - 540) / 1.52;
+  const alloTargetX = 960 + (alloWx - camX) * camScale;
+  const alloTargetY = 540 + (alloWy - camY) * camScale;
+
+  const pileCount = frame >= travelStart ? 11 : 12;
+  const slowGlow = fadeIn(frame, tSlows, 14) * fadeOut(frame, tLess + 20, 16);
+
+  return (
+    <Stage>
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={flowPhase}
+        flowRate={flowRate}
+        pileCount={pileCount}
+        returnArrowOp={returnOp}
+        feedbackBeadP={frame >= travelStart && !hasDocked ? easeInOutCubic(travelP) : null}
+        dockedIsoOp={hasDocked ? 1 : 0}
+        highlightActive={activeRim}
+        highlightAllosteric={alloRim}
+        highlightE1Ring={Math.max(firstRing, slowGlow * 0.45)}
+        camX={camX}
+        camY={camY}
+        camScale={camScale}
+        screenCenterX={960}
+        screenCenterY={540}
+        badgeOpacity={1}
+      />
+
+      {/* Leftover choice pills fade out cleanly over 12 frames at the start */}
+      <ChoicePill
+        text="First step"
+        x={LINE.stepXs[0]}
+        y={890}
+        width={310}
+        fontSize={48}
+        borderColor={PAL.iso}
+        textColor={PAL.iso}
+        opacity={otherFade}
+      />
+      <ChoicePill text="Middle step" x={LINE.stepXs[2]} y={890} width={340} fontSize={48} opacity={otherFade} />
+      <ChoicePill text="Last step" x={LINE.stepXs[4]} y={890} width={300} fontSize={48} opacity={otherFade} />
+
+      {/* Active & Allosteric labels in opposite quiet areas during close-up (clear of return arrow!) */}
+      <Label
+        text="Active site: where threonine goes"
+        x={116}
+        y={74}
+        maxWidth={540}
+        fontSize={48}
+        color={PAL.thr}
+        opacity={activeLabelOp}
+        leaderStartX={350}
+        leaderStartY={206}
+        targetX={activeTargetX}
+        targetY={activeTargetY}
+        leaderColor={PAL.thr}
+      />
+      <Label
+        text="Allosteric site: a separate spot"
+        x={1090}
+        y={704}
+        maxWidth={680}
+        align="left"
+        fontSize={46}
+        color={PAL.iso}
+        opacity={alloLabelOp}
+        leaderStartX={1074}
+        leaderStartY={736}
+        targetX={alloTargetX}
+        targetY={alloTargetY}
+        leaderColor={PAL.iso}
+      />
+
+      {/* Main rule label after pull-back (sound-off carrying picture!) */}
+      <Label
+        text="Feedback inhibition: isoleucine slows the first step"
+        x={960}
+        y={68}
+        align="center"
+        fontSize={52}
+        color={PAL.iso}
+        opacity={feedbackLabelOp}
+        bgPad={false}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05 — Why the first step? HUGE pile-up behind stopped step 5 (NO red X!) + Brake lets go! (16.9 s)
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tLast = at("last step");
+  const tPile = at("pile up");
+  const tNotPerm = at("not permanent");
+  const tProteins = at("build proteins");
+  const tFalls = at("level falls");
+  const tLetsGo = at("lets go");
+  const tSpeeds = at("speeds up again");
+
+  // Phase A: brake on step 5 -> HUGE crowd of half-made molecules behind step 5 (NO red X!)
+  const brake5 = fadeIn(frame, Math.max(0, tLast - 10), 14) * fadeOut(frame, tNotPerm - 4, 14);
+  const pileUp =
+    progress(frame, Math.max(0, tLast + 2), Math.max(40, tPile - tLast + 30)) *
+    fadeOut(frame, tNotPerm - 4, 12);
+
+  // Phase B: real brake back on step 1 -> protein pulls free isoleucine -> pool shrinks -> bead lets go!
+  const backToStep1 = frame >= tNotPerm - 2;
+  const dockActive = backToStep1 && frame < tLetsGo + 14;
+  const releaseP = easeInOutCubic(progress(frame, tLetsGo - 4, 34));
+  const dockedOffset = {
+    x: lerp(0, 170, releaseP),
+    y: lerp(0, 118, releaseP),
+  };
+  const dockedOp = backToStep1 ? 1 - releaseP : 0;
+
+  const proteinP = progress(frame, Math.max(0, tProteins - 14), Math.max(45, tLetsGo - tProteins + 12));
+  const pileCount = backToStep1
+    ? Math.max(
+        3,
+        Math.round(
+          lerp(12, 3, easeInOutCubic(progress(frame, tProteins - 8, Math.max(40, tFalls - tProteins + 24))))
+        )
+      )
+    : 12;
+
+  const resumeP = easeInOutCubic(progress(frame, tLetsGo + 6, 32));
+  const flowRate = !backToStep1 ? 1.0 : lerp(0.18, 1.0, resumeP);
+  const flowPhase = sec * (flowRate < 0.4 ? 0.3 : 1.05);
+
+  const label1Op = fadeIn(frame, Math.max(0, tLast - 2), 12) * fadeOut(frame, tNotPerm - 4, 12);
+  const label2Op = fadeIn(frame, Math.max(0, tLetsGo - 4), 12);
+  const speedBoost = fadeIn(frame, tSpeeds, 14);
+
+  return (
+    <Stage>
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={flowPhase + speedBoost * 0.25}
+        flowRate={flowRate}
+        pileCount={pileCount}
+        returnArrowOp={backToStep1 ? 1 : 0}
+        dockedIsoOp={dockedOp}
+        dockedIsoOffset={dockedOffset}
+        highlightAllosteric={dockActive ? 0.9 : 0}
+        brakeStep5={brake5}
+        pileUpAmount={pileUp}
+        proteinProgress={backToStep1 ? proteinP : 0}
+        camX={960}
+        camY={540}
+        camScale={1.0}
+        screenCenterX={960}
+        screenCenterY={540}
+      />
+
+      <Label
+        text="Brake on the last step: a pile-up"
+        x={960}
+        y={68}
+        align="center"
+        fontSize={52}
+        color={PAL.fault}
+        opacity={label1Op}
+      />
+      <Label
+        text="Isoleucine lets go: the line speeds up"
+        x={760}
+        y={68}
+        align="center"
+        fontSize={50}
+        color={PAL.iso}
+        opacity={label2Op}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — Mutant strain: one amino acid changed -> more isoleucine -> sake flavor compounds (30.075 s)
+// Labels:
+//   "One amino acid changed"
+//   "More isoleucine"
+//   "More of two flavor compounds"
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tFail = at("the break fails");
+  const tMoreIso = at("much more isoleucine");
+  const tChanged = at("one amino acid changed");
+  const tBarely = at("barely slowed");
+  const tNewStrain = at("new strain");
+  const tFlavor = at("two flavor compounds");
+  const tOrig = at("original yeast");
+  const tDoubled = at("roughly doubled");
+  const tTripled = at("tripled");
+  const tFromIso = at("from isoleucine");
+
+  // Sub-beat switching: assembly line (0..18.4 s) -> painted sake cup comparison (18.4..30.075 s)
+  const sakeEnter = fadeIn(frame, Math.max(0, tNewStrain - 22), 20);
+  const sakeSlide = easeOutCubic(progress(frame, Math.max(0, tNewStrain - 22), 34));
+  const lineOpacity = 1 - sakeEnter;
+
+  // Progressive reveal timings inside Part B so every spoken phrase drives clear, bold motion!
+  const mutantTrayP = easeOutCubic(progress(frame, Math.max(0, tFlavor - 24), 32));
+  const baseTrayP = easeOutCubic(progress(frame, Math.max(0, tOrig - 48), 32));
+  const arrowWipeP = easeOutCubic(progress(frame, Math.max(0, tOrig - 14), 26));
+
+  // Flavor compounds doubling (2 -> 4, 1x -> 2x tall tray!) and tripling (2 -> 6, 1x -> 3x tall tray!)
+  const doubleP = easeOutCubic(progress(frame, Math.max(0, tDoubled - 20), 34));
+  const tripleP = easeOutCubic(progress(frame, Math.max(0, tTripled - 18), 38));
+
+  // Orange isoleucine feeds into both flavor compounds on "Yeast can make both from isoleucine"
+  const fromIsoP = easeOutCubic(progress(frame, Math.max(0, tFromIso - 44), 30));
+  const isoFlowP = clamp(progress(frame, Math.max(0, tFromIso - 22), 54));
+
+  // Camera zooms cleanly into giant enzyme 1 slightly before "one amino acid changed"
+  // Shifted down so step badges sit well below the top label band (zero overlap!)
+  const zoomInP = easeInOutCubic(progress(frame, Math.max(0, tChanged - 52), 40));
+  const camScale = lerp(1.0, 1.44, zoomInP);
+  const camX = lerp(960, 465, zoomInP);
+  const camY = lerp(540, 522, zoomInP);
+  const scY = lerp(540, 594, zoomInP);
+
+  // Mutant changed dot appears right on "one amino acid changed" (away from BOTH pockets!)
+  const mutantDotOp = fadeIn(frame, Math.max(0, tChanged - 14), 16);
+
+  // Big orange hexagon approaches enzyme 1's bottom notch, glances away & never locks in!
+  const attempt1 = progress(frame, Math.max(0, tFail + 8), 80);
+  const attempt2 = progress(frame, Math.max(0, tBarely - 24), 75);
+  const activeAttempt =
+    frame >= tBarely - 24 && frame < tBarely + 52
+      ? attempt2
+      : frame >= tFail + 8 && frame < tFail + 88
+        ? attempt1
+        : -1;
+  const bounceBead =
+    activeAttempt >= 0
+      ? {
+          x:
+            activeAttempt < 0.5
+              ? lerp(490, LINE.e1X, easeInOutCubic(activeAttempt / 0.5))
+              : lerp(LINE.e1X, 510, easeInOutCubic((activeAttempt - 0.5) / 0.5)),
+          y:
+            activeAttempt < 0.5
+              ? lerp(742, 650, easeInOutCubic(activeAttempt / 0.5))
+              : lerp(650, 750, easeInOutCubic((activeAttempt - 0.5) / 0.5)),
+          opacity:
+            activeAttempt < 0.12
+              ? activeAttempt / 0.12
+              : activeAttempt > 0.88
+                ? (1 - activeAttempt) / 0.12
+                : 1,
+        }
+      : null;
+
+  // Mutant builds up dramatically MORE isoleucine (up to 18 big countable hexagons = 6 rows of 3!)
+  const pileCount = Math.min(
+    18,
+    8 + Math.round(progress(frame, tFail + 10, Math.max(40, tMoreIso - tFail + 40)) * 10)
+  );
+
+  const labelChangedOp =
+    fadeIn(frame, Math.max(0, tChanged - 6), 12) * fadeOut(frame, tNewStrain - 22, 12);
+  const labelMoreIsoOp =
+    fadeIn(frame, Math.max(0, tMoreIso - 8), 12) * fadeOut(frame, tChanged - 54, 12);
+  const labelFlavorOp = fadeIn(frame, Math.max(0, tFlavor - 6), 12);
+
+  // Geometry for enlarged flavor comparison trays + small enzyme icons above BOTH columns (NO new labels!)
+  const molScale = 1.42;
+  const baseX = 905;
+  const trayW = 300;
+  const mutX = 1355;
+  const rowH = 114;
+  const roseBaseY = 296;
+  const roseMutH = lerp(rowH, rowH * 2, doubleP);
+  const tealBaseY = 666;
+  const tealMutY = lerp(666, 552, tripleP);
+  const tealMutH = lerp(rowH, rowH * 3, tripleP);
+
+  // Moving orange isoleucine beads traveling along curved arrows into both rows
+  const evalIsoCurveTop = (t: number) => {
+    const p = clamp(t);
+    const x = (1 - p) * (1 - p) * 762 + 2 * (1 - p) * p * 816 + p * p * 894;
+    const y = (1 - p) * (1 - p) * 510 + 2 * (1 - p) * p * 408 + p * p * 356;
+    return { x, y };
+  };
+  const evalIsoCurveBot = (t: number) => {
+    const p = clamp(t);
+    const x = (1 - p) * (1 - p) * 762 + 2 * (1 - p) * p * 816 + p * p * 894;
+    const y = (1 - p) * (1 - p) * 608 + 2 * (1 - p) * p * 694 + p * p * 726;
+    return { x, y };
+  };
+
+  return (
+    <Stage>
+      {/* Part A: Mutant giant enzyme 1 line (flows non-stop, piles up 18 big hexagons!) */}
+      {lineOpacity > 0.01 ? (
+        <AssemblyLineWorld
+          clockSec={sec}
+          flowPhase={sec * 1.3}
+          flowRate={1.0}
+          pileCount={pileCount}
+          returnArrowOp={0.85}
+          importedDockBead={bounceBead}
+          mutantSpot={mutantDotOp}
+          highlightAllosteric={activeAttempt >= 0 ? 0.65 : 0}
+          camX={camX}
+          camY={camY}
+          camScale={camScale}
+          screenCenterX={960}
+          screenCenterY={scY}
+          opacity={lineOpacity}
+        />
+      ) : null}
+
+      <Label
+        text="More isoleucine"
+        x={1555}
+        y={68}
+        align="center"
+        fontSize={52}
+        color={PAL.iso}
+        opacity={labelMoreIsoOp}
+        leaderStartX={1630}
+        leaderStartY={140}
+        targetX={LINE.pileX}
+        targetY={Math.max(250, LINE.pileBaseY - Math.ceil(pileCount / 3) * 58 - 18)}
+        leaderColor={PAL.iso}
+      />
+      <Label
+        text="One amino acid changed"
+        x={1110}
+        y={66}
+        maxWidth={650}
+        align="left"
+        fontSize={48}
+        color={PAL.fault}
+        opacity={labelChangedOp}
+        leaderStartX={1096}
+        leaderStartY={108}
+        targetX={832}
+        targetY={426}
+        leaderColor={PAL.fault}
+      />
+
+      {/* Part B: Painted sake cup beside enlarged flavor comparison trays + enzyme icons above each column */}
+      {sakeEnter > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: sakeEnter }}>
+          <PaintedSake cx={lerp(245, 355, sakeSlide)} cy={568} width={515} />
+
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Clean solid dividing line between original yeast (left) and new strain (right) */}
+            {baseTrayP > 0.01 ? (
+              <line
+                x1={1280}
+                y1={142}
+                x2={1280}
+                y2={lerp(142, 906, baseTrayP)}
+                stroke="rgba(188, 199, 218, 0.34)"
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            ) : null}
+
+            {/* Small normal Enzyme 1 above left column (original yeast, NO new label!) */}
+            {baseTrayP > 0.01 ? (
+              <g transform={`translate(${lerp(-40, 0, baseTrayP)} 0)`} opacity={baseTrayP}>
+                <Enzyme1SVG cx={baseX + trayW / 2} cy={204} scale={0.34} gradId="enz1SakeBase" />
+              </g>
+            ) : null}
+
+            {/* Small mutant Enzyme 1 with bold RED changed spot above right column (NO new label!) */}
+            {mutantTrayP > 0.01 ? (
+              <g transform={`translate(${lerp(60, 0, mutantTrayP)} 0)`} opacity={mutantTrayP}>
+                <Enzyme1SVG
+                  cx={mutX + trayW / 2}
+                  cy={204}
+                  scale={0.34}
+                  mutantSpot={1}
+                  mutantSpotScale={1.45}
+                  gradId="enz1SakeMut"
+                />
+              </g>
+            ) : null}
+
+            {/* Original-yeast baseline trays (1 row of 2 each, exact same scale as new strain!) */}
+            {baseTrayP > 0.01 ? (
+              <g transform={`translate(${lerp(-40, 0, baseTrayP)} 0)`} opacity={baseTrayP}>
+                {/* Rose baseline tray (1x) */}
+                <rect
+                  x={baseX}
+                  y={roseBaseY}
+                  width={trayW}
+                  height={rowH}
+                  rx={20}
+                  fill="rgba(232, 143, 175, 0.1)"
+                  stroke={PAL.flavorA}
+                  strokeWidth={4.5}
+                />
+                <FlavorASVG cx={baseX + 86} cy={roseBaseY + 55} scale={molScale} />
+                <FlavorASVG cx={baseX + 214} cy={roseBaseY + 55} scale={molScale} />
+
+                {/* Teal baseline tray (1x) */}
+                <rect
+                  x={baseX}
+                  y={tealBaseY}
+                  width={trayW}
+                  height={rowH}
+                  rx={20}
+                  fill="rgba(104, 211, 180, 0.1)"
+                  stroke={PAL.flavorB}
+                  strokeWidth={4.5}
+                />
+                <FlavorBSVG cx={baseX + 86} cy={tealBaseY + 54} scale={molScale} />
+                <FlavorBSVG cx={baseX + 214} cy={tealBaseY + 54} scale={molScale} />
+              </g>
+            ) : null}
+
+            {/* Forward comparison arrows wiping left-to-right */}
+            {arrowWipeP > 0.01 ? (
+              <g opacity={arrowWipeP}>
+                <line
+                  x1={1218}
+                  y1={roseBaseY + 55}
+                  x2={lerp(1218, 1318, arrowWipeP)}
+                  y2={roseBaseY + 55}
+                  stroke={PAL.flavorA}
+                  strokeWidth={12}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${lerp(1226, 1338, arrowWipeP)},${roseBaseY + 55} ${lerp(1206, 1306, arrowWipeP)},${roseBaseY + 34} ${lerp(1206, 1306, arrowWipeP)},${roseBaseY + 76}`}
+                  fill={PAL.flavorA}
+                />
+
+                <line
+                  x1={1218}
+                  y1={tealBaseY + 55}
+                  x2={lerp(1218, 1318, arrowWipeP)}
+                  y2={tealBaseY + 55}
+                  stroke={PAL.flavorB}
+                  strokeWidth={12}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${lerp(1226, 1338, arrowWipeP)},${tealBaseY + 55} ${lerp(1206, 1306, arrowWipeP)},${tealBaseY + 34} ${lerp(1206, 1306, arrowWipeP)},${tealBaseY + 76}`}
+                  fill={PAL.flavorB}
+                />
+              </g>
+            ) : null}
+
+            {/* New-strain mutant trays: rose doubles (1 -> 2 rows = 4!), teal triples (1 -> 3 rows = 6!) */}
+            {mutantTrayP > 0.01 ? (
+              <g transform={`translate(${lerp(60, 0, mutantTrayP)} 0)`} opacity={mutantTrayP}>
+                {/* Rose mutant tray (expands 1x -> 2x height!) */}
+                <rect
+                  x={mutX}
+                  y={roseBaseY}
+                  width={trayW}
+                  height={roseMutH}
+                  rx={20}
+                  fill="rgba(232, 143, 175, 0.16)"
+                  stroke={PAL.flavorA}
+                  strokeWidth={5.5}
+                />
+                <FlavorASVG cx={mutX + 86} cy={roseBaseY + 57} scale={molScale} />
+                <FlavorASVG cx={mutX + 214} cy={roseBaseY + 57} scale={molScale} />
+                {[0, 1].map((col) => {
+                  const show = clamp(((doubleP - 0.32) / 0.68) * 1.8 - col * 0.45);
+                  return (
+                    <FlavorASVG
+                      key={`fa-n2-${col}`}
+                      cx={mutX + 86 + col * 128}
+                      cy={roseBaseY + 171}
+                      scale={molScale * lerp(0.5, 1, show)}
+                      opacity={show}
+                    />
+                  );
+                })}
+
+                {/* Teal mutant tray (expands 1x -> 3x height!) */}
+                <rect
+                  x={mutX}
+                  y={tealMutY}
+                  width={trayW}
+                  height={tealMutH}
+                  rx={20}
+                  fill="rgba(104, 211, 180, 0.16)"
+                  stroke={PAL.flavorB}
+                  strokeWidth={5.5}
+                />
+                <FlavorBSVG cx={mutX + 86} cy={tealBaseY + 54} scale={molScale} />
+                <FlavorBSVG cx={mutX + 214} cy={tealBaseY + 54} scale={molScale} />
+                {/* Top extra row */}
+                {[0, 1].map((col) => {
+                  const show = clamp(((tripleP - 0.38) / 0.62) * 2.1 - col * 0.35);
+                  return (
+                    <FlavorBSVG
+                      key={`fb-nt-${col}`}
+                      cx={mutX + 86 + col * 128}
+                      cy={552 + 54}
+                      scale={molScale * lerp(0.5, 1, show)}
+                      opacity={show}
+                    />
+                  );
+                })}
+                {/* Bottom extra row */}
+                {[0, 1].map((col) => {
+                  const show = clamp(((tripleP - 0.5) / 0.5) * 2.1 - col * 0.35);
+                  return (
+                    <FlavorBSVG
+                      key={`fb-nb-${col}`}
+                      cx={mutX + 86 + col * 128}
+                      cy={780 + 54}
+                      scale={molScale * lerp(0.5, 1, show)}
+                      opacity={show}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Orange isoleucine feeding stack & thick curved arrows ("Yeast can make both from isoleucine") */}
+            {fromIsoP > 0.01 ? (
+              <g opacity={fromIsoP}>
+                <rect
+                  x={664}
+                  y={506}
+                  width={158}
+                  height={106}
+                  rx={18}
+                  fill="rgba(255, 159, 67, 0.14)"
+                  stroke={PAL.iso}
+                  strokeWidth={5}
+                />
+                <IsoleucineSVG cx={708} cy={559} scale={1.18} />
+                <IsoleucineSVG cx={778} cy={559} scale={1.18} />
+
+                <path
+                  d="M 762 508 Q 816 408 884 358"
+                  fill="none"
+                  stroke={PAL.iso}
+                  strokeWidth={12}
+                  strokeLinecap="round"
+                  strokeDasharray={250}
+                  strokeDashoffset={lerp(250, 0, fromIsoP)}
+                />
+                {fromIsoP > 0.72 ? (
+                  <polygon points="898,350 864,349 877,382" fill={PAL.iso} />
+                ) : null}
+
+                <path
+                  d="M 762 610 Q 816 694 884 728"
+                  fill="none"
+                  stroke={PAL.iso}
+                  strokeWidth={12}
+                  strokeLinecap="round"
+                  strokeDasharray={250}
+                  strokeDashoffset={lerp(250, 0, fromIsoP)}
+                />
+                {fromIsoP > 0.72 ? (
+                  <polygon points="898,736 878,705 863,737" fill={PAL.iso} />
+                ) : null}
+
+                {isoFlowP > 0.02 && isoFlowP < 0.99 ? (
+                  <>
+                    <IsoleucineSVG
+                      cx={evalIsoCurveTop(isoFlowP).x}
+                      cy={evalIsoCurveTop(isoFlowP).y}
+                      scale={1.24}
+                    />
+                    <IsoleucineSVG
+                      cx={evalIsoCurveBot(isoFlowP).x}
+                      cy={evalIsoCurveBot(isoFlowP).y}
+                      scale={1.24}
+                    />
+                  </>
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      <Label
+        text="More of two flavor compounds"
+        x={1280}
+        y={54}
+        align="center"
+        fontSize={50}
+        color={PAL.ink}
+        opacity={labelFlavorOp}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — New case: normal LARGE yeast cell takes in plenty of isoleucine from outside (11.25 s)
+// Isoleucine crosses the left cell membrane and drifts to the giant line inside it!
+// NO slowdown, NO docking yet — do NOT give away the answer before s07_hold!
+// =====================================================================
+const S07_IMPORT_SPECS = [
+  { x0: -50, y0: 270, x1: 162, y1: 280, d: 0.0 },
+  { x0: -50, y0: 365, x1: 210, y1: 360, d: 0.14 },
+  { x0: -50, y0: 665, x1: 196, y1: 650, d: 0.24 },
+  { x0: -50, y0: 760, x1: 266, y1: 730, d: 0.36 },
+  { x0: -50, y0: 470, x1: 148, y1: 425, d: 0.48 },
+  { x0: -50, y0: 575, x1: 158, y1: 585, d: 0.6 },
+] as const;
+
+const s07: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tTakes = at("takes in plenty");
+  const tOutside = at("from outside");
+  const tOwn = at("its own production");
+
+  const streamP = progress(frame, Math.max(0, tTakes - 24), 120);
+
+  return (
+    <Stage>
+      {/* LARGE painted yeast cell filling the frame with membrane rim visible along edges */}
+      <YeastInteriorBackdrop zoomP={1} opacity={1} />
+
+      {/* GIANT 5-step assembly line inside the cell, running steadily (NO hint!) */}
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={sec * 1.15}
+        flowRate={1.0}
+        pileCount={6}
+        camX={960}
+        camY={540}
+        camScale={0.88}
+        screenCenterX={1020}
+        screenCenterY={535}
+      />
+
+      {/* BIG orange isoleucine hexagons entering across the left cell membrane toward the line inside */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {S07_IMPORT_SPECS.map((b, i) => {
+          const p = easeOutCubic(clamp((streamP - b.d * 0.55) / 0.58));
+          if (p <= 0.01) return null;
+          const x = lerp(b.x0, b.x1, p) + Math.sin(sec * 1.1 + i) * 5;
+          const y = lerp(b.y0, b.y1, p) + Math.cos(sec * 1.0 + i) * 5;
+          return <IsoleucineSVG key={`imp-${i}`} cx={x} cy={y} scale={1.44} />;
+        })}
+      </svg>
+
+      <Label
+        text="Isoleucine from outside"
+        x={168}
+        y={68}
+        maxWidth={500}
+        fontSize={50}
+        color={PAL.iso}
+        opacity={fadeIn(frame, Math.max(0, tOutside - 18), 12)}
+        leaderStartX={224}
+        leaderStartY={204}
+        targetX={176}
+        targetY={260}
+        leaderColor={PAL.iso}
+        bgPad={true}
+      />
+      <Label
+        text="Its own production"
+        x={1040}
+        y={68}
+        align="center"
+        fontSize={52}
+        color={PAL.enzymeLabel}
+        opacity={fadeIn(frame, Math.max(0, tOwn - 8), 12)}
+        leaderStartX={1040}
+        leaderStartY={142}
+        targetX={962}
+        targetY={276}
+        leaderColor={PAL.enzymeLabel}
+        bgPad={true}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07_hold — Silent 5 s hold (still, zero answer hints!)
+// Labels: "Speeds up", "Slows down", "Stays the same"
+// =====================================================================
+const s07_hold: React.FC = () => {
+  const { sec } = useScene();
+  return (
+    <Stage>
+      <YeastInteriorBackdrop zoomP={1} opacity={1} />
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={13 + sec * 0.14}
+        flowRate={1.0}
+        pileCount={6}
+        camX={960}
+        camY={540}
+        camScale={0.88}
+        screenCenterX={1020}
+        screenCenterY={535}
+      />
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {S07_IMPORT_SPECS.map((b, i) => (
+          <IsoleucineSVG key={`hi-${i}`} cx={b.x1} cy={b.y1} scale={1.44} />
+        ))}
+      </svg>
+
+      {/* Three identical neutral choice pills */}
+      <ChoicePill text="Speeds up" x={460} y={895} width={330} fontSize={48} opacity={1} />
+      <ChoicePill text="Slows down" x={910} y={895} width={360} fontSize={48} opacity={1} />
+      <ChoicePill text="Stays the same" x={1380} y={895} width={420} fontSize={48} opacity={1} />
+      <CountdownRing durationSec={5} startFrame={0} x={1716} y={900} size={94} strokeWidth={10} />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Answer: "It slows down." Made & imported isoleucine dock at the same spot!
+// ENDS with the orange hexagon in the notch, ENLARGED, flow visibly thin! (10.55 s)
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const tSlows = at("slows down");
+  const tMakeOrIn = at("can make");
+  const tSameSpot = at("same spot");
+  const tFirstStep = at("first step");
+
+  // Choices fade away cleanly except "Slows down" highlighted in orange
+  const otherChoices = fadeOut(frame, 0, 12);
+  const yeastExit = fadeOut(frame, 8, 26);
+
+  // First glide from s07_hold's yeast-interior layout into centered full line (0..38),
+  // THEN zoom ENLARGED straight onto Enzyme 1 + docked bead in the notch with thin flow (205..296)!
+  const centerP = easeInOutCubic(progress(frame, 8, 32));
+  const endZoomP = easeInOutCubic(progress(frame, Math.max(0, tSameSpot - 24), 76));
+
+  const camScale = lerp(lerp(0.88, 1.0, centerP), 1.44, endZoomP);
+  const camX = lerp(960, 455, endZoomP);
+  const camY = lerp(540, 530, endZoomP);
+  const scX = lerp(1020, 960, centerP);
+  const scY = lerp(lerp(535, 540, centerP), 496, endZoomP);
+
+  // Two IDENTICAL BIG orange isoleucine hexagons: made (return arrow) & imported (from s07_hold)!
+  // Stagger cleanly so there is zero mid-air overlap: the already-visible imported hexagon (i=3)
+  // travels along an unobstructed curve into the notch FIRST (f 75..165), then the made hexagon
+  // continues along the return loop and climbs up the exact same channel into the notch (f 201..219).
+  const madeStart = Math.max(0, tMakeOrIn - 6);
+  const madeDur = Math.max(36, tSameSpot - madeStart + 2);
+  const madeLinearP = progress(frame, madeStart, madeDur);
+  const evalMadePath = (t: number): { x: number; y: number } => {
+    const p = clamp(t);
+    if (p < 0.1) {
+      return { x: LINE.pileX, y: lerp(692, 800, p / 0.1) };
+    }
+    if (p < 0.88) {
+      return { x: lerp(LINE.pileX, LINE.e1X, (p - 0.1) / 0.78), y: 800 };
+    }
+    return { x: LINE.e1X, y: lerp(800, LINE.dockedIsoY, (p - 0.88) / 0.12) };
+  };
+  const madePos = evalMadePath(madeLinearP);
+  const madeVisible = frame >= madeStart && madeLinearP < 1;
+  // Softly blend made into the already-docked hexagon during the last 4.5% as it enters the notch
+  const madeOp = 1 - easeInOutCubic(clamp((madeLinearP - 0.955) / 0.045));
+
+  // Keep ALL 6 imported hexagons from s07_hold visible in the exact same camera coordinate space.
+  // Convert their s07_hold screen positions (camScale=0.88, scX=1020, scY=535) to world coords.
+  const S08_HOLD_SCALE = 0.88;
+  const s08ImportWorld = S07_IMPORT_SPECS.map((b) => ({
+    wx: 960 + (b.x1 - 1020) / S08_HOLD_SCALE,
+    wy: 540 + (b.y1 - 535) / S08_HOLD_SCALE,
+  }));
+
+  // Small gentle inward drift for the 5 non-docking imported hexagons so none clip off the left edge
+  // during centerP and all stay generously spaced and clear of Enzyme 1 & the blue threonine arrow.
+  const driftTargets = [
+    { x: 52, y: 260 },   // i=0 (upper left)
+    { x: 150, y: 275 },  // i=1 (upper left inner, well above Enzyme 1)
+    { x: 86, y: 706 },   // i=2 (lower left, below Enzyme 1)
+    { x: 0, y: 0 },      // i=3 (chosen hexagon that travels into the allosteric pocket)
+    { x: 52, y: 396 },   // i=4 (above threonine arrow)
+    { x: 52, y: 608 },   // i=5 (below threonine arrow)
+  ] as const;
+
+  // Chosen already-visible imported hexagon (i=3) travels along an unobstructed curve below Enzyme 1's
+  // bottom-left lobe onto x=LINE.e1X, then straight up into the EXACT same pocket (LINE.e1X, LINE.dockedIsoY).
+  const impStart = Math.max(0, tMakeOrIn + 2);
+  const impDur = 90;
+  const impTravelP = easeInOutCubic(progress(frame, impStart, impDur));
+  const impDocked = frame >= impStart + impDur;
+  const impOrigin = s08ImportWorld[3];
+  const impTurnX = LINE.e1X;
+  const impTurnY = 746;
+
+  const evalImpPath = (t: number): { x: number; y: number } => {
+    const p = clamp(t);
+    if (p < 0.56) {
+      const u = p / 0.56;
+      const cx = 205;
+      const cy = 766;
+      return {
+        x: (1 - u) * (1 - u) * impOrigin.wx + 2 * (1 - u) * u * cx + u * u * impTurnX,
+        y: (1 - u) * (1 - u) * impOrigin.wy + 2 * (1 - u) * u * cy + u * u * impTurnY,
+      };
+    }
+    const u = (p - 0.56) / 0.44;
+    return {
+      x: impTurnX,
+      y: lerp(impTurnY, LINE.dockedIsoY, u),
+    };
+  };
+
+  // Smoothly match screen size of s07_hold hexagons (world scale 1.44/0.88 = 1.636) to docked scale 1.55
+  const impWorldScale = lerp(1.44 / S08_HOLD_SCALE, 1.55, centerP);
+  const impPos = evalImpPath(impTravelP);
+
+  // Flow visibly thins (28 px -> 7 px) & slows as isoleucine docks!
+  const thinP = easeInOutCubic(progress(frame, Math.max(0, tSameSpot - 10), 34));
+  const flowRate = lerp(1.0, 0.16, thinP);
+  const slowSec = (tSameSpot - 10) / 30;
+  const flowPhase =
+    sec <= slowSec
+      ? sec * 1.1
+      : slowSec * 1.1 + (sec - slowSec) * lerp(1.1, 0.22, clamp((sec - slowSec) / 1.1));
+
+  return (
+    <Stage>
+      <YeastInteriorBackdrop zoomP={1} opacity={yeastExit} />
+
+      <AssemblyLineWorld
+        clockSec={sec}
+        flowPhase={flowPhase}
+        flowRate={flowRate}
+        pileCount={6}
+        returnArrowOp={fadeIn(frame, 18, 18)}
+        feedbackBeadP={null}
+        dockedIsoOp={impDocked ? 1 : 0}
+        highlightAllosteric={Math.max(
+          fadeIn(frame, Math.max(0, tSameSpot - 18), 16),
+          fadeIn(frame, tFirstStep - 10, 14)
+        )}
+        highlightE1Ring={0}
+        camX={camX}
+        camY={camY}
+        camScale={camScale}
+        screenCenterX={scX}
+        screenCenterY={scY}
+        badgeOpacity={fadeOut(frame, Math.max(0, tSameSpot - 24), 22)}
+      />
+
+      {/* Same 6 imported isoleucine hexagons from s07_hold + traveling made hexagon inside the exact camera transform */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+      >
+        <g transform={`translate(${scX} ${scY}) scale(${camScale}) translate(${-camX} ${-camY})`}>
+          {s08ImportWorld.map((b, i) => {
+            if (i === 3) {
+              if (impDocked) return null;
+              return (
+                <IsoleucineSVG
+                  key={`s08-imp-${i}`}
+                  cx={impPos.x}
+                  cy={impPos.y}
+                  scale={impWorldScale}
+                />
+              );
+            }
+            const t = driftTargets[i];
+            const wx = lerp(b.wx, t.x, centerP);
+            const wy = lerp(b.wy, t.y, centerP);
+            return (
+              <IsoleucineSVG
+                key={`s08-imp-${i}`}
+                cx={wx}
+                cy={wy}
+                scale={impWorldScale}
+              />
+            );
+          })}
+          {madeVisible && madeOp > 0.01 ? (
+            <IsoleucineSVG
+              cx={madePos.x}
+              cy={madePos.y}
+              scale={1.55}
+              opacity={madeOp}
+            />
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Old unselected choices fade out cleanly */}
+      <ChoicePill text="Speeds up" x={460} y={895} width={330} fontSize={48} opacity={otherChoices} />
+      <ChoicePill
+        text="Slows down"
+        x={lerp(910, 960, centerP)}
+        y={lerp(895, 962, endZoomP)}
+        width={360}
+        fontSize={48}
+        borderColor={PAL.iso}
+        textColor={PAL.iso}
+        opacity={1}
+      />
+      <ChoicePill
+        text="Stays the same"
+        x={1380}
+        y={895}
+        width={420}
+        fontSize={48}
+        opacity={otherChoices}
+      />
+
+      {/* Main takeaway label cleanly centered in quiet top band */}
+      <Label
+        text="Made or imported: it docks"
+        x={960}
+        y={62}
+        align="center"
+        fontSize={54}
+        color={PAL.iso}
+        opacity={fadeIn(frame, Math.max(0, tSameSpot - 16), 12)}
+      />
+
+      {/* Keep reference to tSlows */}
+      {tSlows < 0 ? null : null}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09_end_card — shared STEMhop end card (3.9 s)
+// =====================================================================
+const s09_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s09_end_card,
+};

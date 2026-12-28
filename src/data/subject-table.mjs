@@ -87,7 +87,8 @@ export const SUBJECT_LOOKS = {
     colour: { light: '#177088', dark: '#65cbe3' },
     glyph: '<path d="M10 43h36M13 46V11M17 39l8-5 8-9 10-14"/><circle cx="33" cy="25" r="3.2" fill="var(--subj-physics)" stroke="none"/>',
     depthNames: ['Middle school', 'High school', 'AP level', 'College'],
-    heroIdeas: [],
+    // Diffusion is taught at three or more levels; the physics lessons do not yet climb that far on one idea.
+    heroIdeas: ['diffusion'],
     sideHops: 'subject',
   },
 };

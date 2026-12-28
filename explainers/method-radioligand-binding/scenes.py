@@ -465,111 +465,156 @@ class S01Title(TitleCard):
 class S02G7Analogy(SpokenScene):
     def construct(self):
         badge = level_badge(0)
-        mem = membrane_strip(n_cups=4, length=6.2, thickness=0.36,
-                             alt_indices=(2,), cup_width=0.64, cup_height=0.42, cup_stroke=4.8)
-        mem.move_to([-0.8, -0.5, 0])
-        rl_lab = T("radioligand binding", size=34, color=LIGAND_COL, weight=BOLD).move_to([0.3, 1.45, 0])
-        tag_dot = radioligand_dot(radius=0.16, n_ticks=6, tick_len=0.09)
-        tag_dot.move_to([mem.cups[1].get_center()[0], 0.95, 0])
-        # Detector box beside membrane
-        det_box = RoundedRectangle(corner_radius=0.14, width=1.9, height=1.55,
-                                   stroke_color=TEXT, stroke_width=2.8,
-                                   fill_color=TEXT, fill_opacity=0.08).move_to([4.1, -0.35, 0])
-        det_title = T("detector", size=24, color=TEXT).move_to(det_box.get_top() + DOWN * 0.30)
-        det_val = ValueTracker(0)
-        det_num = counter("{:.0f}", det_val, at=det_box.get_bottom() + UP * 0.42, size=40, color=LIGAND_COL)
-        detector = VGroup(det_box, det_title, det_num)
+
+        # Steady horizontal GRAY membrane strip spanning left and centre thirds
+        # with 10 large evenly spaced GOLD cup-shaped hooks already standing on it.
+        mem = membrane_strip(
+            n_cups=10,
+            length=8.2,
+            thickness=0.34,
+            cup_width=0.58,
+            cup_height=0.38,
+            cup_stroke=4.4,
+        ).move_to([-1.25, -0.15, 0])
+
+        def ringed_coat(scale=0.62, ring_opacity=0.65):
+            c = glow_coat(scale=scale)
+            r = 0.34 * scale * 1.35
+            ticks = VGroup()
+            for i in range(6):
+                ang = i * TAU / 6 + 0.3
+                d = np.array([np.cos(ang), np.sin(ang), 0])
+                ticks.add(
+                    Line(
+                        d * r,
+                        d * (r + 0.08),
+                        color=LIGAND_COL,
+                        stroke_width=2.2,
+                        stroke_opacity=ring_opacity,
+                    )
+                )
+            return VGroup(ticks, c)
 
         self.add(badge, mem)
+
+        # (1) "radioligand binding" -> labels above and below membrane strip
+        rl_lab = T("radioligand binding", size=34, color=LIGAND_COL, weight=BOLD).move_to([-1.25, 1.45, 0])
+        hooks_lab = T("hooks = receptors", size=28, color=RECEPTOR_COL, weight=BOLD).move_to([-1.25, -0.95, 0])
         self.at("radioligand binding")
-        self.play(FadeIn(rl_lab), FadeIn(tag_dot), run_time=0.5)
-        self.play(tag_dot.animate.move_to(mem.cups[1].get_center() + UP * 0.05), run_time=0.9, rate_func=smooth)
+        self.play(FadeIn(rl_lab, shift=DOWN * 0.12), FadeIn(hooks_lab, shift=UP * 0.12), run_time=0.6)
 
-        self.at("detector")
-        self.play(FadeIn(detector), run_time=0.4)
-        self.play(
-            det_box.animate.set_stroke(color=LIGAND_COL, width=5),
-            det_val.animate.set_value(1),
-            run_time=0.45,
-        )
-        self.play(det_box.animate.set_stroke(color=TEXT, width=2.8), run_time=0.25)
+        # On "radioactive tag": single TEAL dot with radiating tick ring above first GOLD cup
+        tag_dot = radioligand_dot(radius=0.15, n_ticks=6, tick_len=0.08)
+        tag_dot.move_to(mem.cups[0].get_center() + UP * 0.85)
+        self.at("radioactive tag")
+        self.play(FadeIn(tag_dot, scale=0.8), run_time=0.45)
 
-        # Closet analogy: membrane shifts left & fades while closet wall slides into center
-        self.at("picture hooks")
-        wall = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.4,
-                                stroke_color=MEMBRANE_COL, stroke_width=3.0,
-                                fill_color="#1A222C", fill_opacity=0.95).move_to([0.0, -0.45, 0])
-        floor_line = Line([-5.1, -2.55, 0], [5.1, -2.55, 0], color=MEMBRANE_COL, stroke_width=3.5)
-        hooks = VGroup()
-        hook_xs = np.linspace(-4.2, 4.2, 10)
-        for x in hook_xs:
-            hk = coat_hook(scale=1.1)
-            hk.move_to([x, 0.55, 0])
-            hooks.add(hk)
-        closet_title = T("dark closet analogy", size=28, color=TEXT).move_to([1.2, 2.35, 0])
-        closet_grp = VGroup(wall, floor_line, hooks)
+        # Pulses gently on "count it"
+        self.at("count it")
+        self.play(tag_dot.animate.scale(1.32), rate_func=there_and_back, run_time=0.65)
 
-        self.play(
-            FadeOut(VGroup(mem, tag_dot, detector, rl_lab), shift=LEFT * 1.5),
-            FadeIn(closet_grp, shift=LEFT * 1.2),
-            run_time=0.75,
-        )
-        self.play(FadeIn(closet_title), run_time=0.35)
-        self.remove(mem, tag_dot, detector, rl_lab)
-
-        # Hang 10 glowing TEAL coats one by one while loose coats pile on the floor
-        self.at("hang a coat")
+        # (2) "glowing coats on 10 hooks": 10 tick-ringed TEAL coats fly in and hang on 10 cups
+        # while 5 extra loose tick-ringed coats drift freely below the strip.
+        self.at("glowing coats on 10")
         rng = np.random.default_rng(12)
         hung_coats = VGroup()
-        floor_coats = VGroup()
-        for i, hk in enumerate(hooks):
-            c = glow_coat(scale=0.80)
-            c.move_to([hk.get_center()[0], hk.get_bottom()[1] - 0.30, 0])
+        for cup in mem.cups:
+            c = ringed_coat(scale=0.58, ring_opacity=0.62)
+            c.move_to(cup.get_center() + UP * 0.18)
             hung_coats.add(c)
-        # 5 loose coats piled on the closet floor
-        for j in range(5):
-            fc = glow_coat(scale=0.70)
-            fc.rotate(rng.uniform(-0.85, 0.85))
-            fc.move_to([-3.2 + j * 1.6 + rng.uniform(-0.2, 0.2), -2.18, 0])
-            floor_coats.add(fc)
+
+        loose_positions = [
+            [-4.4, -1.68, 0],
+            [-2.85, -1.85, 0],
+            [-1.25, -1.62, 0],
+            [0.35, -1.88, 0],
+            [1.90, -1.68, 0],
+        ]
+        loose_coats = VGroup()
+        for p in loose_positions:
+            lc = ringed_coat(scale=0.50, ring_opacity=0.52)
+            lc.rotate(rng.uniform(-0.35, 0.35))
+            lc.move_to(p)
+            loose_coats.add(lc)
 
         self.play(
-            LaggedStart(*[FadeIn(c, shift=DOWN * 0.6) for c in hung_coats], lag_ratio=0.14),
-            LaggedStart(*[FadeIn(fc, shift=DOWN * 0.9) for fc in floor_coats], lag_ratio=0.22),
+            FadeOut(tag_dot, run_time=0.25),
+            FadeOut(hooks_lab, run_time=0.25),
+            LaggedStart(
+                *[FadeIn(c, shift=DOWN * 0.9) for c in hung_coats],
+                lag_ratio=0.08,
+            ),
+            LaggedStart(
+                *[FadeIn(lc, shift=UP * 0.5) for lc in loose_coats],
+                lag_ratio=0.12,
+            ),
             run_time=1.35,
         )
 
-        # Clear the loose coats off-screen
-        self.at("clear the loose")
-        broom_line = Line([-5.1, -1.75, 0], [-5.1, -2.6, 0], color=GOLD, stroke_width=6.0)
+        # (3) "Filter out the loose coats": porous GRAY filter bar slides in beneath strip;
+        # loose coats drop through pores and clear off-screen below.
+        self.at("filter out the loose")
+        f_bar = filter_slab(width=8.6, height=0.34).move_to([-1.25, -0.82, 0])
+        self.play(FadeIn(f_bar, shift=LEFT * 1.4), run_time=0.5)
         self.play(
-            broom_line.animate.move_to([5.4, -2.18, 0]),
-            floor_coats.animate.shift(RIGHT * 9.5).set_opacity(0.0),
-            run_time=0.75,
+            loose_coats.animate.shift(DOWN * 3.4).set_opacity(0.0),
+            run_time=0.95,
             rate_func=smooth,
         )
-        self.remove(broom_line, floor_coats)
+        self.remove(loose_coats)
 
-        # Count 1..10 as coats pulse one by one
-        self.at("count")
-        count_val = ValueTracker(0)
-        count_box = RoundedRectangle(corner_radius=0.14, width=5.6, height=0.88,
-                                     stroke_color=LIGAND_COL, stroke_width=2.8,
-                                     fill_color=BG, fill_opacity=0.92).move_to([0.0, -1.85, 0])
-        count_txt = always_redraw(
-            lambda: M(f"{int(round(count_val.get_value()))} glows = {int(round(count_val.get_value()))} hooks",
-                      size=30, color=LIGAND_COL).move_to(count_box.get_center())
-        )
-        self.play(FadeIn(count_box), FadeIn(count_txt), run_time=0.2)
+        # (4) "and count": ten hung coats pulse sequentially L->R as crisp counter at right third runs 1..10
+        self.at("and count")
+        count_val = ValueTracker(1)
+        count_box = RoundedRectangle(
+            corner_radius=0.14,
+            width=2.85,
+            height=1.28,
+            stroke_color=LIGAND_COL,
+            stroke_width=2.8,
+            fill_color=BG,
+            fill_opacity=0.92,
+        ).move_to([4.65, -0.15, 0])
+
+        def _count_label():
+            n = max(1, int(round(count_val.get_value())))
+            g_word = "glow" if n == 1 else "glows"
+            h_word = "hook" if n == 1 else "hooks"
+            return T(
+                f"{n} {g_word}\n= {n} {h_word}",
+                size=28,
+                color=LIGAND_COL,
+                weight=BOLD,
+            ).move_to(count_box.get_center())
+
+        count_txt = always_redraw(_count_label)
+        self.play(FadeIn(count_box), FadeIn(count_txt), run_time=0.22)
         for i, c in enumerate(hung_coats):
+            count_val.set_value(i + 1)
             self.play(
-                c.animate.scale(1.18),
-                count_val.animate.set_value(i + 1),
+                c.animate.scale(1.22),
                 run_time=0.12,
                 rate_func=there_and_back,
             )
         count_val.set_value(10)
-        self.play(count_box.animate.set_stroke(color=GOLD, width=4.2), run_time=0.35)
+        self.play(count_box.animate.set_stroke(color=GOLD, width=4.0), run_time=0.25)
+
+        # (5) "One glow equals one receptor": bold label replaces counter;
+        # each coat shrinks smoothly into a TEAL dot with radiating tick ring resting inside the exact same GOLD cup.
+        self.at("one glow equals")
+        eq_lab = T("1 glow =\n1 receptor", size=30, color=GOLD, weight=BOLD).move_to([4.65, -0.15, 0])
+        final_dots = VGroup(*[
+            radioligand_dot(radius=0.105, n_ticks=6, tick_len=0.06).move_to(cup.get_center() + UP * 0.05)
+            for cup in mem.cups
+        ])
+        self.play(
+            FadeOut(count_box),
+            FadeOut(count_txt),
+            FadeIn(eq_lab),
+            *[Transform(hc, fd) for hc, fd in zip(hung_coats, final_dots)],
+            run_time=0.95,
+            rate_func=smooth,
+        )
         self.finish()
 
 
@@ -578,45 +623,53 @@ class S03HsFilter(SpokenScene):
     def construct(self):
         # Start on Grade 7 and hop to High school on "mix the tissues'"
         badge = level_badge(0)
-        tube = tube_outline(width=2.7, height=3.4).move_to([-0.2, -0.35, 0])
-        # Liquid fill in tube
-        liq = RoundedRectangle(corner_radius=0.16, width=2.46, height=2.1,
-                               stroke_width=0, fill_color=LIGAND_COL, fill_opacity=0.10).move_to([-0.2, -0.92, 0])
+        tube = tube_outline(width=2.8, height=3.45).move_to([-0.3, -0.35, 0])
+        liq = RoundedRectangle(corner_radius=0.16, width=2.55, height=2.15,
+                               stroke_width=0, fill_color=LIGAND_COL, fill_opacity=0.10).move_to([-0.3, -0.92, 0])
         frags = VGroup(
-            membrane_fragment(n_cups=2, length=1.25, angle=0.10).move_to([-0.55, -0.55, 0]),
-            membrane_fragment(n_cups=2, length=1.25, angle=-0.12).move_to([0.28, -1.25, 0]),
+            membrane_fragment(n_cups=2, length=1.28, angle=0.08).move_to([-0.68, -0.55, 0]),
+            membrane_fragment(n_cups=2, length=1.28, angle=-0.10).move_to([0.18, -1.28, 0]),
         )
-        self.add(badge, liq, tube, frags)
+        hooks_echo = T("hooks", size=22, color=RECEPTOR_COL).set_opacity(0.85).next_to(frags[1].cups[0], DOWN, buff=0.28)
+        self.add(badge, liq, tube, frags, hooks_echo)
 
         self.at("mix the tissues'")
         hop_badge(self, badge, 1, run_time=0.55)
 
-        # Pour TEAL radioligand dots in
+        # Pour TEAL radioligand dots in, labeled 'radioligand' with faded sub-label 'glowing coats'
         rng = np.random.default_rng(3)
         dots = VGroup(*[radioligand_dot(radius=0.095, n_ticks=5, tick_len=0.055) for _ in range(10)])
-        rl_lab = T("radioligand", size=26, color=LIGAND_COL).move_to([2.0, 1.82, 0])
+        rl_lab = T("radioligand", size=28, color=LIGAND_COL, weight=BOLD).move_to([-0.3, 1.95, 0])
+        rl_sub = T("glowing coats", size=22, color=LIGAND_COL).set_opacity(0.75).next_to(rl_lab, DOWN, buff=0.08)
         for i, d in enumerate(dots):
-            d.move_to([-0.2 + rng.uniform(-0.8, 0.8), 1.9 + i * 0.14, 0])
+            d.move_to([-0.3 + rng.uniform(-0.8, 0.8), 1.65 + i * 0.12, 0])
         self.play(
             FadeIn(rl_lab),
-            *[d.animate.move_to([-0.2 + rng.uniform(-0.9, 0.9), rng.uniform(-1.5, 0.0), 0]) for d in dots],
+            FadeIn(rl_sub),
+            *[d.animate.move_to([-0.3 + rng.uniform(-0.95, 0.95), rng.uniform(-1.55, 0.05), 0]) for d in dots],
             run_time=1.0,
         )
 
-        # Reversible binding & release dynamics + schematic bound meter
+        # (2) "binding and release balance": reversible docking + compact bound-count curve meter at right third
         self.at("binding and release")
-        meter_bg = RoundedRectangle(corner_radius=0.12, width=0.58, height=2.5,
-                                    stroke_color=TEXT, stroke_width=2.5,
-                                    fill_color=TEXT, fill_opacity=0.06).move_to([3.4, -0.45, 0])
-        meter_val = ValueTracker(0.25)
-        meter_fill = always_redraw(lambda: RoundedRectangle(
-            corner_radius=0.08, width=0.42,
-            height=max(0.08, 2.34 * meter_val.get_value()),
-            stroke_width=0, fill_color=LIGAND_COL, fill_opacity=0.85,
-        ).move_to([meter_bg.get_center()[0], meter_bg.get_bottom()[1] + 0.08 + max(0.08, 2.34 * meter_val.get_value()) / 2, 0]))
-        meter_lbl = T("bound", size=26, color=LIGAND_COL).next_to(meter_bg, UP, buff=0.18)
-        meter_sch = T("schematic", size=22, color=GREY).next_to(meter_bg, DOWN, buff=0.18)
-        self.play(FadeIn(meter_bg), FadeIn(meter_fill), FadeIn(meter_lbl), FadeIn(meter_sch), run_time=0.4)
+        self.play(FadeOut(hooks_echo, run_time=0.3))
+        m_plot = Plot(
+            box=(2.5, 5.6, -1.55, 0.75),
+            xr=(0, 6),
+            yr=(0, 1.15),
+            xticks=(),
+            yticks=(),
+            xlabel="time",
+            ylabel="bound",
+            color=MEMBRANE_COL,
+            size=22,
+            label_size=24,
+        )
+        m_sch = T("schematic", size=22, color=MEMBRANE_COL).next_to(m_plot, UP, buff=0.14)
+        mt = ValueTracker(0.05)
+        m_curve = m_plot.live_curve(lambda t: 0.92 * (1.0 - np.exp(-1.1 * t)), mt, color=LIGAND_COL, width=4.8)
+        self.play(FadeIn(m_plot), FadeIn(m_sch), run_time=0.35)
+        self.add(m_curve)
 
         cup_targets = [
             frags[0].cups[0].get_center() + UP * 0.05,
@@ -624,49 +677,47 @@ class S03HsFilter(SpokenScene):
             frags[1].cups[0].get_center() + UP * 0.05,
             frags[1].cups[1].get_center() + UP * 0.05,
         ]
-        # Animate docking and release equilibrating
+        # Dock three dots as curve rises
         self.play(
             dots[0].animate.move_to(cup_targets[0]),
             dots[1].animate.move_to(cup_targets[1]),
             dots[2].animate.move_to(cup_targets[2]),
-            dots[3].animate.move_to([-0.2 + rng.uniform(-0.8, 0.8), rng.uniform(-1.3, 0.0), 0]),
-            meter_val.animate.set_value(0.72),
-            run_time=1.0,
+            dots[3].animate.move_to([-0.3 + rng.uniform(-0.85, 0.85), rng.uniform(-1.35, 0.0), 0]),
+            mt.animate.set_value(2.6),
+            run_time=1.05,
         )
-        # Swap one bound dot off while another binds (equal rates)
+        # Reversible swaps at equal rates while curve flattens steady
         self.play(
-            dots[1].animate.move_to([0.65, -0.15, 0]),
+            dots[1].animate.move_to([0.55, -0.10, 0]),
             dots[4].animate.move_to(cup_targets[1]),
             dots[3].animate.move_to(cup_targets[3]),
-            meter_val.animate.set_value(0.76),
+            mt.animate.set_value(4.4),
             run_time=0.95,
         )
         self.play(
-            dots[2].animate.move_to([-0.9, -0.2, 0]),
+            dots[2].animate.move_to([-0.98, -0.15, 0]),
             dots[5].animate.move_to(cup_targets[2]),
-            meter_val.animate.set_value(0.75),
+            mt.animate.set_value(6.0),
             run_time=0.95,
         )
 
-        # Filter and wash quickly
+        # (3) "Filter and wash quickly": tube clears onto porous GRAY filter slab + waste flask below
         self.at("filter and wash")
-        sw = stopwatch_icon(0.42).move_to([4.9, 1.55, 0])
-        slab = filter_slab(width=4.8, height=0.38).move_to([0.0, -0.35, 0])
+        sw = stopwatch_icon(0.40).move_to([4.85, 1.55, 0])
+        slab = filter_slab(width=4.8, height=0.38).move_to([-0.15, -0.35, 0])
         flask_body = Polygon(
-            [-1.3, -1.3, 0], [1.3, -1.3, 0], [1.85, -2.65, 0], [-1.85, -2.65, 0],
+            [-1.45, -1.28, 0], [1.15, -1.28, 0], [1.7, -2.65, 0], [-2.0, -2.65, 0],
             stroke_color=TEXT, stroke_width=2.8, fill_color=WASH_COL, fill_opacity=0.14,
         )
-        bound_lbl = T("bound", size=28, color=LIGAND_COL, weight=BOLD).move_to([3.3, 0.25, 0])
-        free_lbl = T("free", size=28, color=WASH_COL, weight=BOLD).move_to([3.3, -1.95, 0])
+        bound_lbl = T("bound: coated hooks", size=26, color=LIGAND_COL, weight=BOLD).move_to([3.9, 0.15, 0])
+        free_lbl = T("free: loose tags", size=26, color=WASH_COL, weight=BOLD).move_to([3.9, -1.95, 0])
 
-        # Move membrane fragments onto filter WITH their bound dots attached,
-        # while free dots stay clearly above the filter waiting to be washed through
         bound_dots = [dots[0], dots[4], dots[5], dots[3]]
         free_dots = [dots[1], dots[2], dots[6], dots[7], dots[8], dots[9]]
 
-        f0_target = frags[0].copy().rotate(-0.10).move_to([-1.05, 0.0, 0])
+        f0_target = frags[0].copy().rotate(-0.08).move_to([-1.20, 0.0, 0])
         f0_target.shift(UP * (slab.get_top()[1] - f0_target.bar.get_bottom()[1]))
-        f1_target = frags[1].copy().rotate(0.12).move_to([0.95, 0.0, 0])
+        f1_target = frags[1].copy().rotate(0.10).move_to([0.85, 0.0, 0])
         f1_target.shift(UP * (slab.get_top()[1] - f1_target.bar.get_bottom()[1]))
 
         new_targets = [
@@ -676,46 +727,54 @@ class S03HsFilter(SpokenScene):
             f1_target.cups[1].get_center() + UP * 0.05,
         ]
         free_above = [
-            [-1.35, 1.32, 0],
-            [-0.45, 0.92, 0],
-            [0.35, 1.38, 0],
-            [1.15, 0.95, 0],
-            [-1.05, 0.78, 0],
-            [0.55, 0.76, 0],
+            [-1.45, 1.25, 0],
+            [-0.55, 0.88, 0],
+            [0.25, 1.32, 0],
+            [1.05, 0.92, 0],
+            [-1.15, 0.72, 0],
+            [0.45, 0.74, 0],
         ]
 
         self.play(
-            FadeOut(VGroup(meter_bg, meter_fill, meter_lbl, meter_sch, rl_lab, liq, tube)),
+            FadeOut(VGroup(m_plot, m_sch, m_curve, rl_lab, rl_sub, liq, tube)),
             FadeIn(slab), FadeIn(flask_body), FadeIn(sw),
-            frags[0].animate.rotate(-0.10).move_to(f0_target.get_center()),
-            frags[1].animate.rotate(0.12).move_to(f1_target.get_center()),
+            frags[0].animate.rotate(-0.08).move_to(f0_target.get_center()),
+            frags[1].animate.rotate(0.10).move_to(f1_target.get_center()),
             *[bd.animate.move_to(t) for bd, t in zip(bound_dots, new_targets)],
             *[fd.animate.move_to(p) for fd, p in zip(free_dots, free_above)],
             run_time=0.95,
         )
 
-        # Blue wash droplets + free dots rinse through; ONE bound dot slips off!
+        # Blue wash droplets carry free dots through pores; stopwatch sweeps on "quickly"
         wash_drops = VGroup(*[
-            Dot([rng.uniform(-1.6, 1.6), rng.uniform(1.1, 1.8), 0], radius=0.07, color=WASH_COL)
+            Dot([-0.15 + rng.uniform(-1.55, 1.55), rng.uniform(1.05, 1.75), 0], radius=0.07, color=WASH_COL)
             for _ in range(14)
         ])
         self.play(
             FadeIn(wash_drops),
-            Rotate(sw.hand, angle=-TAU * 0.65, about_point=sw.get_center()),
-            *[wd.animate.move_to([rng.uniform(-1.4, 1.4), rng.uniform(-2.45, -1.65), 0]) for wd in wash_drops],
-            *[fd.animate.move_to([rng.uniform(-1.3, 1.3), rng.uniform(-2.4, -1.65), 0]) for fd in free_dots],
-            bound_dots[3].animate.move_to([0.95, -2.1, 0]),
-            run_time=1.35,
+            Rotate(sw.hand, angle=-TAU * 0.55, about_point=sw.get_center()),
+            *[wd.animate.move_to([-0.15 + rng.uniform(-1.35, 1.35), rng.uniform(-2.45, -1.65), 0]) for wd in wash_drops],
+            *[fd.animate.move_to([-0.15 + rng.uniform(-1.25, 1.25), rng.uniform(-2.40, -1.65), 0]) for fd in free_dots],
+            run_time=1.15,
+            rate_func=smooth,
+        )
+
+        # On "before bound tags": one docked TEAL dot pops loose and slips through while others stay caught
+        self.at("before bound tags")
+        self.play(
+            bound_dots[3].animate.move_to([0.78, -2.05, 0]),
+            Rotate(sw.hand, angle=-TAU * 0.30, about_point=sw.get_center()),
+            run_time=0.85,
             rate_func=smooth,
         )
         self.play(FadeIn(bound_lbl), FadeIn(free_lbl), run_time=0.4)
-        # Keep stopwatch sweeping gently on "free tags rinse away"
-        self.at("free tags")
+
+        self.at("loose tags")
         self.play(
             *[wd.animate.shift(DOWN * 0.12) for wd in wash_drops],
             *[fd.animate.shift(DOWN * 0.10) for fd in free_dots],
-            Rotate(sw.hand, angle=-TAU * 0.35, about_point=sw.get_center()),
-            run_time=0.9,
+            Rotate(sw.hand, angle=-TAU * 0.15, about_point=sw.get_center()),
+            run_time=0.85,
         )
         self.finish()
 
@@ -724,88 +783,140 @@ class S03HsFilter(SpokenScene):
 class S04HsSpecific(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        # Stage (1): washed filter from previous scene shifted left, labeled 'total'
-        slab = filter_slab(width=4.6, height=0.38).move_to([-1.2, -0.35, 0])
-        frag_l = membrane_fragment(n_cups=2, length=1.35, angle=0.0).move_to([-2.15, 0.03, 0])
-        frag_r = membrane_fragment(n_cups=2, length=1.35, angle=0.0).move_to([-0.25, 0.03, 0])
+        # Stage (1): washed filter from s03 slides to left third, labeled 'total'; zoom slightly
+        slab = filter_slab(width=4.5, height=0.38).move_to([-1.2, -0.35, 0])
+        frag_l = membrane_fragment(n_cups=2, length=1.32, angle=0.0).move_to([-2.12, 0.03, 0])
+        frag_r = membrane_fragment(n_cups=2, length=1.32, angle=0.0).move_to([-0.28, 0.03, 0])
+        # Match s03_hs_filter: first 3 GOLD cups filled, 4th cup emptied during wash
+        bound_cups = [frag_l.cups[0], frag_l.cups[1], frag_r.cups[0]]
         bound_dots = VGroup(*[
             radioligand_dot(radius=0.095, n_ticks=5, tick_len=0.055).move_to(c.get_center() + UP * 0.05)
-            for f in (frag_l, frag_r) for c in f.cups
+            for c in bound_cups
         ])
-        # Randomly stuck dots on membrane and filter fibers (kept cleanly inside slab)
-        sticky_dots = VGroup(
-            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to([-2.78, -0.35, 0]),
-            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to([-1.25, -0.35, 0]),
-            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to([0.38, -0.35, 0]),
-            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to([-2.05, -0.35, 0]),
+        # Place 4 'stuck randomly' dots irregularly on BOTH membrane fragments and solid filter paper
+        mem_sticky = VGroup(
+            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(
+                frag_l.bar.get_center() + np.array([0.06, -0.02, 0])
+            ),
+            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(
+                frag_r.bar.get_center() + np.array([-0.14, 0.03, 0])
+            ),
         )
-        tot_lab = T("total", size=32, color=TEXT, weight=BOLD).next_to(slab, UP, buff=0.95)
-        stage1 = VGroup(slab, frag_l, frag_r, bound_dots, sticky_dots, tot_lab).scale(1.38).move_to([0.2, -0.35, 0])
+        paper_sticky = VGroup(
+            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(
+                np.array([slab.get_left()[0] + 0.22, slab.get_center()[1] + 0.09, 0])
+            ),
+            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(
+                np.array([-0.96, slab.get_center()[1] - 0.09, 0])
+            ),
+        )
+        sticky_dots = VGroup(*mem_sticky, *paper_sticky)
+        tot_lab = T("total", size=32, color=TEXT, weight=BOLD).next_to(slab, UP, buff=0.90)
+        hooks_lbl = T("hooks", size=24, color=RECEPTOR_COL, weight=BOLD).next_to(frag_r.cups[1], RIGHT, buff=0.22)
+        filter_art = VGroup(slab, frag_l, frag_r, bound_dots, sticky_dots)
+        stage1 = VGroup(filter_art, tot_lab, hooks_lbl).move_to([0.25, -0.35, 0])
+        tot_lab.set_opacity(0)
+        hooks_lbl.set_opacity(0)
         self.add(badge, stage1)
 
-        # Gently pulse bound dots once as "total" is named so stage 1 feels alive
-        self.play(*[bd.animate.scale(1.22) for bd in bound_dots], rate_func=there_and_back, run_time=0.75)
-
-        self.at("sticks randomly")
+        # Slide washed filter smoothly into zoomed view as narration introduces total binding
         self.play(
-            *[sd.animate.scale(1.42) for sd in sticky_dots],
-            rate_func=there_and_back,
-            run_time=0.9,
-        )
-        self.play(
-            *[sd.animate.scale(1.42) for sd in sticky_dots],
-            rate_func=there_and_back,
-            run_time=0.9,
+            stage1.animate.scale(1.22).move_to([-0.25, -0.35, 0]),
+            run_time=1.4,
+            rate_func=smooth,
         )
 
-        # Stage (2): Two matched tubes side by side before filtering
+        self.at("total binding")
+        self.play(
+            tot_lab.animate(rate_func=smooth).set_opacity(1.0),
+            hooks_lbl.animate(rate_func=smooth).set_opacity(1.0),
+            *[bd.animate(rate_func=there_and_back).scale(1.22) for bd in bound_dots],
+            *[sd.animate(rate_func=there_and_back).scale(1.22) for sd in sticky_dots],
+            run_time=1.1,
+        )
+
+        sticky_rings = VGroup(*[
+            Circle(radius=0.22, stroke_color=LIGAND_COL, stroke_width=2.6, fill_opacity=0).move_to(sd.get_center())
+            for sd in sticky_dots
+        ])
+        for sr in sticky_rings:
+            sr.layout_ok = True
+        self.at("stuck randomly")
+        self.play(
+            FadeIn(sticky_rings),
+            *[sd.animate(rate_func=there_and_back).scale(1.42) for sd in sticky_dots],
+            run_time=0.85,
+        )
+
+        self.at("membrane")
+        self.play(
+            sticky_rings[0].animate(rate_func=there_and_back).scale(1.28),
+            sticky_rings[1].animate(rate_func=there_and_back).scale(1.28),
+            mem_sticky[0].animate(rate_func=there_and_back).scale(1.45),
+            mem_sticky[1].animate(rate_func=there_and_back).scale(1.45),
+            run_time=0.75,
+        )
+
+        self.at("filter paper")
+        self.play(
+            sticky_rings[2].animate(rate_func=there_and_back).scale(1.28),
+            sticky_rings[3].animate(rate_func=there_and_back).scale(1.28),
+            paper_sticky[0].animate(rate_func=there_and_back).scale(1.45),
+            paper_sticky[1].animate(rate_func=there_and_back).scale(1.45),
+            run_time=0.85,
+        )
+
+        # Stage (2): Two matched tubes side by side BEFORE filtering
         self.at("matched tube")
-        self.play(FadeOut(stage1), run_time=0.45)
+        self.play(FadeOut(stage1), FadeOut(sticky_rings), run_time=0.45)
 
-        t_left = tube_outline(width=2.3, height=3.1).move_to([-2.3, -0.45, 0])
-        t_right = tube_outline(width=2.3, height=3.1).move_to([2.3, -0.45, 0])
-        fl_l = membrane_strip(n_cups=3, length=1.75, thickness=0.16, cup_width=0.38, cup_height=0.25, cup_stroke=3.6).move_to([-2.3, -0.95, 0])
-        fl_r = membrane_strip(n_cups=3, length=1.75, thickness=0.16, cup_width=0.38, cup_height=0.25, cup_stroke=3.6).move_to([2.3, -0.95, 0])
+        t_left = tube_outline(width=2.3, height=3.1).move_to([-2.4, -0.45, 0])
+        t_right = tube_outline(width=2.3, height=3.1).move_to([2.4, -0.45, 0])
+        fl_l = membrane_strip(n_cups=3, length=1.75, thickness=0.16, cup_width=0.38, cup_height=0.25, cup_stroke=3.6).move_to([-2.4, -0.95, 0])
+        fl_r = membrane_strip(n_cups=3, length=1.75, thickness=0.16, cup_width=0.38, cup_height=0.25, cup_stroke=3.6).move_to([2.4, -0.95, 0])
         lbl_l = T("total tube", size=26, color=TEXT).next_to(t_left, DOWN, buff=0.22)
-        lbl_r = T("+ excess unlabeled", size=26, color=UNLABELED_COL).next_to(t_right, DOWN, buff=0.22)
+        lbl_r = T("excess unlabeled", size=26, color=UNLABELED_COL, weight=BOLD).next_to(t_right, DOWN, buff=0.20)
+        lbl_r_sub = T("plain coats", size=22, color=UNLABELED_COL).set_opacity(0.85).next_to(lbl_r, DOWN, buff=0.06)
 
         teal_l = VGroup(*[
             radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(c.get_center() + UP * 0.04)
             for c in fl_l.cups
         ])
         sticky_l = VGroup(
-            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([-2.85, -1.12, 0]),
-            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([-1.75, -1.12, 0]),
+            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([-2.95, -1.12, 0]),
+            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([-1.85, -1.12, 0]),
         )
         teal_r = VGroup(*[
             radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(c.get_center() + UP * 0.04)
             for c in fl_r.cups
         ])
         sticky_r = VGroup(
-            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([1.75, -1.12, 0]),
-            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([2.85, -1.12, 0]),
+            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([1.85, -1.12, 0]),
+            radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.04).move_to([2.95, -1.12, 0]),
         )
-        tubes_grp = VGroup(t_left, t_right, fl_l, fl_r, lbl_l, lbl_r, teal_l, sticky_l, teal_r, sticky_r)
-        self.play(FadeIn(tubes_grp), run_time=0.6)
+        tubes_grp = VGroup(t_left, t_right, fl_l, fl_r, lbl_l, teal_l, sticky_l, teal_r, sticky_r)
+        self.play(FadeIn(tubes_grp), run_time=0.55)
 
-        # Pour many ORANGE unlabeled dots into right tube
+        # Pour many round ORANGE dots (no tick ring) into right tube
         self.at("excess unlabeled")
         rng = np.random.default_rng(4)
         oranges = VGroup(*[
-            unlabeled_dot(radius=0.085).move_to([2.3 + rng.uniform(-0.85, 0.85), 1.35 + i * 0.08, 0])
+            unlabeled_dot(radius=0.085).move_to([2.4 + rng.uniform(-0.85, 0.85), 1.35 + i * 0.08, 0])
             for i in range(10)
         ])
         self.play(
-            *[o.animate.move_to([2.3 + rng.uniform(-0.85, 0.85), rng.uniform(-0.35, 0.85), 0]) for o in oranges],
+            FadeIn(lbl_r),
+            FadeIn(lbl_r_sub),
+            *[o.animate.move_to([2.4 + rng.uniform(-0.85, 0.85), rng.uniform(-0.35, 0.85), 0]) for o in oranges],
             run_time=1.0,
         )
 
-        # TEAL dots release from GOLD cups on their own, ORANGE takes vacated cups
+        # TEAL dots release on their own, ORANGE plain coats take the vacated hooks
         self.at("fill nearly every")
         cup_pts_r = [c.get_center() + UP * 0.04 for c in fl_r.cups]
         for i in range(3):
             self.play(
-                teal_r[i].animate.move_to([2.3 + rng.uniform(-0.8, 0.8), rng.uniform(0.15, 0.85), 0]),
+                teal_r[i].animate.move_to([2.4 + rng.uniform(-0.8, 0.8), rng.uniform(0.15, 0.85), 0]),
                 run_time=0.35,
             )
             self.play(
@@ -813,16 +924,34 @@ class S04HsSpecific(SpokenScene):
                 run_time=0.35,
             )
 
-        # Stage (3) & (4): clear close-ups and build two schematic bars
+        # Stage (3): brief matching filter & wash across two porous GRAY slabs
+        self.at("still counts")
+        slab_l = filter_slab(width=2.6, height=0.28).move_to([-2.4, -1.05, 0])
+        slab_r = filter_slab(width=2.6, height=0.28).move_to([2.4, -1.05, 0])
+        self.play(
+            FadeOut(VGroup(t_left, t_right, lbl_l, lbl_r, lbl_r_sub)),
+            FadeIn(slab_l),
+            FadeIn(slab_r),
+            *[tr.animate.shift(DOWN * 1.45).set_opacity(0.0) for tr in teal_r],
+            *[o.animate.shift(DOWN * 1.45).set_opacity(0.0) for o in oranges[3:]],
+            run_time=0.95,
+        )
+        self.remove(t_left, t_right, lbl_l, lbl_r, lbl_r_sub, teal_r, *oranges[3:])
+
+        # Stage (4): clear close-ups and build two vertical schematic bars
         self.at("estimates nonspecific")
-        self.play(FadeOut(tubes_grp), FadeOut(oranges), run_time=0.5)
+        self.play(
+            FadeOut(VGroup(slab_l, slab_r, fl_l, fl_r, teal_l, sticky_l, sticky_r, *oranges[:3])),
+            run_time=0.45,
+        )
 
         sch = scope_tag("schematic")
-        base_y = -2.15
-        bar_w = 1.8
+        base_y = -2.10
+        bar_w = 1.85
         gray_h = 1.35
         teal_h = 2.55
-        # Left bar: 'total' = GRAY (random sticking) + TEAL (specific)
+
+        # Left bar: 'total' = GRAY ('random sticking') + TEAL
         l_gray = Rectangle(width=bar_w, height=gray_h, stroke_color=MEMBRANE_COL, stroke_width=2.5,
                            fill_color=MEMBRANE_COL, fill_opacity=0.65).move_to([-2.3, base_y + gray_h / 2, 0])
         l_teal = Rectangle(width=bar_w, height=teal_h, stroke_color=LIGAND_COL, stroke_width=2.5,
@@ -830,31 +959,32 @@ class S04HsSpecific(SpokenScene):
         l_title = T("total", size=30, color=TEXT, weight=BOLD).next_to(l_gray, DOWN, buff=0.25)
         l_gray_lbl = T("random\nsticking", size=24, color=TEXT).move_to(l_gray.get_center())
 
-        # Right bar: 'nonspecific binding' = GRAY only
+        # Right bar: 'nonspecific binding' = matched GRAY segment + tag 'plain coats fill hooks'
         r_gray = Rectangle(width=bar_w, height=gray_h, stroke_color=MEMBRANE_COL, stroke_width=2.5,
                            fill_color=MEMBRANE_COL, fill_opacity=0.65).move_to([2.3, base_y + gray_h / 2, 0])
         r_title = T("nonspecific\nbinding", size=28, color=MEMBRANE_COL, weight=BOLD).next_to(r_gray, DOWN, buff=0.20)
+        r_tag = T("plain coats\nfill hooks", size=22, color=UNLABELED_COL, weight=BOLD).next_to(r_gray, UP, buff=0.20)
         minus = T("−", size=52, color=TEXT, weight=BOLD).move_to([0.0, base_y + gray_h / 2, 0])
 
         self.play(
             FadeIn(sch),
             GrowFromEdge(l_gray, DOWN), GrowFromEdge(l_teal, DOWN), FadeIn(l_title), FadeIn(l_gray_lbl),
-            GrowFromEdge(r_gray, DOWN), FadeIn(r_title),
+            GrowFromEdge(r_gray, DOWN), FadeIn(r_title), FadeIn(r_tag),
             run_time=1.0,
         )
 
-        # Total minus nonspecific -> fade out matched GRAY segments and 'total'/'nonspecific' labels,
-        # leaving TEAL specific binding settled on the baseline
+        # Total minus nonspecific -> matched GRAY segments fade out together, leaving bright TEAL specific binding
         self.at("total minus")
-        self.play(FadeIn(minus), run_time=0.35)
+        self.play(FadeIn(minus), run_time=0.3)
         self.play(
             l_gray.animate.set_opacity(0.0),
             l_gray_lbl.animate.set_opacity(0.0),
             l_title.animate.set_opacity(0.0),
             r_gray.animate.set_opacity(0.0),
+            r_tag.animate.set_opacity(0.0),
             minus.animate.set_opacity(0.0),
             r_title.animate.set_opacity(0.0),
-            run_time=0.95,
+            run_time=0.9,
         )
         l_teal_target = l_teal.copy().shift(DOWN * gray_h)
         spec_lbl = T("specific binding", size=32, color=LIGAND_COL, weight=BOLD).next_to(l_teal_target, RIGHT, buff=0.45)
@@ -870,58 +1000,100 @@ class S04HsSpecific(SpokenScene):
 class S05HsUses(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        # Top center: compact specific-binding filter icon
-        mini_slab = filter_slab(width=2.0, height=0.20)
-        mini_cup = receptor_cup(RECEPTOR_COL, width=0.38, height=0.24, stroke_width=3.2).next_to(mini_slab, UP, buff=0.0)
-        mini_dot = radioligand_dot(radius=0.08, n_ticks=5, tick_len=0.045).move_to(mini_cup.get_center() + UP * 0.04)
-        top_icon = VGroup(mini_slab, mini_cup, mini_dot).scale(1.28).move_to([0.3, 1.85, 0])
-        top_lbl = T("specific binding", size=26, color=LIGAND_COL, weight=BOLD).next_to(top_icon, UP, buff=0.14)
-        self.add(badge, top_icon, top_lbl)
+        # TEAL specific-binding bar from s04 shrinks gently to top centre
+        spec_bar = Rectangle(
+            width=1.85,
+            height=2.55,
+            stroke_color=LIGAND_COL,
+            stroke_width=2.5,
+            fill_color=LIGAND_COL,
+            fill_opacity=0.82,
+        ).move_to([-2.3, -0.82, 0])
+        top_bar = Rectangle(
+            width=1.8,
+            height=0.36,
+            stroke_color=LIGAND_COL,
+            stroke_width=2.5,
+            fill_color=LIGAND_COL,
+            fill_opacity=0.82,
+        ).move_to([0.0, 2.05, 0])
+        top_lbl = T("specific binding", size=24, color=LIGAND_COL, weight=BOLD).next_to(top_bar, UP, buff=0.12)
+        self.add(badge, spec_bar)
 
-        # Icon 1: pharmacologist — multi-well assay plate + capsule icon
-        plate = RoundedRectangle(corner_radius=0.10, width=2.2, height=1.35,
-                                 stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.06)
+        # Single clean schematic icon centered at mid-frame:
+        # multi-well assay plate + simple two-tone capsule + one small GOLD receptor cup
+        plate = RoundedRectangle(
+            corner_radius=0.14,
+            width=3.6,
+            height=2.1,
+            stroke_color=TEXT,
+            stroke_width=2.8,
+            fill_color="#1A222C",
+            fill_opacity=0.92,
+        )
+        hit_cells = {(0, 3), (1, 0), (2, 2)}  # dim wells: a hit competes, so less tracer is bound
         wells = VGroup(*[
-            Circle(radius=0.14, stroke_color=LIGAND_COL, stroke_width=2.0,
-                   fill_color=LIGAND_COL, fill_opacity=0.45 if (r + c) % 2 == 0 else 0.15).move_to(
-                [-0.65 + c * 0.43, 0.30 - r * 0.42, 0]
-            )
-            for r in range(2) for c in range(4)
+            Circle(
+                radius=0.19,
+                stroke_color=LIGAND_COL,
+                stroke_width=2.2,
+                fill_color=LIGAND_COL,
+                stroke_opacity=0.35 if (r, c) in hit_cells else 1.0,
+                fill_opacity=0.10 if (r, c) in hit_cells else 0.75,
+            ).move_to([-1.14 + c * 0.76, 0.56 - r * 0.56, 0])
+            for r in range(3) for c in range(4)
         ])
-        cap = RoundedRectangle(corner_radius=0.18, width=0.80, height=0.34,
-                               stroke_color=UNLABELED_COL, stroke_width=2.4,
-                               fill_color=UNLABELED_COL, fill_opacity=0.55).next_to(plate, UP, buff=0.18)
-        icon1 = VGroup(plate, wells, cap).move_to([-4.0, -0.55, 0])
-        lbl1 = T("pharmacologist", size=26, color=TEXT).next_to(icon1, DOWN, buff=0.28)
-        arr1 = Arrow(top_icon.get_bottom(), icon1.get_top() + UP * 0.08, color=LIGAND_COL, stroke_width=2.8, buff=0.10)
+        plate_grp = VGroup(plate, wells).move_to([-0.55, -0.45, 0])
 
-        # Icon 2: neuroscientist — brain slice outline dotted with GOLD receptor spots
-        brain = brain_outline(scale=0.92).move_to([0.3, -0.55, 0])
-        rng = np.random.default_rng(5)
-        spots = VGroup(*[
-            Dot(brain.get_center() + np.array([rng.uniform(-0.7, 0.7), rng.uniform(-0.48, 0.48), 0]),
-                radius=0.065, color=RECEPTOR_COL)
-            for _ in range(10)
-        ])
-        icon2 = VGroup(brain, spots)
-        lbl2 = T("neuroscientist", size=26, color=TEXT).next_to(icon2, DOWN, buff=0.28)
-        arr2 = Arrow(top_icon.get_bottom(), icon2.get_top() + UP * 0.08, color=LIGAND_COL, stroke_width=2.8, buff=0.10)
+        # Two-tone geometric capsule
+        cap_l = RoundedRectangle(
+            corner_radius=0.22,
+            width=0.62,
+            height=0.44,
+            stroke_color=UNLABELED_COL,
+            stroke_width=2.4,
+            fill_color=UNLABELED_COL,
+            fill_opacity=0.82,
+        )
+        cap_r = RoundedRectangle(
+            corner_radius=0.22,
+            width=0.62,
+            height=0.44,
+            stroke_color=TEXT,
+            stroke_width=2.4,
+            fill_color=TEXT,
+            fill_opacity=0.72,
+        ).next_to(cap_l, RIGHT, buff=-0.12)
+        capsule = VGroup(cap_l, cap_r).move_to([2.35, 0.02, 0])
 
-        # Icon 3: endocrinologist — tissue sample vial + simple geometric signal triangle
-        vial = RoundedRectangle(corner_radius=0.12, width=1.15, height=1.55,
-                                stroke_color=TEXT, stroke_width=2.6, fill_color=LIGAND_COL, fill_opacity=0.16)
-        vcap = Rectangle(width=0.82, height=0.24, stroke_color=MEMBRANE_COL, stroke_width=2.2,
-                         fill_color=MEMBRANE_COL, fill_opacity=0.65).next_to(vial, UP, buff=0.0)
-        tri = Triangle(color=RECEPTOR_COL, stroke_width=2.6, fill_color=RECEPTOR_COL, fill_opacity=0.75).scale(0.28).move_to(vial.get_center())
-        icon3 = VGroup(vial, vcap, tri).move_to([4.2, -0.55, 0])
-        lbl3 = T("endocrinologist", size=26, color=TEXT).next_to(icon3, DOWN, buff=0.28)
-        arr3 = Arrow(top_icon.get_bottom(), icon3.get_top() + UP * 0.08, color=LIGAND_COL, stroke_width=2.8, buff=0.10)
+        cup = receptor_cup(RECEPTOR_COL, width=0.76, height=0.48, stroke_width=4.8).move_to([2.35, -1.00, 0])
+        main_grp = VGroup(plate_grp, capsule, cup)
+        lbl = T("drug screening", size=34, color=TEXT, weight=BOLD).move_to([0.35, -2.25, 0])
+        hit_lbl = T("hit: less tracer", size=28, color=TEXT, weight=BOLD).move_to([2.0, 1.15, 0])
+        feed_arr = Arrow(top_bar.get_bottom(), [0.0, 0.78, 0], color=LIGAND_COL, stroke_width=3.2, buff=0.10)
 
-        self.play(GrowArrow(arr1), FadeIn(icon1, scale=0.85), FadeIn(lbl1), run_time=0.65)
-        self.at("neuroscientists")
-        self.play(GrowArrow(arr2), FadeIn(icon2, scale=0.85), FadeIn(lbl2), run_time=0.65)
-        self.at("endocrinologists")
-        self.play(GrowArrow(arr3), FadeIn(icon3, scale=0.85), FadeIn(lbl3), run_time=0.65)
+        self.play(
+            Transform(spec_bar, top_bar),
+            FadeIn(top_lbl),
+            run_time=0.85,
+            rate_func=smooth,
+        )
+        self.play(
+            GrowArrow(feed_arr),
+            FadeIn(main_grp, scale=0.92),
+            FadeIn(lbl, shift=UP * 0.12),
+            run_time=0.85,
+        )
+        # Soft glow pulse on hit wells during "screen candidate drugs"
+        self.at("screen candidate")
+        self.play(FadeIn(hit_lbl), run_time=0.4)
+        hits = VGroup(*[wells[r * 4 + c] for r in range(3) for c in range(4) if (r, c) in hit_cells])
+        self.play(
+            hits.animate.scale(1.16),
+            capsule.animate.shift(DOWN * 0.18),
+            rate_func=there_and_back,
+            run_time=1.05,
+        )
         self.finish()
 
 
@@ -931,15 +1103,15 @@ class S06ColSaturation(SpokenScene):
         badge = level_badge(1)
         self.add(badge)
 
-        # Brief row of 5 matched tubes filling with increasingly dense TEAL dots
+        # Brief row of 5 matched tubes with progressively denser TEAL dots along the top
         rng = np.random.default_rng(6)
         tubes = VGroup()
         for i in range(5):
-            t = tube_outline(width=1.15, height=1.85).move_to([-3.6 + i * 1.8, -0.35, 0])
+            t = tube_outline(width=1.10, height=1.75).move_to([-2.4 + i * 1.45, 0.85, 0])
             n_dots = 2 + i * 4
             tdots = VGroup(*[
-                radioligand_dot(radius=0.055, n_ticks=4, tick_len=0.03).move_to(
-                    t.get_center() + np.array([rng.uniform(-0.36, 0.36), rng.uniform(-0.65, 0.55), 0])
+                radioligand_dot(radius=0.052, n_ticks=4, tick_len=0.028).move_to(
+                    t.get_center() + np.array([rng.uniform(-0.34, 0.34), rng.uniform(-0.60, 0.50), 0])
                 )
                 for _ in range(n_dots)
             ])
@@ -949,58 +1121,94 @@ class S06ColSaturation(SpokenScene):
         self.at("raise the free")
         hop_badge(self, badge, 2, run_time=0.55)
         self.play(
-            LaggedStart(*[t.animate.shift(UP * 0.14) for t in tubes], lag_ratio=0.1),
+            LaggedStart(*[t.animate.shift(UP * 0.14) for t in tubes], lag_ratio=0.08),
             rate_func=there_and_back,
-            run_time=0.6,
+            run_time=0.55,
         )
 
-        # Build saturation plot with first curve starting immediately as tubes leave
+        # Realistic lab-plot styling: subtle gridlines, crisp axes, NO numeric axis ticks
         P = saturation_plot(show_xticks=False)
         sch = scope_tag("schematic")
+        grid = VGroup()
+        for gx in (20, 40, 60, 80):
+            grid.add(Line(P.pt(gx, 0), P.pt(gx, 112), color=MEMBRANE_COL, stroke_width=0.9, stroke_opacity=0.22))
+        for gy in (25, 50, 75, 100):
+            grid.add(Line(P.pt(0, gy), P.pt(80, gy), color=MEMBRANE_COL, stroke_width=0.9, stroke_opacity=0.22))
+
+        # 7 measured concentrations with simulated scatter and short vertical error bars
+        data_rng = np.random.default_rng(60)
+        xs_meas = np.array([2.5, 5.0, 10.0, 20.0, 35.0, 55.0, 75.0])
+        ns_ys = fn_ns(xs_meas) + data_rng.normal(0, 2.2, len(xs_meas))
+        sp_ys = fn_a(xs_meas) + data_rng.normal(0, 2.8, len(xs_meas))
+        ns_err = 3.2
+        sp_err = 4.0
+        # keep every marker and its error bar on or above the x axis (no negative bound amount)
+        ns_ys = np.maximum(ns_ys, ns_err + 2.5)
+        sp_ys = np.maximum(sp_ys, sp_err + 2.5)
+
+        def make_pts(xs, ys, err, is_spec=True):
+            grp = VGroup()
+            for x, y in zip(xs, ys):
+                ebar = Line(P.pt(x, max(0, y - err)), P.pt(x, min(110, y + err)),
+                            color=LIGAND_COL if is_spec else MEMBRANE_COL, stroke_width=2.0)
+                if is_spec:
+                    mk = Dot(P.pt(x, y), radius=0.09, color=LIGAND_COL, stroke_color=TEXT, stroke_width=1.4)
+                else:
+                    mk = Square(side_length=0.16, stroke_color=MEMBRANE_COL, stroke_width=2.2,
+                                fill_color=BG, fill_opacity=1.0).move_to(P.pt(x, y))
+                grp.add(ebar, mk)
+            return grp
+
+        ns_pts = make_pts(xs_meas, ns_ys, ns_err, is_spec=False)
+        sp_pts = make_pts(xs_meas, sp_ys, sp_err, is_spec=True)
+
         t_ns = ValueTracker(0.0)
-        ns_curve = P.live_curve(fn_ns, t_ns, color=MEMBRANE_COL, width=4.8)
+        ns_curve = P.live_curve(fn_ns, t_ns, color=MEMBRANE_COL, width=4.4)
         ns_lbl = T("nonspecific", size=24, color=MEMBRANE_COL).move_to(P.pt(62, 16))
 
         t_sp = ValueTracker(0.0)
-        sp_curve = P.live_curve(fn_a, t_sp, color=LIGAND_COL, width=6.0)
-        sp_dot = P.dot(lambda: t_sp.get_value(), lambda: fn_a(t_sp.get_value()), color=LIGAND_COL, ring=TEXT, radius=0.10)
-        sp_lbl = T("specific", size=26, color=LIGAND_COL, weight=BOLD).move_to(P.pt(40, 76))
+        sp_curve = P.live_curve(fn_a, t_sp, color=LIGAND_COL, width=5.6)
+        sp_dot = P.dot(lambda: t_sp.get_value(), lambda: fn_a(t_sp.get_value()),
+                       color=LIGAND_COL, ring=TEXT, radius=0.10)
+        sp_lbl = T("specific", size=26, color=LIGAND_COL, weight=BOLD).move_to(P.pt(40, 74))
 
-        # Strip of 10 GOLD cups beside plot filling in step with the curve (never all 10!)
         strip = cup_strip_vertical(n=10, pos=(5.75, 0.1, 0), height=3.8)
-        strip_lbl = T("10 sites", size=24, color=RECEPTOR_COL).next_to(strip.cups, UP, buff=0.20)
+        strip_lbl = T("10 hooks", size=24, color=RECEPTOR_COL).next_to(strip.cups, UP, buff=0.20)
         for d in strip.dots:
             d.set_opacity(0.0)
 
+        # Slide tubes off top as plot opens directly WITH its first data points (never empty axes)
         self.play(
-            tubes.animate.shift(UP * 4.5).set_opacity(0.0),
-            FadeIn(P), FadeIn(sch), FadeIn(strip.cups), FadeIn(strip_lbl),
+            tubes.animate.shift(UP * 3.8).set_opacity(0.0),
+            FadeIn(grid), FadeIn(P), FadeIn(sch),
+            FadeIn(ns_pts), FadeIn(sp_pts),
+            FadeIn(strip.cups), FadeIn(strip_lbl),
             run_time=0.95,
         )
         self.remove(tubes)
         self.add(ns_curve, sp_curve, strip.dots)
 
-        # Nonspecific keeps rising
+        # Nonspecific straight rising line threads through open GRAY squares
         self.at("non")
-        self.play(t_ns.animate.set_value(80), FadeIn(ns_lbl), run_time=2.6, rate_func=smooth)
+        self.play(t_ns.animate.set_value(80), FadeIn(ns_lbl), run_time=2.3, rate_func=smooth)
 
-        # Specific levels off, filling the 10 GOLD cups dynamically (9 of 10 at x=80)
+        # Specific smooth hyperbola threads through filled TEAL circles; 10 GOLD hooks fill in step (never all 10)
         def sync_cups(mob):
             frac = fn_a(t_sp.get_value()) / 100.0
-            n_full = int(np.floor(frac * 10.0))  # 0..9, never 10 at x=80 (94.1% -> 9)
+            n_full = int(np.floor(frac * 10.0))  # 5 at x=5, 9 at x=80
             for i, d in enumerate(strip.dots):
                 d.set_opacity(1.0 if i < n_full else 0.0)
 
         strip.dots.add_updater(sync_cups)
         self.add(sp_dot)
         self.at("specific binding")
-        self.play(t_sp.animate.set_value(80), FadeIn(sp_lbl), run_time=3.1, rate_func=smooth)
+        self.play(t_sp.animate.set_value(80), FadeIn(sp_lbl), run_time=2.8, rate_func=smooth)
         strip.dots.remove_updater(sync_cups)
 
         # Ceiling Bmax line
         self.at("that ceiling")
         bmax_ln = P.hline(100, label="Bmax", color=REF_COL, size=28, dashed=True)
-        self.play(Create(bmax_ln), run_time=0.8)
+        self.play(Create(bmax_ln), run_time=0.75)
         self.finish()
 
 
@@ -1089,7 +1297,7 @@ class S08Pause(PredictPause):
 class S09ColKd(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        P = saturation_plot(box=(-3.1, 3.8, -2.15, 2.35), show_xticks=True)
+        P = saturation_plot(box=(-3.1, 3.6, -2.15, 2.35), show_xticks=True)
         sch = scope_tag("schematic")
         curve_a = P.curve(fn_a, color=LIGAND_COL, width=6.0)
         lbl_a = T("A", size=30, color=LIGAND_COL, weight=BOLD).move_to(P.pt(14, 83))
@@ -1114,11 +1322,17 @@ class S09ColKd(SpokenScene):
         self.at("for simple")
         self.play(dot_a.animate.scale(1.25), rate_func=there_and_back, run_time=0.8)
 
-        # Kd tags at both feet (placed cleanly clear of drop lines and curves)
+        # Kd tags at both feet + half-filled 10 GOLD hooks strip at right third
         self.at("kd")
         kd_a = T("Kd = 5 nM", size=22, color=LIGAND_COL, weight=BOLD).next_to(P.pt(0, 18), LEFT, buff=0.22)
         kd_b = T("Kd = 20 nM", size=22, color=LIGAND_B_COL, weight=BOLD).move_to(P.pt(38, 30))
-        self.play(FadeIn(kd_a), FadeIn(kd_b), run_time=0.6)
+
+        # Compact vertical strip of 10 GOLD coat hooks: 5 full, 5 empty
+        strip = cup_strip_vertical(n=10, pos=(5.12, 0.98, 0), height=2.92)
+        for i, d in enumerate(strip.dots):
+            d.set_opacity(1.0 if i < 5 else 0.0)
+        strip_lbl = T("half the hooks\nfull at Kd", size=22, color=RECEPTOR_COL, weight=BOLD).move_to([5.12, -1.06, 0])
+        self.play(FadeIn(kd_a), FadeIn(kd_b), FadeIn(strip), FadeIn(strip_lbl), run_time=0.65)
 
         # Arrow sliding left along x-axis: "lower Kd = tighter"
         self.at("lower kd")
@@ -1126,12 +1340,12 @@ class S09ColKd(SpokenScene):
         arr_lbl = T("lower Kd = tighter", size=24, color=GOLD, weight=BOLD).next_to(arr_left, UP, buff=0.12)
         self.play(GrowArrow(arr_left), FadeIn(arr_lbl), run_time=1.45)
 
-        # Arithmetic beside plot
+        # Arithmetic directly below the hook strip at right third
         self.at("20 divided")
-        eq1 = M("20 ÷ 5 = 4", size=34, color=TEXT).move_to([5.0, 0.55, 0])
+        eq1 = M("20 ÷ 5 = 4", size=32, color=TEXT).move_to([5.12, -1.85, 0])
         self.play(FadeIn(eq1, shift=UP * 0.15), run_time=0.65)
         self.at("a grips")
-        eq2 = T("A: 4× tighter\nbinding", size=28, color=LIGAND_COL, weight=BOLD).move_to([5.0, -0.55, 0])
+        eq2 = T("A: 4× tighter\nbinding", size=26, color=LIGAND_COL, weight=BOLD).move_to([5.12, -2.62, 0])
         self.play(FadeIn(eq2, shift=UP * 0.15), run_time=0.7)
         self.finish()
 
@@ -1140,8 +1354,8 @@ class S09ColKd(SpokenScene):
 class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)
-        # Small corner inset keeping saturation plot with Kd mark
-        inset_P = Plot(box=(-6.0, -4.1, 0.1, 1.35), xr=(0, 80), yr=(0, 110),
+        # Small top-left inset keeping saturation plot with Kd mark
+        inset_P = Plot(box=(-6.0, -4.1, 0.05, 1.30), xr=(0, 80), yr=(0, 110),
                        color=MEMBRANE_COL, size=22, label_size=22)
         inset_c = inset_P.curve(fn_a, color=LIGAND_COL, width=3.5)
         inset_dl = DashedLine(inset_P.pt(5, 50), inset_P.pt(5, 0), color=LIGAND_COL, stroke_width=2.0)
@@ -1153,268 +1367,109 @@ class S10GradControls(SpokenScene):
         self.at("what could fool")
         hop_badge(self, badge, 3, run_time=0.55)
 
-        # Panel 1: time course plot (bring in right after hop so frame is never empty)
-        P = Plot(box=(-2.3, 4.9, -2.15, 2.2), xr=(0, 10), yr=(0, 1.15),
-                 xticks=(), yticks=(), xlabel="time", ylabel="bound",
-                 color=MEMBRANE_COL, size=24, label_size=26)
-        t1 = ValueTracker(0.0)
+        # Side-by-side time-course panels (realistic lab-plot style, subtle gridlines, NO numeric ticks)
+        def make_grid(P):
+            g = VGroup()
+            for gx in (2, 4, 6, 8, 10):
+                g.add(Line(P.pt(gx, 0), P.pt(gx, 1.15), color=MEMBRANE_COL, stroke_width=0.9, stroke_opacity=0.22))
+            for gy in (0.25, 0.5, 0.75, 1.0):
+                g.add(Line(P.pt(0, gy), P.pt(10, gy), color=MEMBRANE_COL, stroke_width=0.9, stroke_opacity=0.22))
+            return g
+
+        P_l = Plot(box=(-5.45, -0.75, -1.85, 0.78), xr=(0, 10), yr=(0, 1.15),
+                   xticks=(), yticks=(), xlabel="time", ylabel="bound radioligand",
+                   color=MEMBRANE_COL, size=22, label_size=22)
+        P_r = Plot(box=(0.95, 5.65, -1.85, 0.78), xr=(0, 10), yr=(0, 1.15),
+                   xticks=(), yticks=(), xlabel="time", ylabel="bound radioligand",
+                   color=MEMBRANE_COL, size=22, label_size=22)
+        grid_l = make_grid(P_l)
+        grid_r = make_grid(P_r)
+
+        pill_l = RoundedRectangle(corner_radius=0.14, width=3.55, height=0.56,
+                                  stroke_color=LIGAND_COL, stroke_width=2.4,
+                                  fill_color=LIGAND_COL, fill_opacity=0.16).move_to([-3.10, 1.72, 0])
+        pill_l_t = T("good run: balance", size=24, color=LIGAND_COL, weight=BOLD).move_to(pill_l.get_center())
+        pill_r = RoundedRectangle(corner_radius=0.14, width=3.75, height=0.56,
+                                  stroke_color=WARN_COL, stroke_width=2.4,
+                                  fill_color=WARN_COL, fill_opacity=0.16).move_to([3.30, 1.72, 0])
+        pill_r_t = T("failed run: too soon", size=24, color=WARN_COL, weight=BOLD).move_to(pill_r.get_center())
+
+        self.at("measure binding")
+        self.play(
+            FadeOut(inset),
+            FadeIn(grid_l), FadeIn(P_l), FadeIn(pill_l), FadeIn(pill_l_t),
+            FadeIn(grid_r), FadeIn(P_r), FadeIn(pill_r), FadeIn(pill_r_t),
+            run_time=0.65,
+        )
+
         fn_ok = lambda t: 1.0 - np.exp(-t)
         fn_bad = lambda t: 1.0 - np.exp(-0.25 * t)
-        c_ok = P.live_curve(fn_ok, t1, color=LIGAND_COL, width=6.0)
-        lbl_ok = T("level", size=28, color=LIGAND_COL, weight=BOLD).move_to(P.pt(7.8, 1.06))
-        self.play(FadeIn(P), run_time=0.45)
-        self.add(c_ok)
-        self.at("measure binding")
-        self.play(t1.animate.set_value(10), FadeIn(lbl_ok), run_time=2.1, rate_func=smooth)
+        rng = np.random.default_rng(10)
 
-        # Still rising -> too soon (dashed RED)
-        self.at("if it still")
+        # (1) Left half: 7 TEAL filled circles with scatter + error bars along smooth curve to plateau 'balance'
+        t_ok_pts = np.array([0.8, 1.6, 2.8, 4.2, 5.8, 7.6, 9.2])
+        y_ok_pts = fn_ok(t_ok_pts) + rng.normal(0, 0.032, len(t_ok_pts))
+        pts_ok = VGroup()
+        for t, y in zip(t_ok_pts, y_ok_pts):
+            pts_ok.add(Line(P_l.pt(t, max(0.02, y - 0.055)), P_l.pt(t, min(1.12, y + 0.055)),
+                            color=LIGAND_COL, stroke_width=2.0))
+            pts_ok.add(Dot(P_l.pt(t, y), radius=0.08, color=LIGAND_COL, stroke_color=TEXT, stroke_width=1.2))
+        plat_ln = P_l.hline(1.0, label="", color=REF_COL, size=22, dashed=True)
+        plat_lbl = T("balance", size=22, color=REF_COL).move_to(P_l.pt(8.2, 1.18))
+        t1 = ValueTracker(0.0)
+        c_ok = P_l.live_curve(fn_ok, t1, color=LIGAND_COL, width=5.0)
+        self.add(c_ok)
+
+        self.at("a good run")
+        self.play(
+            t1.animate.set_value(10.0),
+            FadeIn(pts_ok),
+            Create(plat_ln),
+            FadeIn(plat_lbl),
+            run_time=1.8,
+            rate_func=smooth,
+        )
+
+        # (2) Right half: open RED circle points climbing steeply along dashed RED curve cut off by filter / STOP
+        t_bad_pts = np.array([0.6, 1.2, 1.8, 2.4, 3.0, 3.5, 4.0])
+        y_bad_pts = fn_bad(t_bad_pts) + rng.normal(0, 0.025, len(t_bad_pts))
+        pts_bad = VGroup()
+        for t, y in zip(t_bad_pts, y_bad_pts):
+            pts_bad.add(Line(P_r.pt(t, max(0.02, y - 0.05)), P_r.pt(t, min(1.10, y + 0.05)),
+                             color=WARN_COL, stroke_width=2.0))
+            pts_bad.add(Circle(radius=0.075, stroke_color=WARN_COL, stroke_width=2.4,
+                               fill_color=BG, fill_opacity=1.0).move_to(P_r.pt(t, y)))
+
         t2 = ValueTracker(0.0)
         c_bad = always_redraw(lambda: DashedVMobject(
-            P.curve(fn_bad, x0=0, x1=max(0.05, t2.get_value()), color=WARN_COL, width=5.5),
-            num_dashes=18, dashed_ratio=0.55,
+            P_r.curve(fn_bad, x0=0, x1=max(0.05, t2.get_value()), color=WARN_COL, width=5.0),
+            num_dashes=16, dashed_ratio=0.55,
         ))
         self.add(c_bad)
-        self.play(t2.animate.set_value(4.0), run_time=1.1, rate_func=smooth)
-        stop_ln = DashedLine(P.pt(4.0, 0), P.pt(4.0, 1.15), color=WARN_COL, stroke_width=3.8, dash_length=0.12)
-        stop_lbl = T("stop", size=26, color=WARN_COL, weight=BOLD).next_to(stop_ln, UP, buff=0.12)
-        bad_lbl = T("too soon", size=26, color=WARN_COL, weight=BOLD).move_to(P.pt(5.8, 0.52))
-        self.play(Create(stop_ln), FadeIn(stop_lbl), FadeIn(bad_lbl), run_time=0.6)
 
-        # Clear panel 1 -> Panel 2: two matched tubes of equal volume, different membrane amounts
-        self.at("keep bound tag")
-        self.play(FadeOut(VGroup(P, c_ok, c_bad, lbl_ok, stop_ln, stop_lbl, bad_lbl)), run_time=0.45)
-
-        t_l = tube_outline(width=2.55, height=3.45).move_to([-1.2, -0.35, 0])
-        t_r = tube_outline(width=2.55, height=3.45).move_to([3.3, -0.35, 0])
-        liq_l = RoundedRectangle(corner_radius=0.14, width=2.30, height=2.50, stroke_width=0,
-                                 fill_color=LIGAND_COL, fill_opacity=0.22).move_to([-1.2, -0.82, 0])
-        liq_r = RoundedRectangle(corner_radius=0.14, width=2.30, height=2.50, stroke_width=0,
-                                 fill_color=LIGAND_COL, fill_opacity=0.22).move_to([3.3, -0.82, 0])
-
-        # Left tube: little membrane (1 small fragment, 2 cups)
-        frag_l = membrane_fragment(n_cups=2, length=1.2, angle=0.05).move_to([-1.2, -1.48, 0])
-        # Right tube: much membrane (3 fragments, 6 cups)
-        frags_r = VGroup(
-            membrane_fragment(n_cups=2, length=1.20, angle=0.04).move_to([2.88, -1.62, 0]),
-            membrane_fragment(n_cups=2, length=1.20, angle=-0.05).move_to([3.68, -1.10, 0]),
-            membrane_fragment(n_cups=2, length=1.20, angle=0.04).move_to([2.95, -0.58, 0]),
-        )
-        # Exactly 12 matched radioligand dots in EACH tube, cleanly spaced with no overlaps:
-        # Left tube: 1 docked (1/12 = 8.3% < 10%) + 11 clearly free well above both cups
-        # Right tube: 6 docked + 6 clearly free in the upper liquid (total 12 = same added amount)
-        left_free_pos = [
-            [-1.95, 0.22, 0], [-1.45, 0.22, 0], [-0.95, 0.22, 0], [-0.45, 0.22, 0],
-            [-1.95, -0.22, 0], [-1.45, -0.22, 0], [-0.95, -0.22, 0], [-0.45, -0.22, 0],
-            [-1.72, -0.66, 0], [-1.20, -0.66, 0], [-0.68, -0.66, 0],
-        ]
-        right_free_pos = [
-            [2.55, 0.22, 0], [3.30, 0.22, 0], [4.05, 0.22, 0],
-            [2.55, -0.14, 0], [3.30, -0.14, 0], [4.05, -0.14, 0],
-        ]
-        dots_l = VGroup(
-            radioligand_dot(radius=0.075, n_ticks=4, tick_len=0.036).move_to([-1.20, -1.04, 0]),
-            *[
-                radioligand_dot(radius=0.075, n_ticks=4, tick_len=0.036).move_to(p)
-                for p in left_free_pos
-            ],
-        )
-        dots_r = VGroup(*[
-            radioligand_dot(radius=0.075, n_ticks=4, tick_len=0.036).move_to(p)
-            for p in (
-                right_free_pos + [
-                    [3.92, -0.50, 0], [3.95, -0.78, 0], [3.45, -0.78, 0],
-                    [2.55, -1.06, 0], [3.95, -1.48, 0], [2.52, -1.32, 0],
-                ]
-            )
-        ])
-        lbl_l = T("bound < about 10%", size=26, color=TEXT).next_to(t_l, DOWN, buff=0.25)
-        lbl_r = T("free < added", size=28, color=WARN_COL, weight=BOLD).next_to(t_r, DOWN, buff=0.25)
-
+        self.at("if the points")
         self.play(
-            FadeIn(VGroup(liq_l, liq_r, t_l, t_r, frag_l, frags_r, dots_l, dots_r)),
-            run_time=0.55,
-        )
-        # Left tube: only 1 of 12 dots docks (8.3%); 11 stay clearly free
-        self.play(
-            dots_l[0].animate.move_to(frag_l.cups[0].get_center() + UP * 0.04),
-            FadeIn(lbl_l),
-            run_time=0.9,
-        )
-        # Right tube: 6 of 12 dots dock, 6 stay free, solution visibly thins, RED warning
-        self.at("free tag runs")
-        r_targets = [c.get_center() + UP * 0.04 for f in frags_r for c in f.cups]
-        self.play(
-            *[dots_r[6 + i].animate.move_to(r_targets[i]) for i in range(6)],
-            liq_r.animate.set_fill(opacity=0.04),
-            FadeIn(lbl_r),
-            run_time=1.1,
-        )
-        self.finish()
-
-
-# ------------------------------------------------------------------ S11: Graduate Binding vs Response
-class S11GradResponse(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        sch = scope_tag("schematic")
-        # Intact cell at left/center
-        cell_mem = RoundedRectangle(corner_radius=0.55, width=4.8, height=3.3,
-                                    stroke_color=MEMBRANE_COL, stroke_width=4.0,
-                                    fill_color=MEMBRANE_COL, fill_opacity=0.10).move_to([-1.2, -0.55, 0])
-        # 10 GOLD receptor cups along top edge of cell
-        cup_xs = np.linspace(-3.15, 0.75, 10)
-        cups = VGroup(*[
-            receptor_cup(RECEPTOR_COL, width=0.33, height=0.22, stroke_width=3.2).move_to(
-                [x, cell_mem.get_top()[1] + 0.08, 0]
-            )
-            for x in cup_xs
-        ])
-        cell = VGroup(cell_mem, cups)
-        self.add(badge, sch, cell)
-
-        # Response meter beside cell
-        m_bg = RoundedRectangle(corner_radius=0.10, width=0.52, height=2.5,
-                                stroke_color=TEXT, stroke_width=2.5,
-                                fill_color=TEXT, fill_opacity=0.06).move_to([2.35, -0.55, 0])
-        m_val = ValueTracker(0.05)
-        m_fill = always_redraw(lambda: RoundedRectangle(
-            corner_radius=0.06, width=0.38,
-            height=max(0.06, 2.34 * m_val.get_value()),
-            stroke_width=0, fill_color=RESPONSE_COL, fill_opacity=0.88,
-        ).move_to([m_bg.get_center()[0], m_bg.get_bottom()[1] + 0.08 + max(0.06, 2.34 * m_val.get_value()) / 2, 0]))
-        m_lbl = T("response", size=24, color=RESPONSE_COL).next_to(m_bg, UP, buff=0.18)
-        m_full = T("full", size=24, color=RESPONSE_COL, weight=BOLD).next_to(m_bg, RIGHT, buff=0.15).shift(UP * 0.95)
-        self.play(FadeIn(m_bg), FadeIn(m_fill), FadeIn(m_lbl), run_time=0.45)
-
-        # 3 TEAL activating molecules dock on 3 of 10 GOLD receptors (indices 1, 4, 7)
-        self.at("amplify")
-        active_idx = [1, 4, 7]
-        ligs = VGroup(*[
-            radioligand_dot(radius=0.085, n_ticks=5, tick_len=0.045).move_to(
-                cups[i].get_center() + UP * 0.95
-            )
-            for i in active_idx
-        ])
-        lig_lbl = T("activating molecule", size=24, color=LIGAND_COL).move_to([-1.2, 2.75, 0])
-        self.play(FadeIn(lig_lbl), FadeIn(ligs), run_time=0.4)
-        self.play(
-            *[ligs[k].animate.move_to(cups[i].get_center() + UP * 0.04) for k, i in enumerate(active_idx)],
-            run_time=0.85,
-        )
-
-        # Branching GREEN cascade inside cell -> response climbs to full
-        cascade = VGroup()
-        for k, i in enumerate(active_idx):
-            top_pt = cups[i].get_bottom() + DOWN * 0.12
-            mid_pt = top_pt + DOWN * 0.65
-            cascade.add(Arrow(top_pt, mid_pt, color=RESPONSE_COL, stroke_width=3.2, buff=0.04))
-            for dx in (-0.42, 0.42):
-                bot_pt = mid_pt + np.array([dx, -0.82, 0])
-                cascade.add(Arrow(mid_pt, bot_pt, color=RESPONSE_COL, stroke_width=2.6, buff=0.04))
-                for dx2 in (-0.18, 0.18):
-                    cascade.add(Dot(bot_pt + np.array([dx2, -0.25, 0]), radius=0.07, color=RESPONSE_COL))
-        self.play(
-            Create(cascade),
-            m_val.animate.set_value(0.98),
-            FadeIn(m_full),
+            t2.animate.set_value(4.0),
+            FadeIn(pts_bad),
             run_time=1.35,
+            rate_func=smooth,
         )
+        stop_ln = DashedLine(P_r.pt(4.0, 0), P_r.pt(4.0, 1.12), color=WARN_COL, stroke_width=4.0, dash_length=0.11)
+        stop_lbl = T("filter / STOP", size=22, color=WARN_COL, weight=BOLD).next_to(P_r.pt(4.0, 1.12), RIGHT, buff=0.10).shift(DOWN * 0.14)
+        sub_bad = T("still rising − stopped too soon", size=22, color=WARN_COL, weight=BOLD).move_to([3.30, -2.62, 0])
+        self.play(Create(stop_ln), FadeIn(stop_lbl), FadeIn(sub_bad), run_time=0.55)
 
-        # Log-concentration plot comparing binding (Kd=5 nM) and response (EC50=0.3 nM)
-        self.at("half the maximum")
-        self.play(FadeOut(VGroup(cell, ligs, lig_lbl, cascade, m_bg, m_fill, m_lbl, m_full)), run_time=0.45)
-
-        P = Plot(box=(-2.8, 4.9, -2.0, 2.2), xr=(-1.5, 3.0), yr=(0, 108),
-                 xticks=((-1, "0.1"), (0, "1"), (1, "10"), (2, "100"), (3, "1000")),
-                 yticks=((0, "0%"), (50, "50%"), (100, "100%")),
-                 xlabel="concentration (nM, log scale)", ylabel="% of max",
-                 color=MEMBRANE_COL, size=22, label_size=24)
-        fn_bind = lambda lx: 100.0 * (10 ** lx) / (5.0 + 10 ** lx)
-        fn_resp = lambda lx: 100.0 * (10 ** lx) / (0.3 + 10 ** lx)
-        c_resp = P.curve(fn_resp, color=RESPONSE_COL, width=6.0)
-        c_bind = P.curve(fn_bind, color=LIGAND_COL, width=6.0)
-        lbl_resp = T("response", size=28, color=RESPONSE_COL, weight=BOLD).move_to(P.pt(-0.55, 86))
-        lbl_bind = T("binding", size=28, color=LIGAND_COL, weight=BOLD).move_to(P.pt(2.1, 60))
-
-        half_ln = P.hline(50, color=REF_COL, dashed=True)
-        x_resp50 = np.log10(0.3)
-        x_bind50 = np.log10(5.0)
-        d_resp = Dot(P.pt(x_resp50, 50), radius=0.11, color=RESPONSE_COL, stroke_color=TEXT, stroke_width=2.5)
-        d_bind = Dot(P.pt(x_bind50, 50), radius=0.11, color=LIGAND_COL, stroke_color=TEXT, stroke_width=2.5)
-        t_resp = T("50%\nresponse", size=22, color=RESPONSE_COL).move_to(P.pt(-1.02, 68))
-        t_bind = T("Kd", size=26, color=LIGAND_COL, weight=BOLD).next_to(P.pt(x_bind50, 50), DOWN, buff=0.55)
-
-        self.play(FadeIn(P), Create(half_ln), Create(c_bind), Create(c_resp),
-                  FadeIn(lbl_bind), FadeIn(lbl_resp),
-                  FadeIn(d_bind), FadeIn(d_resp), FadeIn(t_bind), FadeIn(t_resp), run_time=1.0)
-
-        # Gap arrow pulses between the two midpoints
-        self.at("measure grip")
-        gap_arr = DoubleArrow(P.pt(x_resp50 + 0.08, 50), P.pt(x_bind50 - 0.08, 50),
-                              color=GOLD, stroke_width=4.5, buff=0.04)
-        self.play(GrowFromCenter(gap_arr), run_time=0.6)
-        self.play(gap_arr.animate.scale(1.12), rate_func=there_and_back, run_time=0.6)
-        self.play(gap_arr.animate.scale(1.12), rate_func=there_and_back, run_time=0.6)
-        self.finish()
-
-
-# ------------------------------------------------------------------ S12: Graduate Enabled
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        sch = scope_tag("schematic")
-        # Small receptor + radioligand icon at left
-        src_cup = receptor_cup(RECEPTOR_COL, width=0.62, height=0.40, stroke_width=4.5)
-        src_dot = radioligand_dot(radius=0.13, n_ticks=6, tick_len=0.07).move_to(src_cup.get_center() + UP * 0.06)
-        src = VGroup(src_cup, src_dot).move_to([-4.9, -0.35, 0])
-        self.add(badge, sch, src)
-
-        # Object 1: brain outline with GOLD opiate receptor dots
-        brain = brain_outline(scale=0.88).move_to([-2.0, -0.25, 0])
-        rng = np.random.default_rng(12)
-        op_dots = VGroup(*[
-            Dot(brain.get_center() + np.array([rng.uniform(-0.65, 0.65), rng.uniform(-0.45, 0.45), 0]),
-                radius=0.07, color=RECEPTOR_COL)
-            for _ in range(9)
-        ])
-        obj1 = VGroup(brain, op_dots)
-        lbl1 = T("opiate\nreceptors", size=24, color=TEXT).next_to(obj1, DOWN, buff=0.28)
-        arr1 = Arrow(src.get_right(), obj1.get_left() + LEFT * 0.08, color=LIGAND_COL, stroke_width=2.8, buff=0.12)
-
-        # Object 2: two matched cell-sample dishes (many vs few TEAL-ticked LDL spheres)
-        d1 = Circle(radius=0.62, stroke_color=MEMBRANE_COL, stroke_width=2.6, fill_color=MEMBRANE_COL, fill_opacity=0.16).move_to([0.95, 0.45, 0])
-        d2 = Circle(radius=0.62, stroke_color=MEMBRANE_COL, stroke_width=2.6, fill_color=MEMBRANE_COL, fill_opacity=0.16).move_to([0.95, -0.95, 0])
-        ldl_many = VGroup(*[
-            radioligand_dot(radius=0.065, n_ticks=4, tick_len=0.032).move_to(
-                d1.get_center() + np.array([rng.uniform(-0.36, 0.36), rng.uniform(-0.36, 0.36), 0])
-            )
-            for _ in range(7)
-        ])
-        ldl_few = VGroup(*[
-            radioligand_dot(radius=0.065, n_ticks=4, tick_len=0.032).move_to(
-                d2.get_center() + np.array([dx, 0.05 * (k - 0.5), 0])
-            )
-            for k, dx in enumerate((-0.18, 0.18))
-        ])
-        obj2 = VGroup(d1, d2, ldl_many, ldl_few)
-        lbl2 = T("defective LDL\nbinding", size=24, color=TEXT).next_to(obj2, DOWN, buff=0.22)
-
-        # Object 3: GOLD cup where TEAL releases and ORANGE unlabeled dot takes empty cup
-        c3 = receptor_cup(RECEPTOR_COL, width=0.66, height=0.44, stroke_width=4.6).move_to([4.25, -0.35, 0])
-        t3 = radioligand_dot(radius=0.12, n_ticks=6, tick_len=0.06).move_to(c3.get_center() + UP * 0.06)
-        o3 = unlabeled_dot(radius=0.12).move_to([4.95, 0.65, 0])
-        obj3 = VGroup(c3, t3, o3)
-        lbl3 = T("competition", size=24, color=TEXT).next_to(c3, DOWN, buff=0.45)
-
-        self.at("opiate receptors")
-        self.play(GrowArrow(arr1), FadeIn(obj1, scale=0.85), FadeIn(lbl1), run_time=0.65)
-        self.at("defective")
-        self.play(FadeIn(obj2, scale=0.85), FadeIn(lbl2), run_time=0.65)
-        self.at("competition")
-        self.play(FadeIn(c3), FadeIn(t3), FadeIn(o3), FadeIn(lbl3), run_time=0.45)
-        self.play(t3.animate.move_to([3.65, 0.72, 0]), run_time=0.45)
-        self.play(o3.animate.move_to(c3.get_center() + UP * 0.06), run_time=0.45)
+        # On "cannot trust": compact 'Kd?' chip beside STOP line crossed by a clean RED X
+        self.at("cannot trust")
+        kd_box = RoundedRectangle(corner_radius=0.10, width=1.05, height=0.58,
+                                  stroke_color=WARN_COL, stroke_width=2.4,
+                                  fill_color=BG, fill_opacity=0.92).move_to(P_r.pt(6.9, 0.56))
+        kd_q = T("Kd?", size=26, color=TEXT, weight=BOLD).move_to(kd_box.get_center())
+        x_a = Line(kd_box.get_corner(UL) + DR * 0.08, kd_box.get_corner(DR) + UL * 0.08, color=WARN_COL, stroke_width=4.0)
+        x_b = Line(kd_box.get_corner(UR) + DL * 0.08, kd_box.get_corner(DL) + UR * 0.08, color=WARN_COL, stroke_width=4.0)
+        x_a.layout_ok = True
+        x_b.layout_ok = True
+        self.play(FadeIn(kd_box), FadeIn(kd_q), Create(x_a), Create(x_b), run_time=0.6)
         self.finish()
 
 
@@ -1441,12 +1496,12 @@ class S13Close(SpokenScene):
         )
         self.play(FadeIn(lad), run_time=0.6)
 
-        # Right side: hook's GRAY membrane + TEAL tags in GOLD cups beside compact saturation curve
-        mem = membrane_strip(n_cups=4, length=4.2, thickness=0.28,
-                             alt_indices=(), cup_width=0.48, cup_height=0.30, cup_stroke=4.0).move_to([3.55, 1.35, 0])
+        # Right side: GRAY membrane strip lined with 10 GOLD hooks (5 occupied) beside compact saturation curve
+        mem = membrane_strip(n_cups=10, length=4.6, thickness=0.24,
+                             alt_indices=(), cup_width=0.32, cup_height=0.22, cup_stroke=3.2).move_to([3.45, 1.35, 0])
         m_dots = VGroup(*[
-            radioligand_dot(radius=0.095, n_ticks=5, tick_len=0.05).move_to(c.get_center() + UP * 0.05)
-            for c in mem.cups
+            radioligand_dot(radius=0.068, n_ticks=5, tick_len=0.038).move_to(mem.cups[i].get_center() + UP * 0.04)
+            for i in range(5)
         ])
         P = Plot(box=(1.6, 5.4, -2.15, 0.35), xr=(0, 80), yr=(0, 112),
                  xticks=(), yticks=(), xlabel="free", ylabel="bound",
@@ -1471,7 +1526,7 @@ class S13Close(SpokenScene):
         self.play(FadeIn(lad.fill(2, "Bmax counts sites;\nKd measures grip")), run_time=0.45)
 
         self.at("that")
-        self.play(FadeIn(lad.fill(3, "Check controls; binding\nis not response")), run_time=0.45)
+        self.play(FadeIn(lad.fill(3, "Check balance before\ntrusting Kd")), run_time=0.45)
         self.finish()
 
 

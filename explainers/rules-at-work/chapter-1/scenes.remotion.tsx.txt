@@ -1,0 +1,330 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {AbsoluteFill, Img} from "remotion";
+import {BrandTitle, BrandEnd, CountdownRing, useScene, type SceneMap} from "../../engine/src";
+
+const ink="#321e16", teal="#096661", ochre="#edac36";
+const shadow="0 4px 0 #b99163, 0 12px 20px #46200e50";
+const paper="linear-gradient(115deg,#fffae9,#f8e9cc)";
+const rule="Store rule: full-time workers earn paid sick hours";
+const revised="New rule: part-time workers earn them too";
+const pos=(left:number,top:number,width:number,height:number,background?:string):React.CSSProperties=>
+  ({position:"absolute",left,top,width,height,background,boxSizing:"border-box"});
+const ease=(f:number,start:number,len=12)=>{
+  const t=Math.max(0,Math.min(1,(f-start)/len));
+  return t*t*(3-2*t);
+};
+const useBeat=()=>{
+  const {at,frame,p}=useScene();
+  return {at,frame,p,go:(start:number,len=12)=>ease(frame,start,len)};
+};
+const text=(words:string,x:number,y:number,opacity=1,width=1600,size=46,color=ink)=>
+  opacity>0?<div style={{...pos(x-width/2,y,width,0),display:"flex",justifyContent:"center",
+    alignItems:"center",opacity,color,fontFamily:"'Avenir Next', Arial, sans-serif",
+    fontSize:size,fontWeight:650,lineHeight:1.16,textAlign:"center"}}>
+    <span style={{flexShrink:0,maxWidth:width}}>{words}</span></div>:null;
+const sheet=(x:number,y:number,w:number,h:number):React.CSSProperties=>({
+  ...pos(x,y,w,h,paper),boxShadow:shadow,borderRadius:5,
+});
+const caption=(words:string,y:number,w:number,opacity:number)=>
+  <div style={{...pos(960-w/2,y-34,w,68,paper),borderRadius:5,opacity}}>
+    {text(words,w/2,34,1,w-24)}
+  </div>;
+const Tag=({x,y,a=1}:{x:number;y:number;a?:number})=>
+  <div style={{...pos(x-134,y-39,268,78,"#fff4de"),boxShadow:`inset 0 0 0 5px ${teal}`,borderRadius:"28px 28px 28px 5px",opacity:a}}>
+    {text("Excused",134,39,1,254,46,ink)}
+  </div>;
+
+// Extend the front of the counter with its own grain, below the painted hands.
+// The camera can tilt all the way down without cutting to a different table.
+const Plate=({name,zoom=1,down=0,pan=0,a=1}:{name:string;zoom?:number;down?:number;pan?:number;a?:number})=>{
+  const {mediaSrc}=useScene();
+  const src=mediaSrc(name+".jpg")!;
+  return <AbsoluteFill style={{overflow:"hidden",opacity:a}}>
+    <div style={{...pos(0,0,1920,1080),transformOrigin:"50% 100%",
+      transform:`translate(${pan}px,${-down}px) scale(${zoom})`}}>
+      <Img src={src} style={pos(0,0,1920,1080)}/>
+      {!name.startsWith("bedrooms") && down>0 && [0,1,2].map(i=>
+        <div key={i} style={{...pos(0,1079+i*400,1920,402),overflow:"hidden",
+          transform:i%2===0?"scaleY(-1)":undefined}}>
+          <Img src={src} style={pos(0,402-2160,1920,2160)}/>
+        </div>)}
+    </div>
+  </AbsoluteFill>;
+};
+
+
+type Cell={t:string;a:number;no?:boolean};
+const c=(t:string,a:number,no=false):Cell=>({t,a,no});
+const ROWS=["Excused","Paid sick hours","Friday’s pay"];
+const CW=640, CX=[100,1180], CTOP=604, RH=108, TH=62;
+const FONT="'Avenir Next', Arial, sans-serif";
+const Pill=({cell,x,y,w=270}:{cell:Cell;x:number;y:number;w?:number})=>
+  cell.a>0?<div style={{...pos(x,y,w,84,cell.no?"#efe3cf":"#d6eee7"),opacity:cell.a,borderRadius:14,
+    boxShadow:`inset 0 0 0 4px ${cell.no?"#9a7d58":teal}`}}>{text(cell.t,w/2,42,1,w-16,46)}</div>:null;
+
+// One layout: both faces on top, table below with a card under each clerk.
+const Wood=({h}:{h:number})=>{
+  const {mediaSrc}=useScene();
+  const src=mediaSrc("bookstore.jpg")!;
+  const n=Math.ceil(h/140)+1;
+  return <div style={pos(0,0,1920,h,"#c9893f")}>
+    {Array.from({length:n},(_,i)=><div key={i} style={{...pos(0,i*140,1920,180),overflow:"hidden",
+      WebkitMaskImage:i?"linear-gradient(to bottom, transparent 0, black 40px)":undefined}}>
+      <Img src={src} style={pos(0,-885,1920,1080)}/>
+    </div>)}
+  </div>;
+};
+const Bookstore=({a=1}:{a?:number})=>{
+  const {mediaSrc}=useScene();
+  const src=mediaSrc("bookstore.jpg")!;
+  return <div style={{...pos(0,0,1920,1080),opacity:a,overflow:"hidden"}}>
+    <div style={{...pos(0,0,1920,540),overflow:"hidden"}}>
+      <Img src={src} style={pos(0,0,1920,1080)}/>
+    </div>
+    <div style={{...pos(0,540,1920,540),overflow:"hidden"}}><Wood h={540}/></div>
+    <div style={pos(0,534,1920,12,"#5a3c29")}/>
+    <div style={pos(0,546,1920,14,"linear-gradient(#46200e66,#46200e00)")}/>
+  </div>;
+};
+const Mid=({y,h,a,words,size=42,under=0,ring=0}:{y:number;h:number;a:number;words:string;size?:number;under?:number;ring?:number})=>
+  a>0?<div style={{...sheet(760,y,400,h),opacity:a,outline:`${6*ring}px solid ${ink}`}}>{text(words,200,h/2-6,1,370,size)}{under>0&&<div style={pos(40,h-16,320*under,5,ink)}/>}</div>:null;
+
+const Cards=({show=1,title=[0,0],rowA=[0,0,1],cells,hi=[0,0,0],hi2=[[0,0],[0,0],[0,0]],hiT=[0,0],strip=0,stripNew=0,hiStrip=0}:
+  {show?:number;title?:number[];rowA?:number[];cells:Cell[][];hi?:number[];hi2?:number[][];hiT?:number[];strip?:number;stripNew?:number;hiStrip?:number})=>
+  <div style={{...pos(0,0,1920,1080),opacity:show}}>
+    <div style={{...sheet(96,548,1728,48),opacity:Math.max(strip,stripNew),
+      outline:`${6*hiStrip}px solid ${ink}`}}>
+      {text(rule,864,24,strip*(1-stripNew),1690,40)}
+      {text(revised,864,24,stripNew,1690,40)}
+    </div>
+    {[0,1].map(k=>{
+      const top=12+TH*title[k];
+      const ys=[0,1,2].map(i=>top+RH*(rowA.slice(0,i).reduce((s,v)=>s+v,0)));
+      const h=top+RH*rowA.reduce((s,v)=>s+v,0)+4;
+      return <div key={k} style={sheet(CX[k],CTOP,CW,h)}>
+        {title[k]>0&&<>
+          <div style={{...pos(130,10,CW-260,TH-6),borderRadius:10,outline:`${6*hiT[k]}px solid ${ink}`}}/>
+          {text(k?"Part time":"Full time",CW/2,10+TH/2-3,title[k],CW-60,54)}</>}
+        {ROWS.map((r,i)=>rowA[i]>0&&<div key={i} style={{...pos(0,ys[i],CW,RH),opacity:rowA[i]}}>
+          <div style={{...pos(12,2,CW-24,RH-6),borderRadius:10,outline:`${6*Math.max(hi[i],hi2[i][k])}px solid ${ink}`}}/>
+          <div style={{...pos(30,0,330,RH-4),display:"flex",alignItems:"center",fontFamily:FONT,
+            fontSize:42,fontWeight:650,color:ink}}>{r}</div>
+          <Pill cell={cells[i][k]} x={355} y={12}/>
+        </div>)}
+      </div>;
+    })}
+  </div>;
+const E0=(t:string,no=false)=>c(t,0,no);
+const Definition=({excused=0,paid=0}:{excused?:number;paid?:number})=>
+  <>
+    <Mid y={640} h={150} a={excused} words="Excused: permission to miss work"/>
+    <Mid y={640} h={150} a={paid} words="Paid sick leave: pay for a sick day"/>
+  </>;
+
+const Mid2=({a,words}:{a:number;words:string})=>a>0?<div style={{...sheet(560,440,800,100),opacity:a}}>{text(words,400,46,1,760,54)}</div>:null;
+const Offer=({row=[0,0,0],hi=0,staff=1,underline=0,arrive=1,heading=1}:
+  {row?:number[];hi?:number;staff?:number;underline?:number;arrive?:number;heading?:number})=>{
+  const g=row[0]+row[1]+row[2];
+  return <div style={{opacity:arrive}}>
+    <div style={sheet(300,100,1320,290)}>
+      {text("Job offer",660,66,heading,600,66)}
+      <div style={pos(83,136,1154,3,"#9e7c51")}/>
+      <div style={{...pos(70,160,1180,110),fontFamily:FONT,fontSize:64,
+        color:ink,textAlign:"center",fontWeight:600,lineHeight:"100px"}}>
+        Paid time off <span style={{position:"relative",display:"inline-block",opacity:staff}}>for all staff<span style={{
+          position:"absolute",left:0,bottom:2,height:6,width:`${100*underline}%`,background:ink}}/></span>
+      </div>
+    </div>
+    <div style={{...sheet(510,390,900,20+112*g),opacity:Math.max(...row)}}>
+      {[["Full time","yes"],["Part time","yes"],["When you’re sick","?"]].map(([l,v],i)=>
+        <div key={i} style={{...pos(0,10+112*i,900,112),opacity:row[i]}}>
+          <div style={{...pos(24,0,852,108),borderRadius:10,outline:`${6*(i===2?hi:0)}px solid ${ink}`}}/>
+          <div style={{...pos(50,0,500,108),display:"flex",alignItems:"center",fontFamily:FONT,
+            fontSize:46,fontWeight:650,color:ink}}>{l}</div>
+          <Pill cell={c(v,1,v==="?")} x={570} y={12} w={270}/>
+        </div>)}
+    </div>
+  </div>;
+};
+
+let s01:React.FC=()=>{
+  const {at,go}=useBeat();
+  const day=go(at("On payday"),16);
+  const detail=go(at("Both text"),22);
+  const ex=go(at("excused"),10);
+  const cells=[[E0("yes"),E0("yes")],[E0("enough"),E0("none",true)],
+    [c("paid",go(at("includes Friday"))),c("not paid",go(at("The other"),18),true)]];
+  const tag=(x:number,y:number)=><div style={{...pos(x-134,y-39,268,78,"#fff4de"),boxShadow:`inset 0 0 0 5px ${teal}`,
+    borderRadius:"28px 28px 28px 5px",opacity:ex*detail*(1-day)}}>{text("Excused",134,39,1,254,46,ink)}</div>;
+  return <>
+    <Plate name="bedrooms" zoom={1+.094*go(at("same cold"),143)}/>
+    <div style={{...pos(780,110,360,88,paper),borderRadius:5,opacity:go(at("same cold"))*(1-day)}}>
+      {text("Same cold",180,44,1,340,54)}
+    </div>
+    {tag(720,570)}{tag(1560,620)}
+    <Bookstore a={day}/>
+    <Cards show={go(at("On payday")+12,12)} cells={cells}/>
+  </>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+
+let s02:React.FC=()=>{
+  const {at,go}=useBeat();
+  const perm=go(at("permission"),12);
+  const cells=[[c("yes",perm),c("yes",perm)],[E0("enough"),E0("none",true)],[c("paid",1),c("not paid",1,true)]];
+  const exA=go(at("Excused"),12);
+  return <>
+    <Bookstore/>
+    <Cards rowA={[exA,0,1]} cells={cells} hi={[perm*(1-go(at("Paid sick leave")-6,10)),0,go(at("keep some"),10)]}/>
+    <Definition excused={perm*(1-go(at("Paid sick leave")-12))} paid={go(at("Paid sick leave"))*(1-go(at("some or all"),10))}/>
+  </>;
+};
+
+const BASE=(k:number):Cell[][]=>[[c("yes",1),c("yes",1)],
+  [c("enough",k),c("none",k,true)],[c("paid",1),c("not paid",1,true)]];
+const T2=[1,1], R3=[1,1,1];
+let s03:React.FC=()=>{
+  const {at,go}=useBeat();
+  const earn=go(at("full-time workers earn"),12), none=go(at("as they work")+45,12);
+  const cells=[[c("yes",1),c("yes",1)],[c("enough",earn),c("none",none,true)],[c("paid",1),c("not paid",1,true)]];
+  const t0=go(at("full time"),10), t1=go(at("part time"),10);
+  return <>
+    <Bookstore/>
+    <Cards title={[t0,t1]} rowA={[1,go(at("full-time workers earn")-8,10),1]} cells={cells}
+      strip={go(at("store's rule"),14)}
+      hiT={[t0*(1-t1),t1*(1-go(at("store's rule"),10))]}
+      hiStrip={go(at("store's rule"),10)*(1-go(at("full-time workers earn"),10))}
+      hi={[go(0,10)*(1-t0),earn*(1-none),0]} hi2={[[0,0],[0,none],[0,0]]}/>
+  </>;
+};
+let s04:React.FC=()=>{
+  const {at,go}=useBeat();
+  return <>
+    <Bookstore/>
+    <Cards title={T2} rowA={R3} cells={BASE(1)} strip={1} hi={[0,go(at("yours to use"),10)*(1-go(at("access"),8))+go(at("even if"),10)*(1-go(at("full-time clerk"),10)),0]}
+      hi2={[[0,0],[go(at("full-time clerk"),10)*(1-go(at("part-time clerk"),10)),go(at("part-time clerk"),10)],[0,0]]}/>
+    <Mid y={640} h={150} a={go(at("a benefit"),12)} words="Access: a benefit you can use" ring={go(at("access"),8)*(1-go(at("even if"),8))}/>
+  </>;
+};
+const Choices=({q=1,a=1,b=1,answer=0}:{q?:number;a?:number;b?:number;answer?:number})=>
+  <>
+    <Mid y={616} h={108} a={q} words="Why did only one get sick pay?"/>
+    <Mid y={736} h={104} a={a} words="The manager’s text" size={40}/>
+    <Mid y={852} h={104} a={b} words="The store’s leave rule" size={40} under={answer}/>
+  </>;
+let s05:React.FC=()=>{
+  const {at,go}=useBeat();
+  const r1=go(at("permission"),10)*(1-go(at("only one got"),10));
+  const r3=go(at("only one got"),10)*(1-go(at("The managers"),8));
+  const q=go(at("only one got"),14);
+  return <>
+    <Bookstore/>
+    <Cards title={T2} rowA={R3} cells={BASE(1)} strip={1} hi={[r1,0,r3]}/>
+    <Choices q={q} a={go(at("managers taxed"),12)} b={go(at("stores leave rule"),12)}/>
+  </>;
+};
+let s06_hold:React.FC=()=>{
+  const {frame,durationInFrames}=useScene();
+  return <><Bookstore/><Cards title={T2} rowA={R3} cells={BASE(1)} strip={1}/><Choices/>
+    <CountdownRing x={932} y={962} size={56} color={ink} trackColor="#35233430"
+      opacity={ease(frame,0,9)*(1-ease(frame,durationInFrames-11,10))}/></>;
+};
+let s07:React.FC=()=>{
+  const {at,go}=useBeat();
+  const gone=go(at("said yes to both"),12);
+  const r1=go(at("said yes to both"),10)*(1-go(at("only the full-time clerk"),10));
+  const r2=go(at("only the full-time clerk"),10);
+  return <>
+    <Bookstore/>
+    <Cards title={T2} rowA={R3} cells={BASE(1)} strip={1} hi={[r1,Math.max(r2,1-go(at("manager"),10)),go(at("cover Friday"),10)]}/>
+    <div style={{opacity:1-gone}}><Choices answer={go(at("The store's rule"),20)}/></div>
+  </>;
+};
+
+const Calendar=({frame}:{frame:number})=>{
+  const leaf=(turn:number):React.CSSProperties=>({...pos(0,0,390,290,"#fff4d9"),
+    transformOrigin:"50% 0%",transform:`perspective(950px) rotateX(${turn*178}deg)`,
+    boxShadow:"0 4px 5px #49280c55",backfaceVisibility:"hidden"});
+  return <div style={{...pos(765,640,390,290,"#5a3c29"),opacity:ease(frame,-12),
+    boxShadow:"0 18px 0 #68432d, 0 25px 20px #4d271978"}}>
+    {[3,2,1,0].map(i=><div key={i} style={leaf(i===3?0:ease(frame,i*5,9))}>
+      <div style={pos(0,0,390,61,"#884937")}/>
+      {Array.from({length:28},(_,j)=><div key={j} style={pos(24+j%7*50,83+Math.floor(j/7)*49,42,40,"#e1c9a5")}/>)}
+    </div>)}
+    {[50,112,174,236,298,350].map(x=><div key={x} style={{...pos(x-7,-23,14,52,"#493629"),borderRadius:7}}/>)}
+  </div>;
+};
+
+
+let s07b:React.FC=()=>{
+  const {at,frame,go}=useBeat();
+  const months=at("Months later"),bedrooms=at("both clerks catch")-6;
+  const cold=Math.round(go(bedrooms,12)),back=Math.round(go(at("This time"),16));
+  const ext=go(at("part-time workers"),20), hrs=go(months,12);
+  const reset=1-go(months-10,12);
+  const paid=go(at("both paychecks include Friday"),14);
+  const row3=Math.max(reset,paid);
+  const cells=[[c("yes",1),c("yes",1)],
+    [c("enough",1),c(hrs>.5?"enough":"none",1,hrs<=.5)],
+    [c("paid",row3),c(paid>0?"paid":"not paid",row3,paid<=0)]];
+  return <>
+    <Bookstore/>
+    <Cards show={1-cold*(1-back)} title={T2} rowA={R3} cells={cells} strip={1-ext} stripNew={ext} hiStrip={go(0,10)*(1-go(at("From today"),10))+ext*(1-go(at("hours too"),10))}/>
+    <AbsoluteFill style={{opacity:1-cold}}>
+      <Calendar frame={frame-months}/>
+    </AbsoluteFill>
+    <Plate name="bedrooms-again" a={cold*(1-back)} zoom={1+.055*go(at("both clerks catch"),65)}/>
+  </>;
+};
+const NEW:Cell[][]=[[c("yes",1),c("yes",1)],[c("enough",1),c("enough",1)],[c("paid",1),c("paid",1)]];
+let s08:React.FC=()=>{
+  const {at,go}=useBeat();
+  return <>
+    <Bookstore/>
+    <Cards title={T2} rowA={R3} cells={NEW} stripNew={1}
+      hi2={[[0,0],[0,go(at("part-time workers"),10)*(1-go(at("rules vary"),10))],[0,0]]}
+      hiStrip={go(at("rules vary"),10)*(1-go(at("Stores must follow"),10))}/>
+    <Mid y={640} h={130} a={go(at("Some states"),12)} words="Some states require it"/>
+    <Mid y={790} h={200} a={go(at("Stores must follow"),12)} words="Stores must follow the laws that apply"/>
+  </>;
+};
+let s09:React.FC=()=>{
+  const {at,go}=useBeat();
+  return <>
+    <Wood h={1080}/>
+    <div style={{opacity:1-go(0,15)}}><Bookstore/><Cards title={T2} rowA={R3} cells={NEW} stripNew={1}/></div>
+    <Offer arrive={go(at("job offer says")-19,22)} heading={go(at("job offer says"),23)}
+      staff={go(at("for all staff"),21)} underline={go(at("all staff"),24)}
+      row={[0,0,0]}/>
+    <Mid2 a={go(at("Does that tell"),14)} words="A sick day pays?"/>
+  </>;
+};
+let s09_hold:React.FC=()=> <><Wood h={1080}/><Offer underline={1} row={[0,0,0]}/><Mid2 a={1} words="A sick day pays?"/></>;
+let s10:React.FC=()=>{
+  const {at,go}=useBeat();
+  const sick=go(at("sick"),16);
+  return <>
+    <Wood h={1080}/>
+    <Offer underline={1} row={[go(at("full"),14),go(at("part"),14),go(at("when you're"),14)]} hi={sick}/>
+    <Mid2 a={1-go(at("The offer covers"),10)} words="A sick day pays?"/>
+  </>;
+};
+let s11:React.FC=()=>{
+  const {at,go}=useBeat();
+  const one=go(at("Does the leave rule"),12), two=go(at("enough paid sick hours"),12);
+  return <>
+    <div style={{opacity:1-go(10,20)}}><Wood h={1080}/></div>
+    <div style={{opacity:1-go(0,20)}}><Offer underline={1} row={[1,1,1]} hi={0}/></div>
+    <div style={{opacity:go(10,20)}}><Bookstore/></div>
+    <Cards show={go(10,20)} title={T2} rowA={R3} cells={NEW} stripNew={1}
+      hiStrip={one*(1-go(at("And do you"),10))} hi={[go(at("excused"),10)*(1-go(at("Does the leave rule"),10)),two,0]}/>
+    <Mid y={640} h={130} a={one} words="Does the leave rule cover me?"/>
+    <Mid y={790} h={130} a={two} words="Do I have paid sick hours?"/>
+  </>;
+};
+const s12_end_card:React.FC=()=> <BrandEnd />;
+
+const W=(C:React.FC):React.FC=>()=> <div id="stemhop-stage" style={{position:"absolute",left:0,top:0,width:1920,height:1080,overflow:"hidden"}}><C/></div>;
+s01=W(s01); s02=W(s02); s03=W(s03); s04=W(s04); s05=W(s05); s06_hold=W(s06_hold); s07=W(s07); s07b=W(s07b); s08=W(s08); s09=W(s09); s09_hold=W(s09_hold); s10=W(s10); s11=W(s11);
+export const scenes:SceneMap={s01, title_card, s02, s03, s04, s05, s06_hold, s07, s07b, s08, s09, s09_hold, s10, s11, s12_end_card};

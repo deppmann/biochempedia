@@ -259,24 +259,72 @@ def travel_muscle_pulse(scene, x0, x1, fiber_ys, color=CORAL, run_time=0.9, radi
     scene.remove(dots)
 
 
+# ------------------------------------------------------------------ Shared Dual-Fiber Insulated Nerve Helper
+def build_dual_insulated_nerve(x_left, x_junc, y_center, dy=0.22, n_seg=5, thick_w=9.0, thin_w=4.0, sheath_h_thick=0.30, sheath_h_thin=0.19):
+    """Two parallel insulated motor fibers inside a nerve stretch: upper thick, lower thin (both SKY BLUE sheaths)."""
+    y_thick = y_center + dy
+    y_thin = y_center - dy
+    x_end = x_junc - 0.14
+
+    f_thick = Line([x_left, y_thick, 0], [x_end, y_thick, 0], color=TEAL, stroke_width=thick_w)
+    f_thin = Line([x_left, y_thin, 0], [x_end, y_thin, 0], color=TEAL, stroke_width=thin_w)
+    f_thick.set_cap_style(CapStyleType.ROUND)
+    f_thin.set_cap_style(CapStyleType.ROUND)
+
+    sheaths_thick = VGroup()
+    sheaths_thin = VGroup()
+    seg_span = (x_end - x_left) / n_seg
+    for i in range(n_seg):
+        sx = x_left + i * seg_span + seg_span * 0.5
+        s1 = RoundedRectangle(
+            corner_radius=0.06, width=seg_span * 0.72, height=sheath_h_thick,
+            stroke_color=SKY, stroke_width=2.0, fill_color=SKY, fill_opacity=0.65,
+        ).move_to([sx, y_thick, 0])
+        s2 = RoundedRectangle(
+            corner_radius=0.05, width=seg_span * 0.72, height=sheath_h_thin,
+            stroke_color=SKY, stroke_width=1.8, fill_color=SKY, fill_opacity=0.58,
+        ).move_to([sx, y_thin, 0])
+        sheaths_thick.add(s1)
+        sheaths_thin.add(s2)
+
+    g = VGroup(f_thick, sheaths_thick, f_thin, sheaths_thin)
+    g.thick_fiber = f_thick
+    g.thin_fiber = f_thin
+    g.sheaths_thick = sheaths_thick
+    g.sheaths_thin = sheaths_thin
+    g.thick_group = VGroup(f_thick, sheaths_thick)
+    g.thin_group = VGroup(f_thin, sheaths_thin)
+    g.y_thick = y_thick
+    g.y_thin = y_thin
+    return g
+
+
 # ================================================================== S00: Hook
 class S00G7Hook(SpokenScene):
     def construct(self):
-        app = build_apparatus(y_center=-0.1, x_left=-5.8, x_junc=0.1, x_right=5.8, muscle_h=3.6, n_fibers=7, nerve_w=13.0)
-        veil = RoundedRectangle(corner_radius=0.2, width=12.1, height=4.5,
-                                stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.26)
-        veil.move_to([0.0, -0.1, 0])
+        badge = level_badge(0)
+        app = build_apparatus(y_center=-0.45, x_left=-5.8, x_junc=0.1, x_right=5.8, muscle_h=3.2, n_fibers=7, nerve_w=13.0)
+        veil = RoundedRectangle(corner_radius=0.2, width=12.1, height=3.8,
+                                stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.24)
+        veil.move_to([0.0, -0.45, 0])
         veil.layout_ok = True
-
-        nerve_tag = T("nerve fiber", size=28, color=TEAL, weight=BOLD).move_to([-2.9, 0.58, 0])
-        junc_tag = T("junction", size=26, color=PURPLE, weight=BOLD).move_to([-0.38, 1.80, 0])
-        muscle_tag = T("muscle fibers", size=28, color=CORAL, weight=BOLD).move_to([3.1, 2.48, 0])
         tag_sch = scope_tag("schematic")
 
-        self.add(app, veil, nerve_tag, junc_tag, muscle_tag, tag_sch)
+        # Start with apparatus and veil visible; badge fades in on bottom rung 'Grade 7'
+        self.add(app, veil, tag_sch)
+        self.play(FadeIn(badge), run_time=0.45)
 
-        self.at("nerves carry electrical pulses")
-        # TEAL pulse travels along the nerve and stops at the terminal
+        self.at("how fast")
+        q_nerve = chip("?", color=AMBER, size=38, pad=0.24)
+        q_nerve.move_to([-2.9, 0.65, 0])
+        self.play(FadeIn(q_nerve, scale=0.8), run_time=0.35)
+        self.play(q_nerve.animate.scale(1.16), rate_func=there_and_back, run_time=0.9)
+
+        self.at("nerve conduction velocity")
+        ncv_lab = T("NCV", size=40, color=TEXT, weight=BOLD).move_to([-2.9, 0.65, 0])
+        self.play(swap(q_nerve, ncv_lab, run_time=0.5))
+
+        self.at("shocking the nerve")
         t_n = ValueTracker(0.0)
         n_pulse = always_redraw(lambda: VGroup(
             Dot([app.x_left + 0.1 + (app.x_junc - 0.16 - app.x_left - 0.1) * t_n.get_value(), app.y_center, 0],
@@ -285,69 +333,40 @@ class S00G7Hook(SpokenScene):
                 radius=0.19, color=TEAL),
         ))
         self.add(n_pulse)
-        self.play(t_n.animate.set_value(1.0), run_time=2.2, rate_func=linear)
+        self.play(t_n.animate.set_value(1.0), run_time=0.95, rate_func=linear)
         stop_ring = Circle(radius=0.16, color=TEAL, stroke_width=4).move_to(app.terminal.get_center())
         stop_ring.layout_ok = True
-        self.play(stop_ring.animate.scale(2.1).set_opacity(0.0), run_time=0.45)
+        self.play(stop_ring.animate.scale(2.0).set_opacity(0.0), run_time=0.25)
         self.remove(stop_ring, n_pulse)
 
-        self.at("muscles make their own")
-        flash_at(self, app.junc.get_center(), color=PURPLE, run_time=0.45)
-        travel_muscle_pulse(self, app.muscle_x0 + 0.16, app.x_right - 0.18, app.fiber_ys, color=CORAL, run_time=2.2, radius=0.12)
-
-        self.at("nerve speed")
-        q_nerve = chip("?", color=AMBER, size=34, pad=0.24)
-        q_nerve.move_to([-2.9, 1.38, 0])
-        self.play(FadeIn(q_nerve, scale=0.8), run_time=0.35)
-
-        self.at("muscle activity")
-        q_muscle = chip("?", color=AMBER, size=34, pad=0.24)
-        q_muscle.move_to([3.1, -2.78, 0])
-        self.play(FadeIn(q_muscle, scale=0.8), run_time=0.35)
-
-        self.play(q_nerve.animate.scale(1.12), q_muscle.animate.scale(1.12), rate_func=there_and_back, run_time=0.7)
+        self.at("timing")
+        flash_at(self, app.junc.get_center(), color=PURPLE, run_time=0.32)
+        travel_muscle_pulse(self, app.muscle_x0 + 0.16, app.x_right - 0.18, app.fiber_ys, color=CORAL, run_time=1.0, radius=0.12)
         self.finish()
 
 
 # ================================================================== S01: Title Card
 class S01Title(TitleCard):
     LESSON = "Methods Library"
-    TITLE = "Nerve Conduction Velocity and EMG"
+    TITLE = "Nerve Conduction Velocity"
 
 
 # ================================================================== S02: Grade 7 Analogy
 class S02G7Analogy(SpokenScene):
     def construct(self):
         badge = level_badge(0)
-        app = build_apparatus(y_center=0.45, x_left=-5.8, x_junc=0.1, x_right=5.8, muscle_h=2.2, n_fibers=5, nerve_w=10.5)
+        app = build_apparatus(y_center=-0.95, x_left=-5.8, x_junc=0.1, x_right=5.8, muscle_h=2.2, n_fibers=5, nerve_w=10.5)
         veil = RoundedRectangle(corner_radius=0.2, width=12.0, height=2.9,
-                                stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.20).move_to([0.0, 0.45, 0])
+                                stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.20).move_to([0.0, -0.95, 0])
         veil.layout_ok = True
         tag_sch = scope_tag("schematic")
 
         self.add(app, veil, badge, tag_sch)
-        self.play(FadeOut(veil), run_time=0.8)
-
-        self.at("ncv")
-        ncv_lab = chip("NCV", color=TEAL, size=28, pad=0.18).move_to([-2.9, 1.25, 0])
-        self.play(FadeIn(ncv_lab, shift=DOWN * 0.12), run_time=0.4)
-
-        self.at("emg")
-        rec = make_record_contact(3.2, app.muscle_box.get_top()[1], height=0.52)
-        emg_plot = Plot(box=(0.4, 5.7, -2.55, -1.25), xr=(0, 12), yr=(-1.2, 1.2), color=CORAL, stroke=3)
-        emg_flat = emg_plot.curve(lambda t: 0.0, color=CORAL, width=3.5)
-        emg_lab = T("EMG", size=28, color=CORAL, weight=BOLD).next_to(emg_plot.axes, LEFT, buff=0.22)
-        wire = Line(rec.get_bottom(), [3.2, -1.25, 0], color=CORAL, stroke_width=2.5)
-        wire.set_opacity(0.0)
-        lead_wire = VMobject(stroke_color=CORAL, stroke_width=2.5).set_points_as_corners(
-            [rec.get_top(), rec.get_top() + RIGHT * 2.85, [6.05, -1.9, 0], [5.7, -1.9, 0]]
-        )
-        lead_wire.layout_ok = True
-        self.play(FadeIn(rec), Create(lead_wire), Create(emg_plot.axes), FadeIn(emg_flat), FadeIn(emg_lab), run_time=0.65)
+        self.play(FadeOut(veil), run_time=0.5)
 
         self.at("picture a stopwatch")
-        sw_center = np.array([-3.0, -1.85, 0.0])
-        sw_r = 0.88
+        sw_center = np.array([0.0, 1.50, 0.0])
+        sw_r = 0.86
         sw_body = Circle(radius=sw_r, color=AMBER, stroke_width=5, fill_color=BG, fill_opacity=0.95).move_to(sw_center)
         sw_crown = Rectangle(width=0.26, height=0.14, color=AMBER, fill_color=AMBER, fill_opacity=0.9).next_to(sw_body, UP, buff=0.02)
         sw_ticks = VGroup(*[
@@ -366,57 +385,56 @@ class S02G7Analogy(SpokenScene):
         ))
         sw_hub = Dot(sw_center, radius=0.07, color=AMBER)
         stopwatch = VGroup(sw_body, sw_crown, sw_ticks, sw_hub)
-        self.play(FadeIn(stopwatch), FadeIn(sw_hand), run_time=0.45)
+        self.play(FadeIn(stopwatch), FadeIn(sw_hand), run_time=0.5)
 
         self.at("a shock to a nerve starts it")
-        stim_x = -4.8
-        stim = make_stim_contact(stim_x, app.y_center, height=0.62)
-        self.play(FadeIn(stim), run_time=0.2)
+        stim_x = -5.05
         flash_at(self, [stim_x, app.y_center, 0], color=AMBER, run_time=0.3)
 
-        # Sweep hand while TEAL pulse travels, then CORAL pulse spreads
         t_travel = ValueTracker(0.0)
-        pulse_m = always_redraw(lambda: Dot(
-            [stim_x + (app.x_junc - 0.15 - stim_x) * t_travel.get_value(), app.y_center, 0],
-            radius=0.17, color=TEAL,
+        pulse_m = always_redraw(lambda: VGroup(
+            Dot([stim_x + (app.x_junc - 0.15 - stim_x) * t_travel.get_value(), app.y_center, 0],
+                radius=0.25, color=TEAL).set_opacity(0.35),
+            Dot([stim_x + (app.x_junc - 0.15 - stim_x) * t_travel.get_value(), app.y_center, 0],
+                radius=0.16, color=TEAL),
         ))
         self.add(pulse_m)
-        self.play(t_travel.animate.set_value(1.0), ang.animate.set_value(1.55), run_time=1.0, rate_func=linear)
+        self.play(t_travel.animate.set_value(1.0), ang.animate.set_value(1.45), run_time=1.35, rate_func=linear)
         self.remove(pulse_m)
-        flash_at(self, app.junc.get_center(), color=PURPLE, run_time=0.28)
-        travel_muscle_pulse(self, app.muscle_x0 + 0.15, app.x_right - 0.2, app.fiber_ys, color=CORAL, run_time=0.65, radius=0.09)
+        flash_at(self, app.junc.get_center(), color=PURPLE, run_time=0.32)
+        travel_muscle_pulse(self, app.muscle_x0 + 0.15, app.x_right - 0.25, app.fiber_ys, color=CORAL, run_time=0.85, radius=0.10)
 
         self.at("stops it")
-        self.remove(emg_flat)
-        t_emg = ValueTracker(0.0)
-        live_emg = emg_plot.live_curve(lambda t: cm_wave(t, onset_ms=2.2, amp=0.95, width=0.85), t_emg, color=CORAL, width=4.5)
-        self.add(live_emg)
-        self.play(t_emg.animate.set_value(12.0), ang.animate.set_value(2.15), run_time=0.9, rate_func=linear)
+        tick_x = 3.2
+        muscle_tick = Line([tick_x, app.y_center - 1.25, 0], [tick_x, app.y_center + 1.25, 0], color=CORAL, stroke_width=6)
+        muscle_tick.layout_ok = True
+        self.play(Create(muscle_tick), ang.animate.set_value(2.15), run_time=0.4)
 
-        # Replace stopwatch/apparatus with two equal-length nerve paths
-        self.at("thin bare fibers")
-        old_group = VGroup(app, ncv_lab, rec, lead_wire, emg_plot.axes, emg_lab, live_emg, stopwatch, sw_hand, stim)
+        # Replace stopwatch, junction, and muscle with two equal-length horizontal TEAL nerve fibers
+        self.at("thin")
+        old_group = VGroup(app, stopwatch, sw_hand, muscle_tick)
         self.play(FadeOut(old_group), run_time=0.45)
 
-        x0, x1 = -4.3, 4.3
-        y_bare = 0.55
-        y_ins = -1.35
+        x0, x1 = -4.4, 4.4
+        y_bare = 0.65
+        y_ins = -1.15
 
-        bare_line = Line([x0, y_bare, 0], [x1, y_bare, 0], color=TEAL, stroke_width=4.0)
-        bare_lab = T("about 1 m/s", size=30, color=TEAL, weight=BOLD).next_to(bare_line, UP, buff=0.35).align_to(bare_line, RIGHT)
-        bare_name = T("thin bare fiber", size=28, color=TEXT).next_to(bare_line, UP, buff=0.35).align_to(bare_line, LEFT)
+        bare_line = Line([x0, y_bare, 0], [x1, y_bare, 0], color=TEAL, stroke_width=4.5)
+        bare_line.set_cap_style(CapStyleType.ROUND)
+        bare_lab = T("thin bare: about 1 m/s", size=30, color=TEAL, weight=BOLD).next_to(bare_line, UP, buff=0.32)
 
         t_slow = ValueTracker(0.0)
         slow_dot = always_redraw(lambda: VGroup(
             Dot([x0 + (x1 - x0) * t_slow.get_value(), y_bare, 0], radius=0.22, color=TEAL).set_opacity(0.32),
             Dot([x0 + (x1 - x0) * t_slow.get_value(), y_bare, 0], radius=0.13, color=TEAL),
         ))
-        self.play(Create(bare_line), FadeIn(bare_name), FadeIn(bare_lab), run_time=0.45)
+        self.play(Create(bare_line), FadeIn(bare_lab), run_time=0.45)
         self.add(slow_dot)
-        self.play(t_slow.animate.set_value(0.22), run_time=2.3, rate_func=linear)
+        self.play(t_slow.animate.set_value(0.24), run_time=2.2, rate_func=linear)
 
-        self.at("largest insulated ones")
+        self.at("largest insulated")
         ins_line = Line([x0, y_ins, 0], [x1, y_ins, 0], color=TEAL, stroke_width=13.0)
+        ins_line.set_cap_style(CapStyleType.ROUND)
         sheaths = VGroup()
         n_seg = 6
         seg_span = (x1 - x0) / n_seg
@@ -425,19 +443,18 @@ class S02G7Analogy(SpokenScene):
             seg = RoundedRectangle(corner_radius=0.12, width=seg_span * 0.78, height=0.50,
                                    stroke_color=SKY, stroke_width=3, fill_color=SKY, fill_opacity=0.65).move_to([sx, y_ins, 0])
             sheaths.add(seg)
-        ins_name = T("thick insulated fiber", size=28, color=SKY, weight=BOLD).next_to(sheaths, UP, buff=0.28).align_to(bare_line, LEFT)
-        ins_lab = T("about 100 m/s", size=30, color=SKY, weight=BOLD).next_to(sheaths, UP, buff=0.28).align_to(bare_line, RIGHT)
+        ins_lab = T("thick insulated: about 100 m/s", size=30, color=SKY, weight=BOLD).next_to(sheaths, DOWN, buff=0.32)
 
         t_fast = ValueTracker(0.0)
         fast_dot = always_redraw(lambda: VGroup(
             Dot([x0 + (x1 - x0) * t_fast.get_value(), y_ins, 0], radius=0.30, color=TEAL).set_opacity(0.40),
             Dot([x0 + (x1 - x0) * t_fast.get_value(), y_ins, 0], radius=0.18, color=TEAL),
         ))
-        self.play(Create(ins_line), FadeIn(sheaths), FadeIn(ins_name), FadeIn(ins_lab), run_time=0.55)
+        self.play(Create(ins_line), FadeIn(sheaths), FadeIn(ins_lab), run_time=0.55)
         self.add(fast_dot)
         self.play(
             t_fast.animate.set_value(1.0),
-            t_slow.animate.set_value(0.32),
+            t_slow.animate.set_value(0.36),
             run_time=1.35,
             rate_func=linear,
         )
@@ -555,214 +572,37 @@ class S03HsTwopoint(SpokenScene):
         self.finish()
 
 
-# ================================================================== S04: High School Motor Units & EMG
-class S04HsEmg(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag_sch = scope_tag("schematic")
-
-        # Two motor neuron branches feeding two separate muscle fiber groups A (top) and B (bottom)
-        y_a = 1.25
-        y_b = -0.35
-        x_stem = -5.6
-        x_fork = -3.4
-        x_junc = -1.25
-        x_m0 = -0.62
-        x_m1 = 5.2
-
-        stem = Line([x_stem, (y_a + y_b) / 2, 0], [x_fork, (y_a + y_b) / 2, 0], color=TEAL, stroke_width=7.5)
-        branch_a = Line([x_fork, (y_a + y_b) / 2, 0], [x_junc - 0.12, y_a, 0], color=TEAL, stroke_width=7.5)
-        branch_b = Line([x_fork, (y_a + y_b) / 2, 0], [x_junc - 0.12, y_b, 0], color=TEAL, stroke_width=7.5)
-        # Keep the two motor neurons visually separate at the left (two separate axons!)
-        axon_a = Line([x_stem, y_a, 0], [x_junc - 0.15, y_a, 0], color=TEAL, stroke_width=8)
-        axon_b = Line([x_stem, y_b, 0], [x_junc - 0.15, y_b, 0], color=TEAL, stroke_width=8)
-
-        junc_a = RoundedRectangle(corner_radius=0.14, width=0.40, height=1.05, stroke_color=PURPLE, stroke_width=3.5, fill_color=PURPLE, fill_opacity=0.25).move_to([x_junc + 0.10, y_a, 0])
-        junc_b = RoundedRectangle(corner_radius=0.14, width=0.40, height=1.05, stroke_color=PURPLE, stroke_width=3.5, fill_color=PURPLE, fill_opacity=0.25).move_to([x_junc + 0.10, y_b, 0])
-
-        fib_a_ys = [y_a + 0.34, y_a, y_a - 0.34]
-        fib_b_ys = [y_b + 0.34, y_b, y_b - 0.34]
-        fib_a = VGroup(*[Line([x_m0, fy, 0], [x_m1, fy, 0], color=CORAL, stroke_width=7.5) for fy in fib_a_ys])
-        fib_b = VGroup(*[Line([x_m0, fy, 0], [x_m1, fy, 0], color=CORAL, stroke_width=7.5) for fy in fib_b_ys])
-        for f in (*fib_a, *fib_b):
-            f.set_cap_style(CapStyleType.ROUND)
-
-        tag_a = T("A", size=30, color=TEXT, weight=BOLD).move_to([x_m1 + 0.42, y_a, 0])
-        tag_b = T("B", size=30, color=TEXT, weight=BOLD).move_to([x_m1 + 0.42, y_b, 0])
-
-        self.add(badge, tag_sch, axon_a, axon_b, junc_a, junc_b, fib_a, fib_b, tag_a, tag_b)
-
-        # Show incoming nerve pulses arriving at both junctions right as the narration starts
-        t_in = ValueTracker(0.0)
-        p_in = always_redraw(lambda: VGroup(
-            Dot([x_stem + 0.1 + (x_junc - 0.18 - x_stem - 0.1) * t_in.get_value(), y_a, 0], radius=0.14, color=TEAL),
-            Dot([x_stem + 0.1 + (x_junc - 0.18 - x_stem - 0.1) * t_in.get_value(), y_b, 0], radius=0.14, color=TEAL),
-        ))
-        self.add(p_in)
-        self.play(t_in.animate.set_value(1.0), run_time=2.0, rate_func=linear)
-        self.remove(p_in)
-
-        self.at("releases a chemical")
-        rng = np.random.default_rng(7)
-        dots_a = VGroup(*[Dot([x_junc + 0.02, y_a + rng.uniform(-0.34, 0.34), 0], radius=0.055, color=TEXT) for _ in range(10)])
-        dots_b = VGroup(*[Dot([x_junc + 0.02, y_b + rng.uniform(-0.34, 0.34), 0], radius=0.055, color=TEXT) for _ in range(10)])
-        self.add(dots_a, dots_b)
-        self.play(
-            dots_a.animate.shift(RIGHT * 0.48),
-            dots_b.animate.shift(RIGHT * 0.48),
-            run_time=1.35,
-            rate_func=linear,
-        )
-        self.play(FadeOut(dots_a), FadeOut(dots_b), run_time=0.25)
-
-        self.at("triggers electrical pulses")
-        travel_muscle_pulse(self, x_m0 + 0.1, x_m1 - 0.1, fib_a_ys + fib_b_ys, color=CORAL, run_time=2.2, radius=0.10)
-
-        self.at("motor unit")
-        unit_box = SurroundingRectangle(VGroup(axon_a, junc_a, fib_a, tag_a), color=GOLD, stroke_width=3, buff=0.14, corner_radius=0.14)
-        unit_box.layout_ok = True
-        unit_lab = T("motor unit", size=28, color=GOLD, weight=BOLD).next_to(unit_box, UP, buff=0.14).move_to([0.2, y_a + 0.90, 0])
-        self.play(
-            Create(unit_box), FadeIn(unit_lab),
-            axon_b.animate.set_opacity(0.32), junc_b.animate.set_opacity(0.32),
-            fib_b.animate.set_opacity(0.32), tag_b.animate.set_opacity(0.32),
-            run_time=0.65,
-        )
-        # Keep motor unit A active while the narrator finishes defining it
-        travel_nerve_pulse(self, x_stem + 0.1, x_junc - 0.18, y_a, color=TEAL, run_time=1.6, radius=0.14)
-        travel_muscle_pulse(self, x_m0 + 0.1, x_m1 - 0.1, fib_a_ys, color=CORAL, run_time=1.5, radius=0.10)
-
-        self.at("fire together")
-        travel_nerve_pulse(self, x_stem + 0.1, x_junc - 0.18, y_a, color=TEAL, run_time=0.85, radius=0.14)
-        travel_muscle_pulse(self, x_m0 + 0.1, x_m1 - 0.1, fib_a_ys, color=CORAL, run_time=1.0, radius=0.10)
-
-        self.at("emg")
-        self.play(
-            FadeOut(unit_box), FadeOut(unit_lab),
-            axon_b.animate.set_opacity(1.0), junc_b.animate.set_opacity(1.0),
-            fib_b.animate.set_opacity(1.0), tag_b.animate.set_opacity(1.0),
-            run_time=0.4,
-        )
-        rec = make_record_contact(3.2, y_a + 0.42, height=0.48)
-        emg_plot = Plot(box=(-4.2, 4.9, -2.95, -1.45), xr=(0, 3.0), yr=(-1.6, 1.6), color=CORAL, stroke=3)
-        emg_title = T("EMG", size=28, color=CORAL, weight=BOLD).next_to(emg_plot.axes, LEFT, buff=0.25)
-
-        times = np.linspace(0, 3.0, 260)
-        spikes_a = [0.25, 0.72, 1.18, 1.62, 2.08, 2.52]
-        spikes_b = [1.50, 1.88, 2.24, 2.66, 2.86]
-        wave_a = spike_train_wave(times, spikes_a, amp=0.58, width=0.042)
-        wave_ab = wave_a + spike_train_wave(times, spikes_b, amp=0.68, width=0.036)
-
-        def emg_fn(t):
-            idx = int(np.clip(t / 3.0 * (len(times) - 1), 0, len(times) - 1))
-            return float(wave_ab[idx])
-
-        t_emg = ValueTracker(0.0)
-        live_emg = emg_plot.live_curve(emg_fn, t_emg, color=CORAL, width=4.0)
-
-        def active_pulses():
-            t = t_emg.get_value()
-            grp = VGroup()
-            nerve_dur = 0.16
-            mus_dur = 0.24
-            for st_list, y_ax, fib_ys in (
-                (spikes_a, y_a, fib_a_ys),
-                (spikes_b, y_b, fib_b_ys),
-            ):
-                for ts in st_list:
-                    if ts - nerve_dur <= t < ts:
-                        u = (t - (ts - nerve_dur)) / nerve_dur
-                        px = (x_stem + 0.1) + (x_junc - 0.18 - (x_stem + 0.1)) * u
-                        grp.add(Dot([px, y_ax, 0], radius=0.14, color=TEAL))
-                    elif ts <= t <= ts + mus_dur:
-                        u = (t - ts) / mus_dur
-                        px = (x_m0 + 0.1) + (x_m1 - 0.1 - (x_m0 + 0.1)) * u
-                        for fy in fib_ys:
-                            grp.add(Dot([px, fy, 0], radius=0.095, color=CORAL))
-            return grp
-
-        live_pulses = always_redraw(active_pulses)
-        self.play(
-            FadeIn(rec), Create(emg_plot.axes), FadeIn(emg_title),
-            axon_b.animate.set_opacity(0.32), junc_b.animate.set_opacity(0.32),
-            fib_b.animate.set_opacity(0.32), tag_b.animate.set_opacity(0.32),
-            run_time=0.35,
-        )
-        self.add(live_emg, live_pulses)
-
-        # Phase 1: A fires alone (0 -> 1.45 s)
-        self.play(t_emg.animate.set_value(1.45), run_time=1.35, rate_func=linear)
-        # Phase 2: B joins and overlaps (1.45 -> 3.0 s)
-        self.play(
-            t_emg.animate.set_value(3.0),
-            UpdateFromAlphaFunc(
-                VGroup(axon_b, fib_b, tag_b),
-                lambda m, a: m.set_opacity(0.32 + 0.68 * min(1.0, a * 5.0)),
-            ),
-            UpdateFromAlphaFunc(
-                junc_b,
-                lambda m, a: m.set_stroke(opacity=0.32 + 0.68 * min(1.0, a * 5.0)).set_fill(
-                    opacity=0.08 + 0.17 * min(1.0, a * 5.0)
-                ),
-            ),
-            run_time=2.2,
-            rate_func=linear,
-        )
-        self.remove(live_pulses)
-        self.finish()
+def build_dual_junctions(app, dual):
+    """Replace the single big junction with two small PURPLE junctions, one per axon, each on its own CORAL muscle fiber."""
+    app.junc.set_opacity(0.0)
+    ys = list(app.fiber_ys)
+    def nearest(y):
+        return min(range(len(ys)), key=lambda i: abs(ys[i] - y))
+    i_thick, i_thin = nearest(dual.y_thick), nearest(dual.y_thin)
+    def mk(i):
+        r = RoundedRectangle(corner_radius=0.09, width=0.62, height=0.20,
+                             stroke_color=PURPLE, stroke_width=3.5, fill_color=PURPLE, fill_opacity=0.55)
+        return r.move_to([app.x_junc + 0.18, ys[i], 0])
+    j_thick, j_thin = mk(i_thick), mk(i_thin)
+    g = VGroup(j_thick, j_thin)
+    g.j_thick, g.j_thin = j_thick, j_thin
+    g.fiber_ys = [ys[i_thick], ys[i_thin]]
+    return g
 
 
-# ================================================================== S05: High School Uses
-class S05HsUses(SpokenScene):
-    def construct(self):
-        badge = level_badge(1)
-        tag_sch = scope_tag("schematic")
-
-        app = build_apparatus(y_center=-0.25, x_left=-5.9, x_junc=-3.55, x_right=-1.35, muscle_h=1.85, n_fibers=5, nerve_w=9.0)
-        self.add(badge, tag_sch, app)
-
-        def make_job_row(y, title, icon):
-            lab = T(title, size=29, color=TEXT, weight=BOLD).move_to([1.35, y, 0], aligned_edge=LEFT)
-            icon.move_to([0.1, y, 0])
-            return VGroup(icon, lab)
-
-        # 1. Neurologist: nerve line with AMBER timing mark
-        self.at("neurologists")
-        i_nerve = VGroup(
-            Line([-0.82, 0, 0], [0.82, 0, 0], color=TEAL, stroke_width=7),
-            Line([-0.38, -0.30, 0], [-0.38, 0.30, 0], color=AMBER, stroke_width=4.5),
-            Line([0.38, -0.30, 0], [0.38, 0.30, 0], color=AMBER, stroke_width=4.5),
-        )
-        row1 = make_job_row(1.50, "neurologist", i_nerve)
-        self.play(FadeIn(row1, shift=RIGHT * 0.2), run_time=0.45)
-        travel_nerve_pulse(self, app.x_left + 0.1, app.x_junc - 0.14, app.y_center, color=TEAL, run_time=1.8, radius=0.13)
-
-        # 2. Physical therapist: small muscle monitor with neutral CORAL activity trace
-        self.at("physical therapists")
-        mon_box = RoundedRectangle(corner_radius=0.10, width=1.60, height=0.92, stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.95)
-        xs = np.linspace(-0.64, 0.64, 60)
-        ys = np.array([0.28 * np.sin(x * 15.0) * np.exp(-abs(x) * 2.2) for x in xs])
-        mon_trace = VMobject(stroke_color=CORAL, stroke_width=3.2).set_points_as_corners([[x, y, 0] for x, y in zip(xs, ys)])
-        i_pt = VGroup(mon_box, mon_trace)
-        row2 = make_job_row(-0.20, "physical therapist", i_pt)
-        self.play(FadeIn(row2, shift=RIGHT * 0.2), run_time=0.45)
-        travel_muscle_pulse(self, app.muscle_x0 + 0.12, app.x_right - 0.14, app.fiber_ys, color=CORAL, run_time=1.8, radius=0.08)
-
-        # 3. Biomechanics researcher: two stacked CORAL traces with AMBER timing marks
-        self.at("biomechanics")
-        tr1 = VMobject(stroke_color=CORAL, stroke_width=3.0).set_points_as_corners(
-            [[x, 0.26 + 0.19 * np.sin((x + 0.2) * 14.0) * np.exp(-((x + 0.2) * 5.0) ** 2), 0] for x in np.linspace(-0.78, 0.78, 50)]
-        )
-        tr2 = VMobject(stroke_color=CORAL, stroke_width=3.0).set_points_as_corners(
-            [[x, -0.26 + 0.19 * np.sin((x - 0.2) * 14.0) * np.exp(-((x - 0.2) * 5.0) ** 2), 0] for x in np.linspace(-0.78, 0.78, 50)]
-        )
-        mk1 = Line([-0.26, 0.04, 0], [-0.26, 0.46, 0], color=AMBER, stroke_width=3.5)
-        mk2 = Line([0.16, -0.46, 0], [0.16, -0.04, 0], color=AMBER, stroke_width=3.5)
-        i_bio = VGroup(tr1, tr2, mk1, mk2)
-        row3 = make_job_row(-1.90, "biomechanics researcher", i_bio)
-        self.play(FadeIn(row3, shift=RIGHT * 0.2), run_time=0.45)
-        travel_nerve_pulse(self, app.x_left + 0.1, app.x_junc - 0.14, app.y_center, color=TEAL, run_time=1.5, radius=0.13)
-        self.finish()
+def flash_pair(scene, j_thick, j_thin, run_time=0.34):
+    """Thicker axon's junction blinks first, the thinner one just after."""
+    rings = []
+    for j in (j_thick, j_thin):
+        r = Circle(radius=0.12, color=PURPLE, stroke_width=5).move_to(j.get_center())
+        r.layout_ok = True
+        rings.append(r)
+    scene.play(
+        AnimationGroup(rings[0].animate.scale(3.0).set_opacity(0.0), run_time=run_time * 0.6, rate_func=rate_functions.ease_out_cubic),
+        AnimationGroup(rings[1].animate.scale(3.0).set_opacity(0.0), run_time=run_time, rate_func=rate_functions.ease_out_cubic),
+        run_time=run_time,
+    )
+    scene.remove(*rings)
 
 
 # ================================================================== Shared College Trace World (S06-S09)
@@ -827,53 +667,90 @@ class S06ColReadout(SpokenScene):
     def construct(self):
         badge = level_badge(1)
         w = build_college_world(include_traces=False)
+        # Replace single nerve line inside top-third apparatus with dual parallel insulated fibers
+        dual = build_dual_insulated_nerve(w.app.x_left, w.app.x_junc, w.app.y_center, dy=0.22, n_seg=5)
+        w.app.nerve.set_opacity(0.0)
+        w.app.terminal.set_opacity(0.0)
+        juncs = build_dual_junctions(w.app, dual)
+        w.stim_far.set_opacity(0.0)
+        w.stim_near.set_opacity(0.0)
+        stim_far_top = make_stim_contact(w.x_far, dual.y_thick + 0.08, height=0.42)
+        stim_near_top = make_stim_contact(w.x_near, dual.y_thick + 0.08, height=0.42)
+        lbl_far_c = T("far", size=22, color=AMBER, weight=BOLD).next_to(stim_far_top, UP, buff=0.06)
+        lbl_near_c = T("near", size=22, color=AMBER, weight=BOLD).next_to(stim_near_top, UP, buff=0.06)
+        v_arrow = Arrow([-5.45, -2.35, 0], [-5.45, 0.55, 0], color=TEXT, stroke_width=3, tip_length=0.2)
+        v_lab = T("voltage", size=24, color=TEXT).rotate(PI / 2).next_to(v_arrow, LEFT, buff=0.12)
         tag_sch = scope_tag("schematic")
-        self.add(badge, w, tag_sch)
+
+        self.add(badge, w, dual, juncs, stim_far_top, stim_near_top, lbl_far_c, lbl_near_c, v_arrow, v_lab, tag_sch)
 
         self.at("college level how")
         hop_badge(self, badge, 2, run_time=0.6)
 
         self.at("plot of muscle voltage")
-        travel_nerve_pulse(self, w.x_near, w.app.x_junc - 0.14, w.app.y_center, color=TEAL, run_time=0.7, radius=0.13)
         t_n = ValueTracker(0.0)
         live_near = w.p_near.live_curve(lambda t: cm_wave(t, onset_ms=2.0, amp=1.0, width=0.95), t_n, color=CORAL, width=4.5)
         self.add(live_near)
-        self.play(t_n.animate.set_value(20.0), run_time=2.3, rate_func=linear)
+        self.play(t_n.animate.set_value(20.0), run_time=2.2, rate_func=linear)
 
         self.at("from each stimulus")
-        stim_line = DashedLine(w.p_near.pt(0, 1.05), w.p_far.pt(0, -0.85), color=AMBER, stroke_width=3)
+        stim_tick_n = Line(w.p_near.pt(0, -0.35), w.p_near.pt(0, 0.55), color=AMBER, stroke_width=4.5)
+        stim_line = DashedLine(w.p_near.pt(0, 1.05), w.p_far.pt(0, -0.85), color=AMBER, stroke_width=2.8)
         stim_line.layout_ok = True
-        self.play(Create(stim_line), run_time=0.7)
+        self.play(Create(stim_tick_n), Create(stim_line), run_time=0.65)
 
-        self.at("responses start")
-        on_near = DashedLine(w.p_near.pt(2.0, 1.05), w.p_near.pt(2.0, -0.85), color=AMBER, stroke_width=3)
+        self.at("first rise")
+        on_near = DashedLine(w.p_near.pt(2.0, 1.05), w.p_near.pt(2.0, -0.85), color=AMBER, stroke_width=3.2)
         on_near.layout_ok = True
-        self.play(Create(on_near), run_time=0.7)
+        on_dot = Dot(w.p_near.pt(2.0, 0.0), radius=0.10, color=AMBER)
+        peak_dot = Dot(w.p_near.pt(2.72, 0.6255), radius=0.09, color=GREY).set_opacity(0.55)
+        peak_dot.layout_ok = True
+        self.play(Create(on_near), FadeIn(on_dot, scale=0.8), run_time=0.55)
+        self.play(FadeIn(peak_dot), run_time=0.25)
+        self.play(FadeOut(peak_dot), run_time=0.45)
 
-        self.at("fastest fibers")
-        travel_nerve_pulse(self, w.x_near, w.app.x_junc - 0.14, w.app.y_center, color=TEAL, run_time=1.35, radius=0.15)
-        travel_muscle_pulse(self, w.app.muscle_x0 + 0.12, w.app.x_right - 0.14, w.app.fiber_ys, color=CORAL, run_time=0.7, radius=0.07)
+        self.at("fastest insulated fibers")
+        # Both parallel insulated fibers launch from near contact; thick fiber races ahead
+        t_race = ValueTracker(0.0)
+        x_end = w.app.x_junc - 0.14
+        race_dots = always_redraw(lambda: VGroup(
+            Dot([w.x_near + (x_end - w.x_near) * min(1.0, t_race.get_value() * 1.45), dual.y_thick, 0], radius=0.13, color=TEAL),
+            Dot([w.x_near + (x_end - w.x_near) * min(1.0, t_race.get_value() * 0.72), dual.y_thin, 0], radius=0.09, color=TEAL),
+        ))
+        self.add(race_dots)
+        self.play(t_race.animate.set_value(0.70), run_time=0.95, rate_func=linear)
+        self.remove(race_dots)
+        flash_pair(self, juncs.j_thick, juncs.j_thin, run_time=0.34)
+        travel_muscle_pulse(self, w.app.muscle_x0 + 0.12, w.app.x_right - 0.14, juncs.fiber_ys, color=CORAL, run_time=0.65, radius=0.07)
+        self.play(on_dot.animate.scale(1.35), rate_func=there_and_back, run_time=0.35)
 
         self.at("stimulate farther back")
-        flash_at(self, [w.x_far, w.app.y_center, 0], color=AMBER, run_time=0.35)
-        travel_nerve_pulse(self, w.x_far, w.app.x_junc - 0.14, w.app.y_center, color=TEAL, run_time=1.3, radius=0.14)
+        flash_at(self, [w.x_far, w.app.y_center, 0], color=AMBER, run_time=0.3)
+        t_f_race = ValueTracker(0.0)
+        far_dots = always_redraw(lambda: VGroup(
+            Dot([w.x_far + (x_end - w.x_far) * min(1.0, t_f_race.get_value() * 1.25), dual.y_thick, 0], radius=0.13, color=TEAL),
+            Dot([w.x_far + (x_end - w.x_far) * min(1.0, t_f_race.get_value() * 0.65), dual.y_thin, 0], radius=0.09, color=TEAL),
+        ))
+        self.add(far_dots)
+        self.play(t_f_race.animate.set_value(0.80), run_time=1.0, rate_func=linear)
+        self.remove(far_dots)
+
+        stim_tick_f = Line(w.p_far.pt(0, -0.35), w.p_far.pt(0, 0.55), color=AMBER, stroke_width=4.5)
+        self.play(Create(stim_tick_f), run_time=0.2)
         t_f = ValueTracker(0.0)
         live_far = w.p_far.live_curve(lambda t: cm_wave(t, onset_ms=12.0, amp=1.0, width=0.95), t_f, color=CORAL, width=4.5)
         self.add(live_far)
-        self.play(t_f.animate.set_value(20.0), run_time=2.0, rate_func=linear)
+        self.play(t_f.animate.set_value(20.0), run_time=1.7, rate_func=linear)
 
-        on_far = DashedLine(w.p_far.pt(12.0, 1.05), w.p_far.pt(12.0, -0.85), color=AMBER, stroke_width=3)
+        on_far = DashedLine(w.p_far.pt(12.0, 1.05), w.p_far.pt(12.0, -0.85), color=AMBER, stroke_width=3.2)
         on_far.layout_ok = True
-        self.play(Create(on_far), run_time=0.45)
-
-        self.at("travel time between sites")
         arr = DoubleArrow(
-            w.p_far.pt(2.0, 0.90),
-            w.p_far.pt(12.0, 0.90),
+            w.p_far.pt(2.0, 0.88),
+            w.p_far.pt(12.0, 0.88),
             buff=0.04, color=AMBER, stroke_width=4, tip_length=0.2,
         )
         arr_lab = T("travel between sites", size=24, color=AMBER, weight=BOLD).next_to(arr, UP, buff=0.08)
-        self.play(Create(arr), FadeIn(arr_lab), run_time=0.8)
+        self.play(Create(on_far), Create(arr), FadeIn(arr_lab), run_time=0.7)
         self.finish()
 
 
@@ -933,55 +810,140 @@ class S09ColAnswer(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         w = build_college_world(include_traces=True, include_labels=True, include_bracket=True)
+        stim_tick_n = Line(w.p_near.pt(0, -0.35), w.p_near.pt(0, 0.55), color=AMBER, stroke_width=4.0)
+        stim_tick_f = Line(w.p_far.pt(0, -0.35), w.p_far.pt(0, 0.55), color=AMBER, stroke_width=4.0)
         tag_sch = scope_tag("schematic")
-        self.add(badge, w, tag_sch)
+        self.add(badge, w, stim_tick_n, stim_tick_f, tag_sch)
 
+        # ---- Beat 1: Worked math ----
         self.at("10 milliseconds")
-        # Shade shared 0..2 ms on both traces
         x0_s = w.p_near.pt(0, 0)[0]
         x2_s = w.p_near.pt(2.0, 0)[0]
         sh_near = Rectangle(width=x2_s - x0_s, height=1.10, stroke_width=0, fill_color=GREY, fill_opacity=0.35)
         sh_near.move_to([(x0_s + x2_s) / 2, (w.p_near.y0 + w.p_near.y1) / 2, 0])
-        sh_far = Rectangle(width=x2_s - x0_s, height=1.10, stroke_width=0, fill_color=GREY, fill_opacity=0.35)
-        sh_far.move_to([(x0_s + x2_s) / 2, (w.p_far.y0 + w.p_far.y1) / 2, 0])
-        sh_lab = T("shared time", size=24, color=TEXT).move_to([(x0_s + x2_s) / 2 + 0.05, w.p_near.y1 + 0.30, 0])
-        # Shift 2 ms label right slightly so it doesn't touch shared time
-        sh_lab.move_to([x0_s - 0.15, w.p_near.y1 + 0.32, 0], aligned_edge=RIGHT)
+        x10_s = w.p_far.pt(10.0, 0)[0]
+        x12_s = w.p_far.pt(12.0, 0)[0]
+        sh_far = Rectangle(width=x12_s - x10_s, height=1.10, stroke_width=0, fill_color=GREY, fill_opacity=0.35)
+        sh_far.move_to([(x10_s + x12_s) / 2, (w.p_far.y0 + w.p_far.y1) / 2, 0])
+        sh_lab = T("shared time", size=24, color=TEXT).move_to([x0_s - 0.15, w.p_near.y1 + 0.32, 0], aligned_edge=RIGHT)
 
         diff_arr = DoubleArrow(
             w.p_far.pt(2.0, 0.90),
             w.p_far.pt(12.0, 0.90),
             buff=0.04, color=AMBER, stroke_width=4, tip_length=0.2,
         )
-        m_pos = np.array([-0.55, -3.28, 0.0])
+        m_pos = np.array([-0.55, -3.22, 0.0])
         math1 = M("12 − 2 = 10 ms", size=30, color=AMBER).move_to(m_pos)
-        self.play(FadeOut(w.axis_lab), GrowFromEdge(sh_near, LEFT), GrowFromEdge(sh_far, LEFT), FadeIn(sh_lab), Create(diff_arr), FadeIn(math1), run_time=1.3)
+        self.play(
+            FadeOut(w.axis_lab),
+            GrowFromEdge(sh_near, LEFT), GrowFromEdge(sh_far, RIGHT),
+            FadeIn(sh_lab), Create(diff_arr), FadeIn(math1),
+            run_time=1.2,
+        )
+        travel_nerve_pulse(self, w.x_far, w.x_near, w.app.y_center, color=AMBER, run_time=1.8, radius=0.14)
 
-        # Show the pulse traveling between the two sites while explaining subtraction
-        travel_nerve_pulse(self, w.x_far, w.x_near, w.app.y_center, color=AMBER, run_time=1.9, radius=0.14)
-
-        self.at("100th of a second")
+        self.at("hundredth of a second")
         math2 = M("10 ms = 0.01 s", size=30, color=AMBER).move_to(m_pos)
-        self.play(swap(math1, math2, run_time=0.8))
+        self.play(swap(math1, math2, run_time=0.7))
 
         self.at("distance over time")
         m_t1 = M("Speed =", size=28, color=TEXT)
         m_t2 = M("0.5 m", size=28, color=AMBER)
         m_t3 = M("/ 0.01 s", size=28, color=TEXT)
         m_t4 = M("= 50 m/s", size=28, color=GOLD)
-        eq = VGroup(m_t1, m_t2, m_t3, m_t4).arrange(RIGHT, buff=0.16).move_to(m_pos)
-        self.play(swap(math2, m_t1, run_time=0.5))
+        VGroup(m_t1, m_t2, m_t3, m_t4).arrange(RIGHT, buff=0.16).move_to(m_pos)
+        self.play(swap(math2, m_t1, run_time=0.45))
 
         self.at("half a meter")
-        self.play(FadeIn(m_t2), w.brk_lab.animate.scale(1.22), run_time=0.55)
-        self.play(w.brk_lab.animate.scale(1 / 1.22), run_time=0.35)
+        self.play(FadeIn(m_t2), w.brk_lab.animate.scale(1.25), run_time=0.55)
+        self.play(w.brk_lab.animate.scale(1 / 1.25), run_time=0.3)
 
         self.at("hundredth", nth=1)
-        self.play(FadeIn(m_t3), run_time=0.5)
+        self.play(FadeIn(m_t3), run_time=0.45)
 
         self.at("50")
         ex_tag = T("example", size=24, color=GOLD).next_to(m_t4, RIGHT, buff=0.22)
-        self.play(FadeIn(m_t4), FadeIn(ex_tag), run_time=0.6)
+        self.play(FadeIn(m_t4), FadeIn(ex_tag), run_time=0.55)
+
+        # ---- Beat 2: Fiber speed scale callback ----
+        self.at("50 sits between")
+        top_old = VGroup(
+            w.app, w.stim_far, w.stim_near, w.rec, w.brk, w.brk_lab,
+            m_t1, m_t2, m_t3, m_t4, ex_tag,
+        )
+        self.play(FadeOut(top_old), run_time=0.45)
+
+        sx0, sx1 = -2.75, 4.95
+        sy = 1.85
+        scale_line = Line([sx0, sy, 0], [sx1, sy, 0], color=TEXT, stroke_width=4)
+        # Linear scale from 1 to 100 m/s
+        x_1 = sx0
+        x_100 = sx1
+        x_50 = sx0 + (sx1 - sx0) * ((50.0 - 1.0) / 99.0)
+
+        t1_tick = Line([x_1, sy - 0.16, 0], [x_1, sy + 0.16, 0], color=TEAL, stroke_width=4)
+        t50_tick = Line([x_50, sy - 0.22, 0], [x_50, sy + 0.22, 0], color=AMBER, stroke_width=5)
+        t100_tick = Line([x_100, sy - 0.16, 0], [x_100, sy + 0.16, 0], color=SKY, stroke_width=4)
+
+        lbl_1 = T("1 m/s", size=26, color=TEAL, weight=BOLD).next_to(t1_tick, DOWN, buff=0.14)
+        lbl_50 = T("50 m/s", size=30, color=AMBER, weight=BOLD).next_to(t50_tick, UP, buff=0.28)
+        ex_50 = T("example", size=22, color=GOLD).next_to(lbl_50, UP, buff=0.10)
+        lbl_100 = T("100 m/s", size=26, color=SKY, weight=BOLD).next_to(t100_tick, DOWN, buff=0.14)
+
+        pin_50 = Triangle(color=AMBER, fill_color=AMBER, fill_opacity=1.0).scale(0.14).rotate(PI).move_to([x_50, sy + 0.24, 0])
+
+        # Small fiber icons above 1 and 100
+        icon_bare = Line([x_1 - 0.48, sy + 0.50, 0], [x_1 + 0.48, sy + 0.50, 0], color=TEAL, stroke_width=4.0)
+        icon_ins_line = Line([x_100 - 0.52, sy + 0.50, 0], [x_100 + 0.52, sy + 0.50, 0], color=TEAL, stroke_width=8.0)
+        icon_ins_sheaths = VGroup(*[
+            RoundedRectangle(corner_radius=0.05, width=0.26, height=0.24, stroke_color=SKY, stroke_width=2, fill_color=SKY, fill_opacity=0.68)
+            .move_to([x_100 + dx, sy + 0.50, 0])
+            for dx in (-0.30, 0.0, 0.30)
+        ])
+        icon_ins = VGroup(icon_ins_line, icon_ins_sheaths)
+
+        scale_grp = VGroup(
+            scale_line, t1_tick, t50_tick, t100_tick,
+            lbl_1, lbl_50, ex_50, lbl_100, pin_50, icon_bare, icon_ins,
+        )
+        self.play(FadeIn(scale_grp), run_time=0.75)
+
+        # ---- Beat 3: Slower signal comparison and clinical use ----
+        self.at("if damage slows")
+        tag_50_corner = VGroup(
+            T("50 m/s", size=28, color=AMBER, weight=BOLD),
+            T("example", size=22, color=GOLD),
+        ).arrange(DOWN, buff=0.12).move_to([4.85, 1.80, 0])
+        self.play(FadeOut(scale_grp), FadeIn(tag_50_corner), run_time=0.55)
+
+        self.at("starts later")
+        slow_onset = 15.6
+        c_slow = make_curve_from_xy(
+            w.p_far,
+            np.linspace(0, 20, 240),
+            np.array([cm_wave(t, onset_ms=slow_onset, amp=0.92, width=0.95) for t in np.linspace(0, 20, 240)]),
+            color=WARN_RED, width=4.0, dashed=True,
+        )
+        on_slow = DashedLine(w.p_far.pt(slow_onset, 1.05), w.p_far.pt(slow_onset, -0.85), color=WARN_RED, stroke_width=3.0)
+        on_slow.layout_ok = True
+        slow_lbl = T("slower signal", size=24, color=WARN_RED, weight=BOLD).move_to(w.p_far.pt(slow_onset + 0.6, 0.85), aligned_edge=LEFT)
+        if slow_lbl.get_right()[0] > 6.2:
+            slow_lbl.move_to([6.15, slow_lbl.get_center()[1], 0], aligned_edge=RIGHT)
+
+        long_brk = DashedLine(w.p_far.pt(2.0, -1.08), w.p_far.pt(slow_onset, -1.08), color=WARN_RED, stroke_width=3.5)
+        long_l = Line(w.p_far.pt(2.0, -0.95), w.p_far.pt(2.0, -1.20), color=WARN_RED, stroke_width=3.0)
+        long_r = Line(w.p_far.pt(slow_onset, -0.95), w.p_far.pt(slow_onset, -1.20), color=WARN_RED, stroke_width=3.0)
+        long_lbl = T("longer time", size=24, color=WARN_RED, weight=BOLD).next_to(long_brk, DOWN, buff=0.08)
+
+        self.play(
+            Create(c_slow), Create(on_slow), FadeIn(slow_lbl),
+            Create(long_brk), Create(long_l), Create(long_r), FadeIn(long_lbl),
+            run_time=1.1,
+        )
+
+        self.at("neurologists use this")
+        clin_head = T("locate damaged nerves", size=36, color=GOLD, weight=BOLD).move_to([0.3, 1.80, 0])
+        self.play(FadeIn(clin_head, shift=DOWN * 0.10), run_time=0.6)
         self.finish()
 
 
@@ -990,210 +952,100 @@ class S10GradControls(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         tag_sch = scope_tag("schematic")
-        frame = RoundedRectangle(corner_radius=0.18, width=10.6, height=4.2, stroke_color=GREY, stroke_width=2.5, fill_color=BG, fill_opacity=0.6).move_to([0.2, -0.45, 0])
-        intro_head = T("What could fool you?", size=34, color=GOLD, weight=BOLD).move_to([0.2, 0.85, 0])
+        frame = RoundedRectangle(corner_radius=0.18, width=10.8, height=4.4, stroke_color=GREY, stroke_width=2.5, fill_color=BG, fill_opacity=0.6).move_to([0.2, -0.45, 0])
+        intro_head = T("What could fool you?", size=34, color=GOLD, weight=BOLD).move_to([0.2, 0.90, 0])
         intro_app = build_apparatus(y_center=-0.65, x_left=-3.6, x_junc=0.3, x_right=3.8, muscle_h=1.55, n_fibers=4, nerve_w=8.0)
         self.add(badge, tag_sch, frame, intro_head, intro_app)
 
         self.at("graduate level what")
         hop_badge(self, badge, 3, run_time=0.6)
-        travel_nerve_pulse(self, intro_app.x_left + 0.1, intro_app.x_junc - 0.14, intro_app.y_center, color=TEAL, run_time=1.0, radius=0.13)
+        travel_nerve_pulse(self, intro_app.x_left + 0.1, intro_app.x_junc - 0.14, intro_app.y_center, color=TEAL, run_time=0.9, radius=0.13)
 
-        # Panel 1: Relaxed baseline vs noise or tension
-        self.at("relaxed")
-        self.play(FadeOut(VGroup(intro_head, intro_app)), run_time=0.3)
-        p1_head = T("relaxed baseline", size=32, color=TEXT, weight=BOLD).move_to([0.2, 1.22, 0])
-        p1_plot = Plot(box=(-4.2, 4.6, -1.78, 0.72), xr=(0, 10), yr=(-1.2, 1.2), color=GREY, stroke=3)
-        rng1 = np.random.default_rng(11)
-        xs = np.linspace(0, 10, 180)
-        ys_quiet = 0.08 * np.sin(xs * 4.5) + rng1.normal(0, 0.025, size=len(xs))
-        c_quiet = make_curve_from_xy(p1_plot, xs, ys_quiet, color=CORAL, width=4.2)
-        self.play(FadeIn(p1_head), Create(p1_plot.axes), Create(c_quiet), run_time=1.6)
-
-        self.at("extra signal warns")
-        ys_busy = 0.55 * np.sin(xs * 14.0) + 0.32 * np.cos(xs * 23.0) + rng1.normal(0, 0.16, size=len(xs))
-        c_busy = make_curve_from_xy(p1_plot, xs, ys_busy, color=WARN_RED, width=4.0, dashed=False)
-        warn1 = T("noise or tension", size=28, color=WARN_RED, weight=BOLD).move_to([0.2, -2.20, 0])
-        self.play(FadeOut(c_quiet), run_time=0.25)
-        self.play(FadeIn(c_busy), FadeIn(warn1), run_time=0.65)
-
-        # Panel 2: Reference nerve vs flat trace
+        # Panel 1: control: healthy nerve
         self.at("known healthy nerve")
-        self.play(FadeOut(VGroup(p1_head, p1_plot.axes, c_busy, warn1)), run_time=0.35)
-        p2_head = T("reference nerve", size=32, color=TEXT, weight=BOLD).move_to([0.2, 1.22, 0])
-        ref_nerve = Line([-4.2, 0.62, 0], [-1.2, 0.62, 0], color=TEAL, stroke_width=8)
-        p2_plot = Plot(box=(-4.2, 4.6, -1.78, 0.32), xr=(0, 12), yr=(-1.0, 1.2), color=GREY, stroke=3)
-        c_ref = p2_plot.curve(lambda t: cm_wave(t, onset_ms=3.0, amp=1.0, width=0.9), color=CORAL, width=4.4)
-        self.play(FadeIn(p2_head), Create(ref_nerve), Create(p2_plot.axes), Create(c_ref), run_time=1.0)
+        self.play(FadeOut(VGroup(intro_head, intro_app)), run_time=0.3)
+        p1_head = T("control: healthy nerve", size=34, color=TEXT, weight=BOLD).move_to([0.2, 1.25, 0])
+        p1_app = build_apparatus(y_center=-0.55, x_left=-4.65, x_junc=-2.25, x_right=-0.55, muscle_h=1.50, n_fibers=4, nerve_w=7.5)
+        p1_plot = Plot(box=(0.45, 4.95, -1.65, 0.55), xr=(0, 12), yr=(-0.9, 1.1), color=GREY, stroke=3)
+        p1_wire = Line(p1_app.muscle_box.get_right(), [0.45, -0.55, 0], color=CORAL, stroke_width=3)
+        p1_wire.layout_ok = True
+        p1_tick = Line(p1_plot.pt(0, -0.3), p1_plot.pt(0, 0.45), color=AMBER, stroke_width=4.0)
+        c_ref = p1_plot.curve(lambda t: cm_wave(t, onset_ms=3.0, amp=1.0, width=0.9), color=CORAL, width=4.4)
+        self.play(
+            FadeIn(p1_head), FadeIn(p1_app), Create(p1_wire),
+            Create(p1_plot.axes), Create(p1_tick), Create(c_ref),
+            run_time=0.9,
+        )
 
-        self.at("if not")
-        c_flat = DashedLine(p2_plot.pt(0, 0), p2_plot.pt(12, 0), color=WARN_RED, stroke_width=4.4, dash_length=0.22)
-        warn2 = T("check setup", size=28, color=WARN_RED, weight=BOLD).move_to([0.2, -2.20, 0])
+        self.at("flat trace")
+        c_flat = DashedLine(p1_plot.pt(0, 0), p1_plot.pt(12, 0), color=WARN_RED, stroke_width=4.4, dash_length=0.22)
+        warn1 = T("check setup", size=30, color=WARN_RED, weight=BOLD).move_to([2.7, -2.12, 0])
         self.play(FadeOut(c_ref), run_time=0.25)
-        self.play(Create(c_flat), FadeIn(warn2), run_time=0.55)
+        self.play(Create(c_flat), FadeIn(warn1), run_time=0.55)
 
-        # Panel 3: Same fibers activated in near and far trials
-        self.at("subtracting only works")
-        self.play(FadeOut(VGroup(p2_head, ref_nerve, p2_plot.axes, c_flat, warn2)), run_time=0.35)
-        p3_head = T("same fibers", size=32, color=TEXT, weight=BOLD).move_to([0.2, 1.15, 0])
-        app_l = build_apparatus(y_center=-0.55, x_left=-4.65, x_junc=-2.25, x_right=-0.65, muscle_h=1.55, n_fibers=4, nerve_w=6.5)
-        app_r = build_apparatus(y_center=-0.55, x_left=1.05, x_junc=3.45, x_right=5.05, muscle_h=1.55, n_fibers=4, nerve_w=6.5)
-        stim_l = make_stim_contact(-2.95, app_l.y_center, height=0.45)
-        stim_r = make_stim_contact(1.65, app_r.y_center, height=0.45)
-        rec_l = make_record_contact(-1.35, app_l.muscle_box.get_top()[1], height=0.40)
-        rec_r = make_record_contact(4.35, app_r.muscle_box.get_top()[1], height=0.40)
-        eq_sign = T("=", size=48, color=AMBER, weight=BOLD).move_to([0.2, -0.55, 0])
-        lbl_l = T("near", size=26, color=TEXT).next_to(app_l.muscle_box, DOWN, buff=0.22).set_x(-2.65)
-        lbl_r = T("far", size=26, color=TEXT).next_to(app_r.muscle_box, DOWN, buff=0.22).set_x(3.05)
+        # Panel 2: same fibers
+        self.at("second")
+        self.play(FadeOut(VGroup(p1_head, p1_app, p1_wire, p1_plot.axes, p1_tick, c_flat, warn1)), run_time=0.35)
+        p2_head = T("same fibers", size=34, color=TEXT, weight=BOLD).move_to([0.2, 1.25, 0])
 
+        app_l = build_apparatus(y_center=-0.45, x_left=-4.65, x_junc=-2.35, x_right=-0.70, muscle_h=1.55, n_fibers=4, nerve_w=6.5)
+        app_r = build_apparatus(y_center=-0.45, x_left=1.10, x_junc=3.40, x_right=5.05, muscle_h=1.55, n_fibers=4, nerve_w=6.5)
+        app_l.nerve.set_opacity(0.0)
+        app_l.terminal.set_opacity(0.0)
+        app_r.nerve.set_opacity(0.0)
+        app_r.terminal.set_opacity(0.0)
+
+        dual_l = build_dual_insulated_nerve(app_l.x_left, app_l.x_junc, app_l.y_center, dy=0.26, n_seg=3, thick_w=8.5, thin_w=3.8, sheath_h_thick=0.26, sheath_h_thin=0.17)
+        dual_r = build_dual_insulated_nerve(app_r.x_left, app_r.x_junc, app_r.y_center, dy=0.26, n_seg=3, thick_w=8.5, thin_w=3.8, sheath_h_thick=0.26, sheath_h_thin=0.17)
+        # Keep recording contacts at the exact same relative muscle position
+        rec_l = make_record_contact(-1.45, app_l.muscle_box.get_top()[1], height=0.40)
+        rec_r = make_record_contact(4.30, app_r.muscle_box.get_top()[1], height=0.40)
+        lbl_l = T("near", size=28, color=TEXT, weight=BOLD).move_to([-2.65, -1.65, 0])
+        lbl_r = T("far", size=28, color=TEXT, weight=BOLD).move_to([3.05, -1.65, 0])
+
+        jn_l = build_dual_junctions(app_l, dual_l)
+        jn_r = build_dual_junctions(app_r, dual_r)
         self.play(
-            FadeIn(p3_head), FadeIn(app_l), FadeIn(app_r),
-            FadeIn(stim_l), FadeIn(stim_r), FadeIn(rec_l), FadeIn(rec_r),
-            FadeIn(eq_sign), FadeIn(lbl_l), FadeIn(lbl_r),
-            run_time=0.7,
+            FadeIn(p2_head),
+            FadeIn(app_l), FadeIn(app_r),
+            FadeIn(dual_l), FadeIn(dual_r), FadeIn(jn_l), FadeIn(jn_r),
+            FadeIn(rec_l), FadeIn(rec_r),
+            FadeIn(lbl_l), FadeIn(lbl_r),
+            run_time=0.45,
         )
-        # Highlight matching fiber bundles simultaneously
+
+        self.at("both shocks")
+        eq_sign = T("=", size=50, color=AMBER, weight=BOLD).move_to([0.2, -0.45, 0])
+        eq_lab = T("same fibers", size=26, color=AMBER, weight=BOLD).move_to([0.2, -2.18, 0])
         self.play(
-            app_l.fibers.animate.set_color(AMBER),
-            app_r.fibers.animate.set_color(AMBER),
-            rate_func=there_and_back,
-            run_time=1.0,
-        )
-        self.finish()
-
-
-# ================================================================== S11: Graduate Limits
-class S11GradLimits(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag_sch = scope_tag("schematic")
-
-        # Muscle groups A & B with single combined CORAL recording trace
-        y_a, y_b = 1.45, 0.25
-        fib_a_ys = [y_a + 0.24, y_a, y_a - 0.24]
-        fib_b_ys = [y_b + 0.24, y_b, y_b - 0.24]
-        fib_a = VGroup(*[Line([-2.8, fy, 0], [3.2, fy, 0], color=CORAL, stroke_width=7) for fy in fib_a_ys])
-        fib_b = VGroup(*[Line([-2.8, fy, 0], [3.2, fy, 0], color=CORAL, stroke_width=7).set_opacity(0.32) for fy in fib_b_ys])
-        tag_a = T("A", size=28, color=TEXT, weight=BOLD).move_to([-3.2, y_a, 0])
-        tag_b = T("B", size=28, color=TEXT, weight=BOLD).move_to([-3.2, y_b, 0])
-
-        # Force bar on right
-        fb_bg = RoundedRectangle(corner_radius=0.08, width=0.45, height=2.2, stroke_color=AMBER, stroke_width=2.5).move_to([4.5, 0.85, 0])
-        force_t = ValueTracker(0.18)
-        fb_fill = always_redraw(lambda: Rectangle(
-            width=0.35, height=max(0.12, 2.04 * force_t.get_value()),
-            stroke_width=0, fill_color=AMBER, fill_opacity=0.85,
-        ).move_to([4.5, 0.85 - 1.02 + max(0.12, 2.04 * force_t.get_value()) / 2, 0]))
-        fb_lab = T("force", size=24, color=AMBER, weight=BOLD).next_to(fb_bg, DOWN, buff=0.12)
-
-        emg_plot = Plot(box=(-4.2, 4.6, -2.85, -0.95), xr=(0, 6.0), yr=(-1.8, 1.8), color=CORAL, stroke=3)
-        emg_lab = T("EMG", size=26, color=CORAL, weight=BOLD).next_to(emg_plot.axes, LEFT, buff=0.22)
-
-        times = np.linspace(0, 6.0, 360)
-        spikes_low = [0.35, 1.05, 1.75]
-        spikes_high = [2.20, 2.48, 2.75, 3.00, 3.22, 3.45, 3.68, 3.92, 4.16, 4.40, 4.64, 4.88, 5.12, 5.36, 5.60, 5.84]
-        spikes_b = [2.35, 2.66, 2.94, 3.18, 3.42, 3.64, 3.88, 4.12, 4.38, 4.62, 4.85, 5.10, 5.32, 5.56, 5.78]
-        wave_all = (
-            spike_train_wave(times, spikes_low, amp=0.52, width=0.05)
-            + spike_train_wave(times, spikes_high, amp=0.72, width=0.042)
-            + spike_train_wave(times, spikes_b, amp=0.78, width=0.038)
+            dual_l.thin_group.animate.set_opacity(0.25),
+            dual_r.thin_group.animate.set_opacity(0.25),
+            jn_l.j_thin.animate.set_opacity(0.25),
+            jn_r.j_thin.animate.set_opacity(0.25),
+            dual_l.thick_fiber.animate.set_stroke(width=11.0),
+            dual_r.thick_fiber.animate.set_stroke(width=11.0),
+            FadeIn(eq_sign), FadeIn(eq_lab),
+            run_time=0.65,
         )
 
-        def emg_fn(t):
-            idx = int(np.clip(t / 6.0 * (len(times) - 1), 0, len(times) - 1))
-            return float(wave_all[idx])
-
-        t_emg = ValueTracker(0.0)
-        live_emg = emg_plot.live_curve(emg_fn, t_emg, color=CORAL, width=4.0)
-
-        self.add(badge, tag_sch, fib_a, fib_b, tag_a, tag_b, fb_bg, fb_fill, fb_lab, emg_plot.axes, emg_lab, live_emg)
-
-        self.at("stronger contractions")
-        self.play(t_emg.animate.set_value(2.0), run_time=1.4, rate_func=linear)
+        self.at("subtraction fails")
+        neq_sign = T("!=", size=48, color=WARN_RED, weight=BOLD).move_to([0.2, -0.45, 0])
+        neq_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.10, width=0.92, height=0.82, stroke_color=WARN_RED, stroke_width=3).move_to([0.2, -0.45, 0]),
+            num_dashes=16,
+        )
+        neq_lab = T("subtraction fails", size=26, color=WARN_RED, weight=BOLD).move_to([0.2, -2.18, 0])
         self.play(
-            force_t.animate.set_value(0.95),
-            fib_b.animate.set_opacity(1.0),
-            t_emg.animate.set_value(6.0),
-            run_time=3.2,
-            rate_func=linear,
+            dual_r.thick_group.animate.set_opacity(0.22),
+            dual_r.thin_group.animate.set_opacity(1.0),
+            jn_r.j_thick.animate.set_opacity(0.22),
+            jn_r.j_thin.animate.set_opacity(1.0),
+            dual_r.thin_fiber.animate.set_stroke(width=6.0),
+            swap(eq_sign, neq_sign, run_time=0.45),
+            Create(neq_box),
+            swap(eq_lab, neq_lab, run_time=0.45),
+            run_time=0.65,
         )
-
-        self.at("their signals overlap")
-        t_left = chip("more units", color=TEXT, size=24, pad=0.14)
-        t_q = T("?", size=34, color=AMBER, weight=BOLD)
-        t_right = chip("faster firing", color=TEXT, size=24, pad=0.14)
-        amb = VGroup(t_left, t_q, t_right).arrange(RIGHT, buff=0.22).move_to([0.2, -3.22, 0])
-        self.play(FadeIn(amb), run_time=0.55)
-
-        self.at("speed alone")
-        old_all = VGroup(fib_a, fib_b, tag_a, tag_b, fb_bg, fb_fill, fb_lab, emg_plot.axes, emg_lab, live_emg, amb)
-        self.play(FadeOut(old_all), run_time=0.45)
-
-        # Two separate thin TEAL sensory fibers running at the same slow illustrative speed
-        fx0, fx1 = -4.2, 4.2
-        y1, y2 = 0.75, -1.15
-        sf1 = Line([fx0, y1, 0], [fx1, y1, 0], color=TEAL, stroke_width=4.5)
-        sf2 = Line([fx0, y2, 0], [fx1, y2, 0], color=TEAL, stroke_width=4.5)
-        t_sf = ValueTracker(0.0)
-        d1 = always_redraw(lambda: Dot([fx0 + (fx1 - fx0) * t_sf.get_value(), y1, 0], radius=0.14, color=TEAL))
-        d2 = always_redraw(lambda: Dot([fx0 + (fx1 - fx0) * t_sf.get_value(), y2, 0], radius=0.14, color=TEAL))
-        self.play(Create(sf1), Create(sf2), run_time=0.45)
-        self.add(d1, d2)
-        self.play(t_sf.animate.set_value(0.58), run_time=2.3, rate_func=linear)
-
-        self.at("touch")
-        lab_touch = T("touch", size=30, color=TEXT, weight=BOLD).next_to(sf1, UP, buff=0.28).align_to(sf1, LEFT)
-        self.play(FadeIn(lab_touch), t_sf.animate.set_value(0.76), run_time=0.7, rate_func=linear)
-
-        self.at("pain")
-        lab_pain = T("pain", size=30, color=TEXT, weight=BOLD).next_to(sf2, UP, buff=0.28).align_to(sf2, LEFT)
-        self.play(FadeIn(lab_pain), t_sf.animate.set_value(0.95), run_time=0.8, rate_func=linear)
-        self.finish()
-
-
-# ================================================================== S12: Graduate Enabled
-class S12GradEnabled(SpokenScene):
-    def construct(self):
-        badge = level_badge(3)
-        tag_sch = scope_tag("schematic")
-        app = build_apparatus(y_center=-0.25, x_left=-5.9, x_junc=-3.55, x_right=-1.35, muscle_h=1.85, n_fibers=5, nerve_w=9.0)
-        self.add(badge, tag_sch, app)
-
-        def row(y, icon, label):
-            icon.move_to([0.1, y, 0])
-            lab = T(label, size=28, color=TEXT, weight=BOLD).move_to([1.50, y, 0], aligned_edge=LEFT)
-            return VGroup(icon, lab)
-
-        # 1. Fiber speed mapping
-        self.at("mapping nerve fiber speeds")
-        sc_line = Line([-0.82, 0, 0], [0.82, 0, 0], color=TEXT, stroke_width=4)
-        sc_ticks = VGroup(*[Line([x, -0.18, 0], [x, 0.18, 0], color=TEAL, stroke_width=3.5) for x in np.linspace(-0.65, 0.65, 5)])
-        r1 = row(1.50, VGroup(sc_line, sc_ticks), "fiber speed mapping")
-        self.play(FadeIn(r1, shift=RIGHT * 0.2), run_time=0.45)
-
-        # 2. Motor unit decomposition
-        self.at("motor unit decomposition")
-        box = RoundedRectangle(corner_radius=0.08, width=0.72, height=0.72, stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.9)
-        in_w = VMobject(stroke_color=CORAL, stroke_width=2.8).set_points_as_corners(
-            [[x, 0.20 * np.sin((x + 0.68) * 28.0), 0] for x in np.linspace(-0.88, -0.38, 22)]
-        )
-        out_a = VGroup(Line([0.38, 0.20, 0], [0.80, 0.20, 0], color=TEXT, stroke_width=3), T("A", size=24, color=TEXT, weight=BOLD).move_to([0.98, 0.20, 0]))
-        out_b = VGroup(Line([0.38, -0.20, 0], [0.80, -0.20, 0], color=TEXT, stroke_width=3), T("B", size=24, color=TEXT, weight=BOLD).move_to([0.98, -0.20, 0]))
-        r2 = row(-0.20, VGroup(box, in_w, out_a, out_b), "motor unit decomposition")
-        self.play(FadeIn(r2, shift=RIGHT * 0.2), run_time=0.45)
-
-        # 3. EMG robotics: boxy mechanical two-jaw gripper wired to CORAL EMG wave
-        self.at("emg")
-        wave = VMobject(stroke_color=CORAL, stroke_width=3.0).set_points_as_corners(
-            [[x, 0.18 * np.sin((x + 0.68) * 26.0), 0] for x in np.linspace(-0.92, -0.40, 22)]
-        )
-        wire = Line([-0.40, 0, 0], [-0.08, 0, 0], color=CORAL, stroke_width=3)
-        palm = Rectangle(width=0.38, height=0.58, stroke_color=TEXT, stroke_width=2.5, fill_color=GREY, fill_opacity=0.4).move_to([0.14, 0, 0])
-        jaw_t = Line([0.33, 0.20, 0], [0.76, 0.30, 0], color=TEXT, stroke_width=5.5)
-        jaw_b = Line([0.33, -0.20, 0], [0.76, -0.30, 0], color=TEXT, stroke_width=5.5)
-        r3 = row(-1.90, VGroup(wave, wire, palm, jaw_t, jaw_b), "EMG robotics")
-        self.play(FadeIn(r3, shift=RIGHT * 0.2), run_time=0.45)
-        travel_nerve_pulse(self, app.x_left + 0.1, app.x_junc - 0.14, app.y_center, color=TEAL, run_time=1.0, radius=0.13)
         self.finish()
 
 
@@ -1211,48 +1063,64 @@ class S13Close(SpokenScene):
             x=-5.75,
             y_bottom=-2.45,
             spacing=1.35,
-            text_w=5.7,
+            text_w=4.9,
             hex_h=0.72,
             level_size=22,
-            title_size=23,
+            title_size=22,
             note_size=22,
         )
         tag_sch = scope_tag("schematic")
 
-        # Carried apparatus and single combined CORAL trace on the right side
-        app = build_apparatus(y_center=0.65, x_left=1.35, x_junc=3.75, x_right=6.05, muscle_h=1.45, n_fibers=4, nerve_w=7.5)
-        s1 = make_stim_contact(1.80, app.y_center, height=0.42)
-        s2 = make_stim_contact(2.90, app.y_center, height=0.42)
-        rec = make_record_contact(5.1, app.muscle_box.get_top()[1], height=0.38)
-        emg_plot = Plot(box=(1.4, 6.05, -2.05, -0.75), xr=(0, 12), yr=(-1.1, 1.2), color=CORAL, stroke=3)
-        emg_lab = T("EMG", size=24, color=CORAL, weight=BOLD).next_to(emg_plot.axes, UP, buff=0.08).align_to(emg_plot.axes, LEFT)
+        # Payoff readout from s09 in right two-thirds (no single EMG trace)
+        p_near = Plot(box=(0.45, 5.95, 0.25, 1.35), xr=(0, 20), yr=(-0.85, 1.05), color=GREY, stroke=3)
+        p_far = Plot(box=(0.45, 5.95, -1.75, -0.65), xr=(0, 20), yr=(-0.85, 1.05), color=GREY, stroke=3)
+        near_lab = T("near", size=24, color=TEXT, weight=BOLD).next_to(p_near.axes, LEFT, buff=0.14)
+        far_lab = T("far", size=24, color=TEXT, weight=BOLD).next_to(p_far.axes, LEFT, buff=0.14)
 
-        t_emg = ValueTracker(0.0)
-        live_emg = emg_plot.live_curve(lambda t: cm_wave(t, onset_ms=2.2, amp=0.95, width=0.9), t_emg, color=CORAL, width=4.2)
+        c_near = p_near.curve(lambda t: cm_wave(t, onset_ms=2.0, amp=1.0, width=0.95), color=CORAL, width=4.2)
+        c_far = p_far.curve(lambda t: cm_wave(t, onset_ms=12.0, amp=1.0, width=0.95), color=CORAL, width=4.2)
+        stim_tick_n = Line(p_near.pt(0, -0.35), p_near.pt(0, 0.55), color=AMBER, stroke_width=4.0)
+        stim_tick_f = Line(p_far.pt(0, -0.35), p_far.pt(0, 0.55), color=AMBER, stroke_width=4.0)
+        stim_line = DashedLine(p_near.pt(0, 1.05), p_far.pt(0, -0.85), color=AMBER, stroke_width=2.6)
+        stim_line.layout_ok = True
+        on_near = DashedLine(p_near.pt(2.0, 1.05), p_near.pt(2.0, -0.85), color=AMBER, stroke_width=2.8)
+        on_far = DashedLine(p_far.pt(12.0, 1.05), p_far.pt(12.0, -0.85), color=AMBER, stroke_width=2.8)
+        on_near.layout_ok = True
+        on_far.layout_ok = True
 
-        self.add(lad, app, s1, s2, rec, emg_plot.axes, emg_lab, live_emg, tag_sch)
+        lab_2 = T("2 ms", size=24, color=AMBER, weight=BOLD).move_to(p_near.pt(2.0, 1.05) + UP * 0.24)
+        lab_12 = T("12 ms", size=24, color=AMBER, weight=BOLD).move_to(p_far.pt(12.0, 1.05) + UP * 0.24)
+        gap_arr = DoubleArrow(p_far.pt(2.0, 0.88), p_far.pt(12.0, 0.88), buff=0.04, color=AMBER, stroke_width=3.8, tip_length=0.18)
+        gap_lab = T("10 ms", size=24, color=AMBER, weight=BOLD).next_to(gap_arr, UP, buff=0.08)
 
-        self.at("comparing")
+        res_num = T("50 m/s", size=40, color=AMBER, weight=BOLD)
+        res_ex = T("example", size=24, color=GOLD)
+        res_grp = VGroup(res_num, res_ex).arrange(RIGHT, buff=0.22).move_to([3.2, -2.55, 0])
+
+        readout = VGroup(
+            p_near.axes, p_far.axes, near_lab, far_lab,
+            c_near, c_far, stim_tick_n, stim_tick_f, stim_line, on_near, on_far,
+            lab_2, lab_12, gap_arr, gap_lab, res_grp,
+        )
+
+        # Grade 7 text highlights as the scene opens
         g0 = lad.fill(0, "A stopwatch for nerve signals")
-        self.play(FadeIn(g0), t_emg.animate.set_value(2.5), run_time=0.65)
+        self.add(lad, g0, readout, tag_sch)
 
-        self.at("times")
+        self.at("response times")
         g1 = lad.fill(1, "Stimulate and record\nmuscle responses")
-        self.play(FadeIn(g1), t_emg.animate.set_value(5.0), run_time=0.65)
+        self.play(FadeIn(g1), run_time=0.55)
 
-        self.at("known")
+        self.at("known distance")
         g2 = lad.fill(2, "Distance divided by\nresponse time difference")
-        self.play(FadeIn(g2), t_emg.animate.set_value(8.0), run_time=0.65)
+        self.play(FadeIn(g2), run_time=0.55)
 
         self.at("gives")
         g3 = lad.fill(3, "Check the setup and assumptions")
-        self.play(FadeIn(g3), t_emg.animate.set_value(12.0), run_time=0.75)
-
-        travel_nerve_pulse(self, 1.80, app.x_junc - 0.14, app.y_center, color=TEAL, run_time=0.9, radius=0.14)
-        travel_muscle_pulse(self, app.muscle_x0 + 0.12, app.x_right - 0.14, app.fiber_ys, color=CORAL, run_time=0.85, radius=0.08)
+        self.play(FadeIn(g3), res_grp.animate.scale(1.08), run_time=0.65)
         self.finish()
 
 
 # ================================================================== S14: End Card
 class S14End(EndCard):
-    LINE = "Comparing response times across a known distance\ngives nerve speed, while EMG tracks muscle activity."
+    LINE = "Comparing response times across a known distance\ngives nerve conduction velocity."

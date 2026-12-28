@@ -1,0 +1,3322 @@
+// ===== assets.d.ts =====
+declare module "*.png" {
+  const src: string;
+  export default src;
+}
+
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, useScene } from "../../engine/src";
+
+// Color key: one color, one meaning, first frame to last.
+export const PALETTE = {
+  teal: "#1E7F7A",
+  tealDark: "#145B57",
+  tealSoft: "rgba(30, 127, 122, 0.14)",
+  terra: "#C25E3E",
+  terraDark: "#8F3F26",
+  ink: "#3B2F27",
+  inkMuted: "#6B5D52",
+  cream: "#F6EFE1",
+  creamBorder: "#CBBFA8",
+  creamSeam: "#F2E9D8",
+  shadow: "rgba(32, 24, 18, 0.24)",
+  veil: "rgba(28, 22, 18, 0.28)",
+  tickGhost: "rgba(246, 239, 225, 0.62)",
+} as const;
+
+export const LABEL_FONT =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+
+// Natural dimensions of all 6 signed RGBA cut-outs (exact bottom alpha padding measured from PNGs).
+export const CHILD5_W = 164;
+export const CHILD5_H = 468;
+export const CHILD5_PAD = 4;
+export const CHILD6_W = 323;
+export const CHILD6_H = 921;
+export const CHILD6_PAD = 3;
+export const TEEN16_W = 236;
+export const TEEN16_H = 706;
+export const TEEN16_PAD = 4;
+export const FAM_MOVE_W = 698;
+export const FAM_MOVE_H = 738;
+export const FAM_MOVE_PAD = 3;
+export const FAM_STAY_W = 204;
+export const FAM_STAY_H = 682;
+export const FAM_STAY_PAD = 3;
+export const FAM_STAY_B_W = 239;
+export const FAM_STAY_B_H = 734;
+export const FAM_STAY_B_PAD = 4;
+export const CUTOUT_BOTTOM_PAD = 4;
+
+// Shared hero chart geometry (s04, s04_hold, s05, s06) — STAGING.md v2.
+export const ZERO_Y = 820;
+export const ZERO_X1 = 160;
+export const ZERO_X2 = 1760;
+export const UNDER13_X = 620;
+export const TEEN_X = 1190;
+export const BAR_W = 240;
+export const GAIN_USD = 3500;
+export const MAX_USD = 4000;
+export const CHART_MAX_H = 520;
+export const UNDER13_H = (GAIN_USD / MAX_USD) * CHART_MAX_H; // 455 px -> top y = 365
+export const UNDER13_TOP_Y = ZERO_Y - UNDER13_H;
+export const Q_CARD_W = 240;
+export const Q_CARD_H = 260;
+
+// Shared children x/scale in s04..s06 (exact same scale factor S = 0.92).
+export const DATA_SCALE = 0.92;
+export const DATA_CHILD_X = 350;
+export const DATA_TEEN_X = 1510;
+
+// s07 / s07_hold split-street scale (exact same scale factor S = 0.94).
+// Round 3: BOTH children start side by side on the LEFT poor street, then walk TOGETHER across the seam.
+export const S07_SCALE = 0.94;
+export const S07_FOOT_Y = 900;
+export const S07_CHILD_X_START = 570;
+export const S07_TEEN_X_START = 795;
+export const S07_CHILD_X_END = 1190;
+export const S07_TEEN_X_END = 1495;
+
+// s08 scale & childhood-years ticks (exact same scale factor S = 1.00, 12 vs 3 -> visibly 4x).
+export const S08_SCALE = 1.0;
+export const S08_FOOT_Y = 930;
+export const S08_CHILD_X = 230;
+export const S08_TEEN_X = 1230;
+export const TICK_W = 30;
+export const TICK_H = 76;
+export const TICK_GAP = 24;
+export const TICK_PITCH = TICK_W + TICK_GAP; // 54 px
+export const TICK_TOP_Y = 580;
+export const CHILD_TICK_START_X = 345; // 12 ticks: 345..969 (624 px)
+export const TEEN_TICK_START_X = 1380; // 3 ticks: 1380..1518 (138 px)
+export const CHILD_TICKS = 12;
+export const TEEN_TICKS = 3;
+
+export const smoothT = (frame: number, start: number, dur: number): number => {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return easeInOutCubic(clamp((frame - start) / dur));
+};
+
+export const easeOutT = (frame: number, start: number, dur: number): number => {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return easeOutCubic(clamp((frame - start) / dur));
+};
+
+// Reusable cream paper label tag (always dark ink on quiet cream backing, 46 px default).
+export interface PaperTagProps {
+  children: React.ReactNode;
+  x?: number;
+  y?: number;
+  anchor?: "tl" | "tc" | "tr" | "cl" | "cc" | "cr" | "bc";
+  opacity?: number;
+  accent?: "none" | "teal" | "terra" | "ink";
+  accentSide?: "left" | "top" | "dot";
+  fontSize?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  padding?: string;
+  fixedNumber?: string;
+  borderWidth?: number;
+  borderColor?: string;
+  bold?: boolean;
+  lineHeight?: number;
+  translateY?: number;
+  style?: React.CSSProperties;
+}
+
+export const PaperTag: React.FC<PaperTagProps> = ({
+  children,
+  x = 0,
+  y = 0,
+  anchor = "tl",
+  opacity = 1,
+  accent = "none",
+  accentSide = "left",
+  fontSize = 46,
+  maxWidth,
+  align = "center",
+  padding = "9px 22px",
+  fixedNumber,
+  borderWidth = 2.5,
+  borderColor,
+  bold = true,
+  lineHeight = 1.12,
+  translateY = 0,
+  style,
+}) => {
+  if (opacity <= 0.002) return null;
+
+  const accentColor =
+    accent === "teal"
+      ? PALETTE.teal
+      : accent === "terra"
+      ? PALETTE.terra
+      : accent === "ink"
+      ? PALETTE.ink
+      : PALETTE.creamBorder;
+
+  let tx = "0%";
+  let ty = "0%";
+  if (anchor === "tc") {
+    tx = "-50%";
+  } else if (anchor === "tr") {
+    tx = "-100%";
+  } else if (anchor === "cl") {
+    ty = "-50%";
+  } else if (anchor === "cc") {
+    tx = "-50%";
+    ty = "-50%";
+  } else if (anchor === "cr") {
+    tx = "-100%";
+    ty = "-50%";
+  } else if (anchor === "bc") {
+    tx = "-50%";
+    ty = "-100%";
+  }
+
+  const finalBorder = borderColor ?? PALETTE.creamBorder;
+
+  const boxStyle: React.CSSProperties = {
+    position: "absolute",
+    left: x,
+    top: y,
+    transform: `translate(${tx}, ${ty}) translateY(${translateY}px)`,
+    opacity,
+    backgroundColor: PALETTE.cream,
+    border: `${borderWidth}px solid ${finalBorder}`,
+    ...(accent !== "none" && accentSide === "left"
+      ? { borderLeft: `9px solid ${accentColor}` }
+      : {}),
+    ...(accent !== "none" && accentSide === "top"
+      ? { borderTop: `7px solid ${accentColor}` }
+      : {}),
+    borderRadius: 12,
+    padding,
+    boxShadow: `0 6px 18px ${PALETTE.shadow}`,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: accent !== "none" && accentSide === "dot" ? 14 : 0,
+    maxWidth,
+    pointerEvents: "none",
+    boxSizing: "border-box",
+    ...style,
+  };
+
+  return (
+    <div style={boxStyle} data-safe-check="true">
+      {accent !== "none" && accentSide === "dot" ? (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            backgroundColor: accentColor,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      <span
+        data-fixed-number={fixedNumber}
+        style={{
+          fontFamily: LABEL_FONT,
+          fontSize,
+          fontWeight: bold ? 650 : 500,
+          color: PALETTE.ink,
+          lineHeight,
+          textAlign: align,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {children}
+      </span>
+    </div>
+  );
+};
+
+// Grounded painted cut-out with soft elliptical contact shadow directly beneath shoes.
+// Accounts for the 4 px transparent bottom padding inside every PNG so soles touch exact footY.
+// NEVER mirror, NEVER bleach, NEVER lay light/white/glow/veil over any person.
+export interface PaintedPersonProps {
+  filename: string;
+  naturalW: number;
+  naturalH: number;
+  centerX: number;
+  footY: number;
+  scale: number;
+  bottomPad?: number;
+  opacity?: number;
+  showShadow?: boolean;
+  shadowScale?: number;
+  shadowOpacity?: number;
+  shadowWidthFactor?: number;
+}
+
+export const PaintedPerson: React.FC<PaintedPersonProps> = ({
+  filename,
+  naturalW,
+  naturalH,
+  centerX,
+  footY,
+  scale,
+  bottomPad = CUTOUT_BOTTOM_PAD,
+  opacity = 1,
+  showShadow = true,
+  shadowScale = 1,
+  shadowOpacity = 0.36,
+  shadowWidthFactor = 0.88,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(filename);
+  if (!src || opacity <= 0.002) return null;
+
+  const w = naturalW * scale;
+  const h = naturalH * scale;
+  const padBottom = bottomPad * scale;
+  const shadowW = w * shadowWidthFactor * shadowScale;
+  const shadowH = Math.max(14, Math.min(34, w * 0.13 * shadowScale));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: centerX - w / 2,
+        top: footY - h + padBottom,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Soft elliptical contact shadow directly beneath visible shoe soles */}
+      {showShadow ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (w - shadowW) / 2,
+            bottom: padBottom - shadowH * 0.5,
+            width: shadowW,
+            height: shadowH,
+            borderRadius: "50%",
+            background: `radial-gradient(ellipse at center, rgba(22, 16, 12, ${shadowOpacity}) 0%, rgba(22, 16, 12, ${shadowOpacity * 0.48}) 52%, rgba(22, 16, 12, 0) 100%)`,
+          }}
+        />
+      ) : null}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: w,
+          height: h,
+          display: "block",
+          objectFit: "contain",
+        }}
+      />
+    </div>
+  );
+};
+
+// Blurred full-bleed street_calm.jpg with warm-dark veil strictly behind charts & people.
+export const BlurredCalmBg: React.FC<{
+  scale?: number;
+  blurPx?: number;
+  veilOpacity?: number;
+}> = ({ scale = 1.06, blurPx = 12, veilOpacity = 0.28 }) => {
+  const { mediaSrc } = useScene();
+  const calmSrc = mediaSrc("street_calm.jpg");
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: "#4A463B",
+      }}
+    >
+      {calmSrc ? (
+        <Img
+          src={calmSrc}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            transform: `scale(${scale})`,
+            transformOrigin: "50% 50%",
+            filter: `blur(${blurPx}px) saturate(0.88)`,
+          }}
+        />
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: `rgba(28, 22, 18, ${veilOpacity})`,
+        }}
+      />
+    </div>
+  );
+};
+
+// Split painted street backdrop: left = street_poor.jpg cropped to source x=280..1180 (scale 1.067)
+// so shop window stays left of x=480 and distant walkers/soccer kids stay cropped out;
+// right = street_calm.jpg cropped to source x=240..1140 (scale 1.067), cropping out distant walker.
+export interface SplitStreetBgProps {
+  seamX?: number;
+  leftScale?: number;
+  rightScale?: number;
+  leftSrcX?: number;
+  rightSrcX?: number;
+  leftDim?: number;
+  rightDim?: number;
+  dusk?: number;
+  seamWidth?: number;
+}
+
+export const SplitStreetBg: React.FC<SplitStreetBgProps> = ({
+  seamX = 960,
+  leftScale = 1.067,
+  rightScale = 1.067,
+  leftSrcX = 280,
+  rightSrcX = 240,
+  leftDim = 0,
+  rightDim = 0,
+  dusk = 0,
+  seamWidth = 14,
+}) => {
+  const { mediaSrc } = useScene();
+  const poorSrc = mediaSrc("street_poor.jpg");
+  const calmSrc = mediaSrc("street_calm.jpg");
+
+  // Compute clamped offsets so no background image edge is ever visible.
+  const lw = 1920 * leftScale;
+  const lh = 1080 * leftScale;
+  const lx = clamp(-leftSrcX * leftScale, seamX - lw, 0);
+  const ly = (1080 - lh) / 2;
+
+  const rightPanelW = 1920 - seamX;
+  const rw = 1920 * rightScale;
+  const rh = 1080 * rightScale;
+  const rx = clamp(-rightSrcX * rightScale, rightPanelW - rw, 0);
+  const ry = (1080 - rh) / 2;
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {/* Left panel: street_poor.jpg */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: seamX,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        {poorSrc ? (
+          <Img
+            src={poorSrc}
+            style={{
+              position: "absolute",
+              left: lx,
+              top: ly,
+              width: lw,
+              height: lh,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+        ) : null}
+        {dusk > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(168, 102, 42, 0.34) 0%, rgba(120, 68, 32, 0.24) 60%, rgba(42, 28, 18, 0.32) 100%)",
+              opacity: dusk,
+            }}
+          />
+        ) : null}
+        {leftDim > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(24, 18, 14, ${leftDim})`,
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Right panel: street_calm.jpg */}
+      <div
+        style={{
+          position: "absolute",
+          left: seamX,
+          top: 0,
+          width: rightPanelW,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        {calmSrc ? (
+          <Img
+            src={calmSrc}
+            style={{
+              position: "absolute",
+              left: rx,
+              top: ry,
+              width: rw,
+              height: rh,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+        ) : null}
+        {dusk > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(196, 128, 52, 0.28) 0%, rgba(146, 86, 36, 0.18) 60%, rgba(42, 28, 18, 0.24) 100%)",
+              opacity: dusk,
+            }}
+          />
+        ) : null}
+        {rightDim > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(24, 18, 14, ${rightDim})`,
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Cream paper seam */}
+      <div
+        style={{
+          position: "absolute",
+          left: seamX - seamWidth / 2,
+          top: 0,
+          width: seamWidth,
+          height: 1080,
+          backgroundColor: PALETTE.creamSeam,
+          boxShadow: "0 0 18px rgba(24, 18, 12, 0.38)",
+          borderLeft: "1px solid rgba(139, 121, 100, 0.45)",
+          borderRight: "1px solid rgba(139, 121, 100, 0.45)",
+        }}
+      />
+    </div>
+  );
+};
+
+// Code-drawn cream paper slip (Round 3 override replacing house icons in s03).
+// Default 120x72 px, 3.5 px ink-brown border, optional teal trim, subtle pen scribbles, NO letters/numbers.
+export const PaperSlipGlyph: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  rotateDeg?: number;
+  stroke?: string;
+  trimStroke?: string;
+  trimOpacity?: number;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({
+  x,
+  y,
+  width = 120,
+  height = 72,
+  rotateDeg = 0,
+  stroke = PALETTE.ink,
+  trimStroke,
+  trimOpacity = 0,
+  opacity = 1,
+  strokeWidth = 3.5,
+}) => {
+  const hw = width / 2;
+  const hh = height / 2;
+  const lx1 = -hw + 16;
+  const lx2 = hw - 18;
+
+  return (
+    <g
+      transform={`translate(${x} ${y}) rotate(${rotateDeg})`}
+      opacity={opacity}
+    >
+      {/* Subtle drop shadow */}
+      <rect
+        x={-hw + 2}
+        y={-hh + 4}
+        width={width}
+        height={height}
+        rx={5}
+        fill="rgba(32, 24, 18, 0.22)"
+      />
+      {/* Cream paper slip body */}
+      <rect
+        x={-hw}
+        y={-hh}
+        width={width}
+        height={height}
+        rx={5}
+        fill="#FBF6EA"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+      />
+      {/* Optional teal trim border picked up on upper calm-street lane */}
+      {trimStroke && trimOpacity > 0.01 ? (
+        <rect
+          x={-hw}
+          y={-hh}
+          width={width}
+          height={height}
+          rx={5}
+          fill="none"
+          stroke={trimStroke}
+          strokeWidth={strokeWidth + 1.5}
+          opacity={trimOpacity}
+        />
+      ) : null}
+      {/* Subtle non-text horizontal pen scribbles */}
+      <line
+        x1={lx1}
+        y1={-14}
+        x2={lx2 - 12}
+        y2={-14}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.72}
+      />
+      <line
+        x1={lx1}
+        y1={0}
+        x2={lx2}
+        y2={0}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+      <line
+        x1={lx1}
+        y1={14}
+        x2={lx2 - 28}
+        y2={14}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+      {trimStroke && trimOpacity > 0.01 ? (
+        <rect
+          x={-hw + 7}
+          y={-hh + 7}
+          width={width - 14}
+          height={height - 14}
+          rx={2}
+          fill="none"
+          stroke={trimStroke}
+          strokeWidth={2}
+          strokeOpacity={0.5 * trimOpacity}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Opaque cream "?" card (identical size for both slots in s04/s04_hold and level badges in s07/s07_hold).
+export const QuestionCard: React.FC<{
+  cx: number;
+  bottomY: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  liftY?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  shadow?: boolean;
+  fillOpacity?: number;
+  questionOpacity?: number;
+  fontSize?: number;
+}> = ({
+  cx,
+  bottomY,
+  width = Q_CARD_W,
+  height = Q_CARD_H,
+  opacity = 1,
+  liftY = 0,
+  borderColor = PALETTE.ink,
+  borderWidth = 3.5,
+  borderRadius = 14,
+  shadow = true,
+  fillOpacity = 1,
+  questionOpacity = 1,
+  fontSize,
+}) => {
+  if (opacity <= 0.002) return null;
+  const f = clamp(fillOpacity);
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: bottomY - height + liftY,
+        width,
+        height,
+        opacity,
+        backgroundColor: `rgba(246, 239, 225, ${f})`,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius,
+        boxShadow: shadow
+          ? `0 10px 26px rgba(24, 18, 12, ${0.34 * Math.max(0.25, f)})`
+          : "none",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+        boxSizing: "border-box",
+      }}
+    >
+      <span
+        style={{
+          fontFamily: LABEL_FONT,
+          fontSize: fontSize ?? Math.min(116, height * 0.52),
+          fontWeight: 700,
+          color: PALETTE.ink,
+          lineHeight: 1,
+          opacity: clamp(questionOpacity),
+        }}
+      >
+        ?
+      </span>
+    </div>
+  );
+};
+
+// Shared zero-line data chart canvas across s04, s04_hold, s05, s06.
+export interface ZeroLineStageProps {
+  zeroProgress?: number; // 0..1 left-to-right line draw
+  seatOpacity?: number;
+  under13BarRatio?: number; // 0..1 fraction of UNDER13_H (455 px)
+  under13FillOpacity?: number;
+  teenCapOpacity?: number; // flat 8 px terracotta cap flush on ZERO_Y (NO bar!)
+  teenCapDim?: number;
+  showTicks?: number; // 0..1 faint unnumbered left hairline ticks (0..4000 spacing, no digits)
+  showAvgLine?: number; // 0..1 dashed average line + elbowed leader right
+  showDots?: number; // 0..1 variation dots around y=365
+}
+
+// 10 unmarked cream dots with thin teal ring (r = 11 px) inside x=518..722, y=329..715.
+const VARIATION_DOTS: { dx: number; dy: number }[] = [
+  { dx: -96, dy: 148 },
+  { dx: -76, dy: -36 },
+  { dx: -54, dy: 286 },
+  { dx: -32, dy: 92 },
+  { dx: -10, dy: 228 },
+  { dx: 12, dy: -32 },
+  { dx: 34, dy: 342 },
+  { dx: 56, dy: 174 },
+  { dx: 78, dy: 58 },
+  { dx: 98, dy: 274 },
+];
+
+export const ZeroLineStage: React.FC<ZeroLineStageProps> = ({
+  zeroProgress = 1,
+  seatOpacity = 1,
+  under13BarRatio = 0,
+  under13FillOpacity = 1,
+  teenCapOpacity = 0,
+  teenCapDim = 1,
+  showTicks = 0,
+  showAvgLine = 0,
+  showDots = 0,
+}) => {
+  const barH = UNDER13_H * clamp(under13BarRatio);
+  const lineEndX = ZERO_X1 + (ZERO_X2 - ZERO_X1) * clamp(zeroProgress);
+  const tickCount = 4; // unnumbered ticks for 1000..4000 spacing
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {/* Subtle unnumbered left scale ticks (x=472, 0..4000 spacing, NO digits) */}
+      {showTicks > 0.002 ? (
+        <g opacity={showTicks}>
+          <line
+            x1={472}
+            x2={472}
+            y1={ZERO_Y}
+            y2={ZERO_Y - CHART_MAX_H}
+            stroke={PALETTE.tickGhost}
+            strokeWidth={2.5}
+          />
+          {Array.from({ length: tickCount }, (_, i) => {
+            const frac = (i + 1) / tickCount;
+            const ty = ZERO_Y - frac * CHART_MAX_H;
+            return (
+              <line
+                key={i}
+                x1={454}
+                x2={472}
+                y1={ty}
+                y2={ty}
+                stroke={PALETTE.tickGhost}
+                strokeWidth={2.5}
+              />
+            );
+          })}
+          <line
+            x1={472}
+            x2={UNDER13_X - BAR_W / 2 - 12}
+            y1={UNDER13_TOP_Y}
+            y2={UNDER13_TOP_Y}
+            stroke={PALETTE.tickGhost}
+            strokeWidth={2}
+            strokeDasharray="6 6"
+            opacity={clamp(under13BarRatio * 1.4 - 0.3)}
+          />
+        </g>
+      ) : null}
+
+      {/* Soft cream backing band behind the zero line so ink-brown reads clearly over sunlit pavement */}
+      <rect
+        x={ZERO_X1 - 24}
+        y={ZERO_Y - 7}
+        width={ZERO_X2 - ZERO_X1 + 48}
+        height={20}
+        rx={10}
+        fill={PALETTE.cream}
+        opacity={0.78 * clamp(zeroProgress * 2)}
+      />
+
+      {/* Thin colored seats flush on the zero line */}
+      {seatOpacity > 0.002 ? (
+        <g opacity={seatOpacity}>
+          <rect
+            x={UNDER13_X - BAR_W / 2}
+            y={ZERO_Y - 6}
+            width={BAR_W}
+            height={6}
+            fill={PALETTE.teal}
+          />
+          <rect
+            x={TEEN_X - BAR_W / 2}
+            y={ZERO_Y - 6}
+            width={BAR_W}
+            height={6}
+            fill={PALETTE.terra}
+          />
+        </g>
+      ) : null}
+
+      {/* Under-13 teal bar (height computed strictly from GAIN_USD / MAX_USD * CHART_MAX_H = 455 px) */}
+      {barH > 0.5 ? (
+        <rect
+          x={UNDER13_X - BAR_W / 2}
+          y={ZERO_Y - barH}
+          width={BAR_W}
+          height={barH}
+          rx={6}
+          fill={PALETTE.teal}
+          fillOpacity={under13FillOpacity}
+          stroke={PALETTE.tealDark}
+          strokeWidth={4}
+        />
+      ) : null}
+
+      {/* Teens flat terracotta zero cap (NO bar!) */}
+      {teenCapOpacity > 0.002 ? (
+        <rect
+          x={TEEN_X - BAR_W / 2}
+          y={ZERO_Y - 8}
+          width={BAR_W}
+          height={8}
+          rx={3}
+          fill={PALETTE.terra}
+          fillOpacity={teenCapDim}
+          stroke={PALETTE.terraDark}
+          strokeWidth={2.5}
+          opacity={teenCapOpacity}
+        />
+      ) : null}
+
+      {/* Flat ink-brown zero/ground line (5 px, 18 px vertical end caps, NO "$0" text) */}
+      <g opacity={clamp(zeroProgress * 4)}>
+        <line
+          x1={ZERO_X1}
+          y1={ZERO_Y}
+          x2={lineEndX}
+          y2={ZERO_Y}
+          stroke={PALETTE.ink}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={ZERO_X1}
+          y1={ZERO_Y - 18}
+          x2={ZERO_X1}
+          y2={ZERO_Y + 18}
+          stroke={PALETTE.ink}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        {zeroProgress > 0.96 ? (
+          <line
+            x1={ZERO_X2}
+            y1={ZERO_Y - 18}
+            x2={ZERO_X2}
+            y2={ZERO_Y + 18}
+            stroke={PALETTE.ink}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </g>
+
+      {/* Dashed ink-brown average line across teal bar (x=480..760, y=365) + elbowed leader right */}
+      {showAvgLine > 0.002 ? (
+        <g>
+          <line
+            x1={480}
+            y1={UNDER13_TOP_Y}
+            x2={480 + 280 * clamp(showAvgLine * 1.4)}
+            y2={UNDER13_TOP_Y}
+            stroke={PALETTE.cream}
+            strokeWidth={9}
+            strokeDasharray="16 10"
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+          <line
+            x1={480}
+            y1={UNDER13_TOP_Y}
+            x2={480 + 280 * clamp(showAvgLine * 1.4)}
+            y2={UNDER13_TOP_Y}
+            stroke={PALETTE.ink}
+            strokeWidth={4.5}
+            strokeDasharray="16 10"
+            strokeLinecap="round"
+          />
+          {showAvgLine > 0.35 ? (
+            <g opacity={clamp((showAvgLine - 0.35) / 0.5)}>
+              <polyline
+                points={`760,${UNDER13_TOP_Y} 790,${UNDER13_TOP_Y} 790,445 812,445`}
+                fill="none"
+                stroke={PALETTE.cream}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={`760,${UNDER13_TOP_Y} 790,${UNDER13_TOP_Y} 790,445 812,445`}
+                fill="none"
+                stroke={PALETTE.ink}
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle
+                cx={760}
+                cy={UNDER13_TOP_Y}
+                r={7}
+                fill={PALETTE.cream}
+                stroke={PALETTE.ink}
+                strokeWidth={3}
+              />
+            </g>
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* 12 unmarked cream variation dots with vertical stems from the average line (x=515..725, clear of label) */}
+      {showDots > 0.002 ? (
+        <g>
+          {VARIATION_DOTS.map((d, idx) => {
+            const pDot = easeOutCubic(clamp(showDots * VARIATION_DOTS.length - idx));
+            if (pDot <= 0.002) return null;
+            const dotX = UNDER13_X + d.dx;
+            const dotY = UNDER13_TOP_Y + d.dy * pDot;
+            return (
+              <g key={idx} opacity={clamp(pDot * 2.2)}>
+                <line
+                  x1={dotX}
+                  y1={UNDER13_TOP_Y}
+                  x2={dotX}
+                  y2={dotY}
+                  stroke={PALETTE.cream}
+                  strokeWidth={5}
+                  strokeOpacity={0.82}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={dotX}
+                  cy={dotY}
+                  r={11 * pDot}
+                  fill={PALETTE.cream}
+                  stroke={PALETTE.tealDark}
+                  strokeWidth={3.5}
+                />
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BAR_W,
+  BlurredCalmBg,
+  CHART_MAX_H,
+  CHILD5_H,
+  CHILD5_PAD,
+  CHILD5_W,
+  CHILD6_H,
+  CHILD6_PAD,
+  CHILD6_W,
+  CHILD_TICKS,
+  CHILD_TICK_START_X,
+  DATA_CHILD_X,
+  DATA_SCALE,
+  DATA_TEEN_X,
+  FAM_MOVE_H,
+  FAM_MOVE_PAD,
+  FAM_MOVE_W,
+  FAM_STAY_B_H,
+  FAM_STAY_B_PAD,
+  FAM_STAY_B_W,
+  FAM_STAY_H,
+  FAM_STAY_PAD,
+  FAM_STAY_W,
+  GAIN_USD,
+  LABEL_FONT,
+  MAX_USD,
+  PALETTE,
+  PaintedPerson,
+  PaperSlipGlyph,
+  PaperTag,
+  Q_CARD_H,
+  Q_CARD_W,
+  QuestionCard,
+  S07_CHILD_X_END,
+  S07_CHILD_X_START,
+  S07_FOOT_Y,
+  S07_SCALE,
+  S07_TEEN_X_END,
+  S07_TEEN_X_START,
+  S08_CHILD_X,
+  S08_FOOT_Y,
+  S08_SCALE,
+  S08_TEEN_X,
+  SplitStreetBg,
+  TEEN16_H,
+  TEEN16_PAD,
+  TEEN16_W,
+  TEEN_TICKS,
+  TEEN_TICK_START_X,
+  TEEN_X,
+  TICK_H,
+  TICK_PITCH,
+  TICK_TOP_Y,
+  TICK_W,
+  UNDER13_TOP_Y,
+  UNDER13_X,
+  ZERO_Y,
+  ZeroLineStage,
+  easeOutT,
+  smoothT,
+} from "./shared";
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: split street with BOTH painted children (child5 stays, child6 moves across seam)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fStays = at("One stays");
+  const fMoves = at("moves away");
+  const fMovesEnd = at("moves away", { end: true, offsetSec: 0.7 });
+  const fTwenty = at("Twenty years later");
+  const fEarnsMore = at("earns more");
+  const fNeighborhood = at("it the neighborhood");
+  const fFamily = at("family");
+
+  // Subtle dusk tone shift on painted backgrounds ONLY (never over child5 or child6).
+  const dusk = smoothT(frame, fTwenty, 30);
+
+  // Subtle background focus shift (never over either child):
+  // on "One stays", gently shade the calm street so focus stays on the poor street;
+  // lift it back open on "moves away" as child6 crosses over.
+  const stayFocus = smoothT(frame, fStays, 30) * (1 - smoothT(frame, fMoves, 24));
+  const nbFocus = smoothT(frame, fNeighborhood, 12);
+  const famReturn = smoothT(frame, fFamily, 14);
+  const leftDim = 0.09 * famReturn;
+  const rightDim = Math.max(0.44 * stayFocus, 0.24 * nbFocus * (1 - famReturn * 0.72));
+
+  // Equal visible height on screen: child5 (vis 460 px) * 1.000 = 460 px; child6 (vis 915 px) * 0.5027 = 460 px.
+  const child5X = 580;
+  const child5Scale = 1.0;
+  const childFootY = 955;
+
+  // child6 (red hoodie) walks smoothly left-to-right across the paper seam (steady horizontal glide, zero bobbing, zero mirroring).
+  const walkDur = Math.max(36, fMovesEnd - fMoves);
+  const walkP = easeInOutCubic(clamp((frame - fMoves) / walkDur));
+  const child6X = lerp(795, 1360, walkP);
+  const child6Scale = 460 / 915; // 0.5027 -> exact match to child5 visible height (460 px)
+
+  // Fixed 50/50 split seam at x=960 from frame 0 so distant figures stay cropped out and shop window ends at x=480.
+  const seamX = 960;
+
+  // Subtle emphasis notch beside child5 on "One stays" (fades out cleanly as the earnings bar arrives).
+  const staysNotch = easeOutT(frame, fStays, 18) * fadeOut(frame, fEarnsMore, 10);
+
+  // Two unnumbered earnings bars anchored on y=955 ("earns more").
+  const barGrow = easeOutT(frame, fEarnsMore, 28);
+  const leftBarH = 84 * barGrow;
+  const rightBarH = 196 * barGrow;
+  const barBaseY = 955;
+
+  // Labels (max 2): "A made-up example", "Moved at age 6".
+  const exOp = fadeIn(frame, 4, 12);
+  const movedTagOp = fadeIn(frame, fMoves, 12);
+  // Track "Moved at age 6" smoothly directly above child6 (clears head at 495 and never collides with child5).
+  const tagX = lerp(795, 1360, walkP);
+  const tagY = 448;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      <SplitStreetBg
+        seamX={seamX}
+        leftScale={1.067}
+        rightScale={1.067}
+        leftSrcX={280}
+        rightSrcX={240}
+        leftDim={leftDim}
+        rightDim={rightDim}
+        dusk={dusk}
+      />
+
+      {/* Code-drawn emphasis notch + unnumbered mini earnings bars */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {staysNotch > 0.002 ? (
+          <g opacity={staysNotch}>
+            <line
+              x1={476}
+              y1={955}
+              x2={530}
+              y2={955}
+              stroke={PALETTE.cream}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <line
+              x1={480}
+              y1={955}
+              x2={526}
+              y2={955}
+              stroke={PALETTE.ink}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={503}
+              cy={955}
+              r={8}
+              fill={PALETTE.cream}
+              stroke={PALETTE.ink}
+              strokeWidth={3.5}
+            />
+          </g>
+        ) : null}
+
+        {barGrow > 0.002 ? (
+          <g opacity={clamp(barGrow * 2.5)}>
+            {/* Left neutral ink-brown bar beside child5 (x=420, w=64, h=84) */}
+            <line
+              x1={368}
+              y1={barBaseY}
+              x2={472}
+              y2={barBaseY}
+              stroke={PALETTE.cream}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <rect
+              x={388}
+              y={barBaseY - leftBarH}
+              width={64}
+              height={leftBarH}
+              rx={5}
+              fill={PALETTE.inkMuted}
+              stroke={PALETTE.ink}
+              strokeWidth={3.5}
+            />
+            <line
+              x1={368}
+              y1={barBaseY}
+              x2={472}
+              y2={barBaseY}
+              stroke={PALETTE.ink}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+
+            {/* Right teal bar beside child6 (x=1520, w=64, h=196) */}
+            <line
+              x1={1468}
+              y1={barBaseY}
+              x2={1572}
+              y2={barBaseY}
+              stroke={PALETTE.cream}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <rect
+              x={1488}
+              y={barBaseY - rightBarH}
+              width={64}
+              height={rightBarH}
+              rx={5}
+              fill={PALETTE.teal}
+              stroke={PALETTE.tealDark}
+              strokeWidth={3.5}
+            />
+            <line
+              x1={1468}
+              y1={barBaseY}
+              x2={1572}
+              y2={barBaseY}
+              stroke={PALETTE.ink}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Painted cast: BOTH children grounded on pavement, completely clear of shop windows */}
+      <PaintedPerson
+        filename="child5.png"
+        naturalW={CHILD5_W}
+        naturalH={CHILD5_H}
+        centerX={child5X}
+        footY={childFootY}
+        scale={child5Scale}
+        bottomPad={CHILD5_PAD}
+      />
+      <PaintedPerson
+        filename="child6.png"
+        naturalW={CHILD6_W}
+        naturalH={CHILD6_H}
+        centerX={child6X}
+        footY={childFootY}
+        scale={child6Scale}
+        bottomPad={CHILD6_PAD}
+      />
+
+      {/* Labels (max 2) */}
+      <PaperTag x={108} y={84} opacity={exOp} accent="ink">
+        A made-up example
+      </PaperTag>
+      <PaperTag
+        x={tagX}
+        y={tagY}
+        anchor="bc"
+        opacity={movedTagOp}
+        accent="teal"
+        fixedNumber="age example"
+      >
+        Moved at age 6
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Why you usually can't tell: fam_move walks behind fam_stay off frame; broken price tag rises
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fMoveStart = at("Families who managed");
+  const fMoveEnd = at("begin with", { end: true });
+  const fHighRent = at("high rent");
+  const fFairTest = at("fair test");
+  const fHandoff = at("help with moving");
+
+  const poorSrc = mediaSrc("street_poor.jpg");
+  const boxSrc = mediaSrc("box_chance.jpg");
+
+  // Slow push-in (1.06 -> 1.16), clamped left offset so distant soccer kids nudge off the right edge.
+  const pushP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1)));
+  const bgScale = lerp(1.06, 1.16, pushP);
+  const bgShift = lerp(-24, -148, pushP);
+  const bgW = 1920 * bgScale;
+  const bgH = 1080 * bgScale;
+  const bgLeft = clamp(bgShift, 1920 - bgW, 0);
+  const bgTop = (1080 - bgH) / 2;
+
+  // Shared real-world adult scale factor s_fam = 0.82 (~52-56% of frame height) and EXACT same ground line.
+  const sFam = 0.82;
+  const groundFootY = 985;
+
+  // fam_move (Black family of three w/ boxes) stands at the left from frame 0,
+  // then walks steadily rightward off the right edge on "Families who manage to move",
+  // finishing cleanly before "high rent".
+  const moveDur = Math.max(60, Math.min(fHighRent - 10, fMoveEnd + 14) - fMoveStart);
+  const moveP = easeInOutCubic(clamp((frame - fMoveStart) / moveDur));
+  const famMoveX = lerp(520, 2280, moveP);
+
+  // Price-tag outline (4.5 px dashed ink-brown, 170x104, NO text, NO $) rises above the couple's heads (center x=1346, y=198..302).
+  const tagP = easeOutT(frame, fHighRent, 24);
+  const tagSoft = fadeOut(frame, fHandoff, 18);
+  const tagOp = tagP * tagSoft;
+  const tagRiseY = lerp(58, 0, tagP);
+
+  // Labels (max 2): "Families who move may differ" leaves cleanly on "fair test".
+  const moveLblOp = fadeIn(frame, fMoveStart, 12) * fadeOut(frame, fFairTest, 10);
+  const rentLblOp = fadeIn(frame, fHighRent, 12) * tagSoft;
+
+  // 12-frame crossfade into box_chance.jpg at exact s03 opening scale 1.24.
+  const crossOp = smoothT(frame, durationInFrames - 12, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      {/* Painted full-bleed street_poor.jpg */}
+      <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+        {poorSrc ? (
+          <Img
+            src={poorSrc}
+            style={{
+              position: "absolute",
+              left: bgLeft,
+              top: bgTop,
+              width: bgW,
+              height: bgH,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* fam_move stands at left from frame 0 on the EXACT same ground line, walks cleanly behind couple off right edge */}
+      <PaintedPerson
+        filename="fam_move.png"
+        naturalW={FAM_MOVE_W}
+        naturalH={FAM_MOVE_H}
+        centerX={famMoveX}
+        footY={groundFootY}
+        scale={sFam}
+        bottomPad={FAM_MOVE_PAD}
+      />
+
+      {/* Shared soft elliptical contact shadow beneath the couple's shoes */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1156,
+          top: groundFootY - 16,
+          width: 380,
+          height: 34,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(22, 16, 12, 0.36) 0%, rgba(22, 16, 12, 0.18) 56%, rgba(22, 16, 12, 0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Couple standing close together side by side as one family (exact same scale s_fam = 0.82 & ground line) */}
+      <PaintedPerson
+        filename="fam_stay.png"
+        naturalW={FAM_STAY_W}
+        naturalH={FAM_STAY_H}
+        centerX={1260}
+        footY={groundFootY}
+        scale={sFam}
+        bottomPad={FAM_STAY_PAD}
+        showShadow={false}
+      />
+      <PaintedPerson
+        filename="fam_stay_b.png"
+        naturalW={FAM_STAY_B_W}
+        naturalH={FAM_STAY_B_H}
+        centerX={1418}
+        footY={groundFootY}
+        scale={sFam}
+        bottomPad={FAM_STAY_B_PAD}
+        showShadow={false}
+      />
+
+      {/* Broken-outline price tag silhouette rising cleanly above the couple's heads (center x=1346, y=198..302, NO text/NO $) */}
+      {tagOp > 0.002 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g transform={`translate(1346 ${250 + tagRiseY})`} opacity={tagOp}>
+            {/* Subtle cream backing and halo stroke for legibility against brick wall */}
+            <path
+              d="M -52 -52 L 85 -52 L 85 52 L -52 52 L -85 0 Z"
+              fill="rgba(246, 239, 225, 0.56)"
+              stroke={PALETTE.cream}
+              strokeWidth={10}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M -52 -52 L 85 -52 L 85 52 L -52 52 L -85 0 Z"
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={4.5}
+              strokeDasharray="13 9"
+              strokeLinejoin="round"
+            />
+            <circle
+              cx={-50}
+              cy={0}
+              r={10}
+              fill={PALETTE.cream}
+              stroke={PALETTE.ink}
+              strokeWidth={4}
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Labels (max 2, ample vertical gap) */}
+      <PaperTag x={108} y={96} opacity={moveLblOp} accent="ink">
+        Families who move may differ
+      </PaperTag>
+      <PaperTag x={108} y={210} opacity={rentLblOp} accent="ink">
+        High rent keeps families out
+      </PaperTag>
+
+      {/* 12-frame crossfade into box_chance.jpg */}
+      {crossOp > 0.002 && boxSrc ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            opacity: crossOp,
+          }}
+        >
+          <Img
+            src={boxSrc}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+              transform: "scale(1.24)",
+              transformOrigin: "50% 50%",
+            }}
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — The 1990s drawing: first half stays box_chance.jpg + slips;
+//       from "Because luck split them" on, 3 equal wide trays fill 90% width × 50% height,
+//       and 12 family-picture slips (A, B, C, A in different orders) fall in by turns (1,2,3,1,2,3...).
+//       At "that points to the chance to move", tray 1 gets a teal frame and street_calm rises behind it.
+// ---------------------------------------------------------------------------
+type S03FamilyKind = "A" | "B" | "C";
+
+// Every tray holds the exact same mix: two A, one B, one C — in a DIFFERENT order in each tray.
+const S03_TRAY_ORDERS: readonly (readonly [S03FamilyKind, S03FamilyKind, S03FamilyKind, S03FamilyKind])[] = [
+  ["A", "B", "C", "A"],
+  ["B", "A", "A", "C"],
+  ["C", "A", "B", "A"],
+];
+
+// Shared scale so all people across A, B, and C share consistent adult/child heights (~152 px tall).
+const S03_SLIP_PERSON_SCALE = 152 / FAM_MOVE_H; // ~0.2060 -> fam_move = 152 px, fam_stay_b = 151.2 px, fam_stay = 140.5 px, child5 = 96.4 px
+const S03_TRAY_W = 552; // 3 * 552 + 2 * 36 = 1728 px = 90% of 1920
+const S03_TRAY_H = 540; // 540 px = 50% of 1080
+const S03_TRAY_GAP = 36;
+const S03_TRAY_LEFT = 96; // centered horizontally inside [96, 1824]
+const S03_TRAY_TOP = 316; // leaves generous upper room (56..316) for street_calm rising behind tray 1
+const S03_SLIP_W = 230;
+const S03_SLIP_H = 214;
+const S03_SLIP_PAD_X = 34;
+const S03_SLIP_PAD_Y = 42;
+const S03_SLIP_GAP_X = 24;
+const S03_SLIP_GAP_Y = 28;
+
+// Runtime assertion: every tray holds the exact same family mix (2 A, 1 B, 1 C).
+for (let t = 0; t < S03_TRAY_ORDERS.length; t++) {
+  const counts = { A: 0, B: 0, C: 0 };
+  for (const kind of S03_TRAY_ORDERS[t]) counts[kind]++;
+  if (counts.A !== 2 || counts.B !== 1 || counts.C !== 1) {
+    throw new Error(`s03 tray ${t + 1} mix mismatch: ${JSON.stringify(counts)}`);
+  }
+}
+
+const S03FamilySlipCard: React.FC<{
+  kind: S03FamilyKind;
+  x: number;
+  y: number;
+  rotateDeg?: number;
+  opacity?: number;
+  famMoveSrc: string | null;
+  famStaySrc: string | null;
+  famStayBSrc: string | null;
+  child5Src: string | null;
+}> = ({
+  kind,
+  x,
+  y,
+  rotateDeg = 0,
+  opacity = 1,
+  famMoveSrc,
+  famStaySrc,
+  famStayBSrc,
+  child5Src,
+}) => {
+  if (opacity <= 0.002) return null;
+
+  const s = S03_SLIP_PERSON_SCALE;
+  const footY = 186;
+
+  // Exact scaled dimensions & bottom alpha padding so every shoe sole rests flush on footY.
+  const fmW = FAM_MOVE_W * s;
+  const fmH = FAM_MOVE_H * s;
+  const fmPad = FAM_MOVE_PAD * s;
+
+  const fsW = FAM_STAY_W * s;
+  const fsH = FAM_STAY_H * s;
+  const fsPad = FAM_STAY_PAD * s;
+
+  const fsbW = FAM_STAY_B_W * s;
+  const fsbH = FAM_STAY_B_H * s;
+  const fsbPad = FAM_STAY_B_PAD * s;
+
+  const c5W = CHILD5_W * s;
+  const c5H = CHILD5_H * s;
+  const c5Pad = CHILD5_PAD * s;
+
+  const pairGapB = 5;
+  const pairStartXB = (S03_SLIP_W - (fsW + pairGapB + fsbW)) / 2;
+
+  const pairGapC = 6;
+  const pairStartXC = (S03_SLIP_W - (fsW + pairGapC + c5W)) / 2;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: S03_SLIP_W,
+        height: S03_SLIP_H,
+        opacity,
+        transform: `rotate(${rotateDeg}deg)`,
+        transformOrigin: "50% 50%",
+        backgroundColor: "#FBF6EA",
+        border: "3px solid #6B5D52",
+        borderRadius: 12,
+        boxShadow: "0 7px 16px rgba(32, 24, 18, 0.20)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle baseline ground shadow inside the card beneath shoe soles */}
+      <div
+        style={{
+          position: "absolute",
+          left: kind === "A" ? 28 : kind === "B" ? 48 : 54,
+          right: kind === "A" ? 28 : kind === "B" ? 48 : 54,
+          top: footY - 4,
+          height: 10,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(59, 47, 39, 0.22) 0%, rgba(59, 47, 39, 0) 72%)",
+        }}
+      />
+
+      {kind === "A" && famMoveSrc ? (
+        <Img
+          src={famMoveSrc}
+          style={{
+            position: "absolute",
+            left: (S03_SLIP_W - fmW) / 2,
+            top: footY - fmH + fmPad,
+            width: fmW,
+            height: fmH,
+            objectFit: "contain",
+            display: "block",
+          }}
+        />
+      ) : null}
+
+      {kind === "B" ? (
+        <>
+          {famStaySrc ? (
+            <Img
+              src={famStaySrc}
+              style={{
+                position: "absolute",
+                left: pairStartXB,
+                top: footY - fsH + fsPad,
+                width: fsW,
+                height: fsH,
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : null}
+          {famStayBSrc ? (
+            <Img
+              src={famStayBSrc}
+              style={{
+                position: "absolute",
+                left: pairStartXB + fsW + pairGapB,
+                top: footY - fsbH + fsbPad,
+                width: fsbW,
+                height: fsbH,
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {kind === "C" ? (
+        <>
+          {famStaySrc ? (
+            <Img
+              src={famStaySrc}
+              style={{
+                position: "absolute",
+                left: pairStartXC,
+                top: footY - fsH + fsPad,
+                width: fsW,
+                height: fsH,
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : null}
+          {child5Src ? (
+            <Img
+              src={child5Src}
+              style={{
+                position: "absolute",
+                left: pairStartXC + fsW + pairGapC,
+                top: footY - c5H + c5Pad,
+                width: c5W,
+                height: c5H,
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// Identical family-size mix across all 3 piles in the FIRST half of s03: [1, 2, 3, 2] small dots per slip.
+const S03_FAMILY_MIX = [1, 2, 3, 2] as const;
+
+const S03SlipWithMix: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  rotateDeg?: number;
+  mixCount: number;
+  stroke?: string;
+  trimStroke?: string;
+  trimOpacity?: number;
+  dashed?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({
+  x,
+  y,
+  width = 120,
+  height = 72,
+  rotateDeg = 0,
+  mixCount,
+  stroke = PALETTE.ink,
+  trimStroke,
+  trimOpacity = 0,
+  dashed = false,
+  opacity = 1,
+  strokeWidth = 3.5,
+}) => {
+  const hw = width / 2;
+  const hh = height / 2;
+  const dotPitch = 14;
+  const dotsStartX = hw - 18 - (mixCount - 1) * dotPitch;
+
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rotateDeg})`} opacity={opacity}>
+      <rect
+        x={-hw + 2}
+        y={-hh + 3}
+        width={width}
+        height={height}
+        rx={5}
+        fill="rgba(32, 24, 18, 0.22)"
+      />
+      <rect
+        x={-hw}
+        y={-hh}
+        width={width}
+        height={height}
+        rx={5}
+        fill="#FBF6EA"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dashed ? "9 6" : undefined}
+        strokeLinejoin="round"
+      />
+      {trimStroke && trimOpacity > 0.01 ? (
+        <rect
+          x={-hw}
+          y={-hh}
+          width={width}
+          height={height}
+          rx={5}
+          fill="none"
+          stroke={trimStroke}
+          strokeWidth={strokeWidth + 1.5}
+          opacity={trimOpacity}
+        />
+      ) : null}
+      {/* Subtle non-text horizontal pen scribbles (left side) */}
+      <line
+        x1={-hw + 14}
+        y1={-11}
+        x2={hw - 58}
+        y2={-11}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.72}
+      />
+      <line
+        x1={-hw + 14}
+        y1={1}
+        x2={hw - 66}
+        y2={1}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+      <line
+        x1={-hw + 14}
+        y1={13}
+        x2={hw - 76}
+        y2={13}
+        stroke={PALETTE.inkMuted}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+      {/* Family-size mix dots (identical pattern [1, 2, 3, 2] across all three piles) */}
+      {Array.from({ length: mixCount }, (_, dIdx) => (
+        <circle
+          key={dIdx}
+          cx={dotsStartX + dIdx * dotPitch}
+          cy={0}
+          r={4.6}
+          fill={PALETTE.inkMuted}
+          opacity={0.9}
+        />
+      ))}
+    </g>
+  );
+};
+
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fCities = at("five big cities");
+  const fMore = at("more than");
+  const fSomeWon = at("Some won");
+  const fFirstYear = at("first year");
+  const fOthers = at("Others got");
+  const fOrdinary = at("ordinary help");
+  const fNothing = at("nothing new");
+  const fLuckSplit = at("Because luck");
+  const fAlike = at("started out alike");
+  const fPoints = at("that points");
+
+  const boxSrc = mediaSrc("box_chance.jpg");
+  const calmSrc = mediaSrc("street_calm.jpg");
+  const poorSrc = mediaSrc("street_poor.jpg");
+  const famMoveSrc = mediaSrc("fam_move.png");
+  const famStaySrc = mediaSrc("fam_stay.png");
+  const famStayBSrc = mediaSrc("fam_stay_b.png");
+  const child5Src = mediaSrc("child5.png");
+
+  // --- First half of s03 (unchanged up to fLuckSplit) ---
+  const nudgeP = smoothT(frame, fSomeWon, 32);
+  const nudgeX = -225 * nudgeP;
+  const nudgeY = -80 * nudgeP;
+  const boxScale = 1.24;
+
+  const slotCx = 960 + nudgeX;
+  const slotCenterY = 360 + nudgeY;
+  const clipLeftX = slotCx - 205;
+  const clipRightX = slotCx + 205;
+  const clipLeftY = 362 + nudgeY;
+  const clipRightY = 394 + nudgeY;
+
+  const citiesCx = 1380;
+  const cityMarksFade = fadeOut(frame, fSomeWon, 10);
+  const cityLabelOp = fadeIn(frame, fCities, 12) * fadeOut(frame, fSomeWon, 10);
+  const moreLabelOp = fadeIn(frame, fMore, 12);
+
+  const dropStarts = Array.from({ length: 12 }, (_, i) => fMore - 6 + i * 11);
+  const dropOffsetsX = [-24, 18, -8, 28, -16, 12, -28, 8, -4, 22, -14, 10];
+  const dropRotations = [-9, 7, -5, 11, -8, 6, -10, 5, -7, 8, -6, 9];
+  const dropDur = 26;
+
+  const insetIn = smoothT(frame, fSomeWon + 8, 22);
+  const laneLabelOp = fadeIn(frame, fFirstYear, 12);
+
+  const pileTrayY = 814;
+  const pileTrayW = 240;
+  const pileTrayH = 186;
+  const pileCenters = [360, 680, 1000] as const;
+
+  const pile1TrayIn = smoothT(frame, fSomeWon + 4, 20);
+  const pile2TrayIn = smoothT(frame, fOrdinary - 4, 18);
+  const pile3TrayIn = smoothT(frame, fNothing - 4, 18);
+  const pileTrayOps = [pile1TrayIn, pile2TrayIn, pile3TrayIn];
+
+  const pile1Starts = [fSomeWon + 10, fSomeWon + 42, fFirstYear + 14, fFirstYear + 46];
+  const pile2Starts = [fOthers + 6, fOrdinary + 4, fOrdinary + 18, fOrdinary + 30];
+  const pile3Starts = [fNothing - 4, fNothing + 6, fNothing + 16, fNothing + 26];
+  const allPileStarts = [pile1Starts, pile2Starts, pile3Starts];
+  const slipArriveDur = 36;
+
+  // Clean hand-off at "Because luck split them":
+  // first-half box, both street insets, old slips/piles, and all tags fade out cleanly over 12 frames.
+  const firstHalfFade = fadeOut(frame, fLuckSplit, 12);
+
+  // --- Second half of s03 (from fLuckSplit on, NO words/NO labels) ---
+  const trayFadeIn = smoothT(frame, fLuckSplit + 2, 12);
+  const outDissolve = smoothT(frame, durationInFrames - 28, 28);
+  const expandP = easeInOutCubic(clamp((frame - (durationInFrames - 30)) / 30));
+  const trayFadeOut = fadeOut(frame, durationInFrames - 28, 14);
+  const traysOp = trayFadeIn * trayFadeOut;
+
+  // 12 family slips fall in turns: (tray 1, 2, 3, 1, 2, 3, ...), completing cleanly BEFORE "started out alike" ends.
+  const slipFallStart0 = fLuckSplit + 8;
+  const slipFallDur = 16;
+  const lastSlipStart = Math.max(slipFallStart0 + 28, fAlike);
+  const lastSlipLand = lastSlipStart + slipFallDur;
+  const slipTiltSeeds = [-4.5, 3.8, -3.2, 4.1, -3.6, 2.9, -4.2, 3.4, -2.8, 3.9, -3.5, 4.3];
+
+  // Slow continuous camera drift during the hold (from last slip landing until fPoints)
+  // so the calm frame of three full trays never stands still.
+  const holdDriftDur = Math.max(1, fPoints - lastSlipLand);
+  const driftP = clamp((frame - lastSlipLand) / holdDriftDur);
+  const trayDriftScale = lerp(1.0, 1.03, driftP);
+  const trayDriftX = lerp(0, -14, driftP);
+
+  // ONLY at "that points to the chance to move, not to the family" (fPoints):
+  // tray 1 gets a teal frame and street_calm rises smoothly behind it. Trays 2 & 3 stay plain.
+  const pointsP = easeOutT(frame, fPoints, 26);
+
+  // Rising leafy street geometry (natural 16:9 behind drifted tray 1, rising up from top=336 to top=56).
+  // Expands smoothly during the last 28 frames into s04's BlurredCalmBg.
+  const t1DriftLeft = 960 + (S03_TRAY_LEFT - 960) * trayDriftScale + trayDriftX;
+  const t1DriftW = S03_TRAY_W * trayDriftScale;
+  const t1DriftH = 311 * trayDriftScale;
+  const streetBaseTop = lerp(336, 56, pointsP);
+  const streetLeft = lerp(t1DriftLeft, 0, expandP);
+  const streetTop = lerp(streetBaseTop, 0, expandP);
+  const streetW = lerp(t1DriftW, 1920, expandP);
+  const streetH = lerp(t1DriftH, 1080, expandP);
+  const streetOp = smoothT(frame, fPoints, 10);
+
+  return (
+    <AbsoluteFill
+      id="stemhop-stage"
+      style={{
+        background: "radial-gradient(ellipse at 50% 42%, #F3ECDD 0%, #E8DCC6 100%)",
+      }}
+    >
+      {/* ===================== FIRST HALF (before "Because luck split them") ===================== */}
+      {firstHalfFade > 0.002 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: firstHalfFade }}>
+          {/* Painted drawing box plate */}
+          <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+            {boxSrc ? (
+              <Img
+                src={boxSrc}
+                style={{
+                  position: "absolute",
+                  left: nudgeX,
+                  top: nudgeY,
+                  width: 1920,
+                  height: 1080,
+                  objectFit: "cover",
+                  transform: `scale(${boxScale})`,
+                  transformOrigin: "50% 50%",
+                }}
+              />
+            ) : null}
+          </div>
+
+          {/* SVG layer: city marks, dropping slips, old 3 small piles */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="s03-slot-clip">
+                <polygon
+                  points={`${clipLeftX - 60},0 ${clipRightX + 60},0 ${clipRightX + 60},${clipRightY} ${clipLeftX - 60},${clipLeftY}`}
+                />
+              </clipPath>
+            </defs>
+
+            {/* Five solid ink-brown city marks (r=16, pitch=64) */}
+            {cityMarksFade > 0.002 ? (
+              <g opacity={cityMarksFade}>
+                {Array.from({ length: 5 }, (_, i) => {
+                  const cx = citiesCx + (i - 2) * 64;
+                  const pop = easeOutT(frame, fCities + i * 6, 10);
+                  if (pop <= 0.002) return null;
+                  return (
+                    <circle
+                      key={i}
+                      cx={cx}
+                      cy={84}
+                      r={16 * pop}
+                      fill={PALETTE.ink}
+                      opacity={pop}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* 12 paper slips (mix [1,2,3,2] × 3) dropping through the top slot */}
+            <g clipPath="url(#s03-slot-clip)">
+              {dropStarts.map((startF, i) => {
+                const localT = clamp((frame - startF) / dropDur);
+                if (localT <= 0.001 || localT >= 0.999) return null;
+                const x = slotCx + lerp(dropOffsetsX[i], 0, localT);
+                const y = lerp(96, slotCenterY + 60, easeInOutCubic(localT));
+                const rot = lerp(dropRotations[i], 0, localT);
+                const op = localT < 0.14 ? localT / 0.14 : 1;
+                return (
+                  <S03SlipWithMix
+                    key={`drop-${i}`}
+                    x={x}
+                    y={y}
+                    width={120}
+                    height={70}
+                    rotateDeg={rot}
+                    mixCount={S03_FAMILY_MIX[i % 4]}
+                    strokeWidth={3.5}
+                    opacity={op}
+                  />
+                );
+              })}
+            </g>
+
+            {/* Subtle open tray mats for the THREE equal-mix piles on the foreground wooden table */}
+            {pileCenters.map((pcx, pIdx) => {
+              const op = pileTrayOps[pIdx];
+              if (op <= 0.002) return null;
+              const borderColor =
+                pIdx === 0 ? PALETTE.teal : pIdx === 1 ? PALETTE.inkMuted : PALETTE.ink;
+              const dash = pIdx === 2 ? "11 7" : undefined;
+              return (
+                <g key={`tray-${pIdx}`} opacity={op}>
+                  <rect
+                    x={pcx - pileTrayW / 2}
+                    y={pileTrayY}
+                    width={pileTrayW}
+                    height={pileTrayH}
+                    rx={12}
+                    fill="rgba(246, 239, 225, 0.84)"
+                    stroke={borderColor}
+                    strokeWidth={pIdx === 0 ? 4 : 3.5}
+                    strokeDasharray={dash}
+                  />
+                </g>
+              );
+            })}
+
+            {/* Slips gliding from the box down into each of the THREE equal-mix piles */}
+            {allPileStarts.map((starts, pIdx) => {
+              const pcx = pileCenters[pIdx];
+              const slipStroke =
+                pIdx === 0 ? PALETTE.tealDark : pIdx === 1 ? PALETTE.inkMuted : PALETTE.ink;
+              const slipTrim = pIdx === 0 ? PALETTE.teal : undefined;
+              const isDashed = pIdx === 2;
+
+              return starts.map((startF, sIdx) => {
+                const p = clamp((frame - startF) / slipArriveDur);
+                if (p <= 0.001) return null;
+                const eased = easeInOutCubic(p);
+
+                const destX = pcx + (sIdx - 1.5) * 14;
+                const destY = pileTrayY + 93 + (sIdx - 1.5) * 6;
+                const destRot = [-5, 4, -3, 6][sIdx];
+
+                const startX = pIdx === 0 ? slotCx : pIdx === 1 ? slotCx + 30 : slotCx + 60;
+                const startY = slotCenterY + 60;
+                const curX = lerp(startX, destX, eased);
+                const curY = lerp(startY, destY, eased);
+                const curRot = lerp(-6 + sIdx * 4, destRot, eased);
+                const op = p < 0.12 ? p / 0.12 : 1;
+
+                return (
+                  <S03SlipWithMix
+                    key={`pile-${pIdx}-${sIdx}`}
+                    x={curX}
+                    y={curY}
+                    width={142}
+                    height={52}
+                    rotateDeg={curRot}
+                    mixCount={S03_FAMILY_MIX[sIdx]}
+                    stroke={slipStroke}
+                    trimStroke={slipTrim}
+                    trimOpacity={pIdx === 0 ? 1 : 0}
+                    dashed={isDashed}
+                    strokeWidth={3.2}
+                    opacity={op}
+                  />
+                );
+              });
+            })}
+          </svg>
+
+          {/* Lower framed street_poor.jpg inset */}
+          {insetIn > 0.002 && poorSrc ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 1460,
+                top: 730,
+                width: 364,
+                height: 205,
+                borderRadius: 12,
+                overflow: "hidden",
+                opacity: insetIn,
+                border: `6px solid ${PALETTE.cream}`,
+                boxShadow: `0 12px 28px ${PALETTE.shadow}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <Img
+                src={poorSrc}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+            </div>
+          ) : null}
+
+          {/* Upper framed street_calm.jpg inset */}
+          {insetIn > 0.002 && calmSrc ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 1460,
+                top: 136,
+                width: 364,
+                height: 205,
+                borderRadius: 12,
+                overflow: "hidden",
+                opacity: insetIn,
+                border: `6px solid ${PALETTE.cream}`,
+                boxShadow: `0 12px 28px ${PALETTE.shadow}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <Img
+                src={calmSrc}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+            </div>
+          ) : null}
+
+          {/* Labels (exact script.json strings; leave cleanly on fLuckSplit) */}
+          <PaperTag x={citiesCx} y={128} anchor="tc" opacity={cityLabelOp} accent="ink">
+            Five cities, a drawing
+          </PaperTag>
+          <PaperTag
+            x={96}
+            y={66}
+            opacity={moreLabelOp}
+            accent="ink"
+            fixedNumber="study sample size; paper slips are representative"
+          >
+            More than 4,600 families
+          </PaperTag>
+          <PaperTag
+            x={1824}
+            y={535}
+            anchor="cr"
+            opacity={laneLabelOp}
+            accent="teal"
+            maxWidth={518}
+            style={{ width: 518 }}
+            align="left"
+            padding="14px 24px"
+            lineHeight={1.14}
+          >
+            Special help: first year only in low-poverty areas
+          </PaperTag>
+        </div>
+      ) : null}
+
+      {/* ===================== SECOND HALF (from "Because luck split them" on) ===================== */}
+      {/* Rising leafy street behind Tray 1 — ONLY from fPoints on (expands to s04 BlurredCalmBg at end) */}
+      {streetOp > 0.002 && calmSrc ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: streetLeft,
+            top: streetTop,
+            width: streetW,
+            height: streetH,
+            borderRadius: lerp(18, 0, expandP),
+            overflow: "hidden",
+            opacity: streetOp,
+            border: expandP < 0.95 ? `7px solid ${PALETTE.teal}` : "none",
+            boxShadow: expandP < 0.95 ? "0 14px 32px rgba(20, 91, 87, 0.28)" : "none",
+            boxSizing: "border-box",
+            zIndex: expandP > 0.01 ? 20 : 1,
+          }}
+        >
+          <Img
+            src={calmSrc}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+              filter: outDissolve > 0.01 ? `blur(${12 * outDissolve}px) saturate(0.88)` : "none",
+            }}
+          />
+          {outDissolve > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: `rgba(28, 22, 18, ${0.28 * outDissolve})`,
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Three equal wide trays side by side (1728 × 540 total = 90% width × 50% height) */}
+      {traysOp > 0.002 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: traysOp,
+            transform: `translateX(${trayDriftX}px) scale(${trayDriftScale})`,
+            transformOrigin: "960px 586px",
+            pointerEvents: "none",
+            zIndex: 5,
+          }}
+        >
+          {[0, 1, 2].map((tIdx) => {
+            const trayX = S03_TRAY_LEFT + tIdx * (S03_TRAY_W + S03_TRAY_GAP);
+            const isHighlighted = tIdx === 0 && pointsP > 0.002;
+            const bw = isHighlighted ? lerp(5, 9, pointsP) : 5;
+            const borderColor = isHighlighted
+              ? pointsP > 0.15
+                ? PALETTE.teal
+                : "#8A7866"
+              : "#8A7866";
+            const boxShadow = isHighlighted
+              ? `inset 0 4px 12px rgba(20, 91, 87, ${0.12 + 0.08 * pointsP}), 0 14px 32px rgba(20, 91, 87, ${0.28 * pointsP})`
+              : "inset 0 4px 12px rgba(59, 47, 39, 0.12), 0 12px 26px rgba(32, 24, 18, 0.16)";
+
+            return (
+              <div
+                key={`wide-tray-${tIdx}`}
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: trayX,
+                  top: S03_TRAY_TOP,
+                  width: S03_TRAY_W,
+                  height: S03_TRAY_H,
+                  borderRadius: 18,
+                  backgroundColor: "#EFE4CE",
+                  border: `${bw}px solid ${borderColor}`,
+                  boxShadow,
+                  boxSizing: "border-box",
+                }}
+              />
+            );
+          })}
+
+          {/* 12 family-picture slips falling one after another in turns: tray 1, 2, 3, 1, 2, 3... */}
+          {Array.from({ length: 12 }, (_, i) => {
+            const tIdx = i % 3;
+            const sIdx = Math.floor(i / 3); // 0..3 inside its tray
+            const col = sIdx % 2;
+            const row = Math.floor(sIdx / 2);
+
+            const startF = lerp(slipFallStart0, lastSlipStart, i / 11);
+            const p = clamp((frame - startF) / slipFallDur);
+            if (p <= 0.001) return null;
+            const eased = easeOutCubic(p);
+
+            const trayX = S03_TRAY_LEFT + tIdx * (S03_TRAY_W + S03_TRAY_GAP);
+            const destX = trayX + S03_SLIP_PAD_X + col * (S03_SLIP_W + S03_SLIP_GAP_X);
+            const destY = S03_TRAY_TOP + S03_SLIP_PAD_Y + row * (S03_SLIP_H + S03_SLIP_GAP_Y);
+
+            const curY = lerp(-S03_SLIP_H - 40, destY, eased);
+            const curRot = lerp(slipTiltSeeds[i], 0, eased);
+            const kind = S03_TRAY_ORDERS[tIdx][sIdx];
+
+            return (
+              <S03FamilySlipCard
+                key={`fam-slip-${i}`}
+                kind={kind}
+                x={destX}
+                y={curY}
+                rotateDeg={curRot}
+                opacity={1}
+                famMoveSrc={famMoveSrc}
+                famStaySrc={famStaySrc}
+                famStayBSrc={famStayBSrc}
+                child5Src={child5Src}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — The question: zero line + large child5 & teen16 + two identical "?" cards
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fResearchers = at("researchers");
+  const fAdults = at("adults");
+  const fUnder = at("under");
+  const fTeen = at("teenagers");
+
+  const zeroProgress = easeOutT(frame, 0, 32);
+  const childrenOp = fadeIn(frame, fResearchers, 16);
+  const cardP = easeOutT(frame, fAdults, 22);
+  const cardRise = lerp(34, 0, cardP);
+  const underOp = fadeIn(frame, fUnder, 12);
+  const teenOp = fadeIn(frame, fTeen, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      <BlurredCalmBg />
+      <ZeroLineStage zeroProgress={zeroProgress} seatOpacity={cardP} />
+
+      {/* Two identical opaque cream "?" cards flush on ZERO_Y (zero height hint) */}
+      <QuestionCard
+        cx={UNDER13_X}
+        bottomY={ZERO_Y - 6}
+        width={Q_CARD_W}
+        height={Q_CARD_H}
+        opacity={cardP}
+        liftY={cardRise}
+        borderColor={PALETTE.tealDark}
+      />
+      <QuestionCard
+        cx={TEEN_X}
+        bottomY={ZERO_Y - 6}
+        width={Q_CARD_W}
+        height={Q_CARD_H}
+        opacity={cardP}
+        liftY={cardRise}
+        borderColor={PALETTE.terraDark}
+      />
+
+      {/* Both painted children standing large on ZERO_Y with exact same scale S = 0.92 */}
+      <PaintedPerson
+        filename="child5.png"
+        naturalW={CHILD5_W}
+        naturalH={CHILD5_H}
+        centerX={DATA_CHILD_X}
+        footY={ZERO_Y}
+        scale={DATA_SCALE}
+        opacity={childrenOp}
+      />
+      <PaintedPerson
+        filename="teen16.png"
+        naturalW={TEEN16_W}
+        naturalH={TEEN16_H}
+        centerX={DATA_TEEN_X}
+        footY={ZERO_Y}
+        scale={DATA_SCALE}
+        opacity={childrenOp}
+      />
+
+      {/* Labels (max 2) */}
+      <PaperTag
+        x={UNDER13_X}
+        y={828}
+        anchor="tc"
+        padding="5px 20px"
+        opacity={underOp}
+        accent="teal"
+        fixedNumber="age group threshold"
+      >
+        Under 13
+      </PaperTag>
+      <PaperTag x={TEEN_X} y={828} anchor="tc" padding="5px 20px" opacity={teenOp} accent="terra">
+        Teenagers
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04_hold — 5 s silent thinking pause (still frame, 3 choices, CountdownRing only)
+// ---------------------------------------------------------------------------
+const s04_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const bothOp = fadeIn(frame, 0, 8);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      <BlurredCalmBg />
+      <ZeroLineStage zeroProgress={1} seatOpacity={1} />
+
+      <QuestionCard
+        cx={UNDER13_X}
+        bottomY={ZERO_Y - 6}
+        width={Q_CARD_W}
+        height={Q_CARD_H}
+        borderColor={PALETTE.tealDark}
+      />
+      <QuestionCard
+        cx={TEEN_X}
+        bottomY={ZERO_Y - 6}
+        width={Q_CARD_W}
+        height={Q_CARD_H}
+        borderColor={PALETTE.terraDark}
+      />
+
+      <PaintedPerson
+        filename="child5.png"
+        naturalW={CHILD5_W}
+        naturalH={CHILD5_H}
+        centerX={DATA_CHILD_X}
+        footY={ZERO_Y}
+        scale={DATA_SCALE}
+      />
+      <PaintedPerson
+        filename="teen16.png"
+        naturalW={TEEN16_W}
+        naturalH={TEEN16_H}
+        centerX={DATA_TEEN_X}
+        footY={ZERO_Y}
+        scale={DATA_SCALE}
+      />
+
+      <PaperTag
+        x={UNDER13_X}
+        y={828}
+        anchor="tc"
+        padding="5px 20px"
+        accent="teal"
+        fixedNumber="age group threshold"
+      >
+        Under 13
+      </PaperTag>
+      <PaperTag x={TEEN_X} y={828} anchor="tc" padding="5px 20px" accent="terra">
+        Teenagers
+      </PaperTag>
+      <PaperTag x={960} y={942} anchor="tc" opacity={bothOp} accent="ink">
+        Both
+      </PaperTag>
+
+      <CountdownRing durationSec={durationSec} color={PALETTE.cream} trackColor="rgba(246, 239, 225, 0.28)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — THE CARRYING SHOT: camera & zero line stand STILL; $3,500 teal bar vs flat terracotta cap
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fUnder = at("under");
+  const fEstimate = at("by the");
+  const fRaised = at("raised");
+  const fAbout = at("about");
+  const fYearEnd = at("a year", { end: true });
+  const fTeens = at("For the teenagers");
+  const fNoGain = at("no clear gain");
+  const fLeaving = at("upheaval");
+
+  const bothOut = fadeOut(frame, 0, 10);
+
+  // Left "?" card lifts & fades out on "under 13".
+  const leftCardOut = fadeOut(frame, fUnder, 12);
+  const leftCardLift = lerp(0, -44, easeInOutCubic(clamp((frame - fUnder) / 12)));
+
+  // Right "?" card stays intact until "For the teenagers", then lifts & fades out revealing NO bar.
+  const rightCardOut = fadeOut(frame, fTeens, 12);
+  const rightCardLift = lerp(0, -44, easeInOutCubic(clamp((frame - fTeens) / 12)));
+
+  // Teal bar grows smoothly to exact 455 px height (3500 / 4000 * 520).
+  const barDur = Math.max(40, fYearEnd - fRaised - 12);
+  const barRatio = easeOutCubic(clamp((frame - fRaised) / barDur));
+
+  // On "Leaving", step back the Under-13 bar fill & faint ticks so focus shifts to teens (height & border locked).
+  const leaveDim = smoothT(frame, fLeaving, 36);
+  const barFillOp = lerp(1, 0.65, leaveDim);
+
+  // Unnumbered hairline scale ticks fade in on "by the researchers' estimate", then gently step back on "Leaving".
+  const ticksOp = fadeIn(frame, fEstimate, 18) * lerp(1, 0.65, leaveDim);
+
+  // Teens flat terracotta cap fades in as right "?" card leaves.
+  const teenCapOp = fadeIn(frame, fTeens, 12);
+
+  // Labels (max 5): Under 13, Teenagers, Researchers' estimate..., Under 13: about $3,500..., Teens: no clear gain.
+  const estOp = fadeIn(frame, fEstimate, 12);
+  const dollarOp = fadeIn(frame, fAbout, 12);
+  const noGainOp = fadeIn(frame, fNoGain, 12);
+
+  // Continuous linear camera drift starting when "Teens: no clear gain" begins appearing
+  // through the end of s05 (8% push-in, -50 px sideways, +12 px vertical; no cut).
+  const driftStart = fNoGain;
+  const driftDur = Math.max(1, durationInFrames - 1 - driftStart);
+  const driftP = clamp((frame - driftStart) / driftDur);
+  const driftScale = lerp(1.0, 1.08, driftP);
+  const driftX = lerp(0, -50, driftP);
+  const driftY = lerp(0, 12, driftP);
+
+  return (
+    <AbsoluteFill
+      id="stemhop-stage"
+      style={{ backgroundColor: PALETTE.ink, overflow: "hidden" }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${driftX}px, ${driftY}px) scale(${driftScale})`,
+          transformOrigin: "960px 260px",
+        }}
+      >
+        <BlurredCalmBg />
+        <ZeroLineStage
+          zeroProgress={1}
+          seatOpacity={1}
+          under13BarRatio={barRatio}
+          under13FillOpacity={barFillOp}
+          teenCapOpacity={teenCapOp}
+          showTicks={ticksOp}
+        />
+
+        {/* Outgoing "?" cards */}
+        <QuestionCard
+          cx={UNDER13_X}
+          bottomY={ZERO_Y - 6}
+          width={Q_CARD_W}
+          height={Q_CARD_H}
+          opacity={leftCardOut}
+          liftY={leftCardLift}
+          borderColor={PALETTE.tealDark}
+        />
+        <QuestionCard
+          cx={TEEN_X}
+          bottomY={ZERO_Y - 6}
+          width={Q_CARD_W}
+          height={Q_CARD_H}
+          opacity={rightCardOut}
+          liftY={rightCardLift}
+          borderColor={PALETTE.terraDark}
+        />
+
+        {/* Painted children standing unbleached & untouched on ZERO_Y */}
+        <PaintedPerson
+          filename="child5.png"
+          naturalW={CHILD5_W}
+          naturalH={CHILD5_H}
+          centerX={DATA_CHILD_X}
+          footY={ZERO_Y}
+          scale={DATA_SCALE}
+        />
+        <PaintedPerson
+          filename="teen16.png"
+          naturalW={TEEN16_W}
+          naturalH={TEEN16_H}
+          centerX={DATA_TEEN_X}
+          footY={ZERO_Y}
+          scale={DATA_SCALE}
+        />
+
+        {/* World-anchored labels (exact script.json strings, max 5) */}
+        <PaperTag
+          x={UNDER13_X}
+          y={224}
+          anchor="cc"
+          opacity={dollarOp}
+          accent="teal"
+          maxWidth={600}
+          fixedNumber="researchers' rounded estimate"
+        >
+          {"Under 13: about "}
+          <br />
+          {"$3,500 more a year"}
+        </PaperTag>
+        <PaperTag x={TEEN_X} y={742} anchor="bc" opacity={noGainOp} accent="terra">
+          Teens: no clear gain
+        </PaperTag>
+        <PaperTag
+          x={UNDER13_X}
+          y={828}
+          anchor="tc"
+          padding="5px 20px"
+          accent="teal"
+          fixedNumber="age group threshold"
+        >
+          Under 13
+        </PaperTag>
+        <PaperTag x={TEEN_X} y={828} anchor="tc" padding="5px 20px" accent="terra">
+          Teenagers
+        </PaperTag>
+        <PaperTag x={960} y={942} anchor="tc" opacity={bothOut} accent="ink">
+          Both
+        </PaperTag>
+      </div>
+
+      {/* Fixed top-left header kept outside the camera drift so it stays inside the 5% safe margin */}
+      <PaperTag x={108} y={66} opacity={estOp} accent="ink">
+        {"Researchers' estimate, mid-twenties"}
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Key term, average, "?" over one child & 10 take-up squares (5 filled teal, 5 broken dashed outline)
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fPlace = at("place itself");
+  const fTerm = at("that's called");
+  const fAvg = at("an average");
+  const fCantSay = at("It can't say");
+  const fAnyOne = at("any one child");
+  const fHalf = at("only about half");
+
+  // Carry-over labels leaving cleanly over 10 frames.
+  const estOut = fadeOut(frame, 0, 10);
+  const teenLabelsOut = fadeOut(frame, fAvg, 10);
+  const termOut = fadeOut(frame, fAnyOne, 10);
+  const underLabelOut = fadeOut(frame, fHalf, 10);
+
+  // Match s05's stepped-back teal bar handoff seamlessly, darken ONLY blurred backdrop gently on "place itself",
+  // bring the Under-13 bar forward as the dashed average line sweeps across on "an average",
+  // and step the teal bar fill back on "It can't say" as the "?" card appears over child5 (height & border locked).
+  const placeShift = smoothT(frame, fPlace, 36);
+  const bgVeil = lerp(0.28, 0.48, placeShift);
+  const avgFocus = smoothT(frame, fAvg, 45);
+  const cantSayShift = smoothT(frame, fCantSay, 30);
+  const barFillOp = lerp(
+    lerp(lerp(0.65, 0.52, placeShift), 0.9, avgFocus),
+    0.36,
+    cantSayShift,
+  );
+  const capDim = lerp(1, 0.58, placeShift);
+
+  // Key term label (top-center, clears teen16 head at y=170).
+  const termOp = fadeIn(frame, fTerm, 12) * termOut;
+
+  // Dashed average line + elbowed leader + label, sweeping across "an average for children whose families moved".
+  const avgLineP = easeOutT(frame, fAvg, 72);
+  const avgLblOp = fadeIn(frame, fAvg + 8, 12);
+
+  // "?" badge directly over the small child's head (child5 at x=350, head top y=397) on "any one child".
+  const qChildP = easeOutT(frame, fAnyOne, 14);
+  const qChildLift = lerp(16, 0, qChildP);
+
+  // 10 take-up squares (5 filled teal / 5 broken dashed) appear on "only about half".
+  const squaresOp = clamp((frame - fHalf) / 40);
+  const halfLblOp = fadeIn(frame, fHalf + 6, 12);
+
+  // 10 larger squares (44x44 px, gap 16 px, pitch 60 px, x=328..912, y=896..940)
+  // seated lower away from child5's feet (y=820).
+  const sqSize = 44;
+  const sqGap = 16;
+  const sqStartX = 328;
+  const sqY = 896;
+
+  // Continuous linear camera drift from the first frame to the last of s06
+  // (8% push-in, -50 px sideways, +12 px vertical; no cut), same recipe as s05.
+  const driftDur = Math.max(1, durationInFrames - 1);
+  const driftP = clamp(frame / driftDur);
+  const driftScale = lerp(1.0, 1.08, driftP);
+  const driftX = lerp(0, -50, driftP);
+  const driftY = lerp(0, 12, driftP);
+
+  return (
+    <AbsoluteFill
+      id="stemhop-stage"
+      style={{ backgroundColor: PALETTE.ink, overflow: "hidden" }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${driftX}px, ${driftY}px) scale(${driftScale})`,
+          transformOrigin: "960px 540px",
+        }}
+      >
+        <BlurredCalmBg veilOpacity={bgVeil} />
+        <ZeroLineStage
+          zeroProgress={1}
+          seatOpacity={1}
+          under13BarRatio={1}
+          under13FillOpacity={barFillOp}
+          teenCapOpacity={1}
+          teenCapDim={capDim}
+          showTicks={0.65}
+          showAvgLine={avgLineP}
+          showDots={0}
+        />
+
+        {/* 10 take-up squares (5 filled teal, 5 broken dashed outline) */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {squaresOp > 0.002 ? (
+            <g>
+              {Array.from({ length: 10 }, (_, i) => {
+                const sx = sqStartX + i * (sqSize + sqGap);
+                const pSq = easeOutCubic(clamp(squaresOp * 10 - i));
+                if (pSq <= 0.002) return null;
+                const filled = i < 5;
+                return (
+                  <rect
+                    key={`s-${i}`}
+                    x={sx}
+                    y={sqY}
+                    width={sqSize}
+                    height={sqSize}
+                    rx={5}
+                    fill={filled ? PALETTE.teal : "rgba(246, 239, 225, 0.78)"}
+                    stroke={filled ? PALETTE.tealDark : PALETTE.ink}
+                    strokeWidth={3}
+                    strokeDasharray={filled ? undefined : "7 5"}
+                    opacity={pSq}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Painted children stay grounded & untouched throughout s06 */}
+        <PaintedPerson
+          filename="child5.png"
+          naturalW={CHILD5_W}
+          naturalH={CHILD5_H}
+          centerX={DATA_CHILD_X}
+          footY={ZERO_Y}
+          scale={DATA_SCALE}
+        />
+        <PaintedPerson
+          filename="teen16.png"
+          naturalW={TEEN16_W}
+          naturalH={TEEN16_H}
+          centerX={DATA_TEEN_X}
+          footY={ZERO_Y}
+          scale={DATA_SCALE}
+        />
+
+        {/* "?" card over child5's head on "any one child" (clears head at y=397 and "Under 13" label bottom at ~275) */}
+        <QuestionCard
+          cx={DATA_CHILD_X}
+          bottomY={384}
+          width={88}
+          height={88}
+          opacity={qChildP}
+          liftY={qChildLift}
+          borderColor={PALETTE.ink}
+          fontSize={58}
+        />
+
+        {/* World-anchored s06 labels (drawn inside the camera drift) */}
+        <PaperTag
+          x={UNDER13_X}
+          y={216}
+          anchor="cc"
+          accent="teal"
+          maxWidth={600}
+          fixedNumber="researchers' rounded estimate"
+        >
+          {"Under 13: about "}
+          <br />
+          {"$3,500 more a year"}
+        </PaperTag>
+        <PaperTag
+          x={815}
+          y={435}
+          anchor="cl"
+          opacity={avgLblOp}
+          accent="ink"
+          maxWidth={450}
+          align="left"
+        >
+          An average, not any one child
+        </PaperTag>
+        <PaperTag x={TEEN_X} y={742} anchor="bc" opacity={teenLabelsOut} accent="terra">
+          Teens: no clear gain
+        </PaperTag>
+        <PaperTag
+          x={UNDER13_X}
+          y={828}
+          anchor="tc"
+          padding="5px 20px"
+          opacity={underLabelOut}
+          accent="teal"
+          fixedNumber="age group threshold"
+        >
+          Under 13
+        </PaperTag>
+        <PaperTag x={TEEN_X} y={828} anchor="tc" padding="5px 20px" opacity={teenLabelsOut} accent="terra">
+          Teenagers
+        </PaperTag>
+      </div>
+
+      {/* Header, term, and take-up label kept outside the camera drift so they stay inside the 5% safe margin */}
+      <PaperTag x={108} y={66} opacity={estOut} accent="ink">
+        {"Researchers' estimate, mid-twenties"}
+      </PaperTag>
+      <PaperTag x={960} y={96} anchor="cc" opacity={termOp} accent="teal">
+        Neighborhood effect: a place shapes lives
+      </PaperTag>
+      <PaperTag
+        x={912}
+        y={956}
+        anchor="cl"
+        padding="6px 22px"
+        opacity={halfLblOp}
+        accent="teal"
+      >
+        About half used the special help
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — New case (ROUND 3): BOTH children start side by side on LEFT poor street,
+//       then walk TOGETHER across the paper seam to RIGHT calm street (S = 0.94)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fTwo = at("Two families");
+  const fBothUse = at("and both");
+  const fFive = at("five");
+  const fSixteen = at("other has", { offsetSec: 0.6 }); // aligns to "16-year-old" at 8.82 s without numeral cue
+  const fGoing = at("Going only");
+  const fExpect = at("expect");
+
+  const exOp = fadeIn(frame, 4, 12) * fadeOut(frame, fExpect, 10);
+  const childrenOp = fadeIn(frame, fTwo, 14);
+
+  // BOTH children walk TOGETHER smoothly left-to-right across the paper seam (steady straight line, zero bobbing, zero mirroring).
+  const walkP = easeInOutCubic(clamp((frame - fBothUse) / 50));
+  const cX = lerp(S07_CHILD_X_START, S07_CHILD_X_END, walkP);
+  const tX = lerp(S07_TEEN_X_START, S07_TEEN_X_END, walkP);
+
+  const age5Op = fadeIn(frame, fFive, 12);
+  const age16Op = fadeIn(frame, fSixteen, 12);
+  const qBadgeOp = fadeIn(frame, fGoing, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      <SplitStreetBg
+        seamX={960}
+        leftScale={1.067}
+        rightScale={1.067}
+        leftSrcX={280}
+        rightSrcX={240}
+      />
+
+      {/* Both children grounded on pavement (clear of shop window ending at x=480), exact same scale S = 0.94 */}
+      <PaintedPerson
+        filename="child5.png"
+        naturalW={CHILD5_W}
+        naturalH={CHILD5_H}
+        centerX={cX}
+        footY={S07_FOOT_Y}
+        scale={S07_SCALE}
+        bottomPad={CHILD5_PAD}
+        opacity={childrenOp}
+      />
+      <PaintedPerson
+        filename="teen16.png"
+        naturalW={TEEN16_W}
+        naturalH={TEEN16_H}
+        centerX={tX}
+        footY={S07_FOOT_Y}
+        scale={S07_SCALE}
+        bottomPad={TEEN16_PAD}
+        opacity={childrenOp}
+      />
+
+      {/* Two identical neutral cream "?" badges (116x116) level at y=160 centered over each child on calm street */}
+      <QuestionCard
+        cx={S07_CHILD_X_END}
+        bottomY={218}
+        width={116}
+        height={116}
+        opacity={qBadgeOp}
+        borderColor={PALETTE.ink}
+        fontSize={72}
+      />
+      <QuestionCard
+        cx={S07_TEEN_X_END}
+        bottomY={218}
+        width={116}
+        height={116}
+        opacity={qBadgeOp}
+        borderColor={PALETTE.ink}
+        fontSize={72}
+      />
+
+      {/* Labels (max 3) */}
+      <PaperTag x={108} y={84} opacity={exOp} accent="ink">
+        A made-up example
+      </PaperTag>
+      <PaperTag
+        x={cX}
+        y={390}
+        anchor="bc"
+        padding="6px 20px"
+        opacity={age5Op}
+        accent="teal"
+        fixedNumber="age example"
+      >
+        Age 5
+      </PaperTag>
+      <PaperTag
+        x={tX + 225}
+        y={490}
+        anchor="cc"
+        padding="6px 18px"
+        opacity={age16Op}
+        accent="terra"
+        fixedNumber="age example"
+      >
+        Age 16
+      </PaperTag>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold — 5 s silent thinking pause (ROUND 3: BOTH children stay on RIGHT calm street)
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const choicesOp = fadeIn(frame, 0, 8);
+  const cX = S07_CHILD_X_END;
+  const tX = S07_TEEN_X_END;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      <SplitStreetBg
+        seamX={960}
+        leftScale={1.067}
+        rightScale={1.067}
+        leftSrcX={280}
+        rightSrcX={240}
+      />
+
+      <PaintedPerson
+        filename="child5.png"
+        naturalW={CHILD5_W}
+        naturalH={CHILD5_H}
+        centerX={cX}
+        footY={S07_FOOT_Y}
+        scale={S07_SCALE}
+        bottomPad={CHILD5_PAD}
+      />
+      <PaintedPerson
+        filename="teen16.png"
+        naturalW={TEEN16_W}
+        naturalH={TEEN16_H}
+        centerX={tX}
+        footY={S07_FOOT_Y}
+        scale={S07_SCALE}
+        bottomPad={TEEN16_PAD}
+      />
+
+      <QuestionCard
+        cx={cX}
+        bottomY={218}
+        width={116}
+        height={116}
+        borderColor={PALETTE.ink}
+        fontSize={72}
+      />
+      <QuestionCard
+        cx={tX}
+        bottomY={218}
+        width={116}
+        height={116}
+        borderColor={PALETTE.ink}
+        fontSize={72}
+      />
+
+      <PaperTag
+        x={cX}
+        y={390}
+        anchor="bc"
+        padding="6px 20px"
+        accent="teal"
+        fixedNumber="age example"
+      >
+        Age 5
+      </PaperTag>
+      <PaperTag
+        x={tX + 225}
+        y={490}
+        anchor="cc"
+        padding="6px 18px"
+        accent="terra"
+        fixedNumber="age example"
+      >
+        Age 16
+      </PaperTag>
+
+      <PaperTag
+        x={1145}
+        y={976}
+        anchor="cc"
+        padding="6px 16px"
+        fontSize={40}
+        opacity={choicesOp}
+        accent="teal"
+      >
+        The five-year-old
+      </PaperTag>
+      <PaperTag
+        x={1592}
+        y={976}
+        anchor="cc"
+        padding="6px 16px"
+        fontSize={40}
+        opacity={choicesOp}
+        accent="terra"
+      >
+        The sixteen-year-old
+      </PaperTag>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={96}
+        y={958}
+        color={PALETTE.ink}
+        trackColor="rgba(59, 47, 39, 0.26)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Answer & childhood-years ticks (larger children S=1.00, 12 vs 3 ticks — visibly 4x longer)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fAvg = at("on average");
+  const fReason = at("One possible reason");
+  const fMoreYears = at("more years");
+  const fPlaceEnd = at("place", { end: true });
+
+  // 12-frame cross-dissolve from frozen s07_hold into blurred street_calm.jpg with S=1.00 children.
+  const dissolveIn = smoothT(frame, 0, 12);
+  const outgoingOp = 1 - dissolveIn;
+
+  const avgAccentOp = fadeIn(frame, fAvg, 12);
+  const reasonOp = fadeIn(frame, fReason, 12);
+
+  // Two horizontal tick rows draw simultaneously at identical pitch (54 px), size (30x76), height (y=580..656).
+  // NO numbers printed anywhere. 12 teal ticks (624 px) vs 3 terracotta ticks (138 px) -> visibly 4x longer!
+  const tickDur = Math.max(36, fPlaceEnd - fMoreYears);
+  const tickP = clamp((frame - fMoreYears) / tickDur);
+  const childCount = tickP * CHILD_TICKS;
+  const teenCount = Math.min(TEEN_TICKS, tickP * CHILD_TICKS);
+
+  const prevCX = S07_CHILD_X_END;
+  const prevTX = S07_TEEN_X_END;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.ink }}>
+      {/* Incoming s08 world: blurred street_calm.jpg + larger children (S=1.00) + 12 vs 3 ticks */}
+      <div style={{ position: "absolute", inset: 0 }}>
+        <BlurredCalmBg />
+
+        {/* Ticks & dashed average accent beneath child5 */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Dashed ink-brown average accent beneath child5's feet */}
+          {avgAccentOp > 0.002 ? (
+            <g opacity={avgAccentOp}>
+              <line
+                x1={165}
+                y1={938}
+                x2={295}
+                y2={938}
+                stroke={PALETTE.cream}
+                strokeWidth={9}
+                strokeDasharray="14 9"
+                strokeLinecap="round"
+              />
+              <line
+                x1={165}
+                y1={938}
+                x2={295}
+                y2={938}
+                stroke={PALETTE.ink}
+                strokeWidth={4.5}
+                strokeDasharray="14 9"
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Subtle cream backing strips behind tick rows for effortless mobile legibility */}
+          {tickP > 0.002 ? (
+            <g opacity={clamp(tickP * 4)}>
+              <rect
+                x={CHILD_TICK_START_X - 18}
+                y={TICK_TOP_Y - 18}
+                width={(CHILD_TICKS - 1) * TICK_PITCH + TICK_W + 36}
+                height={TICK_H + 36}
+                rx={12}
+                fill="rgba(246, 239, 225, 0.86)"
+                stroke={PALETTE.creamBorder}
+                strokeWidth={2}
+              />
+              <rect
+                x={TEEN_TICK_START_X - 18}
+                y={TICK_TOP_Y - 18}
+                width={(TEEN_TICKS - 1) * TICK_PITCH + TICK_W + 36}
+                height={TICK_H + 36}
+                rx={12}
+                fill="rgba(246, 239, 225, 0.86)"
+                stroke={PALETTE.creamBorder}
+                strokeWidth={2}
+              />
+            </g>
+          ) : null}
+
+          {/* Child5 row: 12 teal ticks (345..969, 624 px wide) */}
+          {Array.from({ length: CHILD_TICKS }, (_, i) => {
+            const p = easeOutCubic(clamp(childCount - i));
+            if (p <= 0.002) return null;
+            return (
+              <rect
+                key={`c-${i}`}
+                x={CHILD_TICK_START_X + i * TICK_PITCH}
+                y={TICK_TOP_Y + (1 - p) * TICK_H * 0.3}
+                width={TICK_W}
+                height={TICK_H * p}
+                rx={5}
+                fill={PALETTE.teal}
+                stroke={PALETTE.tealDark}
+                strokeWidth={3}
+                opacity={p}
+              />
+            );
+          })}
+
+          {/* Teen16 row: 3 terracotta ticks (1380..1518, 138 px wide — 4x shorter!) */}
+          {Array.from({ length: TEEN_TICKS }, (_, i) => {
+            const p = easeOutCubic(clamp(teenCount - i));
+            if (p <= 0.002) return null;
+            return (
+              <rect
+                key={`t-${i}`}
+                x={TEEN_TICK_START_X + i * TICK_PITCH}
+                y={TICK_TOP_Y + (1 - p) * TICK_H * 0.3}
+                width={TICK_W}
+                height={TICK_H * p}
+                rx={5}
+                fill={PALETTE.terra}
+                stroke={PALETTE.terraDark}
+                strokeWidth={3}
+                opacity={p}
+              />
+            );
+          })}
+        </svg>
+
+        {/* Larger children (S=1.00) grounded on shared S08_FOOT_Y = 930 */}
+        <PaintedPerson
+          filename="child5.png"
+          naturalW={CHILD5_W}
+          naturalH={CHILD5_H}
+          centerX={S08_CHILD_X}
+          footY={S08_FOOT_Y}
+          scale={S08_SCALE}
+          bottomPad={CHILD5_PAD}
+        />
+        <PaintedPerson
+          filename="teen16.png"
+          naturalW={TEEN16_W}
+          naturalH={TEEN16_H}
+          centerX={S08_TEEN_X}
+          footY={S08_FOOT_Y}
+          scale={S08_SCALE}
+          bottomPad={TEEN16_PAD}
+        />
+
+        {/* Labels (max 3) */}
+        <PaperTag x={960} y={112} anchor="cc" opacity={reasonOp} accent="teal">
+          Possible reason: more childhood years in the new place
+        </PaperTag>
+        <PaperTag
+          x={S08_CHILD_X}
+          y={978}
+          anchor="cc"
+          padding="6px 20px"
+          accent="teal"
+          fixedNumber="age example"
+        >
+          Age 5
+        </PaperTag>
+        <PaperTag
+          x={S08_TEEN_X}
+          y={978}
+          anchor="cc"
+          padding="6px 20px"
+          accent="terra"
+          fixedNumber="age example"
+        >
+          Age 16
+        </PaperTag>
+      </div>
+
+      {/* Outgoing s07_hold cross-dissolve snapshot (first 12 frames only, exact Round 3 layout) */}
+      {outgoingOp > 0.002 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: outgoingOp }}>
+          <SplitStreetBg
+            seamX={960}
+            leftScale={1.067}
+            rightScale={1.067}
+            leftSrcX={280}
+            rightSrcX={240}
+          />
+          <PaintedPerson
+            filename="child5.png"
+            naturalW={CHILD5_W}
+            naturalH={CHILD5_H}
+            centerX={prevCX}
+            footY={S07_FOOT_Y}
+            scale={S07_SCALE}
+            bottomPad={CHILD5_PAD}
+          />
+          <PaintedPerson
+            filename="teen16.png"
+            naturalW={TEEN16_W}
+            naturalH={TEEN16_H}
+            centerX={prevTX}
+            footY={S07_FOOT_Y}
+            scale={S07_SCALE}
+            bottomPad={TEEN16_PAD}
+          />
+          <QuestionCard
+            cx={prevCX}
+            bottomY={218}
+            width={116}
+            height={116}
+            borderColor={PALETTE.ink}
+            fontSize={72}
+          />
+          <QuestionCard
+            cx={prevTX}
+            bottomY={218}
+            width={116}
+            height={116}
+            borderColor={PALETTE.ink}
+            fontSize={72}
+          />
+          <PaperTag
+            x={prevCX}
+            y={390}
+            anchor="bc"
+            padding="6px 20px"
+            accent="teal"
+            fixedNumber="age example"
+          >
+            Age 5
+          </PaperTag>
+          <PaperTag
+            x={prevTX + 225}
+            y={490}
+            anchor="cc"
+            padding="6px 18px"
+            accent="terra"
+            fixedNumber="age example"
+          >
+            Age 16
+          </PaperTag>
+          <PaperTag
+            x={1145}
+            y={976}
+            anchor="cc"
+            padding="6px 16px"
+            fontSize={40}
+            accent="teal"
+          >
+            The five-year-old
+          </PaperTag>
+          <PaperTag
+            x={1592}
+            y={976}
+            anchor="cc"
+            padding="6px 16px"
+            fontSize={40}
+            accent="terra"
+          >
+            The sixteen-year-old
+          </PaperTag>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
