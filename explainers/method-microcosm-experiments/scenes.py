@@ -1,4 +1,4 @@
-"""Laboratory Microcosms — STEMhop ladder explainer film (17 scenes).
+"""Laboratory Microcosms — STEMhop ladder explainer film (15 scenes).
 
 COLOUR MAP (one colour per concept, kept identical across every scene):
     BLUE  (#58C4DD) = liquid (pond water, culture liquid, fresh liquid, liquid-only group outline/heading)
@@ -7,55 +7,44 @@ COLOUR MAP (one colour per concept, kept identical across every scene):
     TEXT  (#E8EAF0) = white, the usual-food control group outline/heading & high-contrast labels
     RED   (#FC6255) = ONLY for a failed check (liquid-only differing from usual-food control)
     GOLD  (#D4A843) = HopLadder active rung, level name, TitleCard rule, countdown ring
-    GREY  (#8B93A1) = neutral structural lines (bench, microscope frame, predator-prey traces)
+    GREY  (#8B93A1) = neutral structural lines (bench, microscope frame, gridlines)
 
 ONE WORLD CARRIED THROUGH THE FILM:
-    A schematic pond cross-section feeds a source pond-water jar on a dark lab bench.
-    From that source jar, equal portions are divided into replicate microcosm jars holding
-    drifting TEAL microbial cells in translucent BLUE water with AMBER food dots.
-    The jars become common-scale horizontal change bars for the College prediction/answer,
-    zoom back to the two equal-volume dose dispensers and a three-group bench for Graduate,
-    then zoom back out beside the original pond before closing with the full HopLadder.
+    A schematic pond-edge scene introduces a pond-water microcosm jar on a plain dark ground.
+    Equal portions from a mixed source jar fill replicate microcosm jars holding drifting TEAL
+    microbial cells in translucent BLUE water with AMBER food dots.
+    Measured 0.5 mL samples produce vertical 'start' and 'later' counts and subtraction into a
+    vertical bar-with-points dot plot ('cells gained per 0.5 mL', ticks at 0, 50, 100, 150) used
+    verbatim across predict, pause, answer, and Graduate controls before comparing lab vs real pond.
 
 WHAT CHANGES IN EACH SPOKEN SCENE (and what it is computed from):
-    s00_g7_hook       : Pond water cross-section fills a sample jar; camera zooms into suspended TEAL cells;
-                        sunlight rays & AMBER food dot counts vary via ValueTracker while cell count stays fixed.
-    s02_g7_model      : Two schematic garden plots appear and one is watered; crossfade into two separate jars;
-                        TEAL cells actually divide once (binary fission); stir bar swirls source jar and transfers
-                        equal portions with fixed-seed mixed shapes into both jars.
+    s00_g7_hook       : Over dimmed plate_pond.png, large glass jar + small pond silhouette; heading
+                        'Laboratory microcosm', dashed pond-to-jar arrow, AMBER food dots & question.
+    s02_g7_model      : Plain dark ground; carried left source jar -> two separate jars -> cells divide
+                        once -> stir bar swirls source -> equal BLUE portions transfer to both jars.
     s03_hs_comparison : Hex hops Grade 7 -> High school; two dispensers pour equal BLUE volumes (one carrying
                         extra AMBER food dots); matched lamp brightness, thermometer bars, and water meniscus
                         align one overlay at a time.
-    s04_hs_replicates : Two identically treated jars grow to slightly different fixed-seed cell counts; rewinds
-                        to source jar filling 8 independent jars; shuffled AMBER/white tags drawn from fixed-seed
-                        permutation attach and sort jars into 'extra food' and 'control' rows.
-    s05_hs_uses       : On the carried bench, three small schematic objects pop in one per clause: competing
-                        cell shapes in a tube, shifting inherited marker proportions across generations, and a
-                        disturbance-recovery trace.
-    s06_col_counts    : Hex hops High school -> College; zoom onto one jar, stir bar swirls cells, pipette
-                        transfers measured BLUE drop into rectangular counting chamber; schematic microscope
-                        swaps to magnified chamber where each living TEAL cell is ringed once while a live
-                        'cells per sample' bar grows unit by unit (AMBER dots ignored); expands to all start bars.
-    s07_col_change    : Carried start bars; unnumbered time arrow advances while cells divide; later bars grow
-                        on same scale; one-jar subtraction slides common start length out so remaining 'change'
-                        length drops to zero; expands to all 8 individual change bars computed as later - start.
-    s08_col_predict   : Carried common-scale change bars with overlapping gains and drifting TEAL cells in
-                        companion mini-jars; question 'Did extra food help?' frames beneath.
-    s10_col_answer    : Extra-food then control bars highlight in sequence; both groups align on a common
-                        baseline to reveal overlap; question swaps to 'No clear evidence'; final sentence
-                        replaces plot with outlined hypothetical 'If food helped' plot.
-    s11_grad_hidden   : Hex hops College -> Graduate; outlined 'If food helped' plot swaps to close-up of
-                        'usual liquid' and 'fresh liquid' dispensers pouring equal BLUE volumes; qualitative
-                        chemistry indicator shifts with '?' and dotted arrow toward cell-count change.
-    s12_grad_control  : Source jar fills 12 independent jars sorted into 3 groups (usual-food control,
-                        liquid only, extra food); transforms to common-scale 3-row change plot; 'no effect'
-                        aligns both controls, 'consistently differ' transforms to shifted liquid-only bars with
-                        brief RED failed-match mark; final sentence brackets extra food vs liquid only.
-    s13_grad_scope    : Bench zooms out beside the living pond cross-section; pond lighting & AMBER food drift;
-                        TEAL cell-count trace runs over the jars and ends at bench edge with dotted '?' extension.
-    s14_grad_enabled  : Three brief schematic objects pop in one per phrase: competitive exclusion tube (one
-                        species rises as other falls), orange-array spatial barriers with finite neutral
-                        predator-prey cycle traces, and evolving algal marker vessel with short cycle trace.
+    s04_hs_replicates : Two alike jars show slightly different cell counts -> rewind to left source jar
+                        filling two rows of 5 independent jars ('extra food' top, 'control' bottom), bracketed
+                        as 'replicates'.
+    s06_col_counts    : Hex hops High school -> College; zoom onto one jar, stir, pipette 0.5 mL BLUE drop
+                        into counting chamber, brief schematic microscope, magnified chamber counts living TEAL
+                        cells into live vertical bar; ends on 2-column 'start' chart (5 bars + dots per group).
+    s07_col_change    : Carried 'start' chart -> unnumbered time arrow -> 'later' chart -> one-jar vertical
+                        subtraction ('later - start' = 'change') -> 10-jar vertical bar-with-points dot plot.
+    s08_col_predict   : Centered vertical bar-with-points dot plot (0, 50, 100, 150; control mean 51, extra
+                        mean 54); dots pulse, band near 50 highlights, question 'Did extra food help?' appears.
+    s10_col_answer    : Shifts s08 plot left ('No difference', overlap band) -> right matching 'Clear difference'
+                        plot (extra 106-136) sharing y-scale, label & subtitle -> 'no overlap' double-arrow.
+    s11_grad_hidden   : Hex hops College -> Graduate; carries 'Clear difference' plot -> equal-volume dose
+                        close-ups ('usual liquid' vs 'fresh liquid' + AMBER food) -> chemistry '?' indicator
+                        and dotted arrow toward 'growth ?'.
+    s12_grad_control  : Source jar divides into 3 rows of 5 jars (usual control, liquid only, extra food) ->
+                        3-column dot plot (0, 50, 100, 150); liquid-only animates up to 88-111 with brief RED
+                        'failed check: liquid effect' mark -> bracket unites liquid only & extra food.
+    s13_grad_scope    : Dimmed plate_pond.png behind real pond (right 2/3) with shifting sun bands, BLUE
+                        currents, AMBER dots; compact lab bench (left 1/3) with TEAL trace ending in dashed '?'.
     s15_close         : Original jar and matched extra-food vs liquid-only rows sit on the right while the
                         corner ladder grows into the full HopLadder on the left, filling all four rungs in order.
 """
@@ -73,26 +62,182 @@ USUAL = TEXT       # #E8EAF0 — usual-food control group outline/heading
 FAIL = RED         # #FC6255 — ONLY for a failed check
 LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
-# ------------------------------------------------------------------ Consistent schematic data (never shown as numbers)
-START_EXTRA = [4, 5, 4, 5]
-START_CTRL = [5, 4, 5, 4]
-LATER_EXTRA = [10, 12, 9, 11]
-LATER_CTRL = [11, 9, 12, 10]
-CHANGE_EXTRA = [l - s for l, s in zip(LATER_EXTRA, START_EXTRA)]   # [6, 7, 5, 6]
-CHANGE_CTRL = [l - s for l, s in zip(LATER_CTRL, START_CTRL)]      # [6, 5, 7, 6]
+# ------------------------------------------------------------------ Consistent schematic data
+START_CTRL = [18, 22, 16, 20, 19]
+START_EXTRA = [19, 17, 21, 18, 20]
+LATER_CTRL = [60, 69, 67, 75, 79]
+LATER_EXTRA = [64, 67, 74, 76, 83]
 
-HYP_EXTRA = [10, 11, 9, 10]
-HYP_CTRL = [5, 4, 6, 5]
+# Real-looking vertical dot-plot values (y-axis 0..150, ticks at 0, 50, 100, 150)
+DOT_CTRL = [42, 47, 51, 55, 60]              # mean 51.0
+DOT_EXTRA_NO = [45, 50, 53, 58, 63]          # mean 53.8
+DOT_EXTRA_CLR = [106, 114, 121, 128, 136]    # mean 121.0
 
-CTRL_NO_EFF = [5, 6, 4, 5]
-LIQ_NO_EFF = [5, 5, 6, 4]
-EXT_NO_EFF = [10, 11, 9, 10]
+DOT_LIQ_NO_EFF = [44, 49, 52, 57, 61]        # mean 52.6
+DOT_LIQ_MATTER = [88, 94, 99, 105, 111]      # mean 99.4
 
-CTRL_LIQ_MAT = [4, 3, 5, 4]
-LIQ_LIQ_MAT = [7, 8, 7, 8]
-EXT_LIQ_MAT = [11, 10, 12, 11]
+DOT_JITTER = [-0.26, -0.11, 0.03, 0.16, 0.27]
 
 BENCH_Y = -2.35
+
+
+def pond_plate(opacity=0.32, scrim_opacity=0.58):
+    """Dimmed painted pond-edge plate with a clean dark scrim behind foreground graphics."""
+    img = ImageMobject("media/plate_pond.png")
+    img.set(width=14.4)
+    img.move_to([0, 0, 0])
+    img.set_opacity(opacity)
+    scrim = Rectangle(width=14.6, height=8.4, stroke_width=0, fill_color=BG, fill_opacity=scrim_opacity)
+    scrim.move_to([0, 0, 0])
+    scrim.layout_ok = True
+    return Group(img, scrim)
+
+
+def build_dot_plot(
+    columns,
+    x0=-2.6,
+    y0=-1.65,
+    width=5.4,
+    height=3.65,
+    y_max=150.0,
+    show_ticks=True,
+    show_y_title=True,
+    show_subtitle=True,
+    bar_w=0.95,
+    dot_r=0.11,
+    tick_size=22,
+    label_size=26,
+    y_title_text="cells gained per 0.5 mL",
+    subtitle_text="schematic example",
+    title_text=None,
+    title_color=TEXT,
+    title_size=28,
+):
+    """Build a vertical bar-with-points dot plot.
+    columns: list of dicts with keys: label, values, color, outline_only (optional), fill_color (optional).
+    """
+    y_scale = height / y_max
+    g = VGroup()
+
+    def y_of(v):
+        return y0 + v * y_scale
+
+    # Gridlines and ticks
+    grid = VGroup()
+    ticks = VGroup()
+    if show_ticks:
+        for val in (0, 50, 100, 150):
+            yy = y_of(val)
+            if val > 0:
+                gl = Line([x0, yy, 0], [x0 + width, yy, 0],
+                          color=GREY, stroke_width=1.6, stroke_opacity=0.38)
+                gl.layout_ok = True
+                grid.add(gl)
+            tk = T(str(val), size=tick_size, color=TEXT)
+            tk.move_to([x0 - 0.16 - tk.width / 2, yy, 0])
+            ticks.add(tk)
+
+    # Axes (bold baseline at 0)
+    ax_y = Line([x0, y0, 0], [x0, y0 + height + 0.08, 0], color=TEXT, stroke_width=3.0)
+    ax_x = Line([x0, y0, 0], [x0 + width, y0, 0], color=TEXT, stroke_width=3.6)
+    ax_y.layout_ok = True
+    ax_x.layout_ok = True
+    g.add(grid, ax_y, ax_x, ticks)
+
+    if show_y_title:
+        yt = T(y_title_text, size=24, color=TEXT, weight=BOLD)
+        yt.rotate(PI / 2)
+        yt.move_to([x0 - 0.92, y0 + height / 2, 0])
+        g.add(yt)
+        g.y_title = yt
+    else:
+        g.y_title = None
+
+    if show_subtitle:
+        st = T(subtitle_text, size=22, color=TEXT)
+        st.move_to([x0 + width / 2, y0 + height + 0.34, 0])
+        g.add(st)
+        g.subtitle = st
+    else:
+        g.subtitle = None
+
+    if title_text:
+        tt = T(title_text, size=title_size, color=title_color, weight=BOLD)
+        tt.move_to([x0 + width / 2, y0 + height + (0.76 if show_subtitle else 0.42), 0])
+        g.add(tt)
+        g.title = tt
+    else:
+        g.title = None
+
+    n_cols = len(columns)
+    col_xs = [x0 + width * (i + 0.5) / n_cols for i in range(n_cols)]
+    bars = VGroup()
+    mean_lines = VGroup()
+    dot_groups = VGroup()
+    col_labels = VGroup()
+
+    for i, (cx, spec) in enumerate(zip(col_xs, columns)):
+        vals = spec["values"]
+        col = spec["color"]
+        outline_only = spec.get("outline_only", False)
+        mean_v = float(np.mean(vals))
+        bh = max(0.04, mean_v * y_scale)
+
+        bar = Rectangle(
+            width=bar_w, height=bh,
+            stroke_color=col if outline_only else col,
+            stroke_width=2.2 if outline_only else 0,
+            stroke_opacity=0.65 if outline_only else 0,
+            fill_color=col,
+            fill_opacity=0.10 if outline_only else 0.22,
+        )
+        bar.move_to([cx, y0 + bh / 2, 0])
+        bar.layout_ok = True
+        bars.add(bar)
+
+        ml = Line([cx - bar_w * 0.54, y_of(mean_v), 0],
+                  [cx + bar_w * 0.54, y_of(mean_v), 0],
+                  color=col, stroke_width=4.0)
+        ml.layout_ok = True
+        mean_lines.add(ml)
+
+        dg = VGroup()
+        j_scale = bar_w / 0.95
+        for j, v in enumerate(vals):
+            dx = DOT_JITTER[j % len(DOT_JITTER)] * j_scale
+            if outline_only:
+                d = Dot([cx + dx, y_of(v), 0], radius=dot_r,
+                        color=BG, fill_opacity=1.0,
+                        stroke_color=col, stroke_width=3.2)
+            else:
+                d = Dot([cx + dx, y_of(v), 0], radius=dot_r,
+                        color=col, fill_opacity=0.96,
+                        stroke_color=BG, stroke_width=1.4)
+            d.layout_ok = True
+            dg.add(d)
+        dot_groups.add(dg)
+
+        lbl = T(spec["label"], size=label_size, color=col, weight=BOLD)
+        lbl.move_to([cx, y0 - 0.38, 0])
+        col_labels.add(lbl)
+
+    g.add(bars, mean_lines, dot_groups, col_labels)
+    g.grid = grid
+    g.ticks = ticks
+    g.ax_y = ax_y
+    g.ax_x = ax_x
+    g.bars = bars
+    g.mean_lines = mean_lines
+    g.dot_groups = dot_groups
+    g.col_labels = col_labels
+    g.col_xs = col_xs
+    g.x0 = x0
+    g.y0 = y0
+    g.plot_w = width
+    g.plot_h = height
+    g.y_scale = y_scale
+    g.y_of = y_of
+    return g
 
 
 # ------------------------------------------------------------------ Shared helpers
@@ -304,100 +449,65 @@ def make_bar_row(values, y_top, x0, max_w, max_val, bar_h=0.26, gap=0.14, color=
 
 # ------------------------------------------------------------------ Scenes
 class S00G7Hook(SpokenScene):
-    """Opening hook: schematic pond cross-section, sample jar fills, zoom to cells, sun & food vary."""
+    """Over dimmed plate_pond.png: large center jar + small left pond silhouette, dashed link, food & question."""
 
     def construct(self):
-        # Pond cross-section filling most of the frame
-        sky = Rectangle(width=12.6, height=1.8, stroke_width=0, fill_color="#1A2636", fill_opacity=0.55)
-        sky.move_to([0, 2.5, 0])
-        water_bg = Rectangle(width=12.6, height=4.4, stroke_color=WATER, stroke_width=2.5,
-                             fill_color=WATER, fill_opacity=0.18)
-        water_bg.move_to([0, -0.6, 0])
-        surface = Line([-6.3, 1.6, 0], [6.3, 1.6, 0], color=WATER, stroke_width=4.0)
-        bed = Rectangle(width=12.6, height=0.55, stroke_width=0, fill_color="#2A2622", fill_opacity=0.85)
-        bed.move_to([0, -3.05, 0])
-        for m in (sky, water_bg, surface, bed):
-            m.layout_ok = True
+        # Dimmed painted pond-edge plate with dark scrim
+        bg_plate = pond_plate(opacity=0.34, scrim_opacity=0.56)
 
-        # Pond cells and food
-        rng = np.random.default_rng(11)
-        pond_cells = VGroup()
-        for i in range(28):
-            c = make_cell(i, radius=rng.uniform(0.08, 0.13))
-            c.move_to([rng.uniform(-5.6, 5.6), rng.uniform(-2.4, 1.25), 0])
-            c.rotate(rng.uniform(-1.0, 1.0))
-            pond_cells.add(c)
-        attach_drift(pond_cells, (-5.7, 5.7, -2.5, 1.3), seed=12, speed=0.32)
+        # Small schematic pond silhouette in the left third
+        pond_shape = Ellipse(width=2.25, height=1.18, stroke_color=WATER, stroke_width=2.8,
+                             fill_color=WATER, fill_opacity=0.22).move_to([-4.25, -0.35, 0])
+        pond_bank = Arc(radius=1.35, start_angle=PI * 1.05, angle=PI * 0.9,
+                        color=GREY, stroke_width=2.5).move_to([-4.25, -0.78, 0])
+        pond_shape.layout_ok = True
+        pond_bank.layout_ok = True
+        pond_lab = T("pond", size=28, color=WATER, weight=BOLD).next_to(pond_bank, DOWN, buff=0.18)
+        pond_group = VGroup(pond_bank, pond_shape, pond_lab)
 
-        pond_food = VGroup()
-        for _ in range(18):
-            f = make_food_dot(radius=0.055)
-            f.move_to([rng.uniform(-5.6, 5.6), rng.uniform(-2.4, 1.25), 0])
-            pond_food.add(f)
-        attach_drift(pond_food, (-5.7, 5.7, -2.5, 1.3), seed=13, speed=0.22)
-
-        # Sun rays whose brightness varies during the question (kept clear of Grade 7 badge box x -6.3..-3.6)
-        sun_val = ValueTracker(0.55)
-        sun_disk = Circle(radius=0.42, color=GOLD, stroke_width=0, fill_color=GOLD, fill_opacity=0.85)
-        sun_disk.move_to([-1.45, 2.75, 0])
-        rays = always_redraw(lambda: VGroup(*[
-            Line(
-                sun_disk.get_center() + np.array([np.cos(a) * 0.52, np.sin(a) * 0.52, 0]),
-                sun_disk.get_center() + np.array([np.cos(a) * (0.85 + 0.95 * sun_val.get_value()),
-                                                  np.sin(a) * (0.85 + 0.95 * sun_val.get_value()), 0]),
-                color=GOLD, stroke_width=3.5, stroke_opacity=0.35 + 0.65 * sun_val.get_value(),
-            )
-            for a in np.linspace(-2.15, -0.45, 5)
-        ]))
-        sun_disk.layout_ok = True
-
-        # Sample jar on the right that fills with pond water
-        jar = make_jar(width=2.1, height=2.55, outline_color=USUAL, fill_level=0.76,
-                       n_cells=10, n_food=5, seed=19, cell_radius=0.085, food_radius=0.048)
-        jar.move_to([3.4, -0.45, 0])
-        attach_drift(jar.cells, jar, seed=21, speed=0.28)
-        attach_drift(jar.foods, jar, seed=22, speed=0.18, pad=0.08)
+        # Large schematic glass jar of pond water filling the center third
+        jar = make_jar(width=2.75, height=3.25, outline_color=USUAL, fill_level=0.78,
+                       n_cells=11, n_food=0, seed=19, cell_radius=0.092, food_radius=0.05)
+        jar.move_to([0.0, -0.32, 0])
+        attach_drift(jar.cells, jar, seed=21, speed=0.26)
 
         badge = level_badge(0)
         stag = corner_schematic()
-        self.add(sky, water_bg, surface, bed, pond_food, pond_cells, sun_disk, rays, stag)
-        self.play(FadeIn(badge, shift=UP * 0.15), FadeIn(jar, shift=DOWN * 0.25), run_time=0.9)
 
-        self.at("tiny organisms")
-        # Emphasize the cells suspended inside the jar with a subtle zoom frame
-        zoom_box = RoundedRectangle(corner_radius=0.18, width=2.4, height=2.4,
-                                    stroke_color=CELL, stroke_width=3.5, fill_opacity=0)
-        zoom_box.move_to(jar.water.get_center())
-        zoom_box.layout_ok = True
-        lab_org = T("tiny organisms", size=30, color=CELL, weight=BOLD)
-        lab_org.next_to(jar, LEFT, buff=0.45).shift(UP * 0.5)
-        self.play(Create(zoom_box), FadeIn(lab_org, shift=RIGHT * 0.15), run_time=0.6)
+        # Open immediately on plate, jar, pond silhouette, badge, and schematic corner tag
+        self.add(bg_plate, pond_group, jar, stag)
+        self.play(FadeIn(badge, shift=UP * 0.12), run_time=0.5)
 
-        self.at("how can")
-        qmark = T("?", size=96, color=GOLD, weight=BOLD)
-        qmark.next_to(jar, RIGHT, buff=0.35).shift(UP * 0.4)
-        self.play(FadeOut(lab_org), FadeOut(zoom_box), FadeIn(qmark, scale=0.8), run_time=0.55)
+        self.at("laboratory microcosm")
+        heading = T("Laboratory microcosm", size=38, color=TEXT, weight=BOLD)
+        heading.move_to([0.0, 2.02, 0])
+        self.play(FadeIn(heading, shift=UP * 0.12), run_time=0.6)
 
-        self.at("which conditions")
-        # Vary sunlight and amber food visibility (cell count stays fixed!)
-        lab_light = T("light?", size=30, color=GOLD, weight=BOLD).move_to([0.25, 2.55, 0])
-        lab_food = T("food?", size=30, color=AMBER, weight=BOLD).move_to([-2.0, 0.85, 0])
-        self.play(
-            sun_val.animate.set_value(1.0),
-            FadeIn(lab_light),
-            run_time=0.75,
+        self.at("standing in for a pond")
+        link = DashedVMobject(
+            Arrow([-2.98, -0.30, 0], [-1.52, -0.30, 0], color=WATER, stroke_width=3.2,
+                  max_tip_length_to_length_ratio=0.14, buff=0),
+            num_dashes=9,
         )
-        self.play(
-            sun_val.animate.set_value(0.25),
-            pond_food.animate.set_opacity(0.30),
-            FadeIn(lab_food),
-            run_time=0.85,
-        )
-        self.play(
-            sun_val.animate.set_value(0.85),
-            pond_food.animate.set_opacity(1.0),
-            run_time=0.85,
-        )
+        link_tip = Triangle(color=WATER, fill_color=WATER, fill_opacity=1.0).scale(0.11).rotate(-PI / 2)
+        link_tip.move_to([-1.56, -0.30, 0])
+        link.layout_ok = True
+        link_tip.layout_ok = True
+        self.play(Create(link), FadeIn(link_tip), run_time=0.65)
+
+        self.at("does extra food")
+        # Small AMBER food dots drift near the jar (cell count stays unchanged!)
+        rng = np.random.default_rng(27)
+        food_near = VGroup(*[
+            make_food_dot(0.068).move_to([rng.uniform(1.85, 3.65), rng.uniform(-1.15, 0.85), 0])
+            for _ in range(9)
+        ])
+        attach_drift(food_near, (1.75, 3.85, -1.25, 0.95), seed=28, speed=0.22)
+        q_txt = T("Does extra food make more organisms?", size=34, color=AMBER, weight=BOLD)
+        if q_txt.width > 11.4:
+            q_txt.scale(11.4 / q_txt.width)
+        q_txt.move_to([0.0, -2.72, 0])
+        self.play(FadeIn(food_near, shift=LEFT * 0.2), FadeIn(q_txt, shift=UP * 0.12), run_time=0.7)
         self.finish()
 
 
@@ -407,64 +517,35 @@ class S01Title(TitleCard):
 
 
 class S02G7Model(SpokenScene):
-    """Test gardens analogy -> two separate jars -> cells divide once -> stir & divide pond water."""
+    """Plain dark ground: source pond-water jar -> two separate jars -> cells divide -> stir & divide."""
 
     def construct(self):
         badge = level_badge(0)
         stag = corner_schematic()
+        bench = Line([-6.2, BENCH_Y, 0], [6.2, BENCH_Y, 0], color=GREY, stroke_width=3.5)
 
-        # Carried source pond-water jar on the left
-        src_jar = make_jar(width=2.0, height=2.55, outline_color=USUAL, fill_level=0.78,
-                           n_cells=12, n_food=5, seed=31, cell_radius=0.08, food_radius=0.045)
-        src_jar.move_to([-4.35, -0.55, 0])
+        # Carried pond-water jar in the left third as the source
+        src_jar = make_jar(width=2.05, height=2.60, outline_color=USUAL, fill_level=0.78,
+                           n_cells=12, n_food=5, seed=31, cell_radius=0.082, food_radius=0.044)
+        src_jar.move_to([-4.25, BENCH_Y + src_jar.height / 2, 0])
         attach_drift(src_jar.cells, src_jar, seed=32, speed=0.25)
         attach_drift(src_jar.foods, src_jar, seed=33, speed=0.16, pad=0.08)
-        bench = Line([-6.2, BENCH_Y, 0], [6.2, BENCH_Y, 0], color=GREY, stroke_width=3.5)
-        src_lab = T("pond water", size=28, color=WATER, weight=BOLD).next_to(src_jar, DOWN, buff=0.25)
-        src_jar.move_to([-4.35, BENCH_Y + src_jar.height / 2, 0])
-        src_lab.next_to(src_jar, DOWN, buff=0.22)
+        src_lab = T("pond water", size=28, color=WATER, weight=BOLD).next_to(src_jar, DOWN, buff=0.22)
 
         self.add(badge, bench, src_jar, src_lab, stag)
 
-        # Two small schematic garden plots with seedlings
-        def make_plot(cx, cy):
-            soil = RoundedRectangle(corner_radius=0.12, width=2.3, height=1.7,
-                                    stroke_color=TEXT, stroke_width=2.5, fill_color="#3A2D22", fill_opacity=0.85)
-            soil.move_to([cx, cy, 0])
-            plants = VGroup()
-            for row in (-0.42, 0.0, 0.42):
-                for col in (-0.65, 0.0, 0.65):
-                    stem = Line([cx + col, cy + row - 0.12, 0], [cx + col, cy + row + 0.08, 0],
-                                color=GREEN, stroke_width=3)
-                    leaf = Dot([cx + col, cy + row + 0.12, 0], radius=0.08, color=GREEN)
-                    plants.add(VGroup(stem, leaf))
-            return VGroup(soil, plants)
-
-        self.at("test gardens")
-        plot_l = make_plot(0.45, -0.55)
-        plot_r = make_plot(3.85, -0.55)
-        garden_lab = T("test gardens", size=30, color=GREEN, weight=BOLD).move_to([2.15, 1.0, 0])
-        self.play(FadeIn(plot_l, shift=UP * 0.15), FadeIn(plot_r, shift=UP * 0.15), FadeIn(garden_lab), run_time=0.8)
-
-        # BLUE water stream waters just one plot
-        stream = DashedLine([0.45, 0.85, 0], [0.45, 0.25, 0], color=WATER, stroke_width=5, dash_length=0.14)
-        droplet = Dot([0.45, 0.85, 0], radius=0.09, color=WATER)
-        self.play(Create(stream), droplet.animate.move_to([0.45, 0.15, 0]), run_time=0.9)
-        self.play(FadeOut(stream), FadeOut(droplet), run_time=0.35)
-
-        self.at("each holds a")
-        # Crossfade plots into two large separate microcosm jars
-        jar_l = make_jar(width=2.15, height=2.55, outline_color=USUAL, fill_level=0.76,
-                         n_cells=6, n_food=4, seed=41, cell_radius=0.085, food_radius=0.045)
-        jar_r = make_jar(width=2.15, height=2.55, outline_color=USUAL, fill_level=0.76,
-                         n_cells=6, n_food=4, seed=42, cell_radius=0.085, food_radius=0.045)
-        jar_l.move_to([0.45, BENCH_Y + jar_l.height / 2, 0])
-        jar_r.move_to([3.85, BENCH_Y + jar_r.height / 2, 0])
-        jar_lab = T("separate jars", size=30, color=USUAL, weight=BOLD).move_to([2.15, 1.15, 0])
+        # Two large separate schematic jars in the center and right thirds
+        self.at("each jar holds")
+        jar_l = make_jar(width=2.25, height=2.65, outline_color=USUAL, fill_level=0.74,
+                         n_cells=6, n_food=4, seed=41, cell_radius=0.086, food_radius=0.044)
+        jar_r = make_jar(width=2.25, height=2.65, outline_color=USUAL, fill_level=0.74,
+                         n_cells=6, n_food=4, seed=42, cell_radius=0.086, food_radius=0.044)
+        jar_l.move_to([0.25, BENCH_Y + jar_l.height / 2, 0])
+        jar_r.move_to([3.95, BENCH_Y + jar_r.height / 2, 0])
+        jar_lab = T("separate jars", size=32, color=USUAL, weight=BOLD).move_to([2.10, 1.35, 0])
         self.play(
-            FadeOut(plot_l), FadeOut(plot_r), FadeOut(garden_lab),
-            FadeIn(jar_l, scale=0.95), FadeIn(jar_r, scale=0.95), FadeIn(jar_lab),
-            run_time=0.9,
+            FadeIn(jar_l, scale=0.92), FadeIn(jar_r, scale=0.92), FadeIn(jar_lab),
+            run_time=0.85,
         )
         attach_drift(jar_l.cells, jar_l, seed=43, speed=0.24)
         attach_drift(jar_r.cells, jar_r, seed=44, speed=0.24)
@@ -474,43 +555,42 @@ class S02G7Model(SpokenScene):
         br_r = SurroundingRectangle(jar_r.body, color=USUAL, stroke_width=2.8, buff=0.14, corner_radius=0.16)
         br_l.layout_ok = True
         br_r.layout_ok = True
-        self.play(Create(br_l), Create(br_r), run_time=0.65)
+        self.play(Create(br_l), Create(br_r), run_time=0.6)
         self.play(FadeOut(br_l), FadeOut(br_r), run_time=0.45)
 
         self.at("multiply fast")
-        # Each jar: a few TEAL cells actually divide into daughter cells
-        div_lab = T("cells divide", size=30, color=CELL, weight=BOLD)
-        self.play(swap(jar_lab, div_lab.move_to(jar_lab.get_center()), run_time=0.45))
+        div_lab = T("cells divide", size=32, color=CELL, weight=BOLD).move_to(jar_lab.get_center())
+        self.play(swap(jar_lab, div_lab, run_time=0.45))
         new_daughters = []
-        for j, sd in ((jar_l, 51), (jar_r, 52)):
+        for j in (jar_l, jar_r):
+            j.cells.clear_updaters()
             for idx in range(3):
                 parent = j.cells[idx]
-                daughter = make_cell(idx, radius=0.085)
+                daughter = make_cell(idx, radius=0.086)
                 daughter.move_to(parent.get_center())
                 j.cells.add(daughter)
-                new_daughters.append((daughter, parent.get_center() + RIGHT * 0.22 + UP * (0.12 if idx % 2 else -0.12)))
+                offset = RIGHT * 0.24 + UP * (0.14 if idx % 2 else -0.14)
+                new_daughters.append((daughter, parent.get_center() + offset))
         self.play(*[d.animate.move_to(pos) for d, pos in new_daughters], run_time=1.0)
         attach_drift(jar_l.cells, jar_l, seed=53, speed=0.26)
         attach_drift(jar_r.cells, jar_r, seed=54, speed=0.26)
 
-        self.at("mix the pond")
-        # Stir bar swirls the source jar
-        stir_lab = T("mix & divide", size=30, color=WATER, weight=BOLD).move_to([2.15, 2.35, 0])
-        stir_bar = RoundedRectangle(corner_radius=0.05, width=0.72, height=0.12,
-                                    stroke_width=0, fill_color=TEXT, fill_opacity=0.9)
-        stir_bar.move_to(src_jar.water.get_bottom() + UP * 0.22)
-        swirl = Arc(radius=0.45, start_angle=0, angle=PI * 1.6, color=WATER, stroke_width=4)
+        self.at("mix the pond water")
+        stir_lab = T("mix & divide", size=32, color=WATER, weight=BOLD).move_to([2.10, 2.35, 0])
+        stir_bar = RoundedRectangle(corner_radius=0.05, width=0.76, height=0.13,
+                                    stroke_width=0, fill_color=TEXT, fill_opacity=0.92)
+        stir_bar.move_to(src_jar.water.get_bottom() + UP * 0.24)
+        swirl = Arc(radius=0.48, start_angle=0, angle=PI * 1.6, color=WATER, stroke_width=4.2)
         swirl.move_to(src_jar.water.get_center())
         swirl.layout_ok = True
-        self.play(swap(div_lab, stir_lab, run_time=0.4), FadeIn(stir_bar), Create(swirl), run_time=0.7)
+        self.play(swap(div_lab, stir_lab, run_time=0.4), FadeIn(stir_bar), Create(swirl), run_time=0.65)
         self.play(
             Rotate(swirl, angle=TAU, about_point=src_jar.water.get_center()),
             Rotate(stir_bar, angle=PI, about_point=stir_bar.get_center()),
             run_time=1.1,
         )
 
-        self.at("divide it")
-        # Arching pour paths transfer equal portions from the mixed source jar into both jars
+        self.at("divide it among jars")
         self.play(FadeOut(swirl), FadeOut(stir_bar), run_time=0.3)
         s_top = src_jar.rim.get_top() + UP * 0.08
         l_top = jar_l.rim.get_top() + UP * 0.06
@@ -534,16 +614,16 @@ class S02G7Model(SpokenScene):
         arc1_d.layout_ok = True
         arc2_d.layout_ok = True
 
-        def make_portion():
-            drop = Circle(radius=0.18, color=WATER, stroke_width=2.2, fill_color=WATER, fill_opacity=0.45)
-            c_a = make_cell(0, radius=0.045).move_to(drop.get_center() + LEFT * 0.055 + UP * 0.04)
-            c_b = make_cell(1, radius=0.045).move_to(drop.get_center() + RIGHT * 0.055 + DOWN * 0.04)
+        def make_portion(shapes=(0, 1)):
+            drop = Circle(radius=0.20, color=WATER, stroke_width=2.4, fill_color=WATER, fill_opacity=0.45)
+            c_a = make_cell(shapes[0], radius=0.048).move_to(drop.get_center() + LEFT * 0.06 + UP * 0.04)
+            c_b = make_cell(shapes[1], radius=0.048).move_to(drop.get_center() + RIGHT * 0.06 + DOWN * 0.04)
             g = VGroup(drop, c_a, c_b)
             g.layout_ok = True
             return g
 
-        portion1 = make_portion().move_to(s_top)
-        portion2 = make_portion().move_to(s_top)
+        portion1 = make_portion((0, 1)).move_to(s_top)
+        portion2 = make_portion((0, 2)).move_to(s_top)
         self.play(Create(arc1_d), Create(arc2_d), FadeIn(portion1), FadeIn(portion2), run_time=0.45)
         self.play(
             MoveAlongPath(portion1, arc1),
@@ -558,7 +638,7 @@ class S02G7Model(SpokenScene):
         self.play(FadeOut(arc1_d), FadeOut(arc2_d), FadeOut(portion1), FadeOut(portion2), run_time=0.3)
 
         self.at("similar communities")
-        sim_lab = T("similar start", size=30, color=CELL, weight=BOLD).move_to(stir_lab.get_center())
+        sim_lab = T("similar start", size=32, color=CELL, weight=BOLD).move_to(stir_lab.get_center())
         self.play(swap(stir_lab, sim_lab, run_time=0.45))
         self.finish()
 
@@ -671,523 +751,514 @@ class S03HsComparison(SpokenScene):
 
 
 class S04HsReplicates(SpokenScene):
-    """Two alike jars differ by chance -> rewind to source -> fill 8 replicates -> random group assignment."""
+    """Two alike jars differ by chance -> rewind to left source jar -> two rows of 5 replicates (no random tags)."""
 
     def construct(self):
         badge = level_badge(1)
         stag = corner_schematic()
         bench = Line([-6.2, BENCH_Y, 0], [6.2, BENCH_Y, 0], color=GREY, stroke_width=3.5)
 
-        j1 = make_jar(width=2.1, height=2.5, outline_color=USUAL, fill_level=0.74,
+        j1 = make_jar(width=2.15, height=2.55, outline_color=USUAL, fill_level=0.74,
                       n_cells=7, n_food=4, seed=71, cell_radius=0.085, food_radius=0.044)
-        j2 = make_jar(width=2.1, height=2.5, outline_color=USUAL, fill_level=0.74,
+        j2 = make_jar(width=2.15, height=2.55, outline_color=USUAL, fill_level=0.74,
                       n_cells=12, n_food=4, seed=72, cell_radius=0.085, food_radius=0.044)
-        j1.move_to([-2.1, BENCH_Y + j1.height / 2, 0])
-        j2.move_to([2.1, BENCH_Y + j2.height / 2, 0])
+        j1.move_to([-2.0, BENCH_Y + j1.height / 2, 0])
+        j2.move_to([2.0, BENCH_Y + j2.height / 2, 0])
         attach_drift(j1.cells, j1, seed=73, speed=0.24)
         attach_drift(j2.cells, j2, seed=74, speed=0.24)
 
         self.add(badge, bench, j1, j2, stag)
 
-        self.at("grow differently")
-        chance_lab = T("same treatment, different growth", size=28, color=CELL, weight=BOLD).move_to([0.4, 1.35, 0])
+        self.at("grow differently by chance")
+        chance_lab = T("same treatment, different growth", size=28, color=CELL, weight=BOLD).move_to([0.35, 1.35, 0])
         self.play(FadeIn(chance_lab, shift=UP * 0.12), run_time=0.55)
 
         self.at("make several")
-        # Clear pair and show source jar filling 8 independent jars
-        src = make_jar(width=1.7, height=2.05, outline_color=USUAL, fill_level=0.80,
-                       n_cells=12, n_food=5, seed=75, cell_radius=0.068, food_radius=0.036)
-        src.move_to([-4.65, -0.35, 0])
+        # Rewind to mixed pond-water source jar in left third and fill 2 rows of 5 independent jars (10 total)
+        src = make_jar(width=1.42, height=1.88, outline_color=USUAL, fill_level=0.80,
+                       n_cells=12, n_food=5, seed=75, cell_radius=0.062, food_radius=0.032)
+        src.move_to([-5.15, -0.60, 0])
         attach_drift(src.cells, src, seed=76, speed=0.26)
-        rep_jars = VGroup()
-        for i in range(8):
-            rj = make_jar(width=1.08, height=1.28, outline_color=USUAL, fill_level=0.72,
-                          n_cells=5 + (i % 2), n_food=2, seed=80 + i, cell_radius=0.052, food_radius=0.028, stroke_width=2.6)
-            col = i % 4
-            row = i // 4
-            rj.move_to([-1.5 + col * 1.88, 0.25 - row * 1.85, 0])
-            attach_drift(rj.cells, rj, seed=90 + i, speed=0.22)
-            rep_jars.add(rj)
+        src_lab = T("pond water", size=24, color=WATER, weight=BOLD).next_to(src, DOWN, buff=0.2)
+
+        top_row = VGroup()
+        bot_row = VGroup()
+        for c in range(5):
+            cx = -1.45 + c * 1.48
+            jt = make_jar(width=1.04, height=1.28, outline_color=AMBER, fill_level=0.72,
+                          n_cells=5 + (c % 2), n_food=4, seed=80 + c,
+                          cell_radius=0.050, food_radius=0.028, stroke_width=2.7)
+            jt.move_to([cx, 0.32, 0])
+            jb = make_jar(width=1.04, height=1.28, outline_color=USUAL, fill_level=0.72,
+                          n_cells=5 + ((c + 1) % 2), n_food=2, seed=85 + c,
+                          cell_radius=0.050, food_radius=0.028, stroke_width=2.7)
+            jb.move_to([cx, -1.55, 0])
+            attach_drift(jt.cells, jt, seed=90 + c, speed=0.22)
+            attach_drift(jb.cells, jb, seed=95 + c, speed=0.22)
+            top_row.add(jt)
+            bot_row.add(jb)
+
+        extra_head = T("extra food", size=24, color=AMBER, weight=BOLD).move_to([-3.22, 0.32, 0])
+        ctrl_head = T("control", size=26, color=USUAL, weight=BOLD).move_to([-3.22, -1.55, 0])
+
         self.play(
             FadeOut(j1), FadeOut(j2), FadeOut(chance_lab), FadeOut(bench),
-            FadeIn(src, shift=RIGHT * 0.2),
-            LaggedStart(*[FadeIn(rj, scale=0.85) for rj in rep_jars], lag_ratio=0.09),
-            run_time=1.3,
+            FadeIn(src, shift=RIGHT * 0.2), FadeIn(src_lab),
+            run_time=0.55,
         )
+        # Pour equal BLUE portions from source into the 10 independent jars
+        pour_dots = VGroup(*[
+            Dot(src.rim.get_top() + UP * 0.08, radius=0.08, color=WATER) for _ in range(10)
+        ])
+        for p in pour_dots:
+            p.layout_ok = True
+        self.add(pour_dots)
+        all_jars = [*top_row, *bot_row]
+        self.play(
+            LaggedStart(*[
+                AnimationGroup(
+                    pour_dots[i].animate.move_to(all_jars[i].water.get_center()),
+                    FadeIn(all_jars[i], scale=0.86),
+                )
+                for i in range(10)
+            ], lag_ratio=0.07),
+            FadeIn(extra_head), FadeIn(ctrl_head),
+            run_time=1.45,
+        )
+        self.play(FadeOut(pour_dots), run_time=0.25)
 
         self.at("replicates")
-        rep_lab = T("replicates", size=32, color=USUAL, weight=BOLD).move_to([1.3, 1.95, 0])
-        self.play(FadeIn(rep_lab, shift=UP * 0.12), run_time=0.45)
-
-        self.at("at random")
-        # Fixed-seed random assignment of 4 extra-food and 4 control tags
-        rng = np.random.default_rng(7)
-        assignments = np.array(["extra"] * 4 + ["control"] * 4)
-        rng.shuffle(assignments)
-
-        tags = VGroup()
-        for idx, (rj, kind) in enumerate(zip(rep_jars, assignments)):
-            col = AMBER if kind == "extra" else USUAL
-            txt = "extra" if kind == "extra" else "control"
-            tg = boxed_label(txt, color=col, size=22, pad=0.14, stroke=2.0, fill_opacity=0.22)
-            tg.next_to(rj, UP if idx < 4 else DOWN, buff=0.12)
-            tags.add(tg)
-
-        self.play(LaggedStart(*[FadeIn(tg, scale=0.75) for tg in tags], lag_ratio=0.07), run_time=0.85)
-        self.play(FadeOut(src), FadeOut(tags), run_time=0.35)
-
-        # Sort jars into their assigned top ('extra food') and bottom ('control') rows
-        # Pause cell updaters during the move, then resume inside the new live jar bounds.
-        extra_idx = [i for i, k in enumerate(assignments) if k == "extra"]
-        ctrl_idx = [i for i, k in enumerate(assignments) if k == "control"]
-        move_anims = []
-        for slot, idx in enumerate(extra_idx):
-            rep_jars[idx].cells.clear_updaters()
-            move_anims.append(rep_jars[idx].animate.move_to(np.array([-1.5 + slot * 1.88, 0.25, 0])))
-        for slot, idx in enumerate(ctrl_idx):
-            rep_jars[idx].cells.clear_updaters()
-            move_anims.append(rep_jars[idx].animate.move_to(np.array([-1.5 + slot * 1.88, -1.60, 0])))
-
-        self.play(*move_anims, run_time=1.0)
-        for idx in extra_idx:
-            attach_drift(rep_jars[idx].cells, rep_jars[idx], seed=90 + idx, speed=0.22)
-        for idx in ctrl_idx:
-            attach_drift(rep_jars[idx].cells, rep_jars[idx], seed=90 + idx, speed=0.22)
-
-        color_anims = []
-        for idx in extra_idx:
-            color_anims.append(rep_jars[idx].body.animate.set_stroke(AMBER, 3.0))
-            color_anims.append(rep_jars[idx].rim.animate.set_stroke(AMBER, 2.8))
-        for idx in ctrl_idx:
-            color_anims.append(rep_jars[idx].body.animate.set_stroke(USUAL, 2.8))
-            color_anims.append(rep_jars[idx].rim.animate.set_stroke(USUAL, 2.6))
-
-        extra_head = T("extra food", size=30, color=AMBER, weight=BOLD).move_to([-3.85, 0.25, 0])
-        ctrl_head = T("control", size=30, color=USUAL, weight=BOLD).move_to([-3.85, -1.60, 0])
-        self.play(*color_anims, FadeIn(extra_head), FadeIn(ctrl_head), run_time=0.45)
-        self.finish()
-
-
-class S05HsUses(SpokenScene):
-    """Carried jars on bench; three brief schematic objects pop in one per clause (no people)."""
-
-    def construct(self):
-        badge = level_badge(1)
-        stag = corner_schematic()
-
-        # Carried two-row jar array kept large on the left/centre
-        jars = VGroup()
-        for r, col in enumerate((AMBER, USUAL)):
-            for c in range(4):
-                j = make_jar(width=1.05, height=1.22, outline_color=col, fill_level=0.72,
-                             n_cells=6, n_food=4 if r == 0 else 2, seed=100 + r * 4 + c,
-                             cell_radius=0.05, food_radius=0.028, stroke_width=2.6)
-                j.move_to([-2.75 + c * 1.45, 0.35 - r * 1.75, 0])
-                attach_drift(j.cells, j, seed=110 + r * 4 + c, speed=0.22)
-                jars.add(j)
-
-        extra_head = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-4.85, 0.35, 0])
-        ctrl_head = T("control", size=28, color=USUAL, weight=BOLD).move_to([-4.85, -1.40, 0])
-        self.add(badge, extra_head, ctrl_head, jars, stag)
-
-        cx, cy = 4.25, -0.35
-
-        # 1. Ecologists: sample tube with two distinct cell shapes
-        self.at("ecologists")
-        tube1 = RoundedRectangle(corner_radius=0.25, width=1.15, height=2.25,
-                                 stroke_color=TEXT, stroke_width=3, fill_color=WATER, fill_opacity=0.18).move_to([cx, cy, 0])
-        s1a = VGroup(*[Circle(radius=0.11, color=CELL_EDGE, stroke_width=1.5, fill_color=CELL, fill_opacity=0.92).move_to([cx - 0.22, cy - 0.5 + i * 0.42, 0]) for i in range(3)])
-        s1b = VGroup(*[Square(side_length=0.20, color=TEXT, stroke_width=1.5, fill_color=AMBER, fill_opacity=0.92).move_to([cx + 0.22, cy - 0.4 + i * 0.42, 0]) for i in range(2)])
-        lab1 = T("ecologist", size=28, color=TEXT, weight=BOLD).next_to(tube1, DOWN, buff=0.25)
-        obj1 = VGroup(tube1, s1a, s1b, lab1)
-        self.play(FadeIn(obj1, scale=0.88), run_time=0.45)
-
-        # 2. Evolutionary biologists: two inherited markers shifting across generations
-        self.at("evolutionary biologists")
-        tube2 = RoundedRectangle(corner_radius=0.25, width=1.15, height=2.25,
-                                 stroke_color=TEXT, stroke_width=3, fill_color=WATER, fill_opacity=0.18).move_to([cx, cy, 0])
-        dots_gen1 = VGroup(
-            Dot([cx - 0.2, cy - 0.72, 0], radius=0.09, color=CELL),
-            Dot([cx + 0.0, cy - 0.72, 0], radius=0.09, color=AMBER),
-            Dot([cx + 0.2, cy - 0.72, 0], radius=0.09, color=CELL),
-        )
-        dots_gen2 = VGroup(
-            Dot([cx - 0.2, cy - 0.05, 0], radius=0.09, color=AMBER),
-            Dot([cx + 0.0, cy - 0.05, 0], radius=0.09, color=AMBER),
-            Dot([cx + 0.2, cy - 0.05, 0], radius=0.09, color=CELL),
-        )
-        dots_gen3 = VGroup(
-            Dot([cx - 0.2, cy + 0.62, 0], radius=0.09, color=AMBER),
-            Dot([cx + 0.0, cy + 0.62, 0], radius=0.09, color=AMBER),
-            Dot([cx + 0.2, cy + 0.62, 0], radius=0.09, color=AMBER),
-        )
-        lab2 = T("evolutionary\nbiologist", size=26, color=TEXT, weight=BOLD).next_to(tube2, DOWN, buff=0.22)
-        obj2 = VGroup(tube2, dots_gen1, dots_gen2, dots_gen3, lab2)
-        self.play(FadeOut(obj1), run_time=0.22)
-        self.play(FadeIn(obj2, scale=0.92), run_time=0.28)
-
-        # 3. Environmental scientists: vial beside a trace falling at disturbance and recovering
-        self.at("environmental scientists")
-        vial = RoundedRectangle(corner_radius=0.12, width=0.58, height=1.25,
-                                stroke_color=TEXT, stroke_width=2.8, fill_color=WATER, fill_opacity=0.22).move_to([cx - 0.85, cy, 0])
-        pts = [
-            [cx - 0.3, cy + 0.45, 0],
-            [cx + 0.15, cy + 0.45, 0],
-            [cx + 0.35, cy - 0.55, 0],
-            [cx + 0.75, cy - 0.20, 0],
-            [cx + 1.15, cy + 0.25, 0],
-            [cx + 1.45, cy + 0.40, 0],
-        ]
-        trace = VMobject(stroke_color=CELL, stroke_width=4.5).set_points_as_corners(pts)
-        dmark = DashedLine([cx + 0.15, cy - 0.75, 0], [cx + 0.15, cy + 0.75, 0], color=AMBER, stroke_width=2.8, dash_length=0.1)
-        lab3 = T("environmental\nscientist", size=26, color=TEXT, weight=BOLD).move_to([cx + 0.25, cy - 1.35, 0])
-        obj3 = VGroup(vial, dmark, trace, lab3)
-        self.play(FadeOut(obj2), run_time=0.22)
-        self.play(FadeIn(obj3, scale=0.92), run_time=0.28)
-
-        self.at("after disturbance")
-        self.play(FadeOut(obj3), run_time=0.55)
+        # Bracket the 2x5 array with full-contrast label 'replicates'
+        array_group = VGroup(top_row, bot_row)
+        brk = Brace(array_group, UP, buff=0.18, color=USUAL)
+        brk.layout_ok = True
+        rep_lab = T("replicates", size=32, color=USUAL, weight=BOLD).next_to(brk, UP, buff=0.14)
+        self.play(Create(brk), FadeIn(rep_lab, shift=UP * 0.1), run_time=0.55)
         self.finish()
 
 
 class S06ColCounts(SpokenScene):
-    """Hex hops to College; zoom on one jar, stir, pipette to chamber, microscope count builds live bar."""
+    """Hex hops to College; zoom on one jar, stir, pipette 0.5 mL to chamber, microscope -> count -> 'start' chart."""
 
     def construct(self):
         badge = level_badge(1)
         stag = corner_schematic()
 
+        # Carried 2x5 rows of jars from High school
         jars = VGroup()
         for r, col in enumerate((AMBER, USUAL)):
-            for c in range(4):
-                j = make_jar(width=1.05, height=1.22, outline_color=col, fill_level=0.72,
-                             n_cells=6, n_food=4 if r == 0 else 2, seed=120 + r * 4 + c,
+            for c in range(5):
+                j = make_jar(width=1.05, height=1.24, outline_color=col, fill_level=0.72,
+                             n_cells=6, n_food=4 if r == 0 else 2, seed=120 + r * 5 + c,
                              cell_radius=0.05, food_radius=0.028, stroke_width=2.6)
-                j.move_to([-2.2 + c * 1.65, 0.35 - r * 1.85, 0])
-                attach_drift(j.cells, j, seed=130 + r * 4 + c, speed=0.22)
+                j.move_to([-1.65 + c * 1.48, 0.32 - r * 1.85, 0])
+                attach_drift(j.cells, j, seed=130 + r * 5 + c, speed=0.22)
                 jars.add(j)
 
-        extra_head = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-4.15, 0.35, 0])
-        ctrl_head = T("control", size=28, color=USUAL, weight=BOLD).move_to([-4.15, -1.50, 0])
+        extra_head = T("extra food", size=26, color=AMBER, weight=BOLD).move_to([-3.25, 0.32, 0])
+        ctrl_head = T("control", size=26, color=USUAL, weight=BOLD).move_to([-3.25, -1.53, 0])
         self.add(badge, extra_head, ctrl_head, jars, stag)
 
         self.at("to measure growth")
         hop_badge(self, badge, 2, run_time=0.6)
 
-        # Zoom onto one jar
-        self.at("mix each jar")
-        zoom_jar = make_jar(width=2.2, height=2.65, outline_color=AMBER, fill_level=0.74,
-                            n_cells=10, n_food=6, seed=140, cell_radius=0.082, food_radius=0.044)
-        zoom_jar.move_to([-3.2, -0.45, 0])
+        self.at("mix")
+        # Zoom onto one jar in the center and stir it gently
+        zoom_jar = make_jar(width=2.35, height=2.85, outline_color=AMBER, fill_level=0.74,
+                            n_cells=10, n_food=6, seed=140, cell_radius=0.084, food_radius=0.044)
+        zoom_jar.move_to([0.0, -0.45, 0])
         attach_drift(zoom_jar.cells, zoom_jar, seed=141, speed=0.28)
-        swirl = Arc(radius=0.5, start_angle=0, angle=PI * 1.6, color=WATER, stroke_width=4).move_to(zoom_jar.water.get_center())
+        swirl = Arc(radius=0.52, start_angle=0, angle=PI * 1.6, color=WATER, stroke_width=4.2).move_to(zoom_jar.water.get_center())
         swirl.layout_ok = True
         self.play(
             FadeOut(jars), FadeOut(extra_head), FadeOut(ctrl_head),
-            FadeIn(zoom_jar, scale=0.85), Create(swirl),
-            run_time=0.7,
+            FadeIn(zoom_jar, scale=0.82), Create(swirl),
+            run_time=0.65,
         )
         self.play(Rotate(swirl, angle=TAU, about_point=zoom_jar.water.get_center()), run_time=0.8)
-        self.play(FadeOut(swirl), run_time=0.25)
+        self.play(FadeOut(swirl), run_time=0.2)
 
-        self.at("equal volume")
-        # Pipette removes measured BLUE drop into shallow rectangular chamber
-        pip_body = Polygon([-3.35, 2.0, 0], [-3.05, 2.0, 0], [-3.12, 0.35, 0], [-3.28, 0.35, 0],
-                           stroke_color=TEXT, stroke_width=2.8, fill_color=WATER, fill_opacity=0.28)
-        sample_drop = Dot([-3.2, 0.30, 0], radius=0.11, color=WATER)
-        chamber = Rectangle(width=3.6, height=2.2, stroke_color=TEXT, stroke_width=3.2,
-                            fill_color=WATER, fill_opacity=0.18).move_to([1.3, -0.25, 0])
-        chamber_lab = T("counting chamber", size=26, color=WATER, weight=BOLD).next_to(chamber, UP, buff=0.2)
-
-        # Magnified chamber holds exactly START_EXTRA[0] = 4 living TEAL cells + 3 AMBER food dots
-        ch_cells = VGroup(*[
-            make_cell(i, radius=0.13).move_to([0.2 + i * 0.72, -0.25 + (0.42 if i % 2 else -0.36), 0])
-            for i in range(START_EXTRA[0])
-        ])
-        ch_food = VGroup(*[
-            make_food_dot(0.065).move_to(p)
-            for p in ([0.85, 0.42, 0], [1.95, -0.78, 0], [2.65, 0.15, 0])
-        ])
-
-        self.play(FadeIn(pip_body), FadeIn(sample_drop), FadeIn(chamber), FadeIn(chamber_lab), run_time=0.65)
-        self.play(sample_drop.animate.move_to(chamber.get_center()), run_time=0.7)
-        self.play(FadeOut(sample_drop), FadeOut(pip_body), FadeIn(ch_cells), FadeIn(ch_food), run_time=0.5)
-
-        self.at("count the living")
-        # Schematic microscope icon briefly beside chamber
+        self.at("half a milliliter")
+        # Pipette draws one measured BLUE portion labeled '0.5 mL' into a shallow rectangular counting chamber
+        pip_body = Polygon([-0.16, 2.25, 0], [0.16, 2.25, 0], [0.08, 0.55, 0], [-0.08, 0.55, 0],
+                           stroke_color=TEXT, stroke_width=2.8, fill_color=WATER, fill_opacity=0.35)
+        sample_drop = Dot([0.0, 0.45, 0], radius=0.12, color=WATER)
+        sample_drop.layout_ok = True
+        vol_lab = T("0.5 mL", size=26, color=WATER, weight=BOLD).next_to(pip_body, RIGHT, buff=0.2)
+        chamber = Rectangle(width=2.6, height=0.85, stroke_color=TEXT, stroke_width=3.0,
+                            fill_color=WATER, fill_opacity=0.22).move_to([2.95, -0.55, 0])
+        chamber_lab = T("counting chamber", size=24, color=WATER, weight=BOLD).next_to(chamber, UP, buff=0.18)
+        # Schematic microscope briefly beside the chamber
         scope_arm = VGroup(
-            Line([4.25, -1.3, 0], [5.25, -1.3, 0], color=GREY, stroke_width=5),
-            Line([4.95, -1.3, 0], [4.95, 0.55, 0], color=GREY, stroke_width=5),
-            Line([4.95, 0.55, 0], [4.35, 0.55, 0], color=GREY, stroke_width=5),
-            Rectangle(width=0.32, height=0.85, stroke_color=TEXT, stroke_width=2.5, fill_color=GREY, fill_opacity=0.3).move_to([4.35, 0.25, 0]),
-            Line([4.05, -0.5, 0], [4.75, -0.5, 0], color=TEXT, stroke_width=3.5),
+            Line([4.65, -1.2, 0], [5.65, -1.2, 0], color=GREY, stroke_width=5),
+            Line([5.35, -1.2, 0], [5.35, 0.6, 0], color=GREY, stroke_width=5),
+            Line([5.35, 0.6, 0], [4.75, 0.6, 0], color=GREY, stroke_width=5),
+            Rectangle(width=0.32, height=0.82, stroke_color=TEXT, stroke_width=2.5,
+                      fill_color=GREY, fill_opacity=0.3).move_to([4.75, 0.3, 0]),
+            Line([4.45, -0.45, 0], [5.15, -0.45, 0], color=TEXT, stroke_width=3.5),
         )
-        scope_lab = T("microscope", size=24, color=TEXT).next_to(scope_arm, DOWN, buff=0.18)
-        self.play(FadeIn(scope_arm), FadeIn(scope_lab), run_time=0.45)
+        scope_lab = T("microscope", size=24, color=TEXT).next_to(scope_arm, DOWN, buff=0.16)
+        self.play(
+            FadeIn(pip_body), FadeIn(sample_drop), FadeIn(vol_lab),
+            FadeIn(chamber), FadeIn(chamber_lab),
+            FadeIn(scope_arm), FadeIn(scope_lab),
+            run_time=0.6,
+        )
+        self.play(sample_drop.animate.move_to(chamber.get_center()), run_time=0.55)
 
-        # Live bar rising by one unit per living TEAL cell (AMBER dots ignored)
+        self.at("count living cells")
+        # Replace with magnified chamber filling left and center thirds + live vertical bar on right third
+        mag_ch = Rectangle(width=6.6, height=3.8, stroke_color=TEXT, stroke_width=3.5,
+                           fill_color=WATER, fill_opacity=0.16).move_to([-1.65, -0.45, 0])
+        mag_ch.layout_ok = True
+        mag_lab = T("magnified 0.5 mL sample", size=26, color=WATER, weight=BOLD).next_to(mag_ch, UP, buff=0.18)
+
+        n_count = 6
+        ch_cells = VGroup()
+        rng = np.random.default_rng(146)
+        cell_pts = [
+            [-3.95, 0.65, 0], [-2.55, -0.15, 0], [-0.95, 0.72, 0],
+            [-3.45, -1.25, 0], [-1.55, -1.35, 0], [0.25, -0.35, 0],
+        ]
+        for i, p in enumerate(cell_pts):
+            c = make_cell(i, radius=0.18)
+            c.move_to(p)
+            ch_cells.add(c)
+        ch_food = VGroup(*[
+            make_food_dot(0.08).move_to(p)
+            for p in ([-2.95, 0.85, 0], [-0.25, 0.55, 0], [-2.35, -1.10, 0], [0.65, -1.25, 0])
+        ])
+
         count_val = ValueTracker(0.0)
-        bar_base_x = -0.5
-        bar_y = -2.25
-        bar_unit = 0.72
+        bar_x = 3.85
+        bar_base_y = -2.05
+        bar_unit = 0.54
+        bar_ax_x = Line([2.95, bar_base_y, 0], [4.75, bar_base_y, 0], color=TEXT, stroke_width=3.2)
+        bar_ax_y = Line([2.95, bar_base_y, 0], [2.95, bar_base_y + n_count * bar_unit + 0.35, 0], color=TEXT, stroke_width=3.2)
+        bar_ax_x.layout_ok = True
+        bar_ax_y.layout_ok = True
         live_bar = always_redraw(lambda: Rectangle(
-            width=max(0.04, count_val.get_value() * bar_unit), height=0.40,
-            stroke_width=0, fill_color=CELL, fill_opacity=0.92,
-        ).move_to([bar_base_x + count_val.get_value() * bar_unit / 2, bar_y, 0]))
-        bar_axis = Line([bar_base_x, bar_y - 0.30, 0], [bar_base_x, bar_y + 0.30, 0], color=TEXT, stroke_width=3.2)
-        bar_lab = T("cells per sample", size=26, color=CELL, weight=BOLD).move_to([1.2, -2.85, 0])
-        self.add(live_bar)
-        self.play(FadeIn(bar_axis), FadeIn(bar_lab), run_time=0.3)
+            width=1.05, height=max(0.04, count_val.get_value() * bar_unit),
+            stroke_width=0, fill_color=CELL, fill_opacity=0.90,
+        ).move_to([bar_x, bar_base_y + count_val.get_value() * bar_unit / 2, 0]))
+        bar_lab = T("cells per 0.5 mL", size=24, color=CELL, weight=BOLD).move_to([3.85, -2.62, 0])
 
+        self.play(
+            FadeOut(zoom_jar), FadeOut(pip_body), FadeOut(sample_drop), FadeOut(vol_lab),
+            FadeOut(chamber), FadeOut(chamber_lab), FadeOut(scope_arm), FadeOut(scope_lab),
+            run_time=0.35,
+        )
+        self.add(live_bar)
+        self.play(
+            FadeIn(mag_ch), FadeIn(mag_lab), FadeIn(ch_cells), FadeIn(ch_food),
+            FadeIn(bar_ax_x), FadeIn(bar_ax_y), FadeIn(bar_lab),
+            run_time=0.45,
+        )
         rings = VGroup()
-        for i in range(START_EXTRA[0]):
-            ring = Circle(radius=0.22, color=GOLD, stroke_width=3.5).move_to(ch_cells[i].get_center())
+        for i in range(n_count):
+            ring = Circle(radius=0.30, color=CELL_EDGE, stroke_width=3.6).move_to(ch_cells[i].get_center())
             ring.layout_ok = True
             rings.add(ring)
-            self.play(Create(ring), count_val.animate.set_value(i + 1), run_time=0.45)
+            self.play(Create(ring), count_val.animate.set_value(i + 1), run_time=0.32)
 
-        self.at("more cells")
-        # Replace close-up with grouped start-count bars for all 8 jars
+        self.at("more cells per sample")
+        # Transition close-up to one vertical chart labeled 'start' with 2 columns (control left, extra right), 5 short bars + dot each
         self.play(
-            FadeOut(zoom_jar), FadeOut(chamber), FadeOut(chamber_lab),
-            FadeOut(ch_cells), FadeOut(ch_food), FadeOut(scope_arm), FadeOut(scope_lab),
-            FadeOut(live_bar), FadeOut(bar_axis), FadeOut(bar_lab), FadeOut(rings),
-            run_time=0.5,
+            FadeOut(mag_ch), FadeOut(mag_lab), FadeOut(ch_cells), FadeOut(ch_food),
+            FadeOut(bar_ax_x), FadeOut(bar_ax_y), FadeOut(live_bar), FadeOut(bar_lab), FadeOut(rings),
+            run_time=0.35,
         )
-        max_v = 13.0
-        x0, max_w = -1.7, 6.2
-        ax_y = Line([x0, -2.3, 0], [x0, 1.5, 0], color=TEXT, stroke_width=3.2)
-        ax_x = Line([x0, -2.3, 0], [x0 + max_w, -2.3, 0], color=TEXT, stroke_width=3.2)
-        s_extra = make_bar_row(START_EXTRA, 1.15, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        s_ctrl = make_bar_row(START_CTRL, -0.75, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        eh = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-3.35, 0.55, 0])
-        ch = T("control", size=28, color=USUAL, weight=BOLD).move_to([-3.35, -1.35, 0])
-        t_start = T("start", size=30, color=TEXT, weight=BOLD).move_to([1.4, 2.0, 0])
-        xl = T("cells per sample", size=26, color=TEXT).move_to([1.4, -2.75, 0])
-        self.play(
-            Create(ax_y), Create(ax_x),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in s_extra], lag_ratio=0.08),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in s_ctrl], lag_ratio=0.08),
-            FadeIn(eh), FadeIn(ch), FadeIn(t_start), FadeIn(xl),
-            run_time=1.0,
-        )
+        start_chart = self._build_start_chart()
+        self.play(FadeIn(start_chart, shift=UP * 0.12), run_time=0.8)
         self.finish()
+
+    @staticmethod
+    def _build_start_chart():
+        return _make_two_col_vertical_bars(START_CTRL, START_EXTRA, title="start")
+
+
+def _make_two_col_vertical_bars(ctrl_vals, extra_vals, title="start", y_max=90.0):
+    """Vertical chart with two columns (white 'control' left, AMBER 'extra food' right),
+    five short vertical bars topped by one circular dot per jar. No numeric ticks.
+    """
+    x0, y0, width, height = -2.4, -1.85, 5.2, 3.65
+    y_scale = height / y_max
+    ax_y = Line([x0, y0, 0], [x0, y0 + height + 0.12, 0], color=TEXT, stroke_width=3.0)
+    ax_x = Line([x0, y0, 0], [x0 + width, y0, 0], color=TEXT, stroke_width=3.6)
+    ax_y.layout_ok = True
+    ax_x.layout_ok = True
+
+    yt = T("cells per 0.5 mL", size=24, color=TEXT, weight=BOLD).rotate(PI / 2)
+    yt.move_to([x0 - 0.55, y0 + height / 2, 0])
+    tt = T(title, size=32, color=TEXT, weight=BOLD).move_to([x0 + width / 2, y0 + height + 0.42, 0])
+
+    c_xs = [x0 + width * 0.27 + (i - 2) * 0.34 for i in range(5)]
+    e_xs = [x0 + width * 0.73 + (i - 2) * 0.34 for i in range(5)]
+
+    ctrl_bars, ctrl_dots = VGroup(), VGroup()
+    extra_bars, extra_dots = VGroup(), VGroup()
+    for i in range(5):
+        hc = max(0.08, ctrl_vals[i] * y_scale)
+        bc = Rectangle(width=0.22, height=hc, stroke_width=0, fill_color=USUAL, fill_opacity=0.45)
+        bc.move_to([c_xs[i], y0 + hc / 2, 0])
+        bc.layout_ok = True
+        dc = Dot([c_xs[i], y0 + hc, 0], radius=0.095, color=USUAL, fill_opacity=0.98)
+        dc.layout_ok = True
+        ctrl_bars.add(bc)
+        ctrl_dots.add(dc)
+
+        he = max(0.08, extra_vals[i] * y_scale)
+        be = Rectangle(width=0.22, height=he, stroke_width=0, fill_color=AMBER, fill_opacity=0.45)
+        be.move_to([e_xs[i], y0 + he / 2, 0])
+        be.layout_ok = True
+        de = Dot([e_xs[i], y0 + he, 0], radius=0.095, color=AMBER, fill_opacity=0.98)
+        de.layout_ok = True
+        extra_bars.add(be)
+        extra_dots.add(de)
+
+    lc = T("control", size=26, color=USUAL, weight=BOLD).move_to([x0 + width * 0.27, y0 - 0.38, 0])
+    le = T("extra food", size=26, color=AMBER, weight=BOLD).move_to([x0 + width * 0.73, y0 - 0.38, 0])
+
+    g = VGroup(ax_y, ax_x, yt, tt, ctrl_bars, extra_bars, ctrl_dots, extra_dots, lc, le)
+    g.ctrl_bars, g.ctrl_dots = ctrl_bars, ctrl_dots
+    g.extra_bars, g.extra_dots = extra_bars, extra_dots
+    g.title_mob = tt
+    g.y_title = yt
+    g.y0 = y0
+    g.x0 = x0
+    g.plot_w = width
+    g.plot_h = height
+    g.y_scale = y_scale
+    return g
 
 
 class S07ColChange(SpokenScene):
-    """Carry start bars -> advance time -> later bars -> subtract demo -> 8 individual change bars."""
+    """Carry 'start' counts -> time arrow -> 'later' counts -> vertical subtract demo -> 10-jar dot plot."""
 
     def construct(self):
         badge = level_badge(2)
         stag = corner_schematic()
 
-        max_v = 13.0
-        x0, max_w = -1.7, 6.2
-        ax_y = Line([x0, -2.3, 0], [x0, 1.5, 0], color=TEXT, stroke_width=3.2)
-        ax_x = Line([x0, -2.3, 0], [x0 + max_w, -2.3, 0], color=TEXT, stroke_width=3.2)
-        s_extra = make_bar_row(START_EXTRA, 1.15, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        s_ctrl = make_bar_row(START_CTRL, -0.75, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        eh = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-3.35, 0.55, 0])
-        ch = T("control", size=28, color=USUAL, weight=BOLD).move_to([-3.35, -1.35, 0])
-        t_start = T("start", size=30, color=TEXT, weight=BOLD).move_to([1.4, 2.0, 0])
-        xl = T("cells per sample", size=26, color=TEXT).move_to([1.4, -2.75, 0])
-        self.add(badge, ax_y, ax_x, s_extra, s_ctrl, eh, ch, t_start, xl, stag)
+        start_chart = _make_two_col_vertical_bars(START_CTRL, START_EXTRA, title="start")
+        self.add(badge, start_chart, stag)
 
         self.at("count again")
-        # Unnumbered time arrow advances above the plot
-        t_arrow = Arrow([-1.5, 2.55, 0], [3.5, 2.55, 0], color=GOLD, stroke_width=4, buff=0)
-        t_lab = T("time", size=26, color=GOLD, weight=BOLD).next_to(t_arrow, RIGHT, buff=0.18)
-        l_extra = make_bar_row(LATER_EXTRA, 1.15, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        l_ctrl = make_bar_row(LATER_CTRL, -0.75, x0, max_w, max_v, bar_h=0.26, gap=0.14, color=CELL)
-        t_later = T("later", size=30, color=TEXT, weight=BOLD).move_to([1.4, 2.0, 0])
-        self.play(GrowArrow(t_arrow), FadeIn(t_lab), run_time=0.8)
+        t_arrow = Arrow([-1.9, 2.75, 0], [2.1, 2.75, 0], color=GOLD, stroke_width=4, buff=0)
+        t_lab = T("time", size=24, color=GOLD, weight=BOLD).next_to(t_arrow, RIGHT, buff=0.16)
+        later_chart = _make_two_col_vertical_bars(LATER_CTRL, LATER_EXTRA, title="later")
+        self.play(GrowArrow(t_arrow), FadeIn(t_lab), run_time=0.7)
         self.play(
-            swap(t_start, t_later, run_time=0.45),
-            ReplacementTransform(s_extra, l_extra),
-            ReplacementTransform(s_ctrl, l_ctrl),
-            run_time=1.0,
+            ReplacementTransform(start_chart, later_chart),
+            run_time=1.05,
         )
 
         self.at("subtract")
-        # Demonstrate subtraction on one jar (index 0: start=4, later=10, change=6)
-        self.play(FadeOut(l_extra), FadeOut(l_ctrl), FadeOut(eh), FadeOut(ch), FadeOut(t_later),
-                  FadeOut(t_arrow), FadeOut(t_lab), FadeOut(xl), run_time=0.4)
-        demo_s_w = (START_EXTRA[0] / max_v) * max_w
-        demo_l_w = (LATER_EXTRA[0] / max_v) * max_w
-        demo_c_w = (CHANGE_EXTRA[0] / max_v) * max_w
-        demo_start = Rectangle(width=demo_s_w, height=0.46, stroke_width=0, fill_color=CELL, fill_opacity=0.65)
-        demo_start.move_to([x0 + demo_s_w / 2, 0.35, 0])
-        demo_later_common = Rectangle(width=demo_s_w, height=0.46, stroke_width=0, fill_color=CELL, fill_opacity=0.65)
-        demo_later_common.move_to([x0 + demo_s_w / 2, -0.55, 0])
-        demo_later_rem = Rectangle(width=demo_c_w, height=0.46, stroke_width=0, fill_color=CELL, fill_opacity=0.95)
-        demo_later_rem.move_to([x0 + demo_s_w + demo_c_w / 2, -0.55, 0])
+        # One-jar vertical subtraction demo in the center
+        self.play(FadeOut(later_chart), FadeOut(t_arrow), FadeOut(t_lab), run_time=0.35)
+        base_y = -1.65
+        ys = 3.4 / 90.0
+        s_val = START_EXTRA[1]      # 17
+        l_val = LATER_EXTRA[1]      # 67
+        c_val = l_val - s_val       # 50
+        hs = s_val * ys
+        hc = c_val * ys
 
-        lab_ds = T("start", size=28, color=TEXT).next_to(demo_start, LEFT, buff=0.35)
-        lab_dl = T("later", size=28, color=TEXT).next_to(demo_later_common, LEFT, buff=0.35)
-        eq_lab = T("later count − start count", size=28, color=GOLD, weight=BOLD).move_to([1.3, 1.55, 0])
-        self.play(FadeIn(demo_start), FadeIn(demo_later_common), FadeIn(demo_later_rem),
-                  FadeIn(lab_ds), FadeIn(lab_dl), FadeIn(eq_lab), run_time=0.6)
+        demo_ax = Line([-2.2, base_y, 0], [2.2, base_y, 0], color=TEXT, stroke_width=3.6)
+        demo_ax.layout_ok = True
+        b_start = Rectangle(width=1.05, height=hs, stroke_width=0, fill_color=CELL, fill_opacity=0.62)
+        b_start.move_to([-0.95, base_y + hs / 2, 0])
+        b_l_low = Rectangle(width=1.05, height=hs, stroke_width=0, fill_color=CELL, fill_opacity=0.62)
+        b_l_low.move_to([0.95, base_y + hs / 2, 0])
+        b_l_top = Rectangle(width=1.05, height=hc, stroke_width=0, fill_color=CELL, fill_opacity=0.96)
+        b_l_top.move_to([0.95, base_y + hs + hc / 2, 0])
+        for m in (b_start, b_l_low, b_l_top):
+            m.layout_ok = True
 
-        self.at("to find the change")
-        chg_lab = T("change", size=28, color=CELL, weight=BOLD).next_to(demo_later_common, LEFT, buff=0.35)
+        lab_s = T("start", size=26, color=TEXT, weight=BOLD).next_to(b_start, DOWN, buff=0.22)
+        lab_l = T("later", size=26, color=TEXT, weight=BOLD).next_to(b_l_low, DOWN, buff=0.22)
+        eq_lab = T("later − start", size=30, color=GOLD, weight=BOLD).move_to([0.0, 2.05, 0])
+
         self.play(
-            FadeOut(demo_start), FadeOut(lab_ds), FadeOut(demo_later_common),
-            demo_later_rem.animate.move_to([x0 + demo_c_w / 2, -0.55, 0]),
-            swap(lab_dl, chg_lab, run_time=0.45),
+            FadeIn(demo_ax), FadeIn(b_start), FadeIn(b_l_low), FadeIn(b_l_top),
+            FadeIn(lab_s), FadeIn(lab_l), FadeIn(eq_lab),
+            run_time=0.55,
+        )
+        # Common starting height fades; remaining upper segment slides down to zero baseline
+        chg_lab = T("change", size=28, color=CELL, weight=BOLD).move_to([0.0, base_y - 0.42, 0])
+        self.play(
+            FadeOut(b_start), FadeOut(lab_s), FadeOut(b_l_low), FadeOut(lab_l),
+            b_l_top.animate.move_to([0.0, base_y + hc / 2, 0]),
+            FadeIn(chg_lab),
             run_time=0.95,
         )
 
-        self.at("then compare")
-        # Replace close-up with all 8 individual change bars on one common scale
-        chg_max = 10.0
-        c_extra = make_bar_row(CHANGE_EXTRA, 1.15, x0, max_w, chg_max, bar_h=0.28, gap=0.14, color=CELL)
-        c_ctrl = make_bar_row(CHANGE_CTRL, -0.75, x0, max_w, chg_max, bar_h=0.28, gap=0.14, color=CELL)
-        eh2 = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-3.35, 0.52, 0])
-        ch2 = T("control", size=28, color=USUAL, weight=BOLD).move_to([-3.35, -1.38, 0])
-        xl2 = T("change per sample", size=28, color=TEXT, weight=BOLD).move_to([1.4, -2.75, 0])
-        self.play(
-            FadeOut(demo_later_rem), FadeOut(chg_lab), FadeOut(eq_lab),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in c_extra], lag_ratio=0.08),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in c_ctrl], lag_ratio=0.08),
-            FadeIn(eh2), FadeIn(ch2), FadeIn(xl2),
-            run_time=0.95,
+        self.at("compare the groups")
+        # Convert remaining height into one dot and reveal all 10 jars' change values as vertical bar-with-points dot plot
+        dp = build_dot_plot(
+            [
+                {"label": "control", "values": DOT_CTRL, "color": USUAL},
+                {"label": "extra food", "values": DOT_EXTRA_NO, "color": AMBER},
+            ],
+            x0=-2.6, y0=-1.65, width=5.4, height=3.65,
+            show_ticks=False, show_y_title=True, show_subtitle=False,
         )
+        demo_dot = Dot([0.0, base_y + hc, 0], radius=0.12, color=CELL, fill_opacity=1.0)
+        demo_dot.layout_ok = True
+        self.play(ReplacementTransform(b_l_top, demo_dot), FadeOut(demo_ax), FadeOut(chg_lab), FadeOut(eq_lab), run_time=0.35)
+        self.play(FadeOut(demo_dot), FadeIn(dp, shift=UP * 0.1), run_time=0.75)
         self.finish()
 
 
 def _predict_world(with_badge=True):
-    """Shared builder for s08_col_predict and s09_pause so the pause frame matches exactly."""
+    """Shared vertical bar-with-points dot plot for s08_col_predict and s09_pause verbatim."""
     g = VGroup()
     if with_badge:
         g.add(level_badge(2))
     g.add(corner_schematic())
 
-    x0, max_w, chg_max = -1.7, 6.2, 10.0
-    ax_y = Line([x0, -2.15, 0], [x0, 1.55, 0], color=TEXT, stroke_width=3.2)
-    ax_x = Line([x0, -2.15, 0], [x0 + max_w, -2.15, 0], color=TEXT, stroke_width=3.2)
-    c_extra = make_bar_row(CHANGE_EXTRA, 1.15, x0, max_w, chg_max, bar_h=0.28, gap=0.14, color=CELL)
-    c_ctrl = make_bar_row(CHANGE_CTRL, -0.70, x0, max_w, chg_max, bar_h=0.28, gap=0.14, color=CELL)
-    eh = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-3.35, 0.52, 0])
-    ch = T("control", size=28, color=USUAL, weight=BOLD).move_to([-3.35, -1.33, 0])
-    xl = T("change per sample", size=24, color=TEXT).move_to([1.4, -2.55, 0])
-
-    # Small companion jars on the right so TEAL cells stay alive
-    j_e = make_jar(width=1.08, height=1.22, outline_color=AMBER, fill_level=0.72,
-                   n_cells=8, n_food=5, seed=151, cell_radius=0.052, food_radius=0.028, stroke_width=2.6)
-    j_c = make_jar(width=1.08, height=1.22, outline_color=USUAL, fill_level=0.72,
-                   n_cells=8, n_food=2, seed=152, cell_radius=0.052, food_radius=0.028, stroke_width=2.6)
-    j_e.move_to([5.25, 0.52, 0])
-    j_c.move_to([5.25, -1.33, 0])
-    attach_drift(j_e.cells, j_e, seed=153, speed=0.26)
-    attach_drift(j_c.cells, j_c, seed=154, speed=0.26)
-
-    g.add(ax_y, ax_x, c_extra, c_ctrl, eh, ch, xl, j_e, j_c)
-    g.c_extra, g.c_ctrl, g.ax_y, g.ax_x, g.eh, g.ch, g.xl, g.j_e, g.j_c = (
-        c_extra, c_ctrl, ax_y, ax_x, eh, ch, xl, j_e, j_c
+    dp = build_dot_plot(
+        [
+            {"label": "control", "values": DOT_CTRL, "color": USUAL},
+            {"label": "extra food", "values": DOT_EXTRA_NO, "color": AMBER},
+        ],
+        x0=-2.6, y0=-1.65, width=5.4, height=3.65,
+        show_ticks=True, show_y_title=True, show_subtitle=True,
+        y_title_text="cells gained per 0.5 mL", subtitle_text="schematic example",
     )
+    g.add(dp)
+    g.dp = dp
     return g
 
 
 class S08ColPredict(SpokenScene):
-    """Hold overlapping common-scale change bars and pose 'Did extra food help?'."""
+    """Centered vertical bar-with-points dot plot (0, 50, 100, 150) + question 'Did extra food help?'."""
 
     def construct(self):
         world = _predict_world(with_badge=True)
+        dp = world.dp
         self.add(world)
 
-        self.at("similar gains")
-        # Gentle highlight line spanning the overlapping ends (no answer yet)
-        ov_line = DashedLine([world.c_extra[0].get_right()[0], 1.35, 0],
-                             [world.c_ctrl[0].get_right()[0], -1.95, 0],
-                             color=GOLD, stroke_width=3.0, dash_length=0.14)
-        ov_line.layout_ok = True
-        self.play(Create(ov_line), run_time=0.7)
-        self.play(FadeOut(ov_line), run_time=0.5)
+        self.at("each dot is one jar")
+        # Gentle pulse on the 10 replicate dots
+        all_dots = VGroup(*dp.dot_groups[0], *dp.dot_groups[1])
+        self.play(
+            LaggedStart(*[d.animate.scale(1.42) for d in all_dots], lag_ratio=0.05),
+            run_time=0.65,
+        )
+        self.play(
+            LaggedStart(*[d.animate.scale(1 / 1.42) for d in all_dots], lag_ratio=0.05),
+            run_time=0.65,
+        )
 
-        self.at("do these counts")
-        q = question_card("Did extra food help?", y=-3.22, color=GOLD, size=32)
-        self.play(FadeIn(q.question, shift=UP * 0.12), run_time=0.6)
+        self.at("both groups cluster")
+        # Soft horizontal band around 50
+        band = Rectangle(
+            width=dp.plot_w, height=34 * dp.y_scale,
+            stroke_width=0, fill_color=GOLD, fill_opacity=0.14,
+        ).move_to([dp.x0 + dp.plot_w / 2, dp.y_of(52.5), 0])
+        band.layout_ok = True
+        self.play(FadeIn(band), run_time=0.55)
+        self.play(FadeOut(band), run_time=0.55)
+
+        self.at("did extra food help")
+        q = question_card("Did extra food help?", y=-3.05, color=GOLD, size=34)
+        self.play(FadeIn(q.question, shift=UP * 0.12), run_time=0.55)
         self.finish()
 
 
 class S09Pause(PredictPause):
     QUESTION = "Did extra food help?"
     SECONDS = 4.5
-    CARD = {"y": -3.22, "size": 32}
-    RING_AT = (3.85, -3.12, 0)
+    CARD = {"y": -3.05, "size": 34}
+    RING_AT = (3.95, -2.95, 0)
 
     def backdrop(self):
         return _predict_world(with_badge=False)
 
 
 class S10ColAnswer(SpokenScene):
-    """Highlight each group, align to show overlap, show 'No clear evidence', then outlined 'If food helped'."""
+    """Side-by-side 'No difference' (left) and 'Clear difference' (right) sharing y-scale, label, subtitle."""
 
     def construct(self):
         world = _predict_world(with_badge=True)
-        q = question_card("Did extra food help?", y=-3.22, color=GOLD, size=32)
+        q = question_card("Did extra food help?", y=-3.05, color=GOLD, size=34)
         self.add(world, q.question)
 
-        x0, max_w, chg_max = -1.7, 6.2, 10.0
+        # Target side-by-side geometry sharing exact y-scale (0..150)
+        y0, height = -2.10, 3.65
+        left_dp = build_dot_plot(
+            [
+                {"label": "control", "values": DOT_CTRL, "color": USUAL},
+                {"label": "extra food", "values": DOT_EXTRA_NO, "color": AMBER},
+            ],
+            x0=-4.55, y0=y0, width=4.05, height=height,
+            bar_w=0.78, dot_r=0.095, label_size=24, tick_size=22,
+            show_ticks=True, show_y_title=True, show_subtitle=False,
+            title_text="No clear difference", title_color=TEXT, title_size=28,
+        )
+        right_dp = build_dot_plot(
+            [
+                {"label": "control", "values": DOT_CTRL, "color": USUAL},
+                {"label": "extra food", "values": DOT_EXTRA_CLR, "color": AMBER},
+            ],
+            x0=1.25, y0=y0, width=4.05, height=height,
+            bar_w=0.78, dot_r=0.095, label_size=24, tick_size=22,
+            show_ticks=True, show_y_title=False, show_subtitle=False,
+            title_text="Clear difference", title_color=GOLD, title_size=28,
+        )
+        shared_sub = T("schematic example", size=22, color=TEXT).move_to([0.38, y0 + height + 0.86, 0])
 
-        self.at("extra food")
-        hl_e = SurroundingRectangle(world.c_extra, color=AMBER, stroke_width=3.5, buff=0.10, corner_radius=0.08)
-        hl_e.layout_ok = True
-        self.play(Create(hl_e), run_time=0.5)
-
-        self.at("the control")
-        hl_c = SurroundingRectangle(world.c_ctrl, color=USUAL, stroke_width=3.5, buff=0.10, corner_radius=0.08)
-        hl_c.layout_ok = True
-        self.play(FadeOut(hl_e), Create(hl_c), run_time=0.5)
-
-        self.at("both groups")
-        # Interleave control bars lightly next to extra-food bars to show overlap directly
+        self.at("both groups rose")
+        self.play(
+            FadeOut(q.question),
+            ReplacementTransform(world.dp, left_dp),
+            FadeIn(shared_sub),
+            run_time=0.85,
+        )
+        # Soft translucent band across overlapping range (~42 to 63)
         ov_band = Rectangle(
-            width=(2.0 / chg_max) * max_w, height=3.45,
-            stroke_color=GOLD, stroke_width=2.5, fill_color=GOLD, fill_opacity=0.12,
-        ).move_to([x0 + (6.0 / chg_max) * max_w, -0.35, 0])
+            width=left_dp.plot_w, height=(63 - 42) * left_dp.y_scale,
+            stroke_width=0, fill_color=GOLD, fill_opacity=0.22,
+        ).move_to([left_dp.x0 + left_dp.plot_w / 2, left_dp.y_of(52.5), 0])
         ov_band.layout_ok = True
-        self.play(FadeOut(hl_c), FadeIn(ov_band), run_time=0.6)
+        self.play(FadeIn(ov_band), run_time=0.55)
 
-        self.at("no clear evidence")
-        ans = T("No clear evidence", size=34, color=GOLD, weight=BOLD).move_to([-0.5, -3.22, 0])
-        self.play(swap(q.question, ans, run_time=0.5))
+        self.at("in a clear result")
+        self.play(FadeIn(right_dp, shift=LEFT * 0.15), run_time=0.9)
 
-        self.at("consistently larger")
-        # Clear 'No clear evidence', overlap band, and jars BEFORE showing hypothetical 'If food helped'
-        self.play(
-            FadeOut(ov_band), FadeOut(ans),
-            FadeOut(world.j_e), FadeOut(world.j_c),
-            run_time=0.32,
+        self.at("little or no overlap")
+        # Clean vertical double-arrow in open gap between top control dot (60) and bottom extra-food dot (106)
+        gx = right_dp.x0 + right_dp.plot_w / 2
+        gap_arr = DoubleArrow(
+            [gx, right_dp.y_of(61), 0], [gx, right_dp.y_of(105), 0],
+            color=GOLD, stroke_width=3.6, buff=0.03,
+            max_tip_length_to_length_ratio=0.18,
         )
-        h_extra = make_bar_row(HYP_EXTRA, 1.15, x0, max_w, 12.0, bar_h=0.28, gap=0.14, color=AMBER, outline_only=True)
-        h_ctrl = make_bar_row(HYP_CTRL, -0.70, x0, max_w, 12.0, bar_h=0.28, gap=0.14, color=USUAL, outline_only=True)
-        h_title = T("If food helped", size=32, color=GOLD, weight=BOLD).move_to([1.4, 2.0, 0])
-        self.play(
-            ReplacementTransform(world.c_extra, h_extra),
-            ReplacementTransform(world.c_ctrl, h_ctrl),
-            FadeIn(h_title),
-            run_time=0.72,
-        )
+        gap_arr.layout_ok = True
+        gap_lab = T("no overlap", size=24, color=GOLD, weight=BOLD).move_to([gx - 0.92, right_dp.y_of(83), 0])
+        self.play(Create(gap_arr), FadeIn(gap_lab), run_time=0.65)
         self.finish()
 
 
 class S11GradHidden(SpokenScene):
-    """Hex hops to Graduate; outlined 'If food helped' -> equal-volume liquid dispensers -> chemistry '?'."""
+    """Hex hops to Graduate; carry 'Clear difference' dot plot -> equal-volume doses -> chemistry '?' indicator."""
 
     def construct(self):
         badge = level_badge(2)
         stag = corner_schematic()
 
-        x0, max_w = -1.7, 6.2
-        ax_y = Line([x0, -2.15, 0], [x0, 1.55, 0], color=TEXT, stroke_width=3.2)
-        ax_x = Line([x0, -2.15, 0], [x0 + max_w, -2.15, 0], color=TEXT, stroke_width=3.2)
-        h_extra = make_bar_row(HYP_EXTRA, 1.15, x0, max_w, 12.0, bar_h=0.28, gap=0.14, color=AMBER, outline_only=True)
-        h_ctrl = make_bar_row(HYP_CTRL, -0.70, x0, max_w, 12.0, bar_h=0.28, gap=0.14, color=USUAL, outline_only=True)
-        eh = T("extra food", size=28, color=AMBER, weight=BOLD).move_to([-3.35, 0.52, 0])
-        ch = T("control", size=28, color=USUAL, weight=BOLD).move_to([-3.35, -1.33, 0])
-        h_title = T("If food helped", size=32, color=GOLD, weight=BOLD).move_to([1.4, 2.0, 0])
-        self.add(badge, ax_y, ax_x, h_extra, h_ctrl, eh, ch, h_title, stag)
+        # Begin on the 'Clear difference' dot plot carried from College
+        dp = build_dot_plot(
+            [
+                {"label": "control", "values": DOT_CTRL, "color": USUAL},
+                {"label": "extra food", "values": DOT_EXTRA_CLR, "color": AMBER},
+            ],
+            x0=-2.6, y0=-1.65, width=5.4, height=3.65,
+            show_ticks=True, show_y_title=True, show_subtitle=True,
+            y_title_text="cells gained per 0.5 mL", subtitle_text="schematic example",
+            title_text="Clear difference", title_color=GOLD, title_size=28,
+        )
+        self.add(badge, dp, stag)
 
         self.at("even a difference")
         hop_badge(self, badge, 3, run_time=0.6)
@@ -1199,7 +1270,7 @@ class S11GradHidden(SpokenScene):
         j_food = make_jar(width=2.15, height=2.45, outline_color=AMBER, fill_level=0.72,
                           n_cells=8, n_food=12, seed=162, cell_radius=0.08, food_radius=0.042)
         j_ctrl.move_to([-2.75, BENCH_Y + j_ctrl.height / 2, 0])
-        j_food.move_to([1.55, BENCH_Y + j_food.height / 2, 0])
+        j_food.move_to([1.45, BENCH_Y + j_food.height / 2, 0])
         attach_drift(j_ctrl.cells, j_ctrl, seed=163, speed=0.24)
         attach_drift(j_food.cells, j_food, seed=164, speed=0.24)
 
@@ -1211,17 +1282,15 @@ class S11GradHidden(SpokenScene):
             make_food_dot(0.048).move_to(disp_r.get_center() + np.array([dx, dy, 0]))
             for dx, dy in ((-0.12, 0.16), (0.11, 0.06), (-0.06, -0.12), (0.12, -0.18), (0.0, 0.24))
         ])
-        ctrl_jar_lab = T("control", size=28, color=USUAL, weight=BOLD).next_to(j_ctrl, DOWN, buff=0.25)
-        food_jar_lab = T("extra food", size=28, color=AMBER, weight=BOLD).next_to(j_food, DOWN, buff=0.25)
+        ctrl_jar_lab = T("control", size=28, color=USUAL, weight=BOLD).next_to(j_ctrl, DOWN, buff=0.24)
+        food_jar_lab = T("extra food", size=28, color=AMBER, weight=BOLD).next_to(j_food, DOWN, buff=0.24)
         l_lab = T("usual liquid", size=26, color=USUAL, weight=BOLD).next_to(disp_l, UP, buff=0.16)
         r_lab = T("fresh liquid", size=26, color=WATER, weight=BOLD).next_to(disp_r, UP, buff=0.16)
         stream_l = Line(disp_l.get_bottom(), j_ctrl.water.get_top() + UP * 0.2, color=WATER, stroke_width=6)
         stream_r = Line(disp_r.get_bottom(), j_food.water.get_top() + UP * 0.2, color=WATER, stroke_width=6)
-        self.play(
-            FadeOut(ax_y), FadeOut(ax_x), FadeOut(h_extra), FadeOut(h_ctrl),
-            FadeOut(eh), FadeOut(ch), FadeOut(h_title),
-            run_time=0.35,
-        )
+        stream_l.layout_ok = True
+        stream_r.layout_ok = True
+        self.play(FadeOut(dp), run_time=0.32)
         self.play(
             FadeIn(bench), FadeIn(j_ctrl), FadeIn(j_food),
             FadeIn(ctrl_jar_lab), FadeIn(food_jar_lab),
@@ -1234,298 +1303,293 @@ class S11GradHidden(SpokenScene):
             disp_r_food.animate.move_to(j_food.water.get_center()),
             run_time=0.75,
         )
-        self.play(FadeOut(stream_l), FadeOut(stream_r), FadeOut(disp_r_food), run_time=0.35)
+        self.play(FadeOut(stream_l), FadeOut(stream_r), FadeOut(disp_r_food), run_time=0.32)
 
         self.at("chemistry")
-        # Qualitative chemistry indicator beside extra-food jar with '?'
         chem_bar = RoundedRectangle(corner_radius=0.10, width=0.36, height=1.75,
-                                    stroke_color=WATER, stroke_width=2.8, fill_opacity=0.12).move_to([3.55, -0.85, 0])
+                                    stroke_color=WATER, stroke_width=2.8, fill_opacity=0.12).move_to([3.50, -0.85, 0])
+        chem_bar.layout_ok = True
         chem_level = ValueTracker(0.48)
         chem_fill = always_redraw(lambda: RoundedRectangle(
             corner_radius=0.06, width=0.24, height=max(0.15, 1.55 * chem_level.get_value()),
             stroke_width=0, fill_color=WATER, fill_opacity=0.85,
-        ).move_to([3.55, chem_bar.get_bottom()[1] + 0.1 + 1.55 * chem_level.get_value() / 2, 0]))
+        ).move_to([3.50, chem_bar.get_bottom()[1] + 0.1 + 1.55 * chem_level.get_value() / 2, 0]))
         chem_q = T("?", size=40, color=GOLD, weight=BOLD).next_to(chem_bar, UP, buff=0.14)
         chem_lab = T("chemistry\nmay change", size=24, color=WATER, weight=BOLD).next_to(chem_bar, RIGHT, buff=0.22)
-        self.play(FadeIn(chem_bar), FadeIn(chem_fill), FadeIn(chem_q), FadeIn(chem_lab), run_time=0.55)
-        self.play(chem_level.animate.set_value(0.82), run_time=0.6)
-        self.play(chem_level.animate.set_value(0.32), run_time=0.55)
+        self.play(FadeIn(chem_bar), FadeIn(chem_fill), FadeIn(chem_q), FadeIn(chem_lab), run_time=0.52)
+        self.play(chem_level.animate.set_value(0.82), run_time=0.55)
+        self.play(chem_level.animate.set_value(0.32), run_time=0.50)
 
         self.at("affecting growth")
-        # Dotted arrow with '?' toward cell-count change
-        dot_arr = DashedLine([3.73, -1.65, 0], [4.95, -2.15, 0], color=GOLD, stroke_width=3.5, dash_length=0.12)
-        gr_lab = T("growth ?", size=26, color=CELL, weight=BOLD).move_to([5.15, -2.72, 0])
-        self.play(Create(dot_arr), FadeIn(gr_lab), run_time=0.6)
+        dot_arr = DashedLine([3.70, -1.65, 0], [4.95, -2.15, 0], color=GOLD, stroke_width=3.5, dash_length=0.12)
+        dot_arr.layout_ok = True
+        gr_lab = T("growth ?", size=26, color=CELL, weight=BOLD).move_to([5.10, -2.72, 0])
+        self.play(Create(dot_arr), FadeIn(gr_lab), run_time=0.58)
         self.finish()
 
 
 class S12GradControl(SpokenScene):
-    """3-group experimental design (usual control, liquid only, extra food) -> 3-row change plot & comparison."""
+    """Source jar divides into 3 groups of 5 jars (no random tags) -> 3-column vertical dot plot matching College."""
 
     def construct(self):
         badge = level_badge(3)
         stag = corner_schematic()
 
-        # Three rows of 4 jars each
+        # Mixed pond-water source jar in the left third
+        src = make_jar(width=1.45, height=1.85, outline_color=USUAL, fill_level=0.80,
+                       n_cells=11, n_food=4, seed=169, cell_radius=0.058, food_radius=0.030)
+        src.move_to([-4.95, -0.55, 0])
+        attach_drift(src.cells, src, seed=170, speed=0.24)
+        src_lab = T("pond water", size=22, color=WATER, weight=BOLD).next_to(src, DOWN, buff=0.18)
+
+        # Three rows of 5 independent jars each (15 total)
         row_specs = [
-            ("usual-food control", USUAL, 1.35, 3, 170),
-            ("liquid only", WATER, -0.45, 3, 180),
-            ("extra food", AMBER, -2.25, 8, 190),
+            ("usual control", USUAL, 1.48, 3, 171),
+            ("liquid only", WATER, -0.45, 3, 181),
+            ("extra food", AMBER, -2.38, 8, 191),
         ]
         groups = VGroup()
         heads = VGroup()
         for label_txt, col, ry, nf, sd in row_specs:
-            h = T(label_txt, size=26, color=col, weight=BOLD).move_to([-4.05, ry, 0])
+            h = T(label_txt, size=24, color=col, weight=BOLD).move_to([-2.72, ry, 0])
             heads.add(h)
             row = VGroup()
-            for c in range(4):
-                j = make_jar(width=0.95, height=1.12, outline_color=col, fill_level=0.72,
-                             n_cells=6, n_food=nf, seed=sd + c, cell_radius=0.044, food_radius=0.024, stroke_width=2.6)
-                j.move_to([-1.25 + c * 1.55, ry, 0])
-                attach_drift(j.cells, j, seed=sd + 20 + c, speed=0.22)
+            for c in range(5):
+                j = make_jar(width=0.90, height=1.08, outline_color=col, fill_level=0.72,
+                             n_cells=5, n_food=nf, seed=sd + c, cell_radius=0.042, food_radius=0.024, stroke_width=2.5)
+                j.move_to([-0.92 + c * 1.42, ry, 0])
+                attach_drift(j.cells, j, seed=sd + 20 + c, speed=0.20)
                 row.add(j)
             groups.add(row)
 
-        # Start with usual control & extra food, introduce liquid-only on first sentence
-        self.add(badge, heads[0], heads[2], groups[0], groups[2], stag)
+        self.add(badge, src, src_lab, heads[0], heads[2], groups[0], groups[2], stag)
 
         self.at("give another group")
-        self.play(FadeIn(heads[1], shift=RIGHT * 0.2),
-                  LaggedStart(*[FadeIn(j, scale=0.85) for j in groups[1]], lag_ratio=0.1),
-                  run_time=1.0)
+        # Introduce 'liquid only' row with equal BLUE portions from source
+        self.play(
+            FadeIn(heads[1], shift=RIGHT * 0.15),
+            LaggedStart(*[FadeIn(j, scale=0.84) for j in groups[1]], lag_ratio=0.08),
+            run_time=1.0,
+        )
 
         self.at("without extra food")
-        hl_liq = SurroundingRectangle(groups[1], color=WATER, stroke_width=3.2, buff=0.12, corner_radius=0.1)
+        hl_liq = SurroundingRectangle(groups[1], color=WATER, stroke_width=3.2, buff=0.10, corner_radius=0.1)
         hl_liq.layout_ok = True
         self.play(Create(hl_liq), run_time=0.55)
         self.play(FadeOut(hl_liq), run_time=0.35)
 
         self.at("no effect")
-        # Transform jars into 3-row common-scale change plot
-        x0, max_w, max_v = -1.6, 6.2, 13.0
-        ax_y = Line([x0, -2.85, 0], [x0, 1.95, 0], color=TEXT, stroke_width=3.2)
-        ax_x = Line([x0, -2.85, 0], [x0 + max_w, -2.85, 0], color=TEXT, stroke_width=3.2)
-        xl = T("change per sample", size=24, color=TEXT).move_to([1.5, -3.38, 0])
-
-        b_ctrl_1 = make_bar_row(CTRL_NO_EFF, 1.72, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        b_liq_1 = make_bar_row(LIQ_NO_EFF, -0.05, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        b_ext_1 = make_bar_row(EXT_NO_EFF, -1.82, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        st_lab = T("no liquid effect", size=28, color=WATER, weight=BOLD).move_to([1.5, 2.35, 0])
-
-        self.play(
-            FadeOut(groups),
-            Create(ax_y), Create(ax_x), FadeIn(xl), FadeIn(st_lab),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in b_ctrl_1], lag_ratio=0.06),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in b_liq_1], lag_ratio=0.06),
-            LaggedStart(*[GrowFromEdge(b, LEFT) for b in b_ext_1], lag_ratio=0.06),
-            run_time=1.0,
+        # Replace jars with single large 3-column vertical bar-with-points dot plot (0, 50, 100, 150)
+        dp3 = build_dot_plot(
+            [
+                {"label": "usual control", "values": DOT_CTRL, "color": USUAL},
+                {"label": "liquid only", "values": DOT_LIQ_NO_EFF, "color": WATER, "outline_only": True},
+                {"label": "extra food", "values": DOT_EXTRA_CLR, "color": AMBER},
+            ],
+            x0=-3.35, y0=-1.65, width=7.55, height=3.65,
+            bar_w=1.05, dot_r=0.11, label_size=24, tick_size=22,
+            show_ticks=True, show_y_title=True, show_subtitle=True,
+            y_title_text="cells gained per 0.5 mL", subtitle_text="schematic example",
         )
+        self.play(
+            FadeOut(src), FadeOut(src_lab), FadeOut(groups), FadeOut(heads),
+            run_time=0.35,
+        )
+        self.play(FadeIn(dp3, shift=UP * 0.1), run_time=0.8)
 
         self.at("consistently differ")
-        # Transform to second possible outcome where liquid-only > usual control; mark failed match in RED
-        b_ctrl_2 = make_bar_row(CTRL_LIQ_MAT, 1.72, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        b_liq_2 = make_bar_row(LIQ_LIQ_MAT, -0.05, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        b_ext_2 = make_bar_row(EXT_LIQ_MAT, -1.82, x0, max_w, max_v, bar_h=0.21, gap=0.10, color=CELL)
-        st_lab2 = T("liquid matters", size=28, color=FAIL, weight=BOLD).move_to([1.5, 2.35, 0])
-        fail_box = SurroundingRectangle(VGroup(b_ctrl_2, b_liq_2), color=FAIL, stroke_width=3.5, buff=0.12, corner_radius=0.1)
-        fail_box.layout_ok = True
-        self.play(
-            ReplacementTransform(b_ctrl_1, b_ctrl_2),
-            ReplacementTransform(b_liq_1, b_liq_2),
-            ReplacementTransform(b_ext_1, b_ext_2),
-            swap(st_lab, st_lab2, run_time=0.45),
-            run_time=0.95,
+        # Keep usual control & extra food fixed; animate ONLY liquid-only dots, bar & mean line upward to 88..111
+        liq_cx = dp3.col_xs[1]
+        mean_new = float(np.mean(DOT_LIQ_MATTER))
+        bh_new = mean_new * dp3.y_scale
+        new_bar = Rectangle(
+            width=1.05, height=bh_new,
+            stroke_color=WATER, stroke_width=2.2, stroke_opacity=0.65,
+            fill_color=WATER, fill_opacity=0.10,
+        ).move_to([liq_cx, dp3.y0 + bh_new / 2, 0])
+        new_bar.layout_ok = True
+        new_ml = Line(
+            [liq_cx - 1.05 * 0.54, dp3.y_of(mean_new), 0],
+            [liq_cx + 1.05 * 0.54, dp3.y_of(mean_new), 0],
+            color=WATER, stroke_width=4.0,
         )
-        self.play(Create(fail_box), run_time=0.5)
+        new_ml.layout_ok = True
+
+        dot_anims = []
+        for j, v_new in enumerate(DOT_LIQ_MATTER):
+            d = dp3.dot_groups[1][j]
+            dot_anims.append(d.animate.move_to([d.get_center()[0], dp3.y_of(v_new), 0]))
+
+        self.play(
+            ReplacementTransform(dp3.bars[1], new_bar),
+            ReplacementTransform(dp3.mean_lines[1], new_ml),
+            *dot_anims,
+            run_time=1.05,
+        )
+        # Brief RED failed-check highlight in the open gap between usual control (60) and liquid only (88)
+        gap_x = (dp3.col_xs[0] + dp3.col_xs[1]) / 2
+        y_lo = dp3.y_of(60)
+        y_hi = dp3.y_of(88)
+        cap_lo = Line([gap_x - 0.32, y_lo, 0], [gap_x + 0.32, y_lo, 0], color=FAIL, stroke_width=2.6)
+        cap_hi = Line([gap_x - 0.32, y_hi, 0], [gap_x + 0.32, y_hi, 0], color=FAIL, stroke_width=2.6)
+        gap_arrow = DoubleArrow(
+            [gap_x, y_lo + 0.02, 0], [gap_x, y_hi - 0.02, 0],
+            color=FAIL, stroke_width=3.4, buff=0, tip_length=0.18,
+            max_tip_length_to_length_ratio=0.35,
+        )
+        for m in (cap_lo, cap_hi, gap_arrow):
+            m.layout_ok = True
+        fail_lab = T("failed check:\nliquid effect", size=22, color=FAIL, weight=BOLD, line_spacing=1.05)
+        fail_lab.move_to([dp3.col_xs[0] + 0.45, dp3.y_of(124), 0])
+        fail_bg = RoundedRectangle(
+            corner_radius=0.08, width=fail_lab.width + 0.28, height=fail_lab.height + 0.18,
+            stroke_color=FAIL, stroke_width=2.2, fill_color=BG, fill_opacity=0.88,
+        ).move_to(fail_lab.get_center())
+        fail_bg.layout_ok = True
+        fail_link = Line(
+            [gap_x, fail_bg.get_bottom()[1], 0], [gap_x, y_hi + 0.04, 0],
+            color=FAIL, stroke_width=2.0, stroke_opacity=0.75,
+        )
+        fail_link.layout_ok = True
+        fail_group = VGroup(cap_lo, cap_hi, gap_arrow, fail_link, fail_bg, fail_lab)
+        self.play(FadeIn(fail_group), run_time=0.45)
 
         self.at("judge food")
-        # Remove RED mark and bracket extra-food vs liquid-only rows
-        br_comp = SurroundingRectangle(VGroup(heads[1], heads[2], b_liq_2, b_ext_2),
-                                       color=GOLD, stroke_width=3.5, buff=0.08, corner_radius=0.12)
-        br_comp.layout_ok = True
-        st_lab3 = T("compare extra food vs liquid only", size=26, color=GOLD, weight=BOLD).move_to([1.5, 2.35, 0])
+        # Clear RED highlight and draw crisp bracket uniting 'liquid only' and 'extra food' columns
+        pair_group = VGroup(dp3.col_labels[1], dp3.col_labels[2])
+        brk = Brace(pair_group, DOWN, buff=0.14, color=GOLD)
+        brk.layout_ok = True
+        brk_lab = T("compare these two", size=26, color=GOLD, weight=BOLD).next_to(brk, DOWN, buff=0.12)
         self.play(
-            FadeOut(fail_box),
-            swap(st_lab2, st_lab3, run_time=0.45),
-            Create(br_comp),
-            run_time=0.75,
+            FadeOut(fail_group),
+            Create(brk), FadeIn(brk_lab, shift=UP * 0.08),
+            run_time=0.65,
         )
         self.finish()
 
 
 class S13GradScope(SpokenScene):
-    """Zoom out from lab bench beside the real pond; trace ends at bench edge with dotted '?' extension."""
+    """Dimmed plate_pond.png behind real pond (right 2/3); compact lab bench (left 1/3); TEAL trace ends in '?'."""
 
     def construct(self):
+        # Dimmed painted pond-edge plate across the scene with a darker scrim
+        bg_plate = pond_plate(opacity=0.38, scrim_opacity=0.52)
         badge = level_badge(3)
         stag = corner_schematic()
 
-        # Pond cross-section on the right half (top surface at y = 1.0, clear of '?' extension)
-        pond_box = Rectangle(width=5.4, height=3.7, stroke_color=WATER, stroke_width=2.8,
-                             fill_color=WATER, fill_opacity=0.18).move_to([3.5, -0.85, 0])
-        pond_bed = Rectangle(width=5.4, height=0.48, stroke_width=0, fill_color="#2A2622", fill_opacity=0.9).move_to([3.5, -2.94, 0])
-        rng = np.random.default_rng(201)
-        p_food = VGroup(*[make_food_dot(0.05).move_to([rng.uniform(1.05, 5.95), rng.uniform(-2.45, 0.72), 0]) for _ in range(14)])
-        p_cells = VGroup(*[make_cell(i, radius=0.08).move_to([rng.uniform(1.05, 5.95), rng.uniform(-2.45, 0.72), 0]) for i in range(14)])
-        attach_drift(p_food, (1.05, 5.95, -2.45, 0.72), seed=202, speed=0.28)
-        attach_drift(p_cells, (1.05, 5.95, -2.45, 0.72), seed=203, speed=0.35)
-        pond_lab = T("real pond (varies)", size=28, color=WATER, weight=BOLD).move_to([3.5, 2.15, 0])
+        # Left third: compact schematic lab bench with steady jars under aligned lamp and thermometer icons
+        bench = Line([-6.1, -2.00, 0], [-1.75, -2.00, 0], color=GREY, stroke_width=4)
+        j_l = make_jar(width=1.22, height=1.36, outline_color=USUAL, fill_level=0.74,
+                       n_cells=7, n_food=3, seed=204, cell_radius=0.052, food_radius=0.026, stroke_width=2.8)
+        j_e = make_jar(width=1.22, height=1.36, outline_color=AMBER, fill_level=0.74,
+                       n_cells=10, n_food=7, seed=205, cell_radius=0.052, food_radius=0.026, stroke_width=2.8)
+        j_l.move_to([-4.95, -2.00 + j_l.height / 2, 0])
+        j_e.move_to([-2.95, -2.00 + j_e.height / 2, 0])
+        attach_drift(j_l.cells, j_l, seed=206, speed=0.20)
+        attach_drift(j_e.cells, j_e, seed=207, speed=0.20)
 
-        # Lab bench on the left half
-        bench = Line([-6.1, -2.15, 0], [-0.45, -2.15, 0], color=GREY, stroke_width=4)
-        j_l = make_jar(width=1.4, height=1.75, outline_color=WATER, fill_level=0.74,
-                       n_cells=7, n_food=3, seed=204, cell_radius=0.06, food_radius=0.032)
-        j_e = make_jar(width=1.4, height=1.75, outline_color=AMBER, fill_level=0.74,
-                       n_cells=11, n_food=8, seed=205, cell_radius=0.06, food_radius=0.032)
-        j_l.move_to([-4.6, -2.15 + j_l.height / 2, 0])
-        j_e.move_to([-2.05, -2.15 + j_e.height / 2, 0])
-        attach_drift(j_l.cells, j_l, seed=206, speed=0.22)
-        attach_drift(j_e.cells, j_e, seed=207, speed=0.22)
-        lab_lab = T("lab conditions", size=28, color=USUAL, weight=BOLD).move_to([-3.3, -2.68, 0])
+        j_l_lab = T("control", size=22, color=USUAL, weight=BOLD).move_to([-4.95, -2.30, 0])
+        j_e_lab = T("extra food", size=22, color=AMBER, weight=BOLD).move_to([-2.95, -2.30, 0])
 
-        # Minimal labelled axes framing the TEAL cell-count trace above the jars
-        tr_ax_y = Line([-5.15, 0.45, 0], [-5.15, 1.55, 0], color=TEXT, stroke_width=2.8)
-        tr_ax_x = Line([-5.15, 0.45, 0], [-0.75, 0.45, 0], color=TEXT, stroke_width=2.8)
-        tr_ylab = T("cell count", size=22, color=CELL, weight=BOLD).move_to([-2.35, 1.62, 0])
-        tr_xlab = T("time", size=22, color=TEXT).move_to([-1.10, 0.16, 0])
+        # Aligned lamp and thermometer icons positioned clearly above the jar lids
+        lamp_icon = VGroup(
+            Circle(radius=0.16, color=GOLD, stroke_width=2.2, fill_color=GOLD, fill_opacity=0.88).move_to([-4.95, 0.24, 0]),
+            Line([-5.08, 0.02, 0], [-5.16, -0.12, 0], color=GOLD, stroke_width=2.2),
+            Line([-4.95, 0.00, 0], [-4.95, -0.14, 0], color=GOLD, stroke_width=2.2),
+            Line([-4.82, 0.02, 0], [-4.74, -0.12, 0], color=GOLD, stroke_width=2.2),
+        )
+        therm_icon = VGroup(
+            RoundedRectangle(corner_radius=0.05, width=0.14, height=0.42,
+                             stroke_color=TEXT, stroke_width=2.0, fill_opacity=0.12).move_to([-2.95, 0.18, 0]),
+            Rectangle(width=0.07, height=0.22, stroke_width=0, fill_color=AMBER, fill_opacity=0.95).move_to([-2.95, 0.09, 0]),
+            Circle(radius=0.08, color=AMBER, stroke_width=0, fill_color=AMBER, fill_opacity=1.0).move_to([-2.95, -0.04, 0]),
+        )
+        lab_lab = T("lab", size=30, color=USUAL, weight=BOLD).move_to([-3.95, -2.82, 0])
+
+        # Vertical divider separating lab (left 1/3) and real pond (right 2/3)
+        div_line = DashedLine([-1.55, -2.85, 0], [-1.55, 2.25, 0], color=GREY, stroke_width=2.4, dash_length=0.16)
+        div_line.layout_ok = True
+
+        # Crisp TEAL cell-count line trace over the lab bench ending sharply at the bench edge
+        tr_ax_y = Line([-5.85, 0.78, 0], [-5.85, 1.62, 0], color=TEXT, stroke_width=2.6)
+        tr_ax_x = Line([-5.85, 0.78, 0], [-1.75, 0.78, 0], color=TEXT, stroke_width=2.6)
+        tr_ax_y.layout_ok = True
+        tr_ax_x.layout_ok = True
         t_val = ValueTracker(0.0)
-        trace = always_redraw(lambda: VMobject(stroke_color=CELL, stroke_width=5).set_points_as_corners([
-            [-5.05 + t * 4.25, 0.62 + 0.68 * t, 0] for t in np.linspace(0, max(0.02, t_val.get_value()), 16)
+        trace = always_redraw(lambda: VMobject(stroke_color=CELL, stroke_width=4.8).set_points_as_corners([
+            [-5.75 + t * 3.92, 0.90 + 0.58 * t, 0] for t in np.linspace(0, max(0.02, t_val.get_value()), 16)
         ]))
-        self.add(badge, bench, j_l, j_e, lab_lab, tr_ax_y, tr_ax_x, tr_ylab, tr_xlab, trace, stag)
 
-        self.at("under these lab")
+        # Right two-thirds: real pond overlays over plate_pond.png
+        pond_frame = Rectangle(width=7.55, height=4.45, stroke_color=WATER, stroke_width=2.2,
+                               stroke_opacity=0.65, fill_opacity=0).move_to([2.42, -0.42, 0])
+        pond_frame.layout_ok = True
+        pond_lab = T("real pond", size=30, color=WATER, weight=BOLD).move_to([2.42, 2.15, 0])
+
+        # Gentle horizontal BLUE water-current wave lines and drifting AMBER food dots
+        rng = np.random.default_rng(201)
+        sun_phase = ValueTracker(0.0)
+
+        def _make_current_wave(x_start, x_end, y_mid, amp, freq, phase_shift, opacity):
+            xs = np.linspace(x_start, x_end, 28)
+            pts = [[x, y_mid + amp * np.sin(freq * (x - x_start) + phase_shift), 0] for x in xs]
+            m = VMobject(stroke_color=WATER, stroke_width=2.6, stroke_opacity=opacity)
+            m.set_points_smoothly(pts)
+            m.layout_ok = True
+            return m
+
+        currents = always_redraw(lambda: VGroup(
+            _make_current_wave(-0.95, 2.15, -0.95, 0.09, 2.4, sun_phase.get_value() * 1.6, 0.50),
+            _make_current_wave(1.45, 5.20, -1.55, 0.08, 2.1, sun_phase.get_value() * 1.3 + 1.4, 0.45),
+            _make_current_wave(2.05, 5.65, -0.15, 0.07, 2.3, sun_phase.get_value() * 1.8 + 2.8, 0.42),
+        ))
+
+        p_food = VGroup(*[
+            make_food_dot(0.06).move_to([rng.uniform(-0.9, 5.7), rng.uniform(-2.15, 1.25), 0])
+            for _ in range(14)
+        ])
+        attach_drift(p_food, (-1.0, 5.8, -2.2, 1.35), seed=202, speed=0.28)
+
+        # Soft layered shifting sunlight glows filtering down from the pond surface (no hard diagonal bars)
+        def _soft_sun_fan(cx, top_w, bot_w, slant, phase):
+            shimmer = 0.72 + 0.28 * np.sin(phase)
+            layers = VGroup()
+            for scale, op in ((1.0, 0.018), (0.68, 0.024), (0.40, 0.028)):
+                tw = top_w * scale
+                bw = bot_w * scale
+                poly = Polygon(
+                    [max(-1.30, cx - tw / 2), 1.76, 0],
+                    [min(6.14, cx + tw / 2), 1.76, 0],
+                    [min(6.14, cx + slant + bw / 2), -1.85, 0],
+                    [max(-1.30, cx + slant - bw / 2), -1.85, 0],
+                    stroke_width=0, fill_color=GOLD, fill_opacity=op * shimmer,
+                )
+                poly.layout_ok = True
+                layers.add(poly)
+            return layers
+
+        sun_bands = always_redraw(lambda: VGroup(
+            _soft_sun_fan(0.75 + 0.30 * np.sin(sun_phase.get_value()), 1.4, 2.6, -0.35, sun_phase.get_value()),
+            _soft_sun_fan(3.55 + 0.35 * np.sin(sun_phase.get_value() + 1.8), 1.6, 3.0, -0.45, sun_phase.get_value() * 1.2 + 1.1),
+        ))
+
+        self.add(bg_plate, badge, div_line, bench, j_l, j_e, j_l_lab, j_e_lab,
+                 lamp_icon, therm_icon, lab_lab,
+                 tr_ax_y, tr_ax_x, trace, pond_frame, sun_bands, currents, p_food, pond_lab, stag)
+
+        self.at("a clear result")
         self.play(t_val.animate.set_value(1.0), run_time=1.35)
 
-        self.at("real ponds vary")
-        # Vary pond light as the pond comes in
-        pond_light = ValueTracker(0.35)
-        sun_glow = always_redraw(lambda: Rectangle(
-            width=5.4, height=0.75, stroke_width=0, fill_color=GOLD,
-            fill_opacity=0.08 + 0.22 * pond_light.get_value(),
-        ).move_to([3.5, 0.60, 0]))
-        sun_glow.layout_ok = True
-        self.play(FadeIn(pond_box), FadeIn(pond_bed), FadeIn(sun_glow),
-                  FadeIn(p_food), FadeIn(p_cells), FadeIn(pond_lab), run_time=0.9)
-        self.play(pond_light.animate.set_value(1.0), run_time=0.9)
-        self.play(pond_light.animate.set_value(0.25), run_time=0.8)
+        self.at("real ponds")
+        self.play(sun_phase.animate.set_value(TAU * 0.65), run_time=2.2, rate_func=linear)
 
         self.at("outside the lab")
-        # Dotted extension with '?' sitting cleanly above the pond surface line (y = 1.0)
-        ext = DashedLine([-0.80, 1.30, 0], [0.75, 1.30, 0], color=GOLD, stroke_width=4, dash_length=0.16)
-        q = T("?", size=50, color=GOLD, weight=BOLD).move_to([1.22, 1.38, 0])
-        self.play(Create(ext), FadeIn(q, scale=0.8), run_time=0.7)
-        self.finish()
-
-
-class S14GradEnabled(SpokenScene):
-    """Three brief schematic objects pop in one per phrase (competitive exclusion, predator-prey, evolution)."""
-
-    def construct(self):
-        badge = level_badge(3)
-        stag = corner_schematic()
-
-        # Carried bench jars on the left
-        j_l = make_jar(width=1.45, height=1.8, outline_color=WATER, fill_level=0.74,
-                       n_cells=7, n_food=3, seed=211, cell_radius=0.06, food_radius=0.032)
-        j_e = make_jar(width=1.45, height=1.8, outline_color=AMBER, fill_level=0.74,
-                       n_cells=10, n_food=8, seed=212, cell_radius=0.06, food_radius=0.032)
-        bench = Line([-5.8, -1.9, 0], [-1.2, -1.9, 0], color=GREY, stroke_width=3.5)
-        j_l.move_to([-4.55, -1.9 + j_l.height / 2, 0])
-        j_e.move_to([-2.45, -1.9 + j_e.height / 2, 0])
-        attach_drift(j_l.cells, j_l, seed=213, speed=0.22)
-        attach_drift(j_e.cells, j_e, seed=214, speed=0.22)
-        self.add(badge, bench, j_l, j_e, stag)
-
-        # 1. Competitive exclusion: one cell type persists as the other declines
-        self.at("competitive exclusion")
-        t1 = ValueTracker(0.0)
-        box1 = RoundedRectangle(corner_radius=0.16, width=4.8, height=2.9,
-                                stroke_color=TEXT, stroke_width=2.6, fill_color=BG, fill_opacity=0.6).move_to([2.6, -0.35, 0])
-        c_win = always_redraw(lambda: VMobject(stroke_color=CELL, stroke_width=4.5).set_points_as_corners([
-            [0.6 + 3.8 * u, -1.25 + 1.85 / (1 + np.exp(-8 * (u - 0.35))), 0]
-            for u in np.linspace(0, max(0.02, t1.get_value()), 24)
-        ]))
-        c_lose = always_redraw(lambda: VMobject(stroke_color=AMBER, stroke_width=4.5).set_points_as_corners([
-            [0.6 + 3.8 * u, -1.25 + 1.45 * np.exp(-5.0 * u), 0]
-            for u in np.linspace(0, max(0.02, t1.get_value()), 24)
-        ]))
-        l1 = T("competitive exclusion", size=28, color=TEXT, weight=BOLD).next_to(box1, UP, buff=0.2)
-        self.play(FadeIn(box1), FadeIn(l1), run_time=0.35)
-        self.add(c_win, c_lose)
-        self.play(t1.animate.set_value(1.0), run_time=1.3)
-
-        # 2. Spatial effects on predator-prey cycles (oranges + barriers + finite neutral solid/dashed traces)
-        self.at("spatial effects")
-        self.play(FadeOut(box1), FadeOut(l1), FadeOut(c_win), FadeOut(c_lose), run_time=0.3)
-
-        def make_orange(pos):
-            body = Circle(radius=0.22, color="#F5B041", stroke_width=2.0, fill_color="#E67E22", fill_opacity=0.92).move_to(pos)
-            leaf = Ellipse(width=0.14, height=0.07, color=GREEN, stroke_width=0, fill_color=GREEN, fill_opacity=0.95)
-            leaf.move_to(body.get_top() + RIGHT * 0.05 + DOWN * 0.01).rotate(0.45)
-            stem = Line(body.get_top() + DOWN * 0.02, body.get_top() + UP * 0.06, color="#6E4726", stroke_width=2.4)
-            return VGroup(body, stem, leaf)
-
-        oranges = VGroup(*[
-            make_orange([0.45 + (i % 3) * 0.68, 0.25 - (i // 3) * 0.66, 0])
-            for i in range(6)
-        ])
-        barriers = VGroup(
-            Line([0.79, -0.68, 0], [0.79, 0.42, 0], color=TEXT, stroke_width=4.0),
-            Line([1.47, -0.68, 0], [1.47, 0.42, 0], color=TEXT, stroke_width=4.0),
-            Line([0.22, -0.08, 0], [1.98, -0.08, 0], color=TEXT, stroke_width=2.5, stroke_opacity=0.75),
-        )
-        o_lab = T("oranges +\nbarriers", size=22, color=TEXT).move_to([1.13, -1.12, 0])
-
-        ax_p_y = Line([2.45, -0.82, 0], [2.45, 0.72, 0], color=TEXT, stroke_width=2.6)
-        ax_p_x = Line([2.45, -0.82, 0], [5.40, -0.82, 0], color=TEXT, stroke_width=2.6)
-        py_lab = T("count", size=22, color=TEXT).move_to([2.85, 0.92, 0])
-        px_lab = T("time", size=22, color=TEXT).move_to([5.45, -1.10, 0])
-
-        t2 = ValueTracker(0.0)
-        prey_c = always_redraw(lambda: VMobject(stroke_color=TEXT, stroke_width=3.8).set_points_as_corners([
-            [2.52 + 2.78 * u, -0.05 + 0.54 * np.sin(u * TAU * 1.4), 0]
-            for u in np.linspace(0, max(0.02, t2.get_value()), 32)
-        ]))
-        pred_c = always_redraw(lambda: DashedVMobject(
-            VMobject(stroke_color=GREY, stroke_width=3.8).set_points_as_corners([
-                [2.52 + 2.78 * u, -0.05 + 0.48 * np.sin(u * TAU * 1.4 - 1.1), 0]
-                for u in np.linspace(0, max(0.02, t2.get_value()), 32)
-            ]), num_dashes=16
-        ))
-        l2 = T("space and predator-prey cycles", size=26, color=TEXT, weight=BOLD).move_to([2.95, 1.45, 0])
-        sw_prey = Line([2.45, -1.48, 0], [2.95, -1.48, 0], color=TEXT, stroke_width=3.8)
-        lb_prey = T("prey", size=22, color=TEXT).next_to(sw_prey, RIGHT, buff=0.14)
-        sw_pred = DashedLine([3.85, -1.48, 0], [4.35, -1.48, 0], color=GREY, stroke_width=3.8, dash_length=0.11)
-        lb_pred = T("predator", size=22, color=TEXT).next_to(sw_pred, RIGHT, buff=0.14)
-        lp = VGroup(sw_prey, lb_prey, sw_pred, lb_pred)
-        pp_axes = VGroup(ax_p_y, ax_p_x, py_lab, px_lab)
-
-        self.play(FadeIn(oranges), FadeIn(barriers), FadeIn(o_lab), FadeIn(pp_axes), FadeIn(l2), FadeIn(lp), run_time=0.4)
-        self.add(prey_c, pred_c)
-        self.play(t2.animate.set_value(1.0), run_time=1.45)
-
-        # 3. Evolution-driven population cycles
-        self.at("population cycles")
-        self.play(FadeOut(oranges), FadeOut(barriers), FadeOut(o_lab), FadeOut(pp_axes), FadeOut(l2), FadeOut(lp), FadeOut(prey_c), FadeOut(pred_c), run_time=0.3)
-        vessel = RoundedRectangle(corner_radius=0.18, width=1.25, height=1.8,
-                                  stroke_color=TEXT, stroke_width=2.8, fill_color=WATER, fill_opacity=0.2).move_to([1.2, -0.35, 0])
-        dots_v = VGroup(
-            Dot([1.0, -0.8, 0], radius=0.09, color=CELL),
-            Dot([1.4, -0.5, 0], radius=0.09, color=AMBER),
-            Dot([1.15, -0.05, 0], radius=0.09, color=AMBER),
-            Dot([1.35, 0.25, 0], radius=0.09, color=CELL),
-        )
-        t3 = ValueTracker(0.0)
-        evo_c = always_redraw(lambda: VMobject(stroke_color=CELL, stroke_width=4.2).set_points_as_corners([
-            [2.3 + 2.8 * u, -0.35 + 0.65 * np.cos(u * TAU * 1.5), 0]
-            for u in np.linspace(0, max(0.02, t3.get_value()), 32)
-        ]))
-        l3 = T("evolution and population cycles", size=26, color=TEXT, weight=BOLD).move_to([3.0, 1.35, 0])
-        self.play(FadeIn(vessel), FadeIn(dots_v), FadeIn(l3), run_time=0.35)
-        self.add(evo_c)
-        self.play(t3.animate.set_value(1.0), run_time=1.25)
-        self.play(FadeOut(vessel), FadeOut(dots_v), FadeOut(evo_c), FadeOut(l3), run_time=0.45)
+        # Dashed line extending from the lab trace toward the pond ending in a large bold '?'
+        ext = DashedLine([-1.78, 1.48, 0], [0.25, 1.48, 0], color=GOLD, stroke_width=4.2, dash_length=0.16)
+        ext.layout_ok = True
+        q = T("?", size=58, color=GOLD, weight=BOLD).move_to([0.78, 1.48, 0])
+        self.play(Create(ext), FadeIn(q, scale=0.82), run_time=0.65)
+        # Hold the lab-vs-pond comparison steadily so the limit breathes
         self.finish()
 
 

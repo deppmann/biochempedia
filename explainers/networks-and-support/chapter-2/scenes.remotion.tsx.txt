@@ -1,0 +1,331 @@
+// ===== scenes.tsx =====
+import React from "react";
+import {AbsoluteFill, Img} from "remotion";
+import {BrandTitle, BrandEnd, useScene, type SceneMap} from "../../engine/src";
+
+// Zoom and the source pixel at the upper left of the frame.
+type View = [number, number, number];
+type Stop = [number, View];
+const full: View = [1,0,0];
+const room: View = [1.09,158,0];
+const thinking: View = [1.54,415,61];
+const phone: View = [1.92,395,204];
+const boarding: View = [1.52,162,94];
+const threshold: View = [1.57,842,381];
+const movers: View = [1.65,0,9];
+const windowView: View = [2.48,1145,8];
+const teal = "#075452";
+
+function fade(f:number, start:number, length=10) {
+  const t = Math.min(1, Math.max(0,(f-start)/length));
+  return t*t*(3-2*t);
+}
+
+// Interpolate the translations in output pixels so edge-aligned moves stay flush.
+function track(f:number, ...stops:Stop[]):View {
+  let [time,a] = stops[0];
+  if (f<=time) return a;
+  for (const [end,b] of stops.slice(1)) {
+    if (f<=end) {
+      const t=fade(f,time,end-time);
+      const z=a[0]*(1-t)+b[0]*t;
+      const pos=(i:number)=>(a[i]*a[0]*(1-t)+b[i]*b[0]*t)/z;
+      return [z,pos(1),pos(2)];
+    }
+    time=end;
+    a=b;
+  }
+  return a;
+}
+
+const Paint:React.FC<{name:string; view:View; opacity?:number; children?:React.ReactNode}> =
+({name,view:[z,x,y],opacity=1,children})=>{
+  const {mediaSrc}=useScene();
+  if(opacity<=0) return null;
+  return <AbsoluteFill style={{opacity,overflow:"hidden"}}>
+    <Img src={mediaSrc(name+".jpg")!} style={{width:1920,height:1080,
+      transformOrigin:"0 0",transform:`scale(${z}) translate(${-x}px,${-y}px)`}}/>
+    {children}
+  </AbsoluteFill>;
+};
+
+const cream="#fbf1de";
+const plate:React.CSSProperties={
+  backgroundColor:cream,boxShadow:`0 0 0 14px ${cream}`,borderRadius:6,
+};
+const Label:React.FC<{x:number;y:number;alpha?:number;words:string;size?:number;
+  bold?:boolean;color?:string}> = ({x,y,alpha=1,words,size=48,bold,color="#242b34"})=>
+  alpha<=0 ? null : <div style={{...plate,position:"absolute",left:x,top:y,opacity:alpha,
+    fontFamily:"Arial, sans-serif",fontSize:size,lineHeight:"1.29",whiteSpace:"pre",
+    letterSpacing:"-0.015em",fontWeight:bold?800:500,color}}>{words}</div>;
+
+
+const ASK=["Who could help?","Who do you expect?","Who helped?"];
+const ANS=["your neighbor","not your neighbor","nobody you know"];
+const Table:React.FC<{x?:number;opacity?:number;rows?:number[];vals?:number[];hi?:number[]}>=
+({x=96,opacity=1,rows=[1,1,1],vals=[0,0,0],hi=[0,0,0]})=>
+  (opacity<=0||rows[0]+rows[1]+rows[2]<.02)?null:<div style={{position:"absolute",left:x,top:66,width:480,height:140*(rows[0]+rows[1]+rows[2])-10,opacity,
+    backgroundColor:cream,boxShadow:`0 0 0 14px ${cream}`,borderRadius:6,fontFamily:"Arial, sans-serif"}}>
+    {ASK.map((q,i)=>{
+      const top=140*rows.slice(0,i).reduce((a,b)=>a+b,0);
+      return <div key={i} style={{position:"absolute",left:0,top,width:480,height:130,opacity:rows[i]}}>
+      <div style={{position:"absolute",left:-6,top:0,width:492,height:128,borderRadius:8,outline:`${5*hi[i]}px solid #242b34`}}/>
+      <div style={{position:"absolute",left:10,top:4,fontSize:46,lineHeight:"54px",fontWeight:700,color:"#242b34",whiteSpace:"pre"}}>{q}</div>
+      <div style={{position:"absolute",left:10,top:62,fontSize:50,lineHeight:"58px",fontWeight:800,color:teal,whiteSpace:"pre",opacity:vals[i]}}>{ANS[i]}</div>
+    </div>;})}
+  </div>;
+
+const perceived="Perceived support =\nbelieving help is available";
+const received="Received support =\nhelp you get";
+const TaxiChoices:React.FC<{first?:number;second?:number;answer?:boolean}>=
+({first,second,answer})=><>
+  <Label x={112} y={58} alpha={first===undefined?undefined:Math.max(first,second??0)} words="What does the taxi ride show?" bold/>
+  <Label x={112} y={158} alpha={first} words="Nobody you know could help"/>
+  <Label x={112} y={270} alpha={second} words="Still too early to tell" bold={answer}/>
+</>;
+
+const MovingChoices:React.FC<{first?:number;second?:number;third?:number;answer?:boolean;up?:number}>=
+({first,second,third,answer,up=0})=><>
+  <Label x={1130} y={58} alpha={first===undefined?undefined:Math.max(first,second??0)} words="Which support did you have?" bold/>
+  <Label x={1130} y={165} alpha={first} words={perceived}/>
+  <Label x={1130} y={350-185*up} alpha={second} words={received} bold={answer}/>
+  <Label x={1130} y={535} alpha={third} words="Both"/>
+</>;
+
+// The upper glass is unobstructed. Keep the display in the painting's
+// coordinates so its lower edge always clears the patient's fingers.
+type ScreenState="call"|"ride"|"taxi"|"home";
+const Display:React.FC<{state:ScreenState}>=({state})=>{
+  const cab=state==="taxi";
+  const ground=cab?"#20374b":state==="ride"?cream:teal;
+  const ink=cab?"#ffcc61":state==="ride"?teal:cream;
+  return <g fill={ink}>
+    <rect x={-58} y={-47} width={116} height={94} rx={12} fill={ground}/>
+    {state==="call" ? <path d="M-33 -24 Q-35 -32 -25 -34 L-16 -34 Q-12 -34 -11 -29 L-7 -15 Q-6 -11 -15 -5 Q-8 8 6 15 L14 7 Q16 5 20 7 L32 12 Q36 14 34 21 L31 30 Q29 35 21 34 Q-23 24 -33 -24Z"/>
+    :state==="home" ? <path d="M-39 -1 L0 -34 L39 -1 L32 6 L27 2 V30 H8 V7 H-8 V30 H-27 V2 L-32 6Z"/>
+    :<g transform="translate(0 3)">
+      {cab && <path d="M-14 -27 L-11 -37 H11 L14 -27Z"/>}
+      <path d="M-40 16 V-4 L-32 -11 L-25 -27 H25 L32 -11 L40 -4 V16 H35 V25 H23 V16 H-23 V25 H-35 V16Z"/>
+      <path fill={ground} d="M-25 -9 L-20 -21 H20 L25 -9Z"/>
+      <circle cx={-27} cy={4} r={5} fill={ground}/>
+      <circle cx={27} cy={4} r={5} fill={ground}/>
+    </g>}
+  </g>;
+};
+
+const PhoneScreen:React.FC<{view:View;steps:[number,ScreenState][];off?:number}>=
+({view:[z,x,y],steps,off})=>{
+  const {frame:f}=useScene();
+  return <svg width={1920} height={1080} style={{position:"absolute",inset:0}}>
+    <g transform={`scale(${z}) translate(${-x} ${-y}) matrix(1 -.08 .39 1 829 535)`}
+      opacity={off===undefined?1:1-fade(f,off)}>
+      {steps.map(([start,state],i)=>{
+        // Clear the previous symbol before drawing the next on the same glass.
+        const next=steps[i+1];
+        const enter=i===0 ? fade(f,start,13) : fade(f,start+6,7);
+        const leave=next ? fade(f,next[0],6) : 0;
+        return <g key={state} opacity={enter*(1-leave)}>
+          <Display state={state}/>
+        </g>;
+      })}
+    </g>
+  </svg>;
+};
+
+let s01:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const v=track(f,[0,[1.32,230,0]],[at("who you could call"),[1.41,200,8]],
+    [at("Does taking a taxi"),[1.67,377,151]],[n-1,room]);
+  const a=at("ride home"), b=at("who you could call"), c2=at("Does taking a taxi");
+  return <Paint name="dentist_waiting_room" view={v}>
+    <Label x={112} y={66} alpha={fade(f,a,10)*(1-fade(f,b,8))} words="Ride home?" size={42} bold/>
+    <Label x={112} y={66} alpha={fade(f,b,10)*(1-fade(f,c2,8))} words="Who could you call?" size={40} bold/>
+    <Label x={112} y={66} alpha={fade(f,c2,10)} words="Taxi ride" size={42} bold/>
+  </Paint>;
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+let s02:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const term=at("social support"), ride=at("gives you a ride");
+  const v=track(f,[0,room],[ride,[1.38,258,30]],
+    [at("practical support"),[1.86,393,161]],[n-1,[1.24,371,2]]);
+  return <Paint name="dentist_waiting_room" view={v}>
+    <Label x={115} y={194} size={52} words={"Social support =\nhelp through relationships"}
+      alpha={fade(f,term)*(1-fade(f,ride))}/>
+  </Paint>;
+};
+
+let s03:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const a=at("someone who can"), b=at("someone in mind"), c3=at("who actually drove you");
+  const v=track(f,[0,[1.24,371,2]],[at("deciding how to get home"),[1.26,330,4]],
+    [a,[1.3,150,6]],[at("willing to come"),[1.4,165,0]],
+    [at("by asking"),[1.5,160,70]],[b,[1.5,160,90]],
+    [at("count on"),[1.5,160,95]],[c3,[1.35,150,20]],[n-1,[1.3,150,10]]);
+  return <Paint name="dentist_waiting_room" view={v}>
+    <Table rows={[fade(f,a),fade(f,b),fade(f,c3)]}
+      hi={[fade(f,a)*(1-fade(f,b-6,6)),fade(f,b)*(1-fade(f,c3-6,6)),fade(f,c3)]}/>
+  </Paint>;
+};
+
+let s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const v=track(f,[0,[1.3,150,10]],[at("pay for a taxi"),[1.3,150,20]],
+    [at("nobody you know"),[1.2,190,30]],[at("Pick the answer"),[1.15,180,15]],
+    [at("taxi ride alone",{end:true}),room]);
+  return <Paint name="dentist_waiting_room" view={v}>
+    <TaxiChoices first={fade(f,at("nobody you know could help"))}
+      second={fade(f,at("is it still too early"))}/>
+  </Paint>;
+};
+
+let s05_hold:React.FC=()=> <Paint name="dentist_waiting_room" view={room}><TaxiChoices/></Paint>;
+
+const Neighbor:React.FC<{view:View;opacity:number;offer:number;definition?:number}>=
+({view,opacity,offer,definition=0})=>{
+  const [z,x,y]=view;
+  return <Paint name="neighbor_at_home" view={view} opacity={opacity}>
+    <Label x={(1060-x)*z} y={(250-y)*z} words="I can drive"
+      size={60} bold color={teal} alpha={offer}/>
+    <Label x={(1010-x)*z+30} y={(420-y)*z} size={46} alpha={definition}
+      words={"Available help =\nsomeone can and would help"}/>
+  </Paint>;
+};
+
+let s06:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const open=at("leaves that open"), story=at("Here's how"), book=at("book a taxi");
+  const home=at("a neighbor"), cab=at("the taxi pulls up");
+  const v=track(f,[0,room],[story,room],[book,[1.82,372,185]],
+    [at("waiting"),phone],[home+12,[1.87,397,180]]);
+  const keys=track(f,[home,[1.14,67,0]],[at("picks up their keys"),[1.28,130,0]],
+    [at("send you a text"),[1.56,173,0]],[cab+15,[1.49,113,0]]);
+  const taxi=track(f,[cab,full],[at("before you see their offer"),[1.27,114,43]],[n-1,boarding]);
+  return <>
+    <Paint name="dentist_waiting_room" view={v}>
+      <TaxiChoices first={1-fade(f,open)} second={1-fade(f,story)} answer={f>=open+4}/>
+    </Paint>
+    <Neighbor view={keys} opacity={fade(f,home,13)} offer={fade(f,at("I can drive"))*(1-fade(f,cab,15))}/>
+    <Paint name="taxi_boarding" view={taxi} opacity={fade(f,cab,15)}/>
+  </>;
+};
+
+// Project the lettering separately so the camera can't shrink the type.
+// The painted glass slopes left from the camera notch to the fingertip.
+const Message:React.FC<{view:View;alpha:number}>=({view:[z,x,y],alpha})=>
+  alpha<=0?null:<div style={{position:"absolute",left:(1066-x)*z-90*z,top:(545-y)*z-64*z,width:180*z,height:128*z,
+    opacity:alpha,transformOrigin:"50% 50%",transform:"matrix(1,0,-0.17,1,0,0)"}}>
+    <div style={{position:"absolute",inset:0,borderRadius:26*z,backgroundColor:teal,
+      boxShadow:`0 0 0 ${4*z}px ${cream}`,display:"flex",alignItems:"center",justifyContent:"center",
+      fontFamily:"Arial, sans-serif",fontWeight:800,fontSize:52*z,lineHeight:`${57*z}px`,color:cream,
+      textAlign:"center",whiteSpace:"pre"}}>{"I can\ndrive"}</div>
+    <div style={{position:"absolute",left:22*z,bottom:-19*z,width:0,height:0,borderLeft:`${10*z}px solid transparent`,
+      borderRight:`${25*z}px solid transparent`,borderTop:`${22*z}px solid ${teal}`}}/>
+  </div>;
+
+let s07:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const read=at("read the text"), sender=at("able and willing to drive");
+  const recall=at("Until you saw the offer"), ride=at("If your neighbor had driven you home");
+  const cabin=track(f,[0,[1.12,120,40]],[read,[1.34,330,130]],[sender+15,[1.5,430,175]]);
+  const home=track(f,[sender,[1.54,159,0]],[at("available help"),[1.35,166,0]],
+    [recall+15,[1.29,146,0]]);
+  const memory=track(f,[recall,thinking],[at("hadn't crossed your mind",{end:true}),[1.8,421,182]],
+    [at("believe you can count on"),[1.58,410,90]],
+    [at("perceived support"),[1.36,248,0]],[ride+15,[1.27,204,0]]);
+  const car=track(f,[ride,[1,0,0]],[n-1,[1.07,60,40]]);
+  const inCar=f>=ride;
+  return <>
+    <Paint name="taxi_boarding" view={boarding}/>
+    <Paint name="taxi_reading" view={cabin} opacity={fade(f,at("You read"),14)}>
+      <Message view={cabin} alpha={fade(f,read)*(1-fade(f,sender))}/>
+    </Paint>
+    <Neighbor view={home} opacity={fade(f,sender,15)} offer={fade(f,sender+5)*(1-fade(f,at("available help")-12,8))}
+      definition={fade(f,at("available help"))*(1-fade(f,recall,15))}/>
+    <Table x={1330} opacity={fade(f,at("available help")-4,8)*(1-fade(f,recall-14,8))} vals={[fade(f,at("available help")),0,0]}/>
+    <Paint name="dentist_waiting_room" view={memory} opacity={fade(f,recall,15)}>
+      <Label x={96} y={515} words={perceived} size={40}
+        alpha={fade(f,at("perceived support"))*(1-fade(f,ride-10))}/>
+    </Paint>
+    {inCar && <div style={{position:"absolute",inset:0,filter:"saturate(.38) contrast(.96)"}}><Paint name="neighbor_driving" view={car}/></div>}
+    <Label x={96} y={54} size={60} words="What if?" bold alpha={inCar?1:0}/>
+    <Label x={560} y={54} size={46} words={received} alpha={inCar?1:0}/>
+    <Table opacity={inCar?0:fade(f,recall+8,10)} vals={[1,fade(f,at("hadn't crossed your mind")),0]}/>
+  </>;
+};
+
+// Continue only the empty wall past the right edge so the stack fits from
+// top to floor without exposing the carried box ending at source x=810.
+const Doorway:React.FC<{view?:View;opacity?:number;children?:React.ReactNode}>=
+({view=threshold,opacity=1,children})=>{
+  const {mediaSrc}=useScene();
+  const [z,x,y]=view;
+  return <Paint name="apartment_doorway" view={view} opacity={opacity}>
+    <div style={{position:"absolute",left:(1500-x)*z,top:0,right:0,bottom:0,overflow:"hidden"}}>
+      <Img src={mediaSrc("apartment_doorway.jpg")!} style={{position:"absolute",
+        width:1920,height:1080,transformOrigin:"0 0",
+        transform:`scale(${z*1.46},${z}) translate(-1500px,${-y}px)`}}/>
+    </div>
+    {children}
+  </Paint>;
+};
+
+let s07b:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=at("Try one"), stack=at("carry boxes all day");
+  const apartment=track(f,[start,[1.88,60,0]],[at("help you move"),[1.69,121,0]],
+    [at("two friends turn up"),[1.1,172,0]],[stack+15,full]);
+  const door=track(f,[stack,[1.53,852,370]],[at("perceived support"),threshold]);
+  return <>
+    <Paint name="dentist_waiting_room" view={[1.27,204,0]}/>
+    <Paint name="bare_apartment" view={apartment} opacity={fade(f,start,15)}/>
+    <Doorway view={door} opacity={fade(f,stack,15)}>
+      <MovingChoices first={fade(f,at("perceived support"))}
+        second={fade(f,at("received support"))} third={fade(f,at("both"))}/>
+    </Doorway>
+  </>;
+};
+
+let s07b_hold:React.FC=()=> <Doorway><MovingChoices/></Doorway>;
+
+let s07c:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const answer=at("Received support"), clear=at("You didn't see it coming");
+  const v=track(f,[answer,full],[clear,[1.01,0,0]],
+    [at("carried the boxes"),[1.22,0,0]],[at("what you expect"),[1.42,0,0]],
+    [at("what you get"),[1.56,0,4]],[n-1,movers]);
+  const other=1-fade(f,answer,6), slide=fade(f,answer+8,12);
+  return <>
+    <Doorway/>
+    <Paint name="apartment_doorway" view={v} opacity={fade(f,answer,15)}/>
+    <MovingChoices up={slide} first={other} third={other} second={1-fade(f,clear)} answer={f>=answer+3}/>
+  </>;
+};
+
+let s08:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const replay=at("Help can be available"), pane=at("don't expect it"), ready=at("or use it");
+  const taxi=track(f,[replay,boarding],[pane+15,[1.74,246,114]]);
+  const bridge=track(f,[pane,[2.33,1094,0]],[ready+15,windowView]);
+  const home=track(f,[ready,[1.32,150,0]],[at("A ride you never took"),[1.4,200,0]],
+    [n-5,[1.5,250,0]]);
+  const rowOn=(a:number,b:number)=>fade(f,a,8)*(1-fade(f,b,8));
+  return <>
+    <Paint name="apartment_doorway" view={movers}/>
+    <Paint name="taxi_boarding" view={taxi} opacity={fade(f,replay,15)}/>
+    <Paint name="taxi_interior" view={bridge} opacity={fade(f,pane,14)}/>
+    <Neighbor view={home} opacity={fade(f,ready,15)} offer={0}/>
+    <Table x={1330} opacity={fade(f,replay,10)} vals={[1,1,1]}
+      hi={[rowOn(at("available"),at("expect")),rowOn(at("expect"),at("use")),fade(f,at("use"),8)*(1-fade(f,at("A ride you never took"),10))]}/>
+  </>;
+};
+
+const s09_end_card:React.FC=()=> <BrandEnd/>;
+
+const W=(C:React.FC):React.FC=>()=> <div id="stemhop-stage" style={{position:"absolute",left:0,top:0,width:1920,height:1080,overflow:"hidden"}}><C/></div>;
+s01=W(s01); s02=W(s02); s03=W(s03); s04=W(s04); s05_hold=W(s05_hold); s06=W(s06); s07=W(s07); s07b=W(s07b); s07b_hold=W(s07b_hold); s07c=W(s07c); s08=W(s08); 
+export const scenes:SceneMap={
+  s01,title_card,s02,s03,s04,s05_hold,s06,s07,s07b,s07b_hold,s07c,s08,s09_end_card
+};

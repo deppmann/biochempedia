@@ -518,78 +518,97 @@ def make_check(color=TEAL, size=0.26):
 # ------------------------------------------------------------------ SCENE 00
 class S00G7Hook(SpokenScene):
     def construct(self):
+        badge = level_badge(0)
         stag = schematic_tag()
         self.add(stag)
 
-        # Three identical sample cards stacked cleanly on left
-        card_ys = [1.65, 0.0, -1.65]
+        # Left third: three identical sample cards stacked cleanly below the level badge
+        card_ys = [0.95, -0.35, -1.65]
         names = ["Species X", "Species Y", "Species Z"]
         cards = VGroup()
         for i, (nm, y) in enumerate(zip(names, card_ys)):
             rect = RoundedRectangle(
-                corner_radius=0.14, width=3.2, height=1.18,
+                corner_radius=0.14, width=3.1, height=1.02,
                 stroke_color=WHITE, stroke_width=2.6, fill_color=SLATE, fill_opacity=0.10,
-            ).move_to([-4.2, y, 0])
-            lab = T(nm, size=30, color=WHITE, weight=BOLD).move_to(rect.get_left() + RIGHT * 1.15)
-            # Small geometric trait badge: X and Y identical squares, Z a triangle
+            ).move_to([-4.35, y, 0])
+            lab = T(nm, size=28, color=WHITE, weight=BOLD).move_to(rect.get_left() + RIGHT * 1.10)
+            # Identical gray geometric trait badge on X and Y; different shape on Z
             if i < 2:
-                badge = Square(side_length=0.38, stroke_color=SLATE, stroke_width=2.6,
-                               fill_color=SLATE, fill_opacity=0.35)
+                trait = Square(side_length=0.36, stroke_color=SLATE, stroke_width=2.6,
+                               fill_color=SLATE, fill_opacity=0.38)
             else:
-                badge = RegularPolygon(n=3, radius=0.25, stroke_color=SLATE, stroke_width=2.6,
-                                       fill_color=SLATE, fill_opacity=0.35)
-            badge.move_to(rect.get_right() + LEFT * 0.52)
-            card = VGroup(rect, lab, badge)
+                trait = RegularPolygon(n=3, radius=0.24, stroke_color=SLATE, stroke_width=2.6,
+                                       fill_color=SLATE, fill_opacity=0.38)
+            trait.move_to(rect.get_right() + LEFT * 0.48)
+            card = VGroup(rect, lab, trait)
             card.rect = rect
-            card.badge = badge
+            card.trait = trait
             cards.add(card)
 
-        self.play(LaggedStart(*[FadeIn(c, shift=RIGHT * 0.25) for c in cards], lag_ratio=0.18),
-                  run_time=1.0)
+        self.play(
+            FadeIn(badge),
+            LaggedStart(*[FadeIn(c, shift=RIGHT * 0.22) for c in cards], lag_ratio=0.16),
+            run_time=1.0,
+        )
 
         self.at("look alike")
-        similar_tag = T("similar look", size=24, color=WHITE)
         br_xy = BraceBetweenPoints(
-            cards[0].get_right() + RIGHT * 0.18 + UP * 0.2,
-            cards[1].get_right() + RIGHT * 0.18 + DOWN * 0.2,
+            cards[0].get_right() + RIGHT * 0.16 + UP * 0.16,
+            cards[1].get_right() + RIGHT * 0.16 + DOWN * 0.16,
             direction=RIGHT, color=WHITE,
-        )
+        ).set_stroke(opacity=0.70).set_fill(opacity=0.70)
         br_xy.layout_ok = True
-        similar_tag.next_to(br_xy, RIGHT, buff=0.20)
-        self.play(Create(br_xy), FadeIn(similar_tag, shift=RIGHT * 0.15), run_time=0.8)
+        similar_tag = T("similar look", size=24, color=WHITE).next_to(br_xy, RIGHT, buff=0.18)
+        self.play(Create(br_xy), FadeIn(similar_tag, shift=RIGHT * 0.14), run_time=0.75)
 
-        # Hold briefly while "yet be distant relatives" plays
-        self.at("share a more recent ancestor")
-        # Dissolve bracket, add '?' comparing X-Y vs Y-Z with dotted arcs, and blank SLATE DNA tracks
-        arc_xy = DashedVMobject(
-            ArcBetweenPoints([-2.2, 1.65, 0], [-2.2, 0.0, 0], angle=-0.85, color=WHITE),
-            num_dashes=10,
-        )
-        arc_yz = DashedVMobject(
-            ArcBetweenPoints([-2.2, 0.0, 0], [-2.2, -1.65, 0], angle=-0.85, color=WHITE),
-            num_dashes=10,
-        )
-        arc_xy.layout_ok = True
-        arc_yz.layout_ok = True
-        qmark = T("?", size=56, color=WHITE, weight=BOLD).move_to([-1.2, 0.0, 0])
+        self.at("which share a more recent ancestor")
+        # Simple 3-leaf rooted rectangular cladogram: tips top-to-bottom Species X, Species Z, Species Y
+        y_x, y_z, y_y = 1.00, -0.30, -1.60
+        y_yz = (y_z + y_y) / 2.0
+        y_root = (y_x + y_yz) / 2.0
+        x_root_in, x_root, x_yz, x_tip, x_lbl = -0.55, 0.45, 2.05, 3.25, 3.52
 
-        tracks = VGroup()
-        for y in card_ys:
-            row = VGroup()
-            for j in range(9):
-                tile = RoundedRectangle(
-                    corner_radius=0.06, width=0.52, height=0.56,
-                    stroke_color=SLATE, stroke_width=2.0, fill_color=SLATE, fill_opacity=0.14,
-                ).move_to([0.2 + j * 0.64, y, 0])
-                row.add(tile)
-            tracks.add(row)
+        p_root = np.array([x_root, y_root, 0.0])
+        p_yz = np.array([x_yz, y_yz, 0.0])
 
+        b_root_in = _elbow_path([[x_root_in, y_root, 0.0], p_root], SLATE, 5.6)
+        b_x = _elbow_path([p_root, [x_root, y_x, 0.0], [x_tip, y_x, 0.0]], SLATE, 5.6)
+        b_yz_stem = _elbow_path([p_root, [x_root, y_yz, 0.0], p_yz], SLATE, 5.6)
+        b_z = _elbow_path([p_yz, [x_yz, y_z, 0.0], [x_tip, y_z, 0.0]], SLATE, 5.6)
+        b_y = _elbow_path([p_yz, [x_yz, y_y, 0.0], [x_tip, y_y, 0.0]], SLATE, 5.6)
+        tree_branches = VGroup(b_root_in, b_x, b_yz_stem, b_z, b_y)
+
+        ring_root = _node_ring(p_root, stroke_color=SLATE, radius=0.12, stroke_width=3.6)
+        ring_yz = _node_ring(p_yz, stroke_color=SLATE, radius=0.12, stroke_width=3.6)
+
+        lbl_x = T("Species X", size=30, color=WHITE, weight=BOLD).move_to([x_lbl, y_x, 0.0], aligned_edge=LEFT)
+        lbl_z = T("Species Z", size=30, color=WHITE, weight=BOLD).move_to([x_lbl, y_z, 0.0], aligned_edge=LEFT)
+        lbl_y = T("Species Y", size=30, color=WHITE, weight=BOLD).move_to([x_lbl, y_y, 0.0], aligned_edge=LEFT)
+        tree_labels = VGroup(lbl_x, lbl_z, lbl_y)
+
+        self.play(FadeOut(br_xy), FadeOut(similar_tag), run_time=0.45)
         self.play(
-            FadeOut(br_xy), FadeOut(similar_tag),
-            Create(arc_xy), Create(arc_yz), FadeIn(qmark, scale=1.2),
-            LaggedStart(*[FadeIn(tr, shift=RIGHT * 0.3) for tr in tracks], lag_ratio=0.15),
-            run_time=1.3,
+            Create(tree_branches),
+            FadeIn(ring_root), FadeIn(ring_yz),
+            LaggedStart(*[FadeIn(lb, shift=RIGHT * 0.14) for lb in tree_labels], lag_ratio=0.10),
+            run_time=1.4,
         )
+
+        self.at("phylogenetic inference shows that as a phylogenetic tree")
+        tree_heading = T("phylogenetic tree", size=32, color=WHITE, weight=BOLD).move_to([2.2, 2.05, 0.0])
+        method_tag = T("method: phylogenetic inference", size=24, color=WHITE).move_to([2.2, -2.55, 0.0])
+        yz_pulse = Circle(radius=0.25, stroke_color=WHITE, stroke_width=4.0).move_to(p_yz)
+        yz_pulse.layout_ok = True
+        closer_tag = T("closer ancestor", size=24, color=WHITE, weight=BOLD).next_to(p_yz, DL, buff=0.24)
+        self.play(
+            FadeIn(tree_heading, shift=DOWN * 0.12),
+            FadeIn(method_tag, shift=UP * 0.12),
+            Create(yz_pulse),
+            FadeIn(closer_tag, shift=UP * 0.10),
+            run_time=0.95,
+        )
+        self.play(yz_pulse.animate.scale(1.35).set_stroke(opacity=0.25), run_time=0.65)
+        self.play(yz_pulse.animate.scale(1.0 / 1.35).set_stroke(opacity=0.95), run_time=0.65)
         self.finish()
 
 
@@ -606,46 +625,47 @@ class S02G7Analogy(SpokenScene):
         stag = schematic_tag()
         self.add(badge, stag)
 
-        def recipe_card(title, letters, center, highlight_idx=None, w=2.25, h=1.02):
+        def recipe_card(title, prefix, typo_ch, suffix, center, highlight=False, w=2.45, h=1.02):
             rect = RoundedRectangle(
                 corner_radius=0.12, width=w, height=h,
                 stroke_color=SLATE, stroke_width=2.6, fill_color=SLATE, fill_opacity=0.14,
             ).move_to(center)
-            hd = T(title, size=22, color=WHITE).move_to(rect.get_top() + DOWN * 0.28)
-            row = VGroup()
-            for i, ch in enumerate(letters):
-                col = GOLD if highlight_idx == i else WHITE
-                m = M(ch, size=26, color=col, weight=BOLD)
-                row.add(m)
-            row.arrange(RIGHT, buff=0.14).move_to(rect.get_bottom() + UP * 0.30)
+            hd = T(title, size=22, color=WHITE).move_to(rect.get_top() + DOWN * 0.27)
+            p_m = T(prefix, size=25, color=WHITE, weight=BOLD)
+            t_m = T(typo_ch, size=25, color=GOLD if highlight else WHITE, weight=BOLD)
+            s_m = T(suffix, size=25, color=WHITE, weight=BOLD)
+            row = VGroup(p_m, t_m, s_m).arrange(RIGHT, buff=0.11).move_to(rect.get_bottom() + UP * 0.30)
             g = VGroup(rect, hd, row)
             g.rect = rect
             g.row = row
+            g.typo_mob = t_m
             g.hd = hd
             return g
 
-        # Original recipe card on left
-        orig = recipe_card("original", "CTAGCAT", [-3.8, 0.0, 0])
+        # Original recipe card on left (everyday baking recipe, no DNA letters yet)
+        orig = recipe_card("original", "bake", "2", "hr", [-3.85, -0.15, 0])
         self.play(FadeIn(orig, shift=RIGHT * 0.2), run_time=0.7)
 
-        self.at("phylogenetic trees")
-        heading = T("phylogenetic tree", size=34, color=WHITE, weight=BOLD).move_to([0.5, 2.85, 0])
-        # Branch out to unchanged copy (top) and changed copy (bottom)
-        copy_un = recipe_card("copy", "CTAGCAT", [-0.3, 1.5, 0])
-        copy_ch = recipe_card("copy", "CTAGCAT", [-0.3, -1.0, 0])
-        ln_un = _elbow_path([orig.get_right(), [-2.1, 0.0, 0], [-2.1, 1.5, 0], copy_un.get_left()], SLATE, 4.2)
-        ln_ch = _elbow_path([orig.get_right(), [-2.1, 0.0, 0], [-2.1, -1.0, 0], copy_ch.get_left()], SLATE, 4.2)
-        self.play(FadeIn(heading, shift=DOWN * 0.15), Create(ln_un), Create(ln_ch),
-                  FadeIn(copy_un), FadeIn(copy_ch), run_time=1.2)
+        self.at("branching family tree of species")
+        heading = T("phylogenetic tree = branching family tree", size=28, color=WHITE, weight=BOLD).move_to([1.0, 2.55, 0])
+        copy_un = recipe_card("copy", "bake", "2", "hr", [-0.35, 1.15, 0])
+        copy_ch = recipe_card("copy", "bake", "2", "hr", [-0.35, -1.25, 0])
+        ln_un = _elbow_path([orig.get_right(), [-2.10, -0.15, 0], [-2.10, 1.15, 0], copy_un.get_left()], SLATE, 4.2)
+        ln_ch = _elbow_path([orig.get_right(), [-2.10, -0.15, 0], [-2.10, -1.25, 0], copy_ch.get_left()], SLATE, 4.2)
+        self.play(
+            FadeIn(heading, shift=DOWN * 0.12),
+            Create(ln_un), Create(ln_ch),
+            FadeIn(copy_un), FadeIn(copy_ch),
+            run_time=1.1,
+        )
 
         self.at("copied recipes")
-        self.play(heading.animate.set_opacity(0.0), run_time=0.6)
+        self.play(heading.animate.set_opacity(0.0), run_time=0.55)
         self.remove(heading)
 
         self.at("a new typo")
-        typo_idx = 5
-        old_l = copy_ch.row[typo_idx]
-        new_l = M("G", size=26, color=GOLD, weight=BOLD).move_to(old_l)
+        old_l = copy_ch.typo_mob
+        new_l = T("9", size=25, color=GOLD, weight=BOLD).move_to(old_l)
         typo_glow = SurroundingRectangle(new_l, color=GOLD, stroke_width=3.2, buff=0.07, corner_radius=0.06)
         typo_glow.layout_ok = True
         self.play(
@@ -656,35 +676,31 @@ class S02G7Analogy(SpokenScene):
         )
 
         self.at("copies made from that version")
-        child1 = recipe_card("copy", "CTAGCG", [3.6, -0.05, 0], highlight_idx=5)
-        child2 = recipe_card("copy", "CTAGCG", [3.6, -1.85, 0], highlight_idx=5)
-        # Keep full 7 letters to match copy_ch
-        self.remove(child1, child2)
-        child1 = recipe_card("copy", "CTAGCGT", [3.6, -0.05, 0], highlight_idx=5)
-        child2 = recipe_card("copy", "CTAGCGT", [3.6, -1.85, 0], highlight_idx=5)
-        ln_c1 = _elbow_path([copy_ch.get_right(), [1.65, -1.0, 0], [1.65, -0.05, 0], child1.get_left()], GOLD, 4.0)
-        ln_c2 = _elbow_path([copy_ch.get_right(), [1.65, -1.0, 0], [1.65, -1.85, 0], child2.get_left()], GOLD, 4.0)
-        self.play(Create(ln_c1), Create(ln_c2), FadeIn(child1), FadeIn(child2), run_time=1.2)
+        child1 = recipe_card("copy", "bake", "9", "hr", [3.45, -0.25, 0], highlight=True)
+        child2 = recipe_card("copy", "bake", "9", "hr", [3.45, -2.00, 0], highlight=True)
+        ln_c1 = _elbow_path([copy_ch.get_right(), [1.60, -1.25, 0], [1.60, -0.25, 0], child1.get_left()], GOLD, 4.0)
+        ln_c2 = _elbow_path([copy_ch.get_right(), [1.60, -1.25, 0], [1.60, -2.00, 0], child2.get_left()], GOLD, 4.0)
+        self.play(Create(ln_c1), Create(ln_c2), FadeIn(child1), FadeIn(child2), run_time=1.15)
 
         self.at("dna works the same way")
-        # Cleanly fade out recipe cards and fade in horizontal DNA rows (X uses 9-letter SEQ_X_RAW to match s03)
-        dna_ys = [1.0, -0.25, -1.50]
-        row_x = make_dna_row("Species X", SEQ_X_RAW, dna_ys[0], x0=-2.5, step=0.72, tile_w=0.60, tile_h=0.62,
+        # Clean fade-out of the recipe tree, then clean fade-in of the three DNA tile rows
+        dna_ys = [0.95, -0.30, -1.55]
+        row_x = make_dna_row("Species X", SEQ_X_NO_GAP, dna_ys[0], x0=-2.5, step=0.72, tile_w=0.60, tile_h=0.62,
                              highlight_col=None, label_x=-5.25, label_size=28)
         row_y = make_dna_row("Species Y", SEQ_Y, dna_ys[1], x0=-2.5, step=0.72, tile_w=0.60, tile_h=0.62,
                              highlight_col=WORK_COL, label_x=-5.25, label_size=28)
         row_z = make_dna_row("Species Z", SEQ_Z, dna_ys[2], x0=-2.5, step=0.72, tile_w=0.60, tile_h=0.62,
                              highlight_col=WORK_COL, label_x=-5.25, label_size=28)
         recipe_all = VGroup(orig, copy_un, copy_ch, child1, child2, typo_glow, ln_un, ln_ch, ln_c1, ln_c2)
-        self.play(FadeOut(recipe_all, shift=LEFT * 0.2), run_time=0.55)
+        self.play(FadeOut(recipe_all, shift=UP * 0.22), run_time=0.45)
         self.play(
             LaggedStart(
-                FadeIn(row_x, shift=RIGHT * 0.2),
-                FadeIn(row_y, shift=RIGHT * 0.2),
-                FadeIn(row_z, shift=RIGHT * 0.2),
-                lag_ratio=0.12,
+                FadeIn(row_x, shift=RIGHT * 0.25),
+                FadeIn(row_y, shift=RIGHT * 0.25),
+                FadeIn(row_z, shift=RIGHT * 0.25),
+                lag_ratio=0.14,
             ),
-            run_time=0.95,
+            run_time=0.80,
         )
 
         self.at("shared changes")
@@ -708,34 +724,31 @@ class S03HsAlign(SpokenScene):
         x0 = -2.55
         step = 0.72
 
-        # Start staggered (unaligned): X missing gap at col 2, Y shifted left, Z shifted right
         row_x_lab = T("Species X", size=28, color=WHITE).move_to([-5.25, row_ys[0], 0], aligned_edge=LEFT)
         row_y_lab = T("Species Y", size=28, color=WHITE).move_to([-5.25, row_ys[1], 0], aligned_edge=LEFT)
         row_z_lab = T("Species Z", size=28, color=WHITE).move_to([-5.25, row_ys[2], 0], aligned_edge=LEFT)
 
+        # Gap-free staggered rows: X keeps A in worked col; Y and Z keep GOLD G
         tiles_x = VGroup()
-        for i, ch in enumerate(SEQ_X_RAW):
-            col_i = i if i < GAP_COL else i + 1
-            is_work = (col_i == WORK_COL)
-            t = make_tile(ch, color=SLATE, w=0.60, h=0.62, fill_opacity=0.16, font_size=26, stroke_width=2.0)
-            # Staggered initial position
-            t.move_to([x0 + i * step + 0.35, row_ys[0], 0])
+        for i, ch in enumerate(SEQ_X_NO_GAP):
+            t = make_tile(ch, color=SLATE, w=0.60, h=0.62, fill_opacity=0.18, font_size=26, stroke_width=2.2)
+            t.move_to([x0 + i * step + 0.40, row_ys[0], 0])
             tiles_x.add(t)
 
         tiles_y = VGroup()
         for i, ch in enumerate(SEQ_Y):
             c = GOLD if i == WORK_COL else SLATE
-            t = make_tile(ch, color=c, w=0.60, h=0.62, fill_opacity=0.26 if c == GOLD else 0.16,
-                          font_size=26, stroke_width=3.0 if c == GOLD else 2.0)
-            t.move_to([x0 + i * step - 0.55, row_ys[1], 0])
+            t = make_tile(ch, color=c, w=0.60, h=0.62, fill_opacity=0.28 if c == GOLD else 0.18,
+                          font_size=26, stroke_width=3.2 if c == GOLD else 2.2)
+            t.move_to([x0 + i * step - 0.50, row_ys[1], 0])
             tiles_y.add(t)
 
         tiles_z = VGroup()
         for i, ch in enumerate(SEQ_Z):
             c = GOLD if i == WORK_COL else SLATE
-            t = make_tile(ch, color=c, w=0.60, h=0.62, fill_opacity=0.26 if c == GOLD else 0.16,
-                          font_size=26, stroke_width=3.0 if c == GOLD else 2.0)
-            t.move_to([x0 + i * step + 0.55, row_ys[2], 0])
+            t = make_tile(ch, color=c, w=0.60, h=0.62, fill_opacity=0.28 if c == GOLD else 0.18,
+                          font_size=26, stroke_width=3.2 if c == GOLD else 2.2)
+            t.move_to([x0 + i * step + 0.50, row_ys[2], 0])
             tiles_z.add(t)
 
         self.add(row_x_lab, row_y_lab, row_z_lab, tiles_x, tiles_y, tiles_z)
@@ -743,17 +756,15 @@ class S03HsAlign(SpokenScene):
         self.at("first scientists read")
         badge.hop_to(self, 1, run_time=0.6)
 
-        self.at("an alignment lines up")
+        self.at("an alignment lines up corresponding positions")
         align_tag = T("alignment", size=30, color=WHITE, weight=BOLD).move_to([0.9, 2.35, 0])
         anims = []
-        # Y, Z, and X align to their corresponding columns (leaving col 2 open in X for the gap)
+        for i, t in enumerate(tiles_x):
+            anims.append(t.animate.move_to([x0 + i * step, row_ys[0], 0]))
         for i, t in enumerate(tiles_y):
             anims.append(t.animate.move_to([x0 + i * step, row_ys[1], 0]))
         for i, t in enumerate(tiles_z):
             anims.append(t.animate.move_to([x0 + i * step, row_ys[2], 0]))
-        for i, t in enumerate(tiles_x):
-            col_i = i if i < GAP_COL else i + 1
-            anims.append(t.animate.move_to([x0 + col_i * step, row_ys[0], 0]))
         self.play(*anims, FadeIn(align_tag, shift=DOWN * 0.15), run_time=1.4)
 
         self.at("each column compares one spot")
@@ -763,13 +774,7 @@ class S03HsAlign(SpokenScene):
             stroke_color=WHITE, stroke_width=3.0, fill_opacity=0.0,
         ).move_to([work_x, -0.30, 0])
         col_frame.layout_ok = True
-        self.play(Create(col_frame), run_time=0.8)
-
-        self.at("gaps can mark")
-        # Drop '-' gap tile directly into the open GAP_COL slot in X
-        gap_tile = make_tile("-", color=WHITE, w=0.60, h=0.62, fill_opacity=0.20, font_size=30, stroke_width=2.6)
-        gap_tile.move_to([x0 + GAP_COL * step, row_ys[0] + 0.85, 0])
-        self.play(FadeIn(gap_tile, scale=1.05), gap_tile.animate.move_to([x0 + GAP_COL * step, row_ys[0], 0]), run_time=1.0)
+        self.play(Create(col_frame), run_time=0.85)
         self.finish()
 
 
@@ -784,7 +789,7 @@ class S04HsOutgroup(SpokenScene):
         step = 0.72
         row_ys = [1.20, 0.08, -1.04, -2.16]  # Outgroup, X, Y, Z (clear of level badge y >= 1.7)
 
-        row_x = make_dna_row("Species X", SEQ_X, row_ys[1], x0=x0, step=step, tile_w=0.60, tile_h=0.62,
+        row_x = make_dna_row("Species X", SEQ_X_NO_GAP, row_ys[1], x0=x0, step=step, tile_w=0.60, tile_h=0.62,
                              highlight_col=WORK_COL, label_x=-5.25, label_size=28)
         row_y = make_dna_row("Species Y", SEQ_Y, row_ys[2], x0=x0, step=step, tile_w=0.60, tile_h=0.62,
                              highlight_col=WORK_COL, label_x=-5.25, label_size=28)
@@ -857,65 +862,123 @@ class S05HsScore(SpokenScene):
     def construct(self):
         badge = level_badge(1)
         stag = schematic_tag()
-        wcol = make_worked_column(center=(4.75, -0.1, 0), scale=1.0)
+        # Far left: worked Outgroup/X/Y/Z column stays visible throughout
+        wcol = make_worked_column(center=(-5.15, -0.35, 0), scale=0.88)
         self.add(badge, stag, wcol)
 
-        tree_yz = build_cladogram(topology="yz", order="xz_y", center=(-0.6, -0.2, 0),
-                                  width=5.4, height=3.8, label_size=28, show_root_a=True)
-        self.play(FadeIn(tree_yz, shift=RIGHT * 0.2), run_time=0.8)
+        # Two candidate trees SIDE BY SIDE
+        tree_c1 = build_cladogram(
+            topology="yz", order="xz_y", center=(-1.00, 0.15, 0),
+            width=3.85, height=3.10, label_size=24, show_root_a=True, short_labels=True,
+        )
+        tree_c2 = build_cladogram(
+            topology="xy", order="xy_z", center=(3.75, 0.15, 0),
+            width=3.85, height=3.10, label_size=24, show_root_a=True, short_labels=True,
+        )
+
+        # High-contrast tally boxes directly beneath each tree
+        box_c1 = RoundedRectangle(
+            corner_radius=0.12, width=3.15, height=0.76,
+            stroke_color=SLATE, stroke_width=2.6, fill_color=SLATE, fill_opacity=0.14,
+        ).move_to([-1.25, -2.58, 0])
+        box_c2 = RoundedRectangle(
+            corner_radius=0.12, width=3.55, height=0.76,
+            stroke_color=SLATE, stroke_width=2.6, fill_color=SLATE, fill_opacity=0.14,
+        ).move_to([3.50, -2.58, 0])
+        box_c1.layout_ok = True
+        box_c2.layout_ok = True
+
+        self.play(
+            FadeIn(tree_c1, shift=RIGHT * 0.16),
+            FadeIn(tree_c2, shift=RIGHT * 0.16),
+            FadeIn(box_c1),
+            FadeIn(box_c2),
+            run_time=0.85,
+        )
 
         self.at("one change inherited by both")
-        t_yz = make_tick(tree_yz.stem_change_pt, "A → G", GOLD, above=True, font_size=22)
-        score_1 = T("1 change", size=30, color=GOLD, weight=BOLD).move_to([-0.6, -2.75, 0])
-        self.play(Create(t_yz), FadeIn(score_1, shift=UP * 0.15), run_time=0.9)
+        t_yz = make_tick(tree_c1.stem_change_pt, "A→G", GOLD, above=True, font_size=22)
+        score_1 = T("1 change", size=28, color=GOLD, weight=BOLD).move_to(box_c1)
+        self.play(
+            Create(t_yz),
+            box_c1.animate.set_stroke(GOLD, 3.0),
+            FadeIn(score_1, scale=1.08),
+            run_time=0.85,
+        )
 
-        self.at("grouping x with y")
-        cand1_grp = VGroup(tree_yz, t_yz, score_1)
-        tree_xy = build_cladogram(topology="xy", order="xy_z", center=(-0.6, -0.2, 0),
-                                  width=5.4, height=3.8, label_size=28, show_root_a=True)
-        self.play(cand1_grp.animate.shift(LEFT * 8.0).set_opacity(0.0), run_time=0.6)
-        self.remove(cand1_grp)
-        self.play(FadeIn(tree_xy, shift=RIGHT * 0.25), run_time=0.7)
-
-        self.at("at least two")
-        pt_y_xy = np.array([(tree_xy.node_pts["newer"][0] + tree_xy.x_tip) / 2,
-                            tree_xy.tip_pts["Species Y"][1], 0])
-        pt_z_xy = np.array([(tree_xy.node_pts["older"][0] + tree_xy.x_tip) / 2,
-                            tree_xy.tip_pts["Species Z"][1], 0])
-        t_xy1 = make_tick(pt_y_xy, "A → G", GOLD, above=False, font_size=22)
-        t_xy2 = make_tick(pt_z_xy, "A → G", GOLD, above=True, font_size=22)
-        score_2 = T("at least 2 changes", size=30, color=GOLD, weight=BOLD).move_to([-0.6, -2.75, 0])
-        self.play(Create(t_xy1), Create(t_xy2), FadeIn(score_2, shift=UP * 0.15), run_time=0.9)
+        self.at("grouping x with y needs at least two")
+        pt_y_xy = np.array([(tree_c2.node_pts["newer"][0] + tree_c2.x_tip) / 2,
+                            tree_c2.tip_pts["Y"][1], 0])
+        pt_z_xy = np.array([(tree_c2.node_pts["older"][0] + tree_c2.x_tip) / 2,
+                            tree_c2.tip_pts["Z"][1], 0])
+        t_xy1 = make_tick(pt_y_xy, "A→G", GOLD, above=False, font_size=22)
+        t_xy1.label.move_to([pt_y_xy[0] - 0.10, pt_y_xy[1] - 0.38, 0])
+        t_xy2 = make_tick(pt_z_xy, "A→G", GOLD, above=False, font_size=22)
+        t_xy2.label.next_to(t_xy2.bar, DOWN, buff=0.14)
+        score_2 = T("at least 2 changes", size=26, color=GOLD, weight=BOLD).move_to(box_c2)
+        self.play(
+            Create(t_xy1), Create(t_xy2),
+            box_c2.animate.set_stroke(GOLD, 3.0),
+            FadeIn(score_2, scale=1.08),
+            run_time=0.9,
+        )
 
         self.at("this column favors y with z")
-        cand2_grp = VGroup(tree_xy, t_xy1, t_xy2, score_2)
-        tree_win = build_cladogram(topology="yz", order="xz_y", center=(-0.6, -0.2, 0),
-                                   width=5.8, height=4.2, label_size=30, show_root_a=True)
-        win_lbl = T("proposed tree", size=30, color=WHITE, weight=BOLD).move_to([-0.6, 2.55, 0])
-        self.play(FadeOut(cand2_grp), run_time=0.55)
-        self.play(FadeIn(tree_win, scale=0.96), FadeIn(win_lbl, shift=DOWN * 0.1), run_time=0.8)
+        cand2_all = VGroup(tree_c2, t_xy1, t_xy2, box_c2, score_2)
+        # Dim branches via stroke opacity only so elbow paths never gain fill!
+        dim_anims = [
+            box_c1.animate.set_stroke(TEAL, 4.4).set_fill(TEAL, 0.16),
+            box_c2.animate.set_stroke(opacity=0.30).set_fill(opacity=0.05),
+            score_2.animate.set_opacity(0.30),
+            t_xy1.animate.set_opacity(0.30),
+            t_xy2.animate.set_opacity(0.30),
+            tree_c2.labels_grp.animate.set_opacity(0.30),
+            tree_c2.root_a.animate.set_opacity(0.30),
+        ]
+        for seg in tree_c2.branches_grp:
+            dim_anims.append(seg.animate.set_stroke(opacity=0.30))
+        for rg in tree_c2.rings_grp:
+            dim_anims.append(rg.animate.set_stroke(opacity=0.30))
+        self.play(*dim_anims, run_time=0.75)
 
-        self.at("thousands of columns")
-        # Bounded horizontal scrolling alignment strip at right (4 rows: Out/X/Y/Z, columns scroll left)
-        strip_clip = RoundedRectangle(corner_radius=0.12, width=2.55, height=3.66,
-                                      stroke_color=SLATE, stroke_width=2.4, fill_color=SLATE, fill_opacity=0.12).move_to([4.95, -0.1, 0])
+        self.at("across thousands of columns")
+        cand1_all = VGroup(tree_c1, t_yz, box_c1, score_1)
+        tree_win = build_cladogram(
+            topology="yz", order="xz_y", center=(0.55, -0.15, 0),
+            width=5.8, height=4.3, label_size=30, show_root_a=True,
+        )
+        win_lbl = T("proposed tree", size=30, color=WHITE, weight=BOLD).move_to([0.55, 2.55, 0])
+        few_tag = T("fewest changes", size=24, color=WHITE).move_to([0.55, -2.75, 0])
+
+        # Larger schematic SLATE alignment strip along the left edge (clear of level badge)
+        strip_clip = RoundedRectangle(
+            corner_radius=0.12, width=2.40, height=3.45,
+            stroke_color=SLATE, stroke_width=2.4, fill_color=SLATE, fill_opacity=0.12,
+        ).move_to([-4.65, -0.45, 0])
         strip_clip.layout_ok = True
         row_names_s = ["Out", "X", "Y", "Z"]
-        step_y_s = 0.88
-        top_y_s = -0.1 + 1.5 * step_y_s
-        strip_labs = VGroup(*[
-            T(nm, size=24, color=WHITE).move_to([3.52, top_y_s - r * step_y_s, 0], aligned_edge=RIGHT)
-            for r, nm in enumerate(row_names_s)
-        ])
-        strip_hd = T("columns →", size=22, color=SLATE).next_to(strip_clip, UP, buff=0.16)
-        self.play(FadeOut(wcol), FadeIn(strip_clip), FadeIn(strip_labs), FadeIn(strip_hd), run_time=0.4)
+        step_y_s = 0.80
+        top_y_s = -0.45 + 1.5 * step_y_s
+        strip_hd = T("columns →", size=22, color=SLATE).next_to(strip_clip, UP, buff=0.14)
+
+        self.play(
+            FadeOut(cand2_all),
+            FadeOut(wcol),
+            FadeOut(cand1_all),
+            FadeIn(tree_win, scale=0.95),
+            FadeIn(win_lbl, shift=DOWN * 0.1),
+            FadeIn(few_tag, shift=UP * 0.1),
+            FadeIn(strip_clip),
+            FadeIn(strip_hd),
+            run_time=0.8,
+        )
 
         rng = np.random.default_rng(11)
         letters = ["A", "C", "G", "T"]
         pool = [[letters[rng.integers(0, 4)] for _ in range(4)] for _ in range(20)]
         scroll = ValueTracker(0.0)
-        x_left_in = strip_clip.get_left()[0] + 0.28
-        x_right_in = strip_clip.get_right()[0] - 0.28
+        x_left_in = strip_clip.get_left()[0] + 0.24
+        x_right_in = strip_clip.get_right()[0] - 0.24
         n_vis = 6
         dx = (x_right_in - x_left_in) / (n_vis - 1)
 
@@ -926,24 +989,23 @@ class S05HsScore(SpokenScene):
             for c in range(n_vis + 1):
                 idx = int(c + off) % len(pool)
                 x = x_left_in + (c - frac) * dx
-                if x < x_left_in - 0.12 or x > x_right_in + 0.12:
+                if x < x_left_in - 0.10 or x > x_right_in + 0.10:
                     continue
-                if x_left_in + 0.06 <= x <= x_right_in - 0.06:
+                if x_left_in + 0.05 <= x <= x_right_in - 0.05:
                     op = 1.0
                 else:
-                    op = max(0.0, 1.0 - max(x_left_in - x, x - x_right_in, 0.0) / 0.24)
+                    op = max(0.0, 1.0 - max(x_left_in - x, x - x_right_in, 0.0) / 0.20)
                 col_vals = pool[idx]
                 for r in range(4):
-                    m = M(col_vals[r], size=24, color=SLATE, weight=BOLD).move_to([x, top_y_s - r * step_y_s, 0]).set_opacity(op)
+                    m = M(col_vals[r], size=22, color=SLATE, weight=BOLD).move_to([x, top_y_s - r * step_y_s, 0]).set_opacity(op)
                     m.layout_ok = True
                     g.add(m)
             return g
 
         strip_live = always_redraw(_make_strip)
         self.add(strip_live)
-        self.play(scroll.animate.set_value(8.0), run_time=3.4, rate_func=linear)
+        self.play(scroll.animate.set_value(7.0), run_time=2.6, rate_func=linear)
         strip_live.clear_updaters()
-        self.play(FadeOut(strip_clip), FadeOut(strip_live), FadeOut(strip_labs), FadeOut(strip_hd), run_time=0.4)
         self.finish()
 
 
@@ -952,78 +1014,44 @@ class S06HsUses(SpokenScene):
     def construct(self):
         badge = level_badge(1)
         stag = schematic_tag()
-        tree = build_cladogram(topology="yz", order="xz_y", center=(-0.6, -0.2, 0),
-                               width=5.8, height=4.2, label_size=30, show_root_a=False)
-        lbl = T("proposed tree", size=28, color=WHITE, weight=BOLD).move_to([-0.6, 2.55, 0])
+        tree = build_cladogram(topology="yz", order="xz_y", center=(-0.4, -0.2, 0),
+                               width=5.6, height=4.1, label_size=28, show_root_a=False)
+        lbl = T("proposed tree", size=28, color=WHITE, weight=BOLD).move_to([-0.4, 2.55, 0])
         self.add(badge, stag, tree, lbl)
 
-        # Slide tree gently left
+        # Slide tree gently to left half
         self.play(
-            tree.animate.shift(LEFT * 1.4),
-            lbl.animate.shift(LEFT * 1.4),
-            run_time=0.8,
+            tree.animate.shift(LEFT * 1.65),
+            lbl.animate.shift(LEFT * 1.65),
+            run_time=0.85,
         )
 
-        # 1. Epidemiologist: schematic virus particle + tiny branching line
-        def virus_icon():
-            c = Circle(radius=0.52, stroke_color=WHITE, stroke_width=2.8, fill_color=SLATE, fill_opacity=0.22)
+        # Single schematic icon: geometric virus particle beside tiny SLATE branching line
+        def virus_outbreak_icon():
+            c = Circle(radius=0.56, stroke_color=WHITE, stroke_width=2.8, fill_color=SLATE, fill_opacity=0.22)
             spikes = VGroup()
             for ang in np.linspace(0, TAU, 8, endpoint=False):
-                p1 = np.array([np.cos(ang) * 0.52, np.sin(ang) * 0.52, 0])
-                p2 = np.array([np.cos(ang) * 0.74, np.sin(ang) * 0.74, 0])
+                p1 = np.array([np.cos(ang) * 0.56, np.sin(ang) * 0.56, 0])
+                p2 = np.array([np.cos(ang) * 0.80, np.sin(ang) * 0.80, 0])
                 spikes.add(Line(p1, p2, color=WHITE, stroke_width=2.6))
-                spikes.add(Dot(p2, radius=0.06, color=GOLD))
-            tiny = make_mini_tree("yz", center=(0, -1.15, 0), w=1.0, h=0.65, stroke_color=SLATE, show_labels=False)
-            lb = T("epidemiologist", size=28, color=WHITE).move_to([0, -1.85, 0])
-            return VGroup(c, spikes, tiny, lb).move_to([3.9, -0.1, 0])
-
-        # 2. Wildlife biologist: tagged field sample vial + tiny branching line
-        def vial_icon():
-            body = RoundedRectangle(corner_radius=0.14, width=0.66, height=1.25,
-                                    stroke_color=WHITE, stroke_width=2.8, fill_color=TEAL, fill_opacity=0.18)
-            cap = RoundedRectangle(corner_radius=0.06, width=0.76, height=0.24,
-                                   stroke_color=SLATE, stroke_width=2.4, fill_color=SLATE, fill_opacity=0.55)
-            cap.next_to(body, UP, buff=0.02)
-            tag = Line(body.get_right() + LEFT * 0.02, body.get_right() + RIGHT * 0.42 + UP * 0.12,
-                       color=GOLD, stroke_width=2.4)
-            tag_box = Square(side_length=0.22, stroke_color=GOLD, stroke_width=2.0, fill_color=GOLD, fill_opacity=0.3)
-            tag_box.move_to(body.get_right() + RIGHT * 0.50 + UP * 0.15)
-            tiny = make_mini_tree("yz", center=(0, -1.15, 0), w=1.0, h=0.65, stroke_color=SLATE, show_labels=False)
-            lb = T("wildlife biologist", size=28, color=WHITE).move_to([0, -1.85, 0])
-            return VGroup(body, cap, tag, tag_box, tiny, lb).move_to([3.9, -0.1, 0])
-
-        # 3. Botanist: pressed schematic leaf outline + tag
-        def leaf_icon():
-            leaf = VMobject(stroke_color=TEAL, stroke_width=3.0, fill_color=TEAL, fill_opacity=0.18)
-            leaf.set_points_smoothly([
-                [0, -0.65, 0], [0.46, -0.1, 0], [0.28, 0.48, 0], [0, 0.72, 0],
-                [-0.28, 0.48, 0], [-0.46, -0.1, 0], [0, -0.65, 0],
-            ])
-            vein = Line([0, -0.68, 0], [0, 0.58, 0], color=WHITE, stroke_width=2.2)
-            tiny = make_mini_tree("yz", center=(0, -1.15, 0), w=1.0, h=0.65, stroke_color=SLATE, show_labels=False)
-            lb = T("botanist", size=28, color=WHITE).move_to([0, -1.85, 0])
-            return VGroup(leaf, vein, tiny, lb).move_to([3.9, -0.1, 0])
+                spikes.add(Dot(p2, radius=0.065, color=GOLD))
+            particle = VGroup(c, spikes)
+            tiny = make_mini_tree("yz", center=(0, 0, 0), w=1.15, h=0.80, stroke_color=SLATE, show_labels=False)
+            top_row = VGroup(particle, tiny).arrange(RIGHT, buff=0.45)
+            tag = T("virus outbreaks", size=28, color=WHITE, weight=BOLD)
+            return VGroup(top_row, tag).arrange(DOWN, buff=0.35).move_to([3.75, -0.15, 0])
 
         self.at("epidemiologists")
-        v_ic = virus_icon()
-        self.play(FadeIn(v_ic, scale=0.9), run_time=0.55)
+        v_ic = virus_outbreak_icon()
+        self.play(FadeIn(v_ic, scale=0.92), run_time=0.65)
 
-        self.at("wildlife biologists")
-        f_ic = vial_icon()
-        self.play(FadeOut(v_ic), run_time=0.35)
-        self.play(FadeIn(f_ic, scale=0.9), run_time=0.55)
-
-        self.at("botanists")
-        b_ic = leaf_icon()
-        self.play(FadeOut(f_ic), run_time=0.35)
-        self.play(FadeIn(b_ic, scale=0.9), run_time=0.55)
-
-        self.wait(1.4)
+        self.at("virus outbreaks")
+        self.wait(0.8)
         self.play(
-            FadeOut(b_ic),
-            tree.animate.shift(RIGHT * 1.4),
-            lbl.animate.shift(RIGHT * 1.4),
-            run_time=0.8,
+            FadeOut(v_ic),
+            tree.animate.shift(RIGHT * 1.65),
+            lbl.animate.shift(RIGHT * 1.65),
+            run_time=0.85,
         )
         self.finish()
 
@@ -1209,120 +1237,180 @@ class S11GradTraps(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         stag = schematic_tag()
-        wcol = make_worked_column(center=(5.0, -0.1, 0), scale=0.98)
-        tree_yz = build_cladogram(topology="yz", order="xz_y", center=(-0.5, -0.25, 0),
-                                  width=5.4, height=3.8, label_size=28, show_root_a=True)
-        lbl_prop = T("proposed tree", size=28, color=WHITE, weight=BOLD).move_to([-0.5, 2.50, 0])
-        self.add(badge, stag, wcol, tree_yz, lbl_prop)
+        wcol = make_worked_column(center=(0.0, -0.15, 0), scale=1.05)
+        self.add(badge, stag, wcol)
 
-        self.at("what could fool")
+        # Hop to Graduate on opening words
         badge.hop_to(self, 3, run_time=0.6)
 
-        self.at("gained g separately")
-        tree_alt = build_cladogram(topology="xy", order="xy_z", center=(-0.5, -0.25, 0),
-                                   width=5.4, height=3.8, label_size=28, show_root_a=True)
-        pt_y = np.array([(tree_alt.node_pts["newer"][0] + tree_alt.x_tip) / 2,
-                         tree_alt.tip_pts["Species Y"][1], 0])
-        pt_z = np.array([(tree_alt.node_pts["older"][0] + tree_alt.x_tip) / 2,
-                         tree_alt.tip_pts["Species Z"][1], 0])
-        tk1 = make_tick(pt_y, "A → G", GOLD, above=False, font_size=22)
-        tk2 = make_tick(pt_z, "A → G", GOLD, above=True, font_size=22)
-        sep_tag = boxed_label("separate gains", CORAL, size=24, fill_opacity=0.14).move_to([-0.5, -2.85, 0])
-        self.play(FadeOut(tree_yz), FadeOut(lbl_prop), run_time=0.4)
-        self.play(FadeIn(tree_alt), Create(tk1), Create(tk2), FadeIn(sep_tag), run_time=0.9)
+        # PART 1: worked column; CORAL outline rings the two G tiles on 'by chance'
+        self.at("by chance")
+        g_pair = VGroup(wcol.tiles[2], wcol.tiles[3])
+        chance_ring = RoundedRectangle(
+            corner_radius=0.12, width=0.98, height=1.90,
+            stroke_color=CORAL, stroke_width=4.0, fill_opacity=0.0,
+        ).move_to(g_pair.get_center())
+        chance_ring.layout_ok = True
+        chance_tag = T("chance match?", size=28, color=CORAL, weight=BOLD).next_to(chance_ring, RIGHT, buff=0.28)
+        self.play(Create(chance_ring), FadeIn(chance_tag, shift=RIGHT * 0.14), run_time=0.7)
 
-        self.at("mimicking one shared change")
-        alt_grp = VGroup(tree_alt, tk1, tk2, sep_tag)
-        t_alt_s = build_cladogram(topology="xy", order="xy_z", center=(-2.65, -0.35, 0),
-                                  width=3.6, height=2.55, label_size=22, show_root_a=True, short_labels=True)
-        pt_y_s = np.array([(t_alt_s.node_pts["newer"][0] + t_alt_s.x_tip) / 2,
-                           t_alt_s.tip_pts["Y"][1], 0])
-        pt_z_s = np.array([(t_alt_s.node_pts["older"][0] + t_alt_s.x_tip) / 2,
-                           t_alt_s.tip_pts["Z"][1], 0])
-        tk1_s = make_tick(pt_y_s, "A→G", GOLD, above=False, font_size=22)
-        tk2_s = make_tick(pt_z_s, "A→G", GOLD, above=False, font_size=22)
-        sep_s = boxed_label("separate gains", CORAL, size=22, fill_opacity=0.16).move_to([-2.65, -2.75, 0])
-        alt_s_grp = VGroup(t_alt_s, tk1_s, tk2_s, sep_s)
+        # PART 2: Bootstrap with 4 visible resamples
+        self.at("to test a grouping")
+        part1 = VGroup(wcol, chance_ring, chance_tag)
 
-        t_yz_s = build_cladogram(topology="yz", order="xz_y", center=(1.55, -0.35, 0),
-                                 width=3.6, height=2.55, label_size=22, show_root_a=True, short_labels=True)
-        tk_s = make_tick(t_yz_s.stem_change_pt, "A→G", GOLD, above=True, font_size=22)
-        self.play(FadeOut(alt_grp), run_time=0.35)
-        self.play(FadeIn(alt_s_grp), FadeIn(t_yz_s), Create(tk_s), run_time=0.75)
+        # LEFT SIDE (~28% width, below corner badge): 4x4 'original columns' alignment
+        orig_cols_data = [
+            ("1", ["C", "C", "C", "C"], SLATE, "no", SLATE, False),
+            ("2", ["A", "A", "G", "G"], TEAL,  "Y-Z", TEAL, True),
+            ("3", ["T", "C", "C", "T"], CORAL, "X-Y", CORAL, False),
+            ("4", ["G", "G", "T", "T"], TEAL,  "Y-Z", TEAL, False),
+        ]
+        x_left0 = -4.95
+        dx_c = 0.68
+        y_top0 = 0.35
+        dy_r = 0.64
+        row_nms = ["Out", "X", "Y", "Z"]
 
-        self.at("letter may have changed")
-        self.play(FadeOut(alt_s_grp), FadeOut(t_yz_s), FadeOut(tk_s), run_time=0.4)
-        # Keep main proposed tree shifted cleanly left so right column x in [0.9..3.6] is open
-        tree_yz_L = build_cladogram(topology="yz", order="xz_y", center=(-2.35, -0.25, 0),
-                                    width=4.6, height=3.8, label_size=26, show_root_a=True)
-        lbl_prop_L = T("proposed tree", size=28, color=WHITE, weight=BOLD).move_to([-2.35, 2.40, 0])
-        self.play(FadeIn(tree_yz_L), FadeIn(lbl_prop_L), run_time=0.5)
-        out_ring = Circle(radius=0.48, stroke_color=CORAL, stroke_width=4.0).move_to(wcol.tiles[0])
-        out_ring.layout_ok = True
-        out_q = T("?", size=30, color=CORAL, weight=BOLD).next_to(out_ring, LEFT, buff=0.65)
-        self.play(Create(out_ring), FadeIn(out_q), run_time=0.7)
+        orig_hd = T("original columns", size=24, color=WHITE, weight=BOLD).move_to([-4.05, 1.32, 0])
+        orig_row_labs = VGroup(*[
+            T(nm, size=22, color=WHITE).move_to([x_left0 - 0.38, y_top0 - r * dy_r, 0], aligned_edge=RIGHT)
+            for r, nm in enumerate(row_nms)
+        ])
+        orig_col_groups = VGroup()
+        for ci, (idx_s, letters, vote_col, vote_txt, vote_lbl_col, white_border) in enumerate(orig_cols_data):
+            cx = x_left0 + ci * dx_c
+            cg = VGroup()
+            num_lb = T(idx_s, size=22, color=WHITE, weight=BOLD).move_to([cx, y_top0 + 0.56, 0])
+            cg.add(num_lb)
+            for r, ch in enumerate(letters):
+                if ci == 1:
+                    tc = CYAN if ch == "A" else GOLD
+                    fo = 0.30
+                else:
+                    tc = SLATE
+                    fo = 0.22
+                tl = make_tile(ch, color=tc, w=0.54, h=0.54, fill_opacity=fo, font_size=22, stroke_width=2.2)
+                tl.move_to([cx, y_top0 - r * dy_r, 0])
+                cg.add(tl)
+            if white_border:
+                wb = RoundedRectangle(
+                    corner_radius=0.08, width=0.64, height=4 * dy_r + 0.04,
+                    stroke_color=WHITE, stroke_width=2.8, fill_opacity=0.0,
+                ).move_to([cx, y_top0 - 1.5 * dy_r, 0])
+                wb.layout_ok = True
+                cg.add(wb)
+            v_lb = T(vote_txt, size=22, color=vote_lbl_col, weight=BOLD).move_to([cx, y_top0 - 3 * dy_r - 0.62, 0])
+            cg.add(v_lb)
+            orig_col_groups.add(cg)
 
-        self.at("gene trees can also disagree")
-        self.play(FadeOut(out_ring), FadeOut(out_q), run_time=0.35)
-        gene_bad = make_mini_tree("xy", center=(2.45, -0.55, 0), w=1.65, h=1.25,
-                                  stroke_color=WHITE, outline_color=CORAL, label_size=22)
-        gene_bad_lbl = T("gene tree", size=24, color=CORAL).next_to(gene_bad, UP, buff=0.18)
-        self.play(FadeIn(gene_bad, scale=0.9), FadeIn(gene_bad_lbl), run_time=0.7)
+        orig_all = VGroup(orig_hd, orig_row_labs, orig_col_groups)
+        self.play(FadeOut(part1), run_time=0.45)
+        self.play(FadeIn(orig_all, shift=RIGHT * 0.15), run_time=0.75)
 
-        self.at("check several")
-        self.play(FadeOut(gene_bad), FadeOut(gene_bad_lbl), run_time=0.35)
-        # 3 outgroups panel cleanly centered in open gap x = 2.45
-        o_panel = VGroup()
-        for i, (ch, col, ok) in enumerate([("A", CYAN, True), ("A", CYAN, True), ("G", GOLD, False)]):
-            tl = make_tile(ch, color=col, w=0.62, h=0.62, fill_opacity=0.26, font_size=26)
-            tl.move_to([1.95, 0.85 - i * 0.90, 0])
-            o_panel.add(tl)
-            if ok:
-                ck = make_check(TEAL, 0.28).next_to(tl, RIGHT, buff=0.22)
-                o_panel.add(ck)
+        # Helper to build a single roomy resample card
+        chip_colors = {1: SLATE, 2: TEAL, 3: CORAL, 4: TEAL}
+
+        def build_resample_card(title, chip_nums, grouping, center, repeated_num):
+            cx, cy, _ = center
+            card_w, card_h = 3.85, 2.02
+            card_bg = RoundedRectangle(
+                corner_radius=0.14, width=card_w, height=card_h,
+                stroke_color=TEAL if grouping == "yz" else CORAL,
+                stroke_width=2.8, fill_color=SLATE, fill_opacity=0.10,
+            ).move_to([cx, cy, 0])
+            card_bg.layout_ok = True
+            hd = T(title, size=22, color=WHITE, weight=BOLD).move_to(
+                [card_bg.get_left()[0] + 0.20, card_bg.get_top()[1] - 0.26, 0], aligned_edge=LEFT
+            )
+            # 2x2 grid of large numbered column chips at left
+            chips = VGroup()
+            chip_x0 = card_bg.get_left()[0] + 0.56
+            chip_y0 = cy + 0.16
+            for k, num in enumerate(chip_nums):
+                r_k, c_k = divmod(k, 2)
+                cc = chip_colors[num]
+                is_rep = (num == repeated_num)
+                cbox = RoundedRectangle(
+                    corner_radius=0.08, width=0.58, height=0.56,
+                    stroke_color=WHITE if is_rep else cc,
+                    stroke_width=3.6 if is_rep else 2.4,
+                    fill_color=cc, fill_opacity=0.34 if cc != SLATE else 0.28,
+                ).move_to([chip_x0 + c_k * 0.68, chip_y0 - r_k * 0.66, 0])
+                cnum = M(str(num), size=24, color=WHITE, weight=BOLD).move_to(cbox)
+                chips.add(VGroup(cbox, cnum))
+
+            # Larger 4-tip mini cladogram at right
+            tree_center = (cx + 0.72, cy - 0.18, 0)
+            mt = make_mini_tree(grouping, center=tree_center, w=1.45, h=1.08,
+                                stroke_color=SLATE, label_size=22)
+            # Status check/tag in top-right of card
+            if grouping == "yz":
+                ck = make_check(TEAL, 0.22)
+                tg = T("Y-Z", size=22, color=TEAL, weight=BOLD)
+                status = VGroup(ck, tg).arrange(RIGHT, buff=0.08)
             else:
-                cr = SurroundingRectangle(tl, color=CORAL, stroke_width=3.0, buff=0.07, corner_radius=0.08)
-                cr.layout_ok = True
-                cl = T("changed?", size=22, color=CORAL).next_to(cr, RIGHT, buff=0.16)
-                o_panel.add(cr, cl)
-        o_hd = T("outgroups", size=24, color=WHITE, weight=BOLD).next_to(o_panel, UP, buff=0.20)
-        self.play(FadeIn(o_hd), FadeIn(o_panel), run_time=0.8)
+                status = T("X-Y", size=22, color=CORAL, weight=BOLD)
+            status.move_to([card_bg.get_right()[0] - 0.20, card_bg.get_top()[1] - 0.26, 0], aligned_edge=RIGHT)
+            return VGroup(card_bg, hd, chips, mt, status)
 
-        self.at("and many genes")
-        self.play(FadeOut(o_hd), FadeOut(o_panel), run_time=0.35)
-        tally = VGroup()
-        seq_genes = ["yz", "yz", "xy", "yz"]
-        g_cur = None
-        for idx, grp_type in enumerate(seq_genes):
-            gt = make_mini_tree(grp_type, center=(2.45, -0.55, 0), w=1.65, h=1.25,
-                                stroke_color=WHITE,
-                                outline_color=TEAL if grp_type == "yz" else CORAL,
-                                label_size=22)
-            if g_cur is not None:
-                self.play(FadeOut(g_cur), run_time=0.18)
-            self.play(FadeIn(gt, scale=0.92), run_time=0.28)
-            g_cur = gt
-            if grp_type == "yz":
-                ck = make_check(TEAL, 0.26).move_to(
-                    [tree_yz_L.node_pts["newer"][0] - 0.55 + len(tally) * 0.38,
-                     tree_yz_L.node_pts["newer"][1] + 0.55, 0]
-                )
-                tally.add(ck)
-                self.play(FadeIn(ck, scale=1.3), run_time=0.22)
+        cards_spec = [
+            ("Resample 1", [1, 2, 2, 4], "yz", (-0.15, 1.15, 0), 2, None),
+            ("Resample 2", [2, 2, 3, 4], "yz", (3.95, 1.15, 0), 2, 0),
+            ("Resample 3", [1, 3, 3, 4], "xy", (-0.15, -1.10, 0), 3, 1),
+            ("Resample 4", [1, 2, 3, 2], "yz", (3.95, -1.10, 0), 2, 3),
+        ]
+        # Bottom-right tally bar (4 slots)
+        slot_centers = [[0.20 + i * 0.90, -2.72, 0] for i in range(4)]
+        slots_bg = VGroup(*[
+            RoundedRectangle(corner_radius=0.08, width=0.72, height=0.30,
+                             stroke_color=SLATE, stroke_width=2.0, fill_color=SLATE, fill_opacity=0.14).move_to(p)
+            for p in slot_centers
+        ])
+        for sb in slots_bg:
+            sb.layout_ok = True
+        self.play(FadeIn(slots_bg), run_time=0.4)
+
+        self.at("redraws")
+        # Build Resample 1 & 2, then 3 & 4 in sequence
+        filled_slots = []
+        for idx, (title, cnums, grp_type, ctr, rep_n, skip_ci) in enumerate(cards_spec):
+            card = build_resample_card(title, cnums, grp_type, ctr, rep_n)
+            slot_col = TEAL if grp_type == "yz" else CORAL
+            slot_fill = RoundedRectangle(
+                corner_radius=0.08, width=0.72, height=0.30,
+                stroke_color=slot_col, stroke_width=2.2, fill_color=slot_col, fill_opacity=0.85,
+            ).move_to(slot_centers[idx])
+            slot_fill.layout_ok = True
+            filled_slots.append(slot_fill)
+            if idx == 2:
+                self.at("rebuilds each tree")
+            if skip_ci is not None:
+                # Dim/restore without touching fill_opacity of border rectangle wb!
+                cg = orig_col_groups[skip_ci]
+                saved = []
+                dim_a, res_a = [], []
+                for m in cg.family_members_with_points():
+                    fo = m.get_fill_opacity()
+                    so = m.get_stroke_opacity()
+                    saved.append((m, fo, so))
+                    dim_a.append(m.animate.set_fill(opacity=fo * 0.25).set_stroke(opacity=so * 0.25))
+                    res_a.append(m.animate.set_fill(opacity=fo).set_stroke(opacity=so))
+                self.play(*dim_a, run_time=0.18)
+                self.play(FadeIn(card, scale=0.95), FadeIn(slot_fill), run_time=0.48)
+                self.play(*res_a, run_time=0.18)
             else:
-                self.wait(0.35)
+                self.play(FadeIn(card, scale=0.95), FadeIn(slot_fill), run_time=0.55)
 
-        self.at("agreement supports")
-        yz_glow = Circle(radius=0.28, stroke_color=TEAL, stroke_width=4.8,
-                         fill_color=TEAL, fill_opacity=0.24).move_to(tree_yz_L.node_pts["newer"])
-        yz_glow.layout_ok = True
-        self.play(Create(yz_glow), run_time=0.6)
-
-        self.at("conflict flags uncertainty")
-        g_conflict = make_mini_tree("xy", center=(2.45, -0.55, 0), w=1.65, h=1.25,
-                                    stroke_color=WHITE, outline_color=CORAL, label_size=22)
-        unc = T("uncertain", size=24, color=CORAL, weight=BOLD).next_to(g_conflict, UP, buff=0.18)
-        self.play(FadeOut(g_cur), FadeIn(g_conflict, scale=0.92), FadeIn(unc), run_time=0.6)
+        self.at("three of four resamples")
+        tally_p1 = T("3 of 4", size=28, color=TEAL, weight=BOLD)
+        tally_p2 = T("keep Y with Z", size=28, color=WHITE, weight=BOLD)
+        tally_txt = VGroup(tally_p1, tally_p2).arrange(RIGHT, buff=0.14).move_to([3.95, -2.72, 0])
+        self.play(
+            VGroup(slots_bg, *filled_slots).animate.shift(LEFT * 1.45),
+            run_time=0.35,
+        )
+        tally_txt.next_to(slots_bg, RIGHT, buff=0.32)
+        self.play(FadeIn(tally_txt, shift=RIGHT * 0.14), run_time=0.65)
         self.finish()
 
 
@@ -1330,95 +1418,143 @@ class S11GradTraps(SpokenScene):
 class S12GradSupport(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        stag = schematic_tag()
-        tree = build_cladogram(topology="yz", order="xz_y", center=(4.15, 0.25, 0),
-                               width=4.0, height=3.3, label_size=24, short_labels=True)
-        self.add(badge, stag, tree)
+        self.add(badge)
 
-        # Compact 8-column alignment at left (x from -5.75 to -2.1)
-        x0 = -5.70
-        step = 0.48
-        top_y = 1.12
-        row_step = 0.48
-        orig_cols = VGroup()
-        for c_idx, col_vals in enumerate(BOOT_COLS):
-            cg = VGroup()
-            for r_idx, ch in enumerate(col_vals):
-                col = GOLD if (c_idx in (2, 4) and ch == "G") else (CYAN if (c_idx in (2, 4) and ch == "A") else SLATE)
-                tl = make_tile(ch, color=col, w=0.42, h=0.44, fill_opacity=0.26, font_size=22, stroke_width=1.8)
-                tl.move_to([x0 + c_idx * step, top_y - r_idx * row_step, 0])
-                cg.add(tl)
-            orig_cols.add(cg)
+        # Published-style figure panel below the level badge
+        panel = RoundedRectangle(
+            corner_radius=0.14, width=11.0, height=4.80,
+            stroke_color=SLATE, stroke_width=2.4, fill_color=SLATE, fill_opacity=0.05,
+        ).move_to([0.0, -0.75, 0])
+        panel.layout_ok = True
+        header = T(
+            "example bootstrap tree - 100 resamples (schematic)",
+            size=24, color=WHITE, weight=BOLD,
+        ).move_to([panel.get_left()[0] + 0.28, panel.get_top()[1] - 0.34, 0], aligned_edge=LEFT)
 
-        orig_lbl = T("original columns", size=24, color=WHITE).move_to([x0 + 3.5 * step, top_y + 0.56, 0])
-        self.play(FadeIn(orig_lbl), FadeIn(orig_cols), run_time=0.8)
+        # 6-tip rooted rectangular cladogram: Outgroup, (V, W), (X, (Z, Y))
+        tip_names = ["Outgroup", "Species V", "Species W", "Species X", "Species Z", "Species Y"]
+        ys = np.linspace(0.78, -2.25, 6)
+        y_o, y_v, y_w, y_x, y_z, y_y = ys
+        y_vw = (y_v + y_w) / 2.0
+        y_zy = (y_z + y_y) / 2.0
+        y_xzy = (y_x + y_zy) / 2.0
+        y_ing = (y_vw + y_xzy) / 2.0
+        y_root = (y_o + y_ing) / 2.0
 
-        self.at("redraw the same number")
-        # Fixed-seed draw with replacement: ensure col 4 appears twice and col 6 is omitted
-        draw_idx = [0, 4, 1, 2, 4, 3, 5, 7]
-        boot_y0 = -1.78
-        boot_cols = VGroup()
-        for j, ci in enumerate(draw_idx):
-            cg = orig_cols[ci].copy()
-            cg.move_to([x0 + j * step, boot_y0 - 1.5 * row_step, 0])
-            boot_cols.add(cg)
-        boot_lbl = T("resampled columns", size=24, color=WHITE).move_to([x0 + 3.5 * step, boot_y0 + 0.52, 0])
-        self.play(FadeIn(boot_lbl), LaggedStart(*[FadeIn(c, shift=DOWN * 0.2) for c in boot_cols], lag_ratio=0.08),
-                  run_time=1.3)
+        x_root_in = -4.65
+        x_root = -3.85
+        x_ing = -2.45
+        x_vw = -0.25
+        x_xzy = -0.85
+        x_zy = 1.05
+        x_tip = 2.75
+        x_lbl = 3.00
 
-        self.at("allowing repeats")
-        rep1 = SurroundingRectangle(boot_cols[1], color=WHITE, stroke_width=2.8, buff=0.03, corner_radius=0.06)
-        rep2 = SurroundingRectangle(boot_cols[4], color=WHITE, stroke_width=2.8, buff=0.03, corner_radius=0.06)
-        rep1.layout_ok = True
-        rep2.layout_ok = True
-        self.play(Create(rep1), Create(rep2), orig_cols[6].animate.set_opacity(0.28), run_time=0.8)
+        p_root = np.array([x_root, y_root, 0.0])
+        p_ing = np.array([x_ing, y_ing, 0.0])
+        p_vw = np.array([x_vw, y_vw, 0.0])
+        p_xzy = np.array([x_xzy, y_xzy, 0.0])
+        p_zy = np.array([x_zy, y_zy, 0.0])
 
-        self.at("rebuild the tree each time")
-        checks = VGroup()
-        rep_pos = np.array([0.45, 0.20, 0])
-        rep_tree = None
-        for k in range(4):
-            rt = make_mini_tree("yz", center=rep_pos, w=1.45, h=1.05, stroke_color=WHITE, outline_color=TEAL, label_size=22)
-            if rep_tree is not None:
-                self.play(FadeOut(rep_tree), run_time=0.18)
-            self.play(FadeIn(rt, scale=0.92), run_time=0.30)
-            rep_tree = rt
-            ck = make_check(TEAL, 0.24).move_to([0.45 + (k - 1.5) * 0.38, -1.05, 0])
-            checks.add(ck)
-            self.play(FadeIn(ck, scale=1.25), run_time=0.22)
+        sw = 4.6
+        seg_root_in = _elbow_path([[x_root_in, y_root, 0.0], p_root], SLATE, sw)
+        seg_o = _elbow_path([p_root, [x_root, y_o, 0.0], [x_tip, y_o, 0.0]], SLATE, sw).set_stroke(opacity=0.55)
+        seg_ing_stem = _elbow_path([p_root, [x_root, y_ing, 0.0], p_ing], SLATE, sw)
 
-        self.at("support is how often")
-        sup_lbl = T("support", size=28, color=WHITE, weight=BOLD).next_to(checks, DOWN, buff=0.20)
-        self.play(FadeIn(sup_lbl), run_time=0.6)
+        seg_vw_stem = _elbow_path([p_ing, [x_ing, y_vw, 0.0], p_vw], SLATE, sw)
+        seg_v = _elbow_path([p_vw, [x_vw, y_v, 0.0], [x_tip, y_v, 0.0]], SLATE, sw)
+        seg_w = _elbow_path([p_vw, [x_vw, y_w, 0.0], [x_tip, y_w, 0.0]], SLATE, sw)
 
-        self.at("rare returns")
-        self.play(FadeOut(checks), FadeOut(sup_lbl), FadeOut(rep_tree), run_time=0.35)
-        low_ck = make_check(CORAL, 0.28).move_to([0.45, -0.95, 0])
-        low_lbl = T("low support", size=26, color=CORAL, weight=BOLD).next_to(low_ck, DOWN, buff=0.20)
-        self.play(FadeIn(low_ck), FadeIn(low_lbl), run_time=0.7)
+        seg_xzy_stem = _elbow_path([p_ing, [x_ing, y_xzy, 0.0], p_xzy], SLATE, sw)
+        seg_x = _elbow_path([p_xzy, [x_xzy, y_x, 0.0], [x_tip, y_x, 0.0]], SLATE, sw)
+        seg_zy_stem = _elbow_path([p_xzy, [x_xzy, y_zy, 0.0], p_zy], SLATE, sw)
+        seg_z = _elbow_path([p_zy, [x_zy, y_z, 0.0], [x_tip, y_z, 0.0]], SLATE, sw)
+        seg_y = _elbow_path([p_zy, [x_zy, y_y, 0.0], [x_tip, y_y, 0.0]], SLATE, sw)
 
-        self.at("poor dna change rules")
-        self.play(FadeOut(low_ck), FadeOut(low_lbl), FadeOut(rep1), FadeOut(rep2),
-                  orig_cols[6].animate.set_opacity(1.0), run_time=0.35)
-        poor_tag = boxed_label("poor rules", CORAL, size=24, fill_opacity=0.18).move_to([0.45, 1.55, 0])
-        self.play(FadeIn(poor_tag), run_time=0.5)
+        branches = VGroup(
+            seg_root_in, seg_o, seg_ing_stem,
+            seg_vw_stem, seg_v, seg_w,
+            seg_xzy_stem, seg_x, seg_zy_stem, seg_z, seg_y,
+        )
 
-        wrong_checks = VGroup()
-        rep_tree = None
-        for k in range(4):
-            rt = make_mini_tree("xy", center=rep_pos, w=1.45, h=1.05, stroke_color=WHITE, outline_color=CORAL, label_size=22)
-            if rep_tree is not None:
-                self.play(FadeOut(rep_tree), run_time=0.14)
-            self.play(FadeIn(rt, scale=0.92), run_time=0.22)
-            rep_tree = rt
-            ck = make_check(CORAL, 0.24).move_to([0.45 + (k - 1.5) * 0.38, -1.05, 0])
-            wrong_checks.add(ck)
-            self.play(FadeIn(ck, scale=1.2), run_time=0.16)
+        # Dotted horizontal guide ticks from shorter branches (already flush right, light guides add visual polish)
+        rings = VGroup(
+            _node_ring(p_root, stroke_color=SLATE, radius=0.095, stroke_width=3.0),
+            _node_ring(p_ing, stroke_color=SLATE, radius=0.095, stroke_width=3.0),
+            _node_ring(p_vw, stroke_color=SLATE, radius=0.105, stroke_width=3.2),
+            _node_ring(p_xzy, stroke_color=SLATE, radius=0.105, stroke_width=3.2),
+            _node_ring(p_zy, stroke_color=SLATE, radius=0.105, stroke_width=3.2),
+        )
 
-        hi_lbl = T("high support", size=26, color=WHITE, weight=BOLD).next_to(wrong_checks, DOWN, buff=0.20)
-        warn_lbl = T("possible wrong\ngrouping", size=24, color=CORAL, weight=BOLD,
-                     line_spacing=0.85).next_to(hi_lbl, DOWN, buff=0.16)
-        self.play(FadeIn(hi_lbl), FadeIn(warn_lbl), run_time=0.7)
+        tip_labels = VGroup()
+        for i, (nm, y) in enumerate(zip(tip_names, ys)):
+            lb = T(nm, size=24, color=WHITE, weight=BOLD if i > 0 else NORMAL)
+            lb.move_to([x_lbl, y, 0.0], aligned_edge=LEFT)
+            if i == 0:
+                lb.set_opacity(0.60)
+            tip_labels.add(lb)
+
+        # Bottom-left compact legend inside the panel (NO extra numbers beyond 100)
+        leg_dot = Dot(radius=0.085, color=TEAL)
+        leg_t1 = T("strong support", size=22, color=WHITE)
+        leg_r1 = VGroup(leg_dot, leg_t1).arrange(RIGHT, buff=0.12)
+
+        leg_dash = DashedVMobject(Circle(radius=0.09, stroke_color=CORAL, stroke_width=2.8), num_dashes=8)
+        leg_dash.layout_ok = True
+        leg_t2 = T("weak support (unsettled)", size=22, color=WHITE)
+        leg_r2 = VGroup(leg_dash, leg_t2).arrange(RIGHT, buff=0.12)
+
+        leg_t3 = T("count = of 100 resamples", size=22, color=SLATE)
+        legend = VGroup(leg_r1, leg_r2, leg_t3).arrange(DOWN, aligned_edge=LEFT, buff=0.10)
+        legend.move_to([panel.get_left()[0] + 0.30, panel.get_bottom()[1] + 0.24, 0], aligned_edge=DL)
+
+        self.play(
+            FadeIn(panel), FadeIn(header),
+            Create(branches), FadeIn(rings), FadeIn(tip_labels),
+            FadeIn(legend),
+            run_time=1.2,
+        )
+
+        self.at("y and z score 96")
+        ring_96 = Circle(radius=0.16, stroke_color=TEAL, stroke_width=4.0,
+                         fill_color=TEAL, fill_opacity=0.35).move_to(p_zy)
+        ring_96.layout_ok = True
+        badge_96 = T("96", size=30, color=TEAL, weight=BOLD).next_to(p_zy, UL, buff=0.12)
+        tag_96 = T("strong support", size=22, color=TEAL).move_to([p_zy[0] - 0.10, p_zy[1] - 0.62, 0])
+        self.play(FadeIn(ring_96, scale=0.8), FadeIn(badge_96, scale=1.15), FadeIn(tag_96), run_time=0.8)
+
+        self.at("fork adding x scores 88")
+        ring_88 = Circle(radius=0.16, stroke_color=TEAL, stroke_width=3.6,
+                         fill_color=WHITE, fill_opacity=0.22).move_to(p_xzy)
+        ring_88.layout_ok = True
+        badge_88 = T("88", size=30, color=WHITE, weight=BOLD).next_to(p_xzy, UL, buff=0.12)
+        self.play(FadeIn(ring_88, scale=0.8), FadeIn(badge_88, scale=1.15), run_time=0.75)
+
+        self.at("but v and w score just 51")
+        ring_51 = DashedVMobject(
+            Circle(radius=0.17, stroke_color=CORAL, stroke_width=3.8), num_dashes=10
+        ).move_to(p_vw)
+        ring_51.layout_ok = True
+        seg_v_dash = DashedVMobject(seg_v.copy().set_stroke(CORAL, 4.2), num_dashes=12)
+        seg_w_dash = DashedVMobject(seg_w.copy().set_stroke(CORAL, 4.2), num_dashes=12)
+        seg_v_dash.layout_ok = True
+        seg_w_dash.layout_ok = True
+        badge_51 = T("51", size=30, color=CORAL, weight=BOLD).next_to(p_vw, UL, buff=0.12)
+        self.play(
+            Create(ring_51),
+            FadeIn(seg_v_dash), FadeIn(seg_w_dash),
+            FadeIn(badge_51, scale=1.15),
+            run_time=0.85,
+        )
+
+        self.at("weak support")
+        tag_51 = T("weak support\nunsettled", size=22, color=CORAL, weight=BOLD,
+                   line_spacing=0.85).move_to([p_vw[0] - 1.32, p_vw[1] + 0.56, 0])
+        self.play(FadeIn(tag_51, shift=LEFT * 0.12), run_time=0.6)
+
+        # Hold completed figure still through "Even 96 is not proof."
+        self.at("even 96 is not proof")
+        self.wait(1.0)
         self.finish()
 
 
@@ -1428,43 +1564,27 @@ class S13GradEnabled(SpokenScene):
         badge = level_badge(3)
         stag = schematic_tag()
         tree = build_cladogram(topology="yz", order="xz_y", center=(-0.4, -0.2, 0),
-                               width=5.6, height=4.0, label_size=28)
+                               width=5.4, height=4.0, label_size=28)
         self.add(badge, stag, tree)
 
-        self.play(tree.animate.shift(LEFT * 1.8), run_time=0.75)
+        self.play(tree.animate.shift(LEFT * 1.85), run_time=0.75)
 
         self.at("domains of life")
-        # Sequence-comparison icon + 3 separate group markers (NO connecting lines)
+        # Stack of aligned SLATE sequence rows above three separate WHITE markers (NO connecting lines)
         rows = VGroup(*[
-            M(s, size=22, color=SLATE) for s in ["CTAGCA", "CTAGCG", "CTAGCG"]
-        ]).arrange(DOWN, buff=0.08)
+            M(s, size=24, color=SLATE, weight=BOLD) for s in ["CTAGCA", "CTAGCG", "CTAGCG"]
+        ]).arrange(DOWN, buff=0.10)
+        dom_tag = T("domains of life", size=28, color=WHITE, weight=BOLD)
         groups = VGroup(
-            boxed_label("Bacteria", WHITE, size=22, pad=0.14),
-            boxed_label("Archaea", WHITE, size=22, pad=0.14),
-            boxed_label("Eukarya", WHITE, size=22, pad=0.14),
-        ).arrange(DOWN, buff=0.14)
-        dom_tag = T("domains of life", size=26, color=WHITE, weight=BOLD)
-        dom = VGroup(dom_tag, rows, groups).arrange(DOWN, buff=0.22).move_to([3.85, -0.1, 0])
-        self.play(FadeIn(dom, scale=0.92), run_time=0.6)
+            boxed_label("Bacteria", WHITE, size=26, pad=0.16),
+            boxed_label("Archaea", WHITE, size=26, pad=0.16),
+            boxed_label("Eukarya", WHITE, size=26, pad=0.16),
+        ).arrange(DOWN, buff=0.20)
+        dom = VGroup(rows, dom_tag, groups).arrange(DOWN, buff=0.26).move_to([3.75, -0.15, 0])
+        self.play(FadeIn(dom, scale=0.94), run_time=0.75)
 
-        self.at("regrouping molting animals")
-        self.play(FadeOut(dom), run_time=0.3)
-        stem_m = _elbow_path([[2.7, -0.1, 0], [3.9, -0.1, 0]], TEAL, 6.0)
-        br_m1 = _elbow_path([[3.9, -0.1, 0], [3.9, 0.55, 0], [4.9, 0.55, 0]], WHITE, 4.0)
-        br_m2 = _elbow_path([[3.9, -0.1, 0], [3.9, -0.75, 0], [4.9, -0.75, 0]], WHITE, 4.0)
-        nd_m = _node_ring([3.9, -0.1, 0], stroke_color=TEAL, radius=0.12)
-        molt_tag = T("molting animals", size=28, color=WHITE, weight=BOLD).move_to([3.85, -1.45, 0])
-        molt = VGroup(stem_m, br_m1, br_m2, nd_m, molt_tag)
-        self.play(FadeIn(molt, scale=0.92), run_time=0.6)
-
-        self.at("uniting mosses")
-        self.play(FadeOut(molt), run_time=0.3)
-        stem_b = _elbow_path([[2.7, 0.0, 0], [4.8, 0.0, 0]], TEAL, 7.0)
-        nd_b = _node_ring([4.8, 0.0, 0], stroke_color=TEAL, radius=0.14)
-        moss_tag = T("mosses, liverworts,\nhornworts", size=26, color=WHITE, weight=BOLD,
-                     line_spacing=0.85).move_to([3.85, -1.05, 0])
-        moss = VGroup(stem_b, nd_b, moss_tag)
-        self.play(FadeIn(moss, scale=0.92), run_time=0.6)
+        self.at("archaea")
+        self.wait(0.8)
         self.finish()
 
 
@@ -1473,7 +1593,7 @@ class S14Close(SpokenScene):
     def construct(self):
         badge = level_badge(3)
         stag = schematic_tag()
-        tree = build_cladogram(topology="yz", order="xz_y", center=(4.1, -0.15, 0),
+        tree = build_cladogram(topology="yz", order="xy_z", center=(4.1, -0.15, 0),
                                width=3.8, height=3.8, label_size=26, dim_outgroup=True, short_labels=True)
         lbl = T("proposed tree", size=26, color=WHITE, weight=BOLD).move_to([3.9, 2.35, 0])
         self.add(badge, stag, tree, lbl)
@@ -1494,21 +1614,21 @@ class S14Close(SpokenScene):
         yz_ring.layout_ok = True
 
         self.at("shared")
-        r0 = lad.fill(0, RUNG_TITLES[0])
+        r0 = lad.fill(0, "Shared changes suggest shared ancestry")
         self.play(FadeOut(badge), run_time=0.25)
         self.play(FadeIn(lad), Create(trace), Create(yz_ring), run_time=0.55)
         self.play(FadeIn(r0, shift=UP * 0.06), run_time=0.5)
 
         self.at("changes")
-        r1 = lad.fill(1, RUNG_TITLES[1])
+        r1 = lad.fill(1, "Compare DNA to infer trees")
         self.play(FadeIn(r1, shift=UP * 0.06), run_time=0.55)
 
         self.at("scientists")
-        r2 = lad.fill(2, RUNG_TITLES[2])
+        r2 = lad.fill(2, "Read relatedness at shared nodes")
         self.play(FadeIn(r2, shift=UP * 0.06), run_time=0.55)
 
         self.at("which")
-        r3 = lad.fill(3, RUNG_TITLES[3])
+        r3 = lad.fill(3, "Check support with the bootstrap")
         self.play(FadeIn(r3, shift=UP * 0.06), run_time=0.55)
         self.finish()
 
