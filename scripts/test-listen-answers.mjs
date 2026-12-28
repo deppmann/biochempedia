@@ -25,6 +25,12 @@ const NOT_ANSWERS = [
   /^For teachers/, /^Note for teachers/, /^If it doesn['’]t go as planned$/, /^More safety/, /^See all the numbers$/, /^About these data$/, /^Notes on /,
   /^Optional: where the general formula comes from$/, /^The full routes, step by step$/,
   /^Type \d+: /, /^Compare with full and partial samples and site scoring guide$/,   // the AP free-response practice page
+  // Physics: optional further material and the examples' sources, none of them the answer to a question (2026-12-27).
+  /^Sources for the examples$/,
+  /^(Keep the field fixed while moving the plates|What the flat membrane model leaves out|From an average to a local field)$/,
+  /^(Compare the three lever layouts|Find a joint force that points in two directions|Explore a movable tendon attachment)$/,
+  /^(Compare equal changes in width|Measure shear and check the flow regime|Find the speed profile with calculus)$/,
+  /^(Compare a model with the sprinter’s readings|Try a different setting on the motion control|Use motion graphs to find displacement)$/,
 ];
 test('notes, safety, data and derivations are not read, nor is a label nobody has ruled on', () => {
   for (const l of ['For teachers: Virginia standards', 'Note for teachers and families', 'If it doesn’t go as planned', 'More safety: the erosion walk', 'See all the numbers', 'Notes on the sources',
