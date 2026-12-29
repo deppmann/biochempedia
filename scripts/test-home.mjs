@@ -118,8 +118,13 @@ ok(!new RegExp(`href="/(${['chemistry', 'physics', 'mathematics', 'psychology', 
 // Calm: the homepage says what was done, never what is left or due.
 const scripts = (await Promise.all((existsSync('dist/_astro') ? await readdir('dist/_astro') : [])
   .filter((f) => /^index\.astro.*\.js$|client.*\.js$/.test(f)).map((f) => readFile(`dist/_astro/${f}`, 'utf8')))).join('\n');
+// The Side Hops of the day are left out: they are prose that changes daily, and one may say "to go" in a sentence
+// (a psychology card did on 2026-12-29, which failed every build made that day).
+const hopAt = main.indexOf('id="hop"'), hopEnd = main.indexOf('id="wip"');
+ok(hopAt > 0 && hopEnd > hopAt, 'the Side Hops (#hop) must sit just before #wip, so the check below can leave them out');
+const chrome = main.slice(0, hopAt) + main.slice(hopEnd);
 for (const [re, what] of [[/min left/, '"min left"'], [/questions? to review/, '"N questions to review"'], [/\bto go\b/, '"to go"']]) {
-  ok(!re.test(main) && !re.test(scripts), `the homepage must not count what is left or due (${what})`);
+  ok(!re.test(chrome) && !re.test(scripts), `the homepage must not count what is left or due (${what})`);
 }
 
 // 2026-12-16: the subject switch is a remembered choice, not an address. Nothing on the page writes ?subject=,

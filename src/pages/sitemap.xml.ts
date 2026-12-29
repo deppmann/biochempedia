@@ -48,7 +48,11 @@ export async function GET(context: APIContext): Promise<Response> {
     ...courses.map((c) => `/courses/${c}/`),
     ...lessons.map((l) => `/lessons/${l.data.slug}/`),
     '/methods/', ...METHODS.map((m) => methodHref(m.slug)), ...methodCourses(lessons).map((c) => methodHref(c.slug)),
-    '/films/', ...(await allFilms()).map((f) => f.href),
+    // One film page per lesson: its first (the opening film, or films[0] where a lesson has no opening film).
+    // Further films (/watch/<lesson>/<film-id>/) stay live, indexable and linked, but are left out here: on 2026-12-24
+    // Google had about 1,170 pages found and not crawled, psychology lessons and course pages among them, and film
+    // pages filled much of that queue.
+    '/films/', ...(await allFilms()).filter((f, i, all) => all.findIndex((g) => g.lesson === f.lesson) === i).map((f) => f.href),
     // The calendar (approved 2026-11-22). Its email-design preview stays out: it is a design page, not a tool.
     '/calendar/', '/calendar/parent/', '/calendar/student/', '/calendar/student/mcat/', '/calendar/teacher/',
     ...(await learnerCourses()).flatMap((c) => [`/calendar/student/${c.s}/`, `/calendar/teacher/${c.s}/`]),
