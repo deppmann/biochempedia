@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { loadGraphSite, coreSite, readGraph, makeTopicGraph } from './topic-graph/lib.mjs';
-import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList, levelShort, levelLabel, levelAt, rank1Subject, quickName, alsoSeenLine } from '../src/lib/hop-words.mjs';
+import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList, levelShort, levelLabel, levelAt, rank1Subject, quickName, alsoSeenLine, oneLessonPlus } from '../src/lib/hop-words.mjs';
 import { readFileSync } from 'node:fs';
 import { ladderHtml, ladderGlyph, ladderRows } from '../src/lib/hop-ladder.mjs';
 import { buildIndex, search, stem, oneSlip, solCode } from '../src/lib/hop-search.mjs';
@@ -501,6 +501,17 @@ check('a search is quick: under 15 ms on average over 200 queries', () => {
   for (let i = 0; i < 200; i++) search(index, qs[i % qs.length]);
   const each = (performance.now() - t) / 200;
   assert.ok(each < 15, `${each.toFixed(2)} ms`);
+});
+check('a lesson whose films are not filed under the idea still says how much film it has', () => {
+  const rung = { rank: 3, slug: 'a', title: 'Ion channels', href: '/lessons/a/', questions: 0, sol: [] };
+  const row = (extra) => ladderHtml({ id: 'x', name: 'X', short: 'X', rungs: [{ ...rung, ...extra }] });
+  assert.ok(row({ ownFilms: { href: '/watch/a/', n: 2, seconds: 304 } }).includes('>two films, 5 min</a>'));
+  assert.ok(row({ ownFilms: { href: '/watch/a/', n: 1, seconds: 130 } }).includes('>film 2:10</a>'));
+  assert.ok(!row({}).includes('film'), 'no films, no label');
+});
+check('the only lesson on an idea counts its own short version', () => {
+  assert.equal(oneLessonPlus(2, 'grade7'), 'One full lesson so far (high school), plus a short grade 7 version.');
+  assert.equal(oneLessonPlus(2, 'highschool'), 'One full lesson so far (high school), plus a short version.', 'the level is not said twice');
 });
 
 console.log(process.exitCode ? '\nhop tests FAILED' : `\nhop tests passed (${passed})`);

@@ -26,7 +26,7 @@
    Every switch is still saved on this device under the same keys, so the playlist's lessons all start
    with the switches the listener last chose. */
 import { withoutCitations } from './citations.mjs';
-import { CUE_SEC } from './listen-answers.mjs';
+import { CUE_SEC, readNote } from './listen-answers.mjs';
 import { unlockMedia, isPriming } from './media-unlock';
 const RATE_KEY = 'biochempedia:listen:rate';
 const KEYS = {
@@ -261,7 +261,8 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     const extras = [on.film && countOf('film') > 0 && 'films', on.hop && countOf('hop') > 0 && 'Side Hops'].filter(Boolean).join(' and ');
     const time = minutesWords(total);
     const len = !total ? '' : voice ? (extras ? `${time} with ${extras}` : `${time}, read aloud`) : `${time} of ${extras}`;
-    note.textContent = `Press play and watch or listen, start to finish.${len ? ` ${len[0].toUpperCase()}${len.slice(1)}.` : ''}`;
+    const read = voice && total ? readNote(Number(root?.dataset.readMin) || 0) : '';
+    note.textContent = `Press play and watch or listen, start to finish.${len ? ` ${len[0].toUpperCase()}${len.slice(1)}${read}.` : ''}`;
   };
   const drawStrip = () => {
     strip.replaceChildren();

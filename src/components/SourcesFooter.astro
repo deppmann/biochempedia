@@ -4,6 +4,7 @@ import { sideHopsFor } from '../lib/side-hops';
 import { filmCredit, animationWords } from '../lib/film-credit';
 import { referencesFor, referencesComplete, unnamedStudiesCited, researchFor, VIRGINIA_SCIENCE } from '../lib/references';
 import ReferenceItem from './ReferenceItem.astro';
+import { risHref } from '../lib/ris';
 import { figureKind, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
@@ -94,6 +95,10 @@ const outlines = research.filter((r) => !r.license);
           </ul>
         </details>
       )}
+      <p class="ref-save">
+        <a href={risHref(references)} download={`stemhop-${lesson.slug}-references.ris`}>Download {references.length === 1 ? 'this reference' : `these ${references.length} references`}</a>{' '}
+        as one file for Zotero, EndNote or Mendeley (.ris).
+      </p>
     </div>
   )}
 
@@ -367,6 +372,76 @@ const outlines = research.filter((r) => !r.license);
   </p>
 </section>
 
+{references.some((r) => r.said?.length) && (
+  <script>
+    /* From a reference to the sentence it backs (heartbeat idea, 2026-12-24). The Sources box quotes the lesson's
+       own words; when those words are found in the lesson's text they become a button that closes the box and goes
+       to them. Words that are not in the text (they sit in a figure, or were edited since) stay plain, so no
+       button leads nowhere. Looked up when the box first opens. The passage is lit with the CSS Highlight API,
+       which leaves the page's markup, and so the reader's own highlights, alone. */
+    import { buildIndex, locate } from '../lib/highlight-anchor';
+
+    const box = document.querySelector<HTMLDialogElement>('#lb-sources');
+    const prose = document.querySelector<HTMLElement>('.prose-col[data-lesson-title]');
+    let wired = false;
+    let timer = 0;
+
+    // The page curls its quotes and apostrophes; the reference record may not. One character for one, so places still line up.
+    const even = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    const indexOf = () => { const i = buildIndex(prose!); return { ...i, stripped: even(i.stripped) }; };
+
+    const rangeOf = (words: string): Range | null => {
+      const idx = indexOf();
+      const at = locate(idx, even(words), '', '');
+      if (!at) return null;
+      const r = document.createRange();
+      r.setStart(idx.nodes[idx.nodeOf[at[0]]], idx.offOf[at[0]]);
+      r.setEnd(idx.nodes[idx.nodeOf[at[1] - 1]], idx.offOf[at[1] - 1] + 1);
+      return r;
+    };
+
+    function goTo(words: string) {
+      const r = rangeOf(words);
+      if (!r) return;
+      box!.close();
+      const start = r.startContainer.parentElement!;
+      for (let d = start.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true;
+      // After the box has closed and any fold has opened.
+      window.setTimeout(() => {
+        const block = start.closest<HTMLElement>('p, li, td, blockquote') ?? start;
+        block.scrollIntoView({ block: 'center', behavior: 'auto' });
+        block.tabIndex = -1;
+        block.focus({ preventScroll: true });
+        const lights = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+        const Lit = (window as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
+        if (!lights || !Lit) return;
+        lights.set('ref-passage', new Lit(r));
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => lights.delete('ref-passage'), 6000);
+      }, 50);
+    }
+
+    function wire() {
+      if (wired || !box || !prose) return;
+      wired = true;
+      const text = indexOf();
+      for (const span of box.querySelectorAll<HTMLElement>('[data-ref-words]')) {
+        const words = span.textContent!.replace(/^“|”$/g, '').replace(/ …$/, '');
+        if (!locate(text, even(words), '', '')) continue;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ref-goto';
+        b.dataset.refSaid = '';
+        b.title = 'Go to this sentence in the lesson';
+        b.textContent = span.textContent;
+        b.addEventListener('click', () => goTo(words));
+        span.replaceChildren(b);
+      }
+    }
+    if (box && prose) new MutationObserver(() => { if (box.open) wire(); }).observe(box, { attributes: true, attributeFilter: ['open'] });
+  </script>
+)}
+
 <style>
   .sources {
     display: block;
@@ -466,6 +541,15 @@ const outlines = research.filter((r) => !r.license);
     font-size: var(--ddp-text-xs);
     font-style: italic;
   }
+  .ref-save { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); }
+  .ref-save a { display: inline-block; padding: 0.6rem 0; font-weight: 600; }
+  /* Quoted words found in the lesson (the script below): a button that reads as a link inside the line. */
+  .src-wide :global(.ref-goto) {
+    font: inherit; text-align: left; padding: 0.3rem 0; border: 0; background: none; cursor: pointer;
+    color: var(--ddp-color-accent); text-decoration: underline; text-underline-offset: 3px;
+  }
+  .src-wide :global(.ref-goto:focus-visible) { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  :global(::highlight(ref-passage)) { background: #fff09a; color: #2d2d2d; }
   .src-wide :global(.ref-used) {
     display: block;
     color: var(--ddp-color-muted);

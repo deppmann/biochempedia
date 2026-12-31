@@ -79,6 +79,7 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
         </select>
       </label>
       <button type="button" class="btn-ghost" data-export>Export as Markdown</button>
+      <button type="button" class="btn-ghost" data-print>Print</button>
     </div>
 
     <p class="count" data-count aria-live="polite"></p>
@@ -223,7 +224,10 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
       const li = el('li', `item item-${it.kind === 'note' ? 'note' : it.color}`);
       li.dataset.id = it.id;
       const metaBits = [it.kind === 'note' ? 'Note on the lesson' : (it.section || 'Highlight'), day(it.updated)];
-      li.append(el('p', 'meta', metaBits.join(' · ')));
+      const meta = el('p', 'meta', metaBits.join(' · '));
+      // Most printers leave out background colors, so the page on paper says the color in a word.
+      if (it.kind === 'highlight') meta.append(el('span', 'print-only', ` · ${it.color[0].toUpperCase()}${it.color.slice(1)}`));
+      li.append(meta);
       if (it.kind === 'highlight') {
         const a = el('a', `quote quote-${it.color}`);
         a.href = href(it);
@@ -340,6 +344,8 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
+    $<HTMLButtonElement>('[data-print]').addEventListener('click', () => window.print());   // prints what the search and filters show
+
     q.addEventListener('input', render);
     colorSel.addEventListener('change', render);
     sortSel.addEventListener('change', render);
@@ -410,11 +416,28 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
     .example .note { margin-top: 0.5rem; }
     .example-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
     .none { color: var(--ddp-color-muted); }
+    :global(.nb .print-only) { display: none; }
     @media (prefers-color-scheme: dark) {
       :global(:root:not([data-theme="light"]) .nb .quote-yellow span) { background: rgba(240, 205, 70, 0.38); }
       :global(:root:not([data-theme="light"]) .nb .quote-green span) { background: rgba(110, 200, 110, 0.32); }
       :global(:root:not([data-theme="light"]) .nb .quote-blue span) { background: rgba(100, 160, 255, 0.36); }
       :global(:root:not([data-theme="light"]) .nb .act.danger) { color: #ff8a80; }
+    }
+    /* On paper (heartbeat idea, 2026-12-27): the highlights and notes on show, dark on white, and no controls. */
+    @media print {
+      :global(html), :global(body) { background: #fff !important; }
+      :global(.site-header), :global(footer), :global(.skip-link), .tools, .lede, .warn, .empty, .example,
+      :global(.nb .actions), :global(.nb .undo), :global(.nb .changed) { display: none !important; }
+      .nb {
+        --ddp-color-ink: #1a1a1a; --ddp-color-ink-soft: #333; --ddp-color-muted: #555; --ddp-color-primary: #1a1a1a;
+        --ddp-color-caution-ink: #555; --ddp-color-line: #bbb; --ddp-color-surface: #fff; --ddp-color-accent: #1a1a1a;
+        padding: 0; max-width: none; color: #1a1a1a; background: #fff;
+      }
+      :global(.nb .print-only) { display: inline; }
+      :global(.nb .lesson) { margin-bottom: 1.2rem; }
+      :global(.nb .lesson h2), :global(.nb .lesson h3), :global(.nb .course-head) { break-after: avoid; }
+      :global(.nb .item) { break-inside: avoid; }
+      :global(:root .nb .quote span) { background: none !important; }
     }
   </style>
 </BaseLayout>

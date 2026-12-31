@@ -10,7 +10,9 @@ import LevelRows from '../components/home/LevelRows.astro';
 import { homeData, fmt } from '../components/home/data';
 import { courseOf, subjectOf } from '../data/courses';
 import { SUBJECTS, lookOf, subjectHref } from '../data/subjects';
-import { courseHref } from '../data/courses';
+import { courseHref, unitsFor } from '../data/courses';
+import { getCollection } from '../lib/content';
+import { filmCatalog, filmPlayHref } from '../lib/film-catalog';
 import { allIdeas } from '../lib/hop';
 import Drifters from '../components/Drifters.astro';
 import '../components/home/home.css';
@@ -27,13 +29,23 @@ const me = d.subjects.find((s) => s.key === subject)!;
 const others = d.subjects.filter((s) => s.key !== subject);
 const mine = d.cards.filter((k) => subjectOf(k.c) === subject);
 const sum = (key: 'films' | 'sims' | 'questions') => mine.reduce((n, k) => n + k[key], 0);
-const stats: [number, string][] = [
-  [me.lessons, me.lessons === 1 ? 'lesson' : 'lessons'],
-  [me.courses, me.courses === 1 ? 'course' : 'courses'],
-  [sum('films'), 'short films'],
-  [sum('sims'), 'simulations'],
-  [sum('questions'), 'practice questions'],
-].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][];
+/* The counts lead somewhere (heartbeat idea, 2026-12-28): each goes to its own part of this page. Simulations
+   have no list of their own, so that count stays plain. */
+const stats = ([
+  [me.lessons, me.lessons === 1 ? 'lesson' : 'lessons', '#lessons'],
+  [me.courses, me.courses === 1 ? 'course' : 'courses', '#levels'],
+  [sum('films'), 'short films', '#films'],
+  [sum('sims'), 'simulations', ''],
+  [sum('questions'), 'practice questions', '#questions'],
+] as [number, string, string][]).filter(([n], i) => i < 2 || n > 0);
+/* Every lesson, by course in catalog order and in the order each course teaches them. */
+const live = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
+const byCourse = mine.map((k) => ({
+  c: k.c,
+  lessons: unitsFor(k.c, live.filter((l) => l.data.course === k.c.slug)).flatMap((u) => u.entries).map(({ l }) => ({ slug: l.data.slug, title: l.data.title })),
+}));
+const withFilms = new Set((await filmCatalog()).map((f) => f.course));
+const filmCourses = mine.filter((k) => withFilms.has(k.c.slug));
 const subjOfRung = (r: { course: string }) => subjectOf(courseOf(r.course));
 
 /* Ideas this subject teaches at two or more levels, most levels first; the first gets the full ladder. */
@@ -67,20 +79,37 @@ const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key
       <h1>{me.name}</h1>
       <p class="subj-line">{lookOf(subject).line}</p>
       <ul class="home-stats" role="list">
-        {stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
+        {stats.map(([n, label, to]) => <li>{to ? <a href={to}><b>{fmt(n)}</b><span>{label}</span></a> : <><b>{fmt(n)}</b><span>{label}</span></>}</li>)}
       </ul>
       {others.length > 0 && (
         <p class="subj-also">Also on STEMhop: {others.map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}.</p>
       )}
     </section>
 
-    <section class="home-levels" aria-labelledby="subj-lv-h">
+    <section class="home-levels" id="levels" aria-labelledby="subj-lv-h">
       <h2 class="home-h3" id="subj-lv-h">Pick your level</h2>
       <LevelRows rows={shownRows} subject={subject} />
       {folded && beyond && (
         <p class="home-lv-gap subj-beyond"><b>{beyond.lead}</b> {beyond.text} {beyond.links.map((l, i) => <>{i > 0 && ' or '}<a href={courseHref(l.slug)}>{l.name}</a></>)} {beyond.after}</p>
       )}
       <p class="home-small">Every level is open, and you need no account. <a href="/courses/">All courses, every subject →</a> · <a href="/ideas/map/">Every subject on one map →</a></p>
+    </section>
+
+    <section class="subj-all" id="lessons" aria-labelledby="subj-all-h">
+      <h2 class="home-h3" id="subj-all-h">Every {me.name.toLowerCase()} lesson</h2>
+      <p class="home-small" id="questions">In the order each course teaches them.{sum('questions') > 0 && ' The practice questions are at the end of each lesson.'}</p>
+      {byCourse.map(({ c, lessons }) => (
+        <details open={byCourse.length <= 3}>
+          <summary>{c.title} <small>{lessons.length} {lessons.length === 1 ? 'lesson' : 'lessons'}</small></summary>
+          <ol>{lessons.map((l) => <li><a href={`/lessons/${l.slug}/`}>{l.title}</a></li>)}</ol>
+        </details>
+      ))}
+      {filmCourses.length > 0 && (
+        <div id="films">
+          <h3 class="subj-h4">Watch a course’s films in order</h3>
+          <ul class="subj-chips" role="list">{filmCourses.map((k) => <li><a href={filmPlayHref(k.c.slug)}>{k.c.title}</a></li>)}</ul>
+        </div>
+      )}
     </section>
 
     {lead && (
@@ -126,7 +155,17 @@ const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key
     .subj-beyond { margin: var(--ddp-space-3) 0 0; }
     .subj-map { margin-top: var(--ddp-space-3); }
     .subj-also { margin: 0; font-size: var(--ddp-text-sm); }
-    .subj-ideas, .subj-shared { margin-top: var(--ddp-space-10, 2.5rem); }
+    .home-stats a { display: flex; flex-direction: column; min-height: 44px; color: inherit; text-decoration: none; }
+    .home-stats a span { text-decoration: underline; text-underline-offset: 3px; }
+    #levels, #lessons, #films, #questions { scroll-margin-top: 5.5rem; }
+    .subj-all details { border-top: 1px solid var(--ddp-color-line); }
+    .subj-all details:last-of-type { border-bottom: 1px solid var(--ddp-color-line); }
+    .subj-all summary { padding: 0.75rem 0; cursor: pointer; font-weight: 600; }
+    .subj-all summary small { margin-left: 0.4rem; font-weight: 400; color: var(--ddp-color-muted); }
+    .subj-all ol { margin: 0 0 var(--ddp-space-3); padding-left: 2.2rem; columns: 2 20rem; column-gap: 2.5rem; font-size: var(--ddp-text-sm); }
+    .subj-all ol li { break-inside: avoid; }
+    .subj-all ol a { display: inline-block; padding: 0.55rem 0; }
+    .subj-all, .subj-ideas, .subj-shared { margin-top: var(--ddp-space-10, 2.5rem); }
     .subj-h4 { margin: var(--ddp-space-6) 0 var(--ddp-space-2); font-size: var(--ddp-text-base); }
     .subj-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
     .subj-chips a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9rem; border: 1px solid var(--ddp-color-line); border-left: 3px solid var(--subj); border-radius: 22px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); font-weight: 600; text-decoration: none; }

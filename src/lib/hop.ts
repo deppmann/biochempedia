@@ -14,6 +14,7 @@ import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
 import { wholeMinutes } from './reading-time';
 import { timeWords, filmCount } from './time-words.mjs';
+import { filmCatalog } from './film-catalog';
 import { makeGates } from './short-gates.mjs';
 import { concept, concepts, hops, ladder, usedBy, filmsFor, areaName, areas, stageRank, type LadderRung, type JoinedFilm } from './topic-graph';
 import { alsoSeenLine, lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_DOWN_BY_COURSE, QUICK_UP, QUICK_NAME, quickName, readTime } from './hop-words.mjs';
@@ -38,6 +39,8 @@ export interface Rung {
   time?: string;
   /** The idea's first film from this lesson. */
   film?: { href: string; seconds: number; title: string };
+  /** The lesson's own films, when none of them is filed under this idea: the row then gives their total. */
+  ownFilms?: { href: string; n: number; seconds: number };
   /** MCAT-style practice questions on this lesson. */
   questions: number;
   /** Virginia standards codes, on school lessons and activities. */
@@ -96,14 +99,30 @@ export function lessonFacts(): Promise<Map<string, Facts>> {
   return factsCache;
 }
 
+let filmsCache: Promise<Map<string, { href: string; n: number; seconds: number }>> | undefined;
+/** Per lesson: its first film's page, how many films it has and their seconds together. */
+function lessonFilms() {
+  filmsCache ??= filmCatalog().then((all) => {
+    const out = new Map<string, { href: string; n: number; seconds: number }>();
+    for (const f of all) {
+      if (!f.lesson || !['first', 'second', 'series'].includes(f.kind)) continue;
+      const o = out.get(f.lesson);
+      if (o) { o.n += 1; o.seconds += f.durationSec; } else out.set(f.lesson, { href: f.href, n: 1, seconds: f.durationSec });
+    }
+    return out;
+  });
+  return filmsCache;
+}
+
 async function toRung(r: Pick<LadderRung, 'slug' | 'title' | 'href' | 'course' | 'courseTitle' | 'rank' | 'adds'> & { films?: JoinedFilm[] }): Promise<Rung> {
   const f = (await lessonFacts()).get(r.slug);
   const film = r.films?.[0];
+  const own = film ? undefined : (await lessonFilms()).get(r.slug);
   return {
     slug: r.slug, title: r.title, href: r.href, course: r.course, courseTitle: r.courseTitle, rank: r.rank, adds: r.adds, ...(courseOf(r.course).levelNote ? { levelNote: courseOf(r.course).levelNote } : {}),
     subject: subjectOf(courseOf(r.course)), subjectName: SUBJECTS.find((s) => s.key === subjectOf(courseOf(r.course)))?.name ?? 'Biology',
     minutes: f?.minutes, time: f?.time, questions: f?.questions ?? 0, sol: f?.sol ?? [],
-    ...(film ? { film: { href: film.href, seconds: Math.round(film.durationSec), title: film.title } } : {}),
+    ...(film ? { film: { href: film.href, seconds: Math.round(film.durationSec), title: film.title } } : own ? { ownFilms: own } : {}),
   };
 }
 

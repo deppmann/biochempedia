@@ -612,7 +612,7 @@ await check('every localStorage key the site writes is one the hand-off carries'
   // MCAT stats also first shipped after stemhop.com became the primary host, and so did the lesson
   // playlist's ticks and its Whole lessons / Films only choice (src/lib/course-ticks.ts). Physics practice
   // progress (2026-12-27, src/lib/physics/practice/storage.ts) is newer still.
-  const stemhopOnly = /^stemhop:(prefs:v1|side-hops:view:|prefs|films:counted:v1|role-pending|calendar:v1|calendar|set-aside:v1|playlist:v1|mcat-stats:v1|course-ticks:v1:|course-ticks:mode|physics-practice:v1:)$/;
+  const stemhopOnly = /^stemhop:(prefs:v1|side-hops:view:|prefs|films:counted:v1|role-pending|calendar:v1|calendar|set-aside:v1|playlist:v1|mcat-stats:v1|mcat-diagnostic:v1|course-ticks:v1:|course-ticks:mode|physics-practice:v1:)$/;
   const keys = [...found].filter((k) => !notKeys.test(k) && !stemhopOnly.test(k));
   assert.ok([...found].some((k) => k === 'stemhop:prefs:v1'), 'the scan sees stemhop: keys');
   assert.ok(keys.length >= 15, 'found the keys: ' + keys.join(' '));

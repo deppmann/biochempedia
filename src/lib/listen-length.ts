@@ -30,7 +30,7 @@
    that needs Astro, so a script can test it. */
 import { splitDeeper } from './lesson-time.ts';
 import { withoutCitations } from './citations.mjs';
-import { isAnswerLabel, thinkSeconds, answerSpeech, CUE_SEC } from './listen-answers.mjs';
+import { isAnswerLabel, thinkSeconds, answerSpeech, CUE_SEC, readNote } from './listen-answers.mjs';
 
 /** The recordings' pace at 1x, measured on the Side Hops' clips. Keep equal to WPM in ListenPlayer.astro. */
 const WPM = 131;
@@ -135,14 +135,14 @@ export const aboutMinutes = (sec: number) => (sec < 60 ? 'under a minute' : `abo
 
 /** The sentence after "Press play and watch or listen, start to finish.", saying what the length holds.
  *  Empty when there is nothing to total. */
-export function lengthSentence(l: ListenLength): string {
+export function lengthSentence(l: ListenLength, readMin = 0): string {
   if (l.totalSec <= 0) return '';
   const time = aboutMinutes(l.totalSec);
   const extras = [l.films > 0 && 'films', l.hops > 0 && 'Side Hops'].filter(Boolean).join(' and ');
   const s = l.narrationSec > 0
     ? (extras ? `${time} with ${extras}` : `${time}, read aloud`)
     : `${time} of ${extras}`;
-  return `${s[0].toUpperCase()}${s.slice(1)}.`;
+  return `${s[0].toUpperCase()}${s.slice(1)}${l.narrationSec > 0 ? readNote(readMin) : ''}.`;
 }
 
 type LessonRow = { data: { slug: string; explainer?: { durationSec: number }; films: { durationSec: number }[] }; body?: string };

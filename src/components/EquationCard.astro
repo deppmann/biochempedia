@@ -47,7 +47,7 @@ interface Props {
   symbols: [string, string, string, string?][];   // [symbol, spoken name, meaning, unit]
   check?: string;
   title?: string;
-  toolkit?: string[];   // anchors in /math-toolkit/: read, subscripts, units, powers, e-and-ln, log-scales, ratios
+  toolkit?: string[];   // anchors in /math-toolkit/: read, subscripts, units, signs, percentages, powers, e-and-ln, log-scales, ratios
   calc?: { fn: string; inputs: [string, string, string, number, number?][]; result: string; unit?: string; digits?: number };
 }
 const { purpose, eq, say, symbols, check, title, toolkit, calc } = Astro.props;
@@ -56,7 +56,7 @@ const { purpose, eq, say, symbols, check, title, toolkit, calc } = Astro.props;
 const lessonSlug = (/^\/lessons\/([^/]+)\/?/.exec(Astro.url.pathname) || [])[1] || '';
 const sayHash = hashOf(cardSpeakable(say));
 const clipSrc = lessonSlug && ((listenManifest as Record<string, string[]>)[lessonSlug] || []).includes(sayHash) ? `/listen/${lessonSlug}/${sayHash}.mp3` : '';
-const TOOLKIT: Record<string, string> = { read: 'reading an equation', subscripts: 'subscripts and Greek letters', units: 'units and prefixes', powers: 'powers and roots', 'e-and-ln': 'e and ln', 'log-scales': 'log scales', ratios: 'rates and “per”' };
+const TOOLKIT: Record<string, string> = { read: 'reading an equation', subscripts: 'subscripts and Greek letters', units: 'units and prefixes', signs: 'signs and directions', percentages: 'percentages and rates', powers: 'powers and roots', 'e-and-ln': 'e and ln', 'log-scales': 'log scales', ratios: 'rates and “per”' };
 const hasExample = Astro.slots.has('example');
 const hasDerivation = Astro.slots.has('derivation');
 
