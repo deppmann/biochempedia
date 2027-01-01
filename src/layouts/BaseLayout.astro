@@ -50,15 +50,30 @@ const pageLd = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : Astro.url.pathname;
 const ogImage = Astro.site ? new URL(ogImageProp ?? '/og.png', Astro.site).href : (ogImageProp ?? '/og.png');
 const siteUrl = Astro.site ? Astro.site.href.replace(/\/$/, '') : '';
+/* STEMhop as a named thing, so search engines and assistants connect the name, this site, its YouTube
+   channel and its code (2027-01-01: a search for "STEMhop" found the channel and GitHub, not the site).
+   It names the person who founded it and claims no university. */
+const orgId = `${siteUrl}/#organization`;
+const organizationLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  '@id': orgId,
+  name: SITE_NAME,
+  alternateName: 'STEM hop',
+  url: `${siteUrl}/`,
+  logo: `${siteUrl}/favicon.svg`,
+  description: DEFAULT_DESC,
+  founder: { '@type': 'Person', name: 'Christopher Deppmann', url: 'https://deppmannlab.com' },
+  sameAs: ['https://www.youtube.com/@stemhopscience', 'https://github.com/deppmann/biochempedia'],
+};
 const websiteLd = {
   '@context': 'https://schema.org',
   '@type': 'WebSite',
   name: SITE_NAME,
+  alternateName: 'STEM hop',
   url: siteUrl || undefined,
   description: DEFAULT_DESC,
-  // The publisher is the person, not the university — this is the same claim
-  // the footer's copyright line makes, in the form search engines read.
-  publisher: { '@type': 'Person', name: 'Christopher Deppmann' },
+  publisher: { '@id': orgId },
 };
 import { IDEAS_LINK } from '../data/site-flags';
 ---
@@ -108,6 +123,7 @@ import { IDEAS_LINK } from '../data/site-flags';
     {extraMeta.map(([attr, key, content]) => (attr === 'property' ? <meta property={key} content={content} /> : <meta name={key} content={content} />))}
     <meta name="generator" content={Astro.generator} />
     <script type="application/ld+json" set:html={JSON.stringify(websiteLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(organizationLd)} />
     {pageLd.map((item) => <script type="application/ld+json" set:html={JSON.stringify(item).replace(/</g, '\\u003c')} />)}
     {/* Plausible analytics. Cookieless and collects no personal data, which is why
         this site can carry it without putting a consent banner in front of students.
