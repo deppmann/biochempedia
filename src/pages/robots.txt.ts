@@ -1,5 +1,5 @@
 /* /robots.txt. Built rather than kept in public/ so its two addresses follow the site's address
-   (src/lib/site-host.mjs). With the address unchanged the file is byte-for-byte what it was. */
+   (src/lib/site-host.mjs). */
 import type { APIRoute } from 'astro';
 import { SITE_ORIGIN } from '../lib/site-host.mjs';
 
@@ -16,6 +16,7 @@ Content-Signal: search=yes, ai-input=yes
 Allow: /
 
 Sitemap: ${SITE_ORIGIN}/sitemap.xml
+Sitemap: ${SITE_ORIGIN}/video-sitemap.xml
 `;
 
 export const GET: APIRoute = () => new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });

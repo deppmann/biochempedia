@@ -74,3 +74,7 @@ export async function allFilms(): Promise<FilmEntry[]> {
       ];
     });
 }
+
+/** One film per lesson, its first (the opening film, or films[0] where a lesson has none): the film pages the sitemaps list. */
+export const firstFilms = async (): Promise<FilmEntry[]> =>
+  (await allFilms()).filter((f, i, all) => all.findIndex((g) => g.lesson === f.lesson) === i);

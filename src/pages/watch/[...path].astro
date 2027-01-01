@@ -28,6 +28,7 @@ import { hopsFor, type Hop } from '../../lib/film-hops';
 import { courseOf, courseHref } from '../../data/courses';
 import { stageOf, STAGES } from '../../data/stages';
 import { filmDescription } from '../../lib/meta';
+import { filmSearch } from '../../lib/search-title';
 import { feedbackUrl } from '../../lib/feedback';
 import { answerLine, transcriptText } from '../../lib/film-transcript';
 import { filmUploadDate } from '../../lib/film-dates';
@@ -60,7 +61,9 @@ const prevFilm = siblings[place - 1];
 // Chapter links under the screen (2026-11-24): previous and next film in this lesson, and after the
 // last one the next lesson's first film in course order (the first later lesson in the course with one).
 const nextLessonFilm = nextFilm ? undefined : (await allFilms()).find((f) => f.course === film.course && f.order > film.order && f.lesson !== film.lesson);
-const description = filmDescription(film, film.summary);
+// The topic in plain words, for the <title> and description only; the page keeps the film's own title.
+const { topic, title: searchTitle } = await filmSearch(film);
+const description = filmDescription(film, film.summary, topic);
 const DECK_FILES = Object.keys(import.meta.glob('../../data/flashcards/*.json'));
 const hasDeck = DECK_FILES.some((f) => f.endsWith(`/${film.lesson}.json`));
 
@@ -121,6 +124,7 @@ const videoLd = {
   '@type': 'VideoObject',
   name: film.title,
   description,
+  about: topic,
   thumbnailUrl: abs(film.poster),
   contentUrl: abs(film.src),
   duration: filmIsoDuration(film.durationSec),
@@ -135,7 +139,7 @@ const videoLd = {
 
 <BaseLayout
   courseSlug={course.slug}
-  title={`${film.title} — STEMhop`}
+  title={`${searchTitle} — STEMhop`}
   description={description}
   ogType="video.other"
   ogImage={film.poster}
