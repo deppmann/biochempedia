@@ -113,6 +113,7 @@ export function ladderHtml(idea, o = {}) {
       if (r.time) f.push(esc(r.time));
       else if (r.minutes) f.push(`about ${r.minutes} min in all`);
       if (r.film) f.push(`<a href="${esc(r.film.href)}" aria-label="film ${mmss(r.film.seconds)}: ${esc(r.film.title)}">film ${mmss(r.film.seconds)}</a>`);
+      else if (r.ownFilms) f.push(`<a href="${esc(r.ownFilms.href)}" aria-label="${r.ownFilms.n === 1 ? 'film' : `${r.ownFilms.n} films`} in ${esc(r.title)}">${r.ownFilms.n === 1 ? `film ${mmss(r.ownFilms.seconds)}` : `${numWord(r.ownFilms.n)} films, ${Math.max(1, Math.round(r.ownFilms.seconds / 60))} min`}</a>`);
       if (r.questions) f.push(`<a href="/mcat/practice/?lesson=${esc(r.slug)}" aria-label="${r.questions} practice ${r.questions === 1 ? 'question' : 'questions'} on ${esc(r.title)}">${r.questions} practice ${r.questions === 1 ? 'question' : 'questions'}</a>`);
       if (r.sol?.length) f.push(`Virginia ${esc(r.sol.join(', '))}`);
     }

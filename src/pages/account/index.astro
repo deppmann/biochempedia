@@ -121,8 +121,12 @@ import '../../styles/teach.css';
       </div>
 
       <h2>Your data</h2>
-      <p>Download a copy of everything we hold about you, as a JSON file.</p>
-      <a class="tc-btn ghost" href="#export" download data-export>Download my data</a>
+      <p>Read everything we hold about you on this page, or download it as a JSON file.</p>
+      <div class="tc-row">
+        <button class="tc-btn ghost" type="button" data-see>View my data</button>
+        <a class="tc-btn ghost" href="#export" download data-export>Download my data</a>
+      </div>
+      <p class="tc-error" data-see-err role="alert"></p>
 
       <h2>Sign out</h2>
       <label class="tc-check"><input type="checkbox" data-clear-device /> <span>Also remove my notes and progress from this device (for a shared computer).</span></label>
@@ -135,6 +139,16 @@ import '../../styles/teach.css';
         <button class="tc-btn danger" type="submit" data-delete-btn disabled>Delete my account</button>
         <p class="tc-error" data-delete-err role="alert"></p>
       </form>
+    </section>
+
+    {/* The same record as the download, written out in the browser (src/lib/data-view.ts). */}
+    <section class="acct-view" data-view aria-labelledby="acct-view-h" hidden>
+      <h2 id="acct-view-h" tabindex="-1">Everything we hold about you</h2>
+      <div class="tc-row tc-noprint">
+        <button class="tc-btn ghost" type="button" data-view-print>Print</button>
+        <button class="tc-btn ghost" type="button" data-view-close>Close</button>
+      </div>
+      <div data-view-body></div>
     </section>
 
     <p class="tc-ok" data-gone role="status" hidden>Your account is deleted.</p>
@@ -165,6 +179,19 @@ import '../../styles/teach.css';
   .acct .acct-role-opts input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--ddp-color-accent); }
   .acct .acct-role .tc-muted { margin: var(--ddp-space-1) 0 0; }
   .acct [data-role-block] h2 + .acct-role { margin-top: 0; }
+  .acct .acct-view { margin-top: var(--ddp-space-8); padding-top: var(--ddp-space-4); border-top: 1px solid var(--ddp-color-line); }
+  .acct .acct-view[hidden] { display: none; }
+  .acct .acct-view h3 { margin: var(--ddp-space-6) 0 var(--ddp-space-2); }
+  .acct .acct-view h4 { margin: var(--ddp-space-4) 0 0; font-size: var(--ddp-text-base); }
+  .acct .acct-view ul { margin: var(--ddp-space-2) 0 0; padding-left: 1.2rem; }
+  .acct .acct-view li { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+  .acct .acct-view p { max-width: 64ch; overflow-wrap: anywhere; }
+  @media print {
+    html, body { background: #fff !important; }
+    .acct:has(.acct-view:not([hidden])) > :not(.acct-view) { display: none !important; }
+    .acct .acct-view { border: 0; margin: 0; padding: 0; color: #1a1a1a; }
+    .acct .acct-view * { color: #1a1a1a !important; }
+  }
   @media (max-width: 520px) { .acct .acct-role-opts { flex-direction: column; } }
 </style>
 
@@ -177,6 +204,7 @@ import '../../styles/teach.css';
   import { enrolled } from '../../lib/classroom';
   import { allItems } from '../../lib/notebook';
   import { load as loadProgress } from '../../lib/progress';
+  import { renderData, type Exported } from '../../lib/data-view';
 
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
   const show = (el: HTMLElement, on: boolean) => { el.hidden = !on; };
@@ -233,6 +261,7 @@ import '../../styles/teach.css';
   }
 
   function renderOut(me: Me) {
+    closeView();
     show($('[data-out]'), true);
     renderHere();
     const cls = demo ? null : enrolled();
@@ -284,6 +313,56 @@ import '../../styles/teach.css';
     show(full, setAsideFailed());
   }
   if (!demo) window.addEventListener(LEARNER_EVENT, paintAside);
+
+  // The invented record ?demo=1 shows.
+  const DEMO_DATA: Exported = {
+    exported: new Date().toISOString(),
+    account: { name: 'Sam Example', email: 'sam@example.invalid', googleLinked: true, googleAccountId: 'invented-id', created: '2026-10-02T14:00:00Z', lastActive: new Date().toISOString(), role: 'student' },
+    passkeys: [{ created: '2026-10-02T14:00:00Z' }, { created: '2026-11-11T09:30:00Z' }],
+    sessions: [{ created: '2026-12-01T18:00:00Z', expires: '2027-12-01T18:00:00Z', signedInWith: 'google' }],
+    studyPlans: [{ title: 'Spring exam', notes: 'Two lessons a week.', start: '2027-01-11T14:00:00Z', updated: '2026-12-20T14:00:00Z' }],
+    lastSynced: new Date(Date.now() - 36e5).toISOString(),
+    notebook: { items: {
+      a: { kind: 'highlight', slug: 'action-potential', title: 'The Action Potential', section: '', quote: 'An invented highlight, to show how one looks here.', color: 'yellow', note: 'An invented note about it.', updated: Date.parse('2026-12-10T12:00:00Z') },
+      b: { kind: 'note', slug: 'action-potential', title: 'The Action Potential', section: '', quote: '', note: 'An invented note on the whole lesson.', updated: Date.parse('2026-12-11T12:00:00Z') },
+    } },
+    progress: { last: 'action-potential', lessons: { 'action-potential': { v: Date.parse('2026-12-10T12:00:00Z'), d: Date.parse('2026-12-11T12:00:00Z') }, 'membrane-transport': { v: Date.parse('2026-12-12T12:00:00Z') } }, items: { 'x:1': { l: 'action-potential', n: 3, c: 2 } } },
+  };
+
+  // ---- "View my data": the download's own record, as headings and lists ----
+  const view = $('[data-view]');
+  function closeView() { show(view, false); $('[data-view-body]').replaceChildren(); }
+  $('[data-view-close]').addEventListener('click', () => { closeView(); $('[data-see]').focus(); });
+  $('[data-view-print]').addEventListener('click', () => window.print());
+  $('[data-see]').addEventListener('click', async () => {
+    const btn = $<HTMLButtonElement>('[data-see]');
+    const bad = $('[data-see-err]');
+    bad.textContent = '';
+    btn.disabled = true;
+    try {
+      let data = DEMO_DATA;
+      if (!demo) {
+        const r = await fetch(EXPORT_URL, { credentials: 'same-origin', cache: 'no-store' });
+        if (!r.ok) {
+          bad.textContent = r.status === 429 ? 'Too many tries. Wait a minute and try again.' : r.status === 401 ? 'You are signed out. Sign in again to see your data.' : 'Could not load your data. Please try again.';
+          return;
+        }
+        data = await r.json() as Exported;
+      }
+      // Lesson names for the progress list, which the record keeps by address only.
+      let titles = new Map<string, string>();
+      try {
+        const l = await fetch('/ideas/lessons.json');
+        if (l.ok) titles = new Map(((await l.json()) as { lessons: [string, string][] }).lessons.map((x) => [x[0], x[1]]));
+      } catch { /* the address is shown instead */ }
+      renderData($('[data-view-body]'), data, titles);
+      show(view, true);
+      const h = $('#acct-view-h');
+      h.focus({ preventScroll: true });
+      h.scrollIntoView({ block: 'start' });
+    } catch { bad.textContent = 'Could not load your data. Please try again.'; }
+    finally { btn.disabled = false; }
+  });
 
   function renderIn(me: Me) {
     show($('[data-out]'), false);
@@ -382,6 +461,7 @@ import '../../styles/teach.css';
     e.preventDefault();
     const r = await deleteAccount(confirmBox.value);
     if (!r.ok) { $('[data-delete-err]').textContent = r.error; return; }
+    closeView();
     show($('[data-in]'), false);
     show($('[data-gone]'), true);
     del.reset();
@@ -395,14 +475,14 @@ import '../../styles/teach.css';
   function startDemo() {
     show($('[data-demo-note]'), true);
     show($('[data-loading]'), false);
-    const view = (v: string) => { if (v === 'in') renderIn(DEMO_IN); else { renderOut(DEMO_OUT); show($('[data-in]'), false); } };
-    view('in');
+    const face = (v: string) => { if (v === 'in') renderIn(DEMO_IN); else { renderOut(DEMO_OUT); show($('[data-in]'), false); } };
+    face('in');
     const root = $('[data-account]');
     const msg = $('[data-demo-msg]');
     // Capture-phase guard: nothing but this page's own look-only controls gets through to the real handlers.
     const block = (e: Event) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-demo-note]')) return;
+      if (t.closest('[data-demo-note], [data-see], [data-view]')) return;   // the data view shows the invented record below
       const stop = e.type === 'submit' || (e.type === 'change' && !!t.closest('[data-role-mine]')) || (e.type === 'click' && !!t.closest('button, a[href]'));
       if (!stop) return;
       e.preventDefault();
@@ -410,7 +490,7 @@ import '../../styles/teach.css';
       msg.textContent = 'Demo: that button does nothing here.';
     };
     for (const type of ['click', 'submit', 'change']) root.addEventListener(type, block, true);
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-demo-view]')) b.addEventListener('click', () => { msg.textContent = ''; view(b.dataset.demoView!); });
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-demo-view]')) b.addEventListener('click', () => { msg.textContent = ''; face(b.dataset.demoView!); });
   }
 
   if (demo) startDemo();

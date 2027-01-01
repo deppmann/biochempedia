@@ -49,11 +49,19 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
           <a href="#topics">{topics.length} topics ↓</a>
         </nav>
       </div>
-      <section class="diagnostic">
+      <section class="diagnostic" data-diagnostic data-names={JSON.stringify(Object.fromEntries(topics.map(([t]) => [t, CATEGORY[t] ?? t])))}>
         <div class="diag-heading"><h2>Diagnostic</h2><Hex pose={hex.pose} prop={hex.prop} size={64} alive title={hex.label} /></div>
-        <p>Find out which topics to study first.</p>
-        <small>{DIAGNOSTIC_LENGTH} questions · About 30 minutes</small>
-        <a class="start" href="/mcat/diagnostic/">Start diagnostic <span aria-hidden="true">→</span></a>
+        <div data-diag-new>
+          <p>Find out which topics to study first.</p>
+          <small>{DIAGNOSTIC_LENGTH} questions · About 30 minutes</small>
+          <a class="start" href="/mcat/diagnostic/">Start diagnostic <span aria-hidden="true">→</span></a>
+        </div>
+        {/* Once finished in this browser: the result and where to start (src/lib/mcat-diagnostic.ts). */}
+        <div data-diag-done hidden>
+          <p data-diag-score></p>
+          <ol class="diag-weak" data-diag-weak></ol>
+          <a class="again" href="/mcat/diagnostic/">Take it again</a>
+        </div>
       </section>
     </header>
 
@@ -111,6 +119,30 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
   <script>
     import { load, dueNow, onChange } from '../../lib/progress';
     import { loadTimes, clockOf } from '../../lib/mcat-times';
+    import { loadDiagnostic } from '../../lib/mcat-diagnostic';
+
+    const last = loadDiagnostic();
+    const card = document.querySelector<HTMLElement>('[data-diagnostic]');
+    if (last && card) {
+      const names: Record<string, string> = JSON.parse(card.dataset.names || '{}');
+      const weak = last.weak.filter(([t]) => names[t]);   // a topic that has left the question bank has no practice page
+      const day = new Date(last.t).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+      card.querySelector('[data-diag-score]')!.textContent = `You got ${last.right} of ${last.total} right on ${day}. ${weak.length ? 'Start with:' : last.right === last.total ? 'No misses. Try a passage next.' : 'Browse the topics below to choose what is next.'}`;
+      const ol = card.querySelector<HTMLElement>('[data-diag-weak]')!;
+      ol.hidden = weak.length === 0;
+      for (const [t, r, n] of weak) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = `/mcat/practice/?topic=${encodeURIComponent(t)}`;
+        a.textContent = names[t];
+        const s = document.createElement('small');
+        s.textContent = `${r} of ${n} right`;
+        li.append(a, s);
+        ol.append(li);
+      }
+      card.querySelector<HTMLElement>('[data-diag-new]')!.hidden = true;
+      card.querySelector<HTMLElement>('[data-diag-done]')!.hidden = false;
+    }
     onChange(() => {
       const p = load();
       const times = loadTimes();
@@ -145,6 +177,12 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
     .diag-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .diagnostic small { display: block; margin-block: .5rem 1rem; }
     small { color: var(--ddp-color-muted); font-size: .78rem; }
+    .diag-weak { margin: .5rem 0 .75rem; padding: 0; list-style: none; }
+    .diag-weak[hidden] { display: none; }
+    .diag-weak :global(li) { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--ddp-color-line); }
+    .diag-weak :global(a) { flex: 1; padding-block: .65rem; font-weight: 600; line-height: 1.35; }
+    .diag-weak :global(small) { flex: none; margin: 0; }
+    .again { display: inline-block; padding-block: .6rem; font-size: var(--ddp-text-sm); }
     .start { display: flex; align-items: center; justify-content: space-between; background: var(--ddp-color-secondary); color: var(--color-navy); font-weight: 700; border-radius: var(--ddp-radius-sm); padding: .7rem 1rem; }
     .tools { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--ddp-color-line); padding-block: 1rem; margin-block: 2rem clamp(2rem, 5vw, 4rem); }
     .tools a { display: grid; align-content: start; gap: .25rem; padding: .4rem 1.1rem; }

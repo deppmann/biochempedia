@@ -195,3 +195,9 @@ export function answerSpeech(text) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** "; about 29 min to read and watch it yourself": the time picker's figure for the whole lesson, said beside
+ *  the listening time so the two read as a choice, not a mistake (heartbeat idea, 2026-12-25). Only next to a
+ *  narrated length. Used by listen-length.ts (build) and listen-player.ts (browser).
+ *  @param {number} readMin @returns {string} */
+export const readNote = (readMin) => (readMin > 0 ? `; about ${readMin} min to read and watch it yourself` : '');

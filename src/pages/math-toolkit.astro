@@ -7,21 +7,28 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Hex from '../components/Hex.astro';
 import { SAY } from '../data/math-say.mjs';
+import { toolkitSubjects } from '../lib/toolkit-links';
 
 /* "Hear it" clips (2026-12-09): one second each in the lessons' Kokoro af_heart voice, rendered by
    scripts/math-say-render.mjs into /math-toolkit/say/. A plain <audio controls>, so it plays on a
    phone with JavaScript off. */
 const sayOf = (symbol: string) => SAY.find((s) => s.symbol === symbol)!;
 const clip = (symbol: string) => `/math-toolkit/say/${sayOf(symbol).file}.mp3`;
+/* "Used in biology and physics lessons", under a heading, counted from the lessons that link to it. */
+const subjects = await toolkitSubjects();
+const usedIn = (id: string) => {
+  const s = subjects.get(id) ?? [];
+  return s.length ? `Used in ${s.length > 1 ? `${s.slice(0, -1).join(', ')} and ${s[s.length - 1]}` : s[0]} lessons` : '';
+};
 const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 ---
-<BaseLayout title="Math toolkit — STEMhop" description="Short, friendly refreshers on the math tools biology lessons use: e and ln, powers and roots, log scales, unit prefixes, Greek letters and subscripts, and how to read an equation.">
+<BaseLayout title="Math toolkit — STEMhop" description="Short, friendly refreshers on the math tools science lessons use: percentages and rates, signs, units, powers and roots, e and ln, log scales, Greek letters, and how to read an equation.">
   <article class="wrap prose-col mt" style="padding-top: var(--ddp-space-12)" data-pagefind-body>
     <span hidden data-pagefind-filter="type:toolkit"></span>
     <p class="eyebrow">Math toolkit</p>
     <h1>The math tools, one minute each <Hex pose="stand" prop="compass" size={60} alive class="hex-inline" /></h1>
     <p class="lede">
-      Biology uses a small set of math tools again and again. If a lesson sends you here, read the
+      Science lessons use a small set of math tools again and again, whatever the subject. If a lesson sends you here, read the
       one section you need, then go back. Nobody does these by hand: a calculator or phone does the
       arithmetic. What matters is knowing what the tool means and roughly what answer to expect.
     </p>
@@ -30,6 +37,8 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
       <a href="#read">Reading an equation</a>
       <a href="#subscripts">Subscripts, superscripts, Greek letters</a>
       <a href="#units">Units and prefixes</a>
+      <a href="#signs">Signs and directions</a>
+      <a href="#percentages">Percentages and rates</a>
       <a href="#powers">Powers and roots</a>
       <a href="#e-and-ln">e and ln</a>
       <a href="#log-scales">Log scales</a>
@@ -38,6 +47,7 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="read">
       <h2 id="read-h">Reading an equation</h2>
+      {usedIn('read') && <p class="mt-used" data-pagefind-ignore>{usedIn('read')}</p>}
       <p>An equation is a sentence. Read it in words before you read it in symbols.</p>
       <p class="mt-eq">current = conductance × driving force</p>
       <p>
@@ -53,6 +63,7 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="subscripts">
       <h2 id="subscripts-h">Subscripts, superscripts and Greek letters</h2>
+      {usedIn('subscripts') && <p class="mt-used" data-pagefind-ignore>{usedIn('subscripts')}</p>}
       <p>
         A small lowered label is a <strong>subscript</strong>. It says <em>which</em> one: E<sub>K</sub> is
         “E sub K”, the equilibrium potential <em>of potassium</em>. g<sub>Na</sub> is the conductance of sodium.
@@ -81,6 +92,7 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="units">
       <h2 id="units-h">Units and prefixes</h2>
+      {usedIn('units') && <p class="mt-used" data-pagefind-ignore>{usedIn('units')}</p>}
       <p>Prefixes are just powers of ten. Each step down the list is a thousand times smaller.</p>
       <table class="mt-table">
         <thead><tr><th>Prefix</th><th>Means</th><th>Example</th></tr></thead>
@@ -101,8 +113,53 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
       <p>“Per” means divide: 5 L per min is 5 L ÷ 1 min.</p>
     </section>
 
+    <section id="signs">
+      <h2 id="signs-h">Signs and directions</h2>
+      {usedIn('signs') && <p class="mt-used" data-pagefind-ignore>{usedIn('signs')}</p>}
+      <p>
+        In physics a plus or minus sign often means a direction. Someone chooses which way is positive, and
+        everything pointing the other way is negative. If up is positive, a ball falling at 3 m/s has a velocity
+        of −3 m/s. The minus sign says “down”. It does not say “slow”.
+      </p>
+      <p>
+        So −6 m/s is a smaller number than −3 m/s, but the ball is moving faster. <strong>Speed</strong> is the
+        size without the sign: 6 m/s is faster than 3 m/s.
+      </p>
+      <ol>
+        <li><strong>Find the choice.</strong> Look for a line such as “take up as positive”, or an arrow on the figure.</li>
+        <li><strong>Keep it to the end.</strong> Use the same choice for every quantity in the problem.</li>
+        <li><strong>Read the answer in words.</strong> “−4.5 m/s” is “4.5 meters per second, downward”.</li>
+      </ol>
+      <p>Subtracting a negative adds: 5 − (−2) = 7. Going from −2 m/s to 5 m/s is a change of 7 m/s.</p>
+    </section>
+
+    <section id="percentages">
+      <h2 id="percentages-h">Percentages and rates</h2>
+      {usedIn('percentages') && <p class="mt-used" data-pagefind-ignore>{usedIn('percentages')}</p>}
+      <p>
+        A percentage is a count out of every 100. If 30 of 200 people say yes, that is 30 ÷ 200 = 0.15, or 15%.
+        Always ask “percent of what?” The same 30 people are 15% of everyone asked, but 50% of a group of 60.
+      </p>
+      <p>
+        <strong>Percentage points and percent are different.</strong> If a share goes from 40% to 50%, it rose by
+        10 percentage points. It also rose by 25%, because 10 is a quarter of the 40 it started from. Both are
+        true, and a report should say which one it means.
+      </p>
+      <p>
+        A <strong>rate</strong> is used when the count out of 100 would be tiny, or when groups differ in size.
+        A town of 50,000 with 20 cases has 20 ÷ 50,000 × 100,000 = 40 cases per 100,000 people. A city of
+        1,000,000 with 200 cases has 20 per 100,000. The city has more cases, but the town has the higher rate.
+      </p>
+      <p>
+        A survey result often comes with a <strong>margin of error</strong>. “52%, plus or minus 3 points” means the
+        survey is consistent with values from about 49% to 55%. It covers the luck of who was picked. It does not
+        cover a badly worded question, or people who did not answer.
+      </p>
+    </section>
+
     <section id="powers">
       <h2 id="powers-h">Powers and roots</h2>
+      {usedIn('powers') && <p class="mt-used" data-pagefind-ignore>{usedIn('powers')}</p>}
       <ul>
         <li>x<sup>2</sup> is x × x. x<sup>3</sup> is x × x × x.</li>
         <li>A negative power means one over: 10<sup>−3</sup> = 1/1,000 = 0.001.</li>
@@ -118,6 +175,7 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="e-and-ln">
       <h2 id="e-and-ln-h">e and ln</h2>
+      {usedIn('e-and-ln') && <p class="mt-used" data-pagefind-ignore>{usedIn('e-and-ln')}</p>}
       <p>
         <strong>e</strong> is a number, about 2.718. It appears whenever something changes at a rate
         proportional to how much of it there is: a cell population growing, a charge leaking away, a
@@ -146,6 +204,7 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="log-scales">
       <h2 id="log-scales-h">Log scales</h2>
+      {usedIn('log-scales') && <p class="mt-used" data-pagefind-ignore>{usedIn('log-scales')}</p>}
       <p>
         On an ordinary axis, equal steps are equal <em>additions</em>: 10, 20, 30. On a log axis, equal
         steps are equal <em>multiplications</em>: 1, 10, 100, 1,000. A log axis lets a mouse and a whale,
@@ -160,8 +219,9 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 
     <section id="ratios">
       <h2 id="ratios-h">Rates, ratios and “per”</h2>
+      {usedIn('ratios') && <p class="mt-used" data-pagefind-ignore>{usedIn('ratios')}</p>}
       <p>
-        Many biology equations are bookkeeping: what comes in, what goes out, per unit of time. Before
+        Many equations are bookkeeping: what comes in, what goes out, per unit of time. Before
         trusting a formula, try one round number: if blood flow is 5 L per minute and each liter gives
         up 50 mL of oxygen, the body takes 5 × 50 = 250 mL of oxygen per minute. Every “per” is a
         division you can say out loud.
@@ -177,6 +237,9 @@ const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
   .mt-nav { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 1.2rem 0 1.6rem; }
   .mt-nav a { font: 500 0.8rem var(--ddp-font-mono); padding: 0.3em 0.75em; border: 1px solid var(--ddp-color-line); border-radius: 999px; text-decoration: none; color: var(--ddp-color-primary); }
   .mt section { margin: 2.2rem 0; }
+  .mt section ol { list-style: decimal; margin: 0.8rem 0 1rem; padding-left: 1.5rem; }
+  .mt section ol li { margin: 0.3rem 0; }
+  .mt-used { margin: -0.4rem 0 0.8rem; font: 500 0.75rem var(--ddp-font-mono); color: var(--ddp-color-muted); }
   .mt-eq { text-align: center; font-family: var(--ddp-font-serif, Georgia, serif); font-size: 1.25rem; color: var(--ddp-color-primary); }
   .mt-greek { display: grid; gap: 0.35rem; margin: 0.6rem 0; }
   .mt-greek div { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: 0.6rem; align-items: center; }

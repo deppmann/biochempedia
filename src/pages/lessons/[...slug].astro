@@ -14,6 +14,7 @@ import ClassBar from '../../components/ClassBar.astro';
 import NewHere from '../../components/NewHere.astro';
 import DesignAnswer from '../../components/DesignAnswer.astro';
 import { anchorsFor } from '../../lib/quiz-anchors';
+import { offersRates } from '../../lib/toolkit-links';
 import SourcesFooter from '../../components/SourcesFooter.astro';
 import AnecdoteAnimation from '../../components/AnecdoteAnimation.astro';
 import FinishLine from '../../components/FinishLine.astro';
@@ -321,7 +322,7 @@ const videosLd = [
       {/* One question, one row (2026-11-20). Listen and "Play all films" are unchanged components;
           each sits on the line of the stop it plays. */}
       <LessonTime slug={lesson.slug} time={time} lines={lines} skimHref={hasSkim && !isGuide ? `/lessons/${lesson.slug}/skim/` : undefined}>
-        <ListenPlayer slot="play-lesson" slug={lesson.slug} />
+        <ListenPlayer slot="play-lesson" slug={lesson.slug} readMin={isGuide ? 0 : time.stops.find((s) => s.id === 'lesson')?.min} />
         {time.filmCount > 1 && <LessonPlayAll slot="play-films" minutes={time.filmMin} />}
       </LessonTime>
 
@@ -444,6 +445,8 @@ const videosLd = [
             that id is what a search result links to, and the script below opens the dialog or fold that
             holds it. The nav, rail, 3D viewers, sources and footer are not indexed. Worked
             answers (bare <details>) and the answer boxes are skipped by exclude_selectors in pagefind.yml. */}
+        {/* A sociology lesson that quotes many percentages points to the refresher once, before the text (heartbeat, 2026-12-26). */}
+        {offersRates(entry) && <p class="rates-help" data-lt-only="lesson">This lesson uses percentages and rates. Need a refresher? <a href="/math-toolkit/#percentages">Read “Percentages and rates” in the Math toolkit</a>.</p>}
         <div class="prose-col" id={isGuide ? 'the-activity' : undefined} data-pagefind-body data-pagefind-meta="title[data-lesson-title]" data-pagefind-filter="course[data-lesson-course]"
           data-lesson-title={lesson.title} data-lesson-course={lesson.course}><span hidden data-pagefind-filter="type:lesson"></span><Content /></div>{sideHops && <LessonStories data={sideHops} headings={headings} idea={idea} ideaIsQuestion={ideaIsQuestion} />}
         <div data-lt-only="lesson"><HighlightLayer slug={entry.data.slug} title={lesson.title} /></div>
@@ -1041,6 +1044,8 @@ const videosLd = [
     .lesson-hero h1 { font-size: var(--ddp-text-3xl); max-width: 20ch; margin-bottom: var(--ddp-space-3); }
     .summary { max-width: 60ch; font-size: var(--ddp-text-lg); color: var(--ddp-color-ink-soft); }
     .hook-finding { display: block; margin-top: var(--ddp-space-2); }
+    .rates-help { margin: 0 0 var(--ddp-space-4); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+    .rates-help a { display: inline-block; padding: 0.6rem 0; }
     .resume { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-sm); }
     /* "Rewritten on" (2026-11-11): a quiet line under the title, not a banner. */
     .rewritten-note { margin: 0 0 var(--ddp-space-3); max-width: 60ch; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }

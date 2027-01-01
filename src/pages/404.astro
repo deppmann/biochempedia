@@ -15,6 +15,12 @@ import Hex from '../components/Hex.astro';
       find what you were looking for.
     </p>
 
+    {/* Filled in by the script below; without it the plain links are the page, as before. */}
+    <section class="near" data-near aria-labelledby="near-h" hidden>
+      <h2 id="near-h">Were you looking for one of these?</h2>
+      <ul data-near-list></ul>
+    </section>
+
     <ul>
       <li><a href="/courses/">Browse the lesson catalog</a></li>
       <li><a href="/about/">Learn about STEMhop</a></li>
@@ -24,7 +30,37 @@ import Hex from '../components/Hex.astro';
     <p><a href="/">← Back to the front page</a></p>
   </article>
 
+  <script>
+    /* The lessons whose names are closest to the broken address (heartbeat idea, 2026-12-29). It reads
+       /ideas/lessons.json (about 80 KB), the small list the idea search already uses, and only on this page. */
+    import { nearestLessons, type LessonRow } from '../lib/nearest-lessons.mjs';
+
+    (async () => {
+      const box = document.querySelector<HTMLElement>('[data-near]');
+      const list = document.querySelector<HTMLElement>('[data-near-list]');
+      if (!box || !list) return;
+      try {
+        const r = await fetch('/ideas/lessons.json');
+        if (!r.ok) return;
+        const { lessons } = (await r.json()) as { lessons: LessonRow[] };
+        const found = nearestLessons(location.pathname, lessons);
+        for (const [slug, title] of found) {
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.href = `/lessons/${slug}/`;
+          a.textContent = title;
+          li.append(a);
+          list.append(li);
+        }
+        box.hidden = found.length === 0;
+      } catch { /* offline: the plain links below still work */ }
+    })();
+  </script>
+
   <style>
+    .near { margin: 0 0 var(--ddp-space-6); }
+    .near h2 { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xl); }
+    .near :global(li a) { display: inline-block; padding: 0.6rem 0; font-weight: 600; }
     .lost-hex { margin: 0 0 var(--ddp-space-2); line-height: 0; }
     .lost-line { margin: calc(var(--ddp-space-3) * -1) 0 var(--ddp-space-4); font-family: var(--ddp-font-serif); font-style: italic; color: var(--ddp-color-ink-soft); }
     .eyebrow {

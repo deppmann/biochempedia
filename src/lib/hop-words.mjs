@@ -152,6 +152,19 @@ export function shownAt(mask, picked = [], subject) {
   return `${cap(numWord(ranks.length))} levels here: ${andList(ranks.map((r) => levelShort(r, subject)))}. `
     + `The ${one ? 'lesson' : 'lessons'} ${andList(extra.map((r) => levelAt(r, subject)))} ${one ? 'was' : 'were'} picked by hand for this lesson.`;
 }
+/**
+ * For a lesson that is the only one on its idea but carries a short simpler version of itself:
+ * "One full lesson so far (high school), plus a short grade 7 version." "Taught at one level so far"
+ * contradicted the "read a short grade 7 version here" a few lines above it (heartbeat idea, 2026-12-28).
+ * @param {number} rank the lesson's level
+ * @param {string} quickKey the short version's key (QUICK_NAME)
+ * @param {string} [subject]
+ */
+export const oneLessonPlus = (rank, quickKey, subject) => {
+  const at = levelShort(rank, subject);
+  const short = quickName(quickKey, subject)[1];
+  return `One full lesson so far (${at}), plus a short ${short === at ? '' : `${short} `}version.`;
+};
 /** For a browse list: "Taught at 4 levels" in words, short. */
 export function levelCount(mask, subject) {
   const ranks = ranksOf(mask);

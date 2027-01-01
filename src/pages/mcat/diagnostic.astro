@@ -47,13 +47,14 @@ const setsByTopic = Object.fromEntries(Object.keys(CATEGORY).map((t) => [t, SETS
       <h2>Your results</h2>
       <p class="dg-score" data-score></p>
       <div class="tc-scroll"><table class="tc-table"><thead><tr><th>Topic</th><th>Right</th><th>Next</th></tr></thead><tbody data-rows></tbody></table></div>
-      <p class="tc-muted">Every miss is in your review queue. Use Back and Next above to review each answer and explanation.</p>
+      <p class="tc-muted">Every miss is in your review queue. Use Back and Next above to review each answer and explanation. The <a href="/mcat/">MCAT practice page</a> keeps your weakest topics on this device.</p>
     </section>
   </article>
 
   <script>
     import { recordFirstTry } from '../../lib/progress';
     import { recordMcatAnswer } from '../../lib/mcat-stats';
+    import { saveDiagnostic } from '../../lib/mcat-diagnostic';
 
     interface Q { id: string; slug: string; title: string; topic: string; stem: string; choices: string[]; answer: number; rationale: string }
     const root = document.querySelector<HTMLElement>('[data-diag]')!;
@@ -167,6 +168,7 @@ const setsByTopic = Object.fromEntries(Object.keys(CATEGORY).map((t) => [t, SETS
       renderQuestion();
       updateNav();
       const right = items.filter((q, i) => picks[i] === q.answer).length;
+      saveDiagnostic(right, items.length, byTopic);
       root.querySelector('[data-score]')!.textContent = `${right} of ${items.length} right.`;
       const rows = root.querySelector<HTMLElement>('[data-rows]')!;
       for (const [t, s] of Object.entries(byTopic).sort((a, b) => a[1].r / a[1].n - b[1].r / b[1].n)) {

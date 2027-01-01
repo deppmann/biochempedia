@@ -32,7 +32,7 @@ import '../../styles/hop.css';
 import { lessonHop } from '../../lib/hop';
 import { levelShort, numWord, rank1Subject } from '../../lib/hop-words.mjs';
 import Ladder from './Ladder.astro';
-import { shownAt, maskOf } from '../../lib/hop-words.mjs';
+import { shownAt, maskOf, oneLessonPlus } from '../../lib/hop-words.mjs';
 
 interface Props {
   slug: string;
@@ -93,7 +93,7 @@ const q = hop?.quickDown;
               <>
                 <p class="hop-idea-blurb">{i.blurb}</p>
                 {/* Counts the rungs drawn below, hand-picked ones included, so it agrees with "Show all … levels". */}
-                <p class="hop-idea-at">{shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank), rank1Subject(i.rungs))}</p>
+                <p class="hop-idea-at">{q && i.rungs.length === 1 && i.rungs[0].slug === slug ? oneLessonPlus(hop.rank, q.key, rank1Subject(i.rungs)) : shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank), rank1Subject(i.rungs))}</p>
                 <Ladder idea={i} here={slug} hex={n === 0} also={hop.also} />
                 {i.sideways.length > 0 && (
                   <div class="hop-near">

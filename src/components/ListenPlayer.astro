@@ -64,16 +64,17 @@ import { hashOf } from '../lib/rehype-listen.mjs';
    left hidden with no slug, and initLessonPage passes over a row with no slug; the page's own script loads
    each lesson and runs the player on it (src/lib/listen-player.ts). The row is not wrapped in a condition
    because that would change the lesson page's built markup (the whitespace between its parts). */
-interface Props { slug?: string; playlist?: boolean }
-const { slug = '', playlist = false } = Astro.props;
+/* `readMin`: the whole lesson's minutes as the time picker prints them (src/lib/lesson-time.ts). */
+interface Props { slug?: string; playlist?: boolean; readMin?: number }
+const { slug = '', playlist = false, readMin = 0 } = Astro.props;
 const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
 // The length, printed before anyone presses play (Chris, 2026-12-04); src/lib/listen-length.ts has the recipe.
 const length = playlist ? null : await listenLengthFor(slug, clips.length);
-const lengthNote = length ? lengthSentence(length) : '';
+const lengthNote = length ? lengthSentence(length, readMin) : '';
 // "Here's the answer.": one clip each for the whole site, listed under "shared" once recorded (scripts/listen-render.mjs).
 const cueSrc = (text: string) => { const h = hashOf(text); return ((manifest as Record<string, string[]>)[SHARED] ?? []).includes(h) ? `/listen/${SHARED}/${h}.mp3` : undefined; };
 ---
-<div class="bp-listen-launch" data-listen-root data-slug={slug} data-clips={clips.join(' ')} hidden>
+<div class="bp-listen-launch" data-listen-root data-slug={slug} data-clips={clips.join(' ')} data-read-min={readMin || undefined} hidden>
   <button type="button" class="bp-listen-btn" data-listen-start>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg> Play the lesson
   </button>

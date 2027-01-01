@@ -253,12 +253,14 @@ export function takeHeldRole(): Role | null {
 
 import { clearCalendar } from './calendar/store';
 import { clearPrefs } from './prefs';
+import { clearDiagnostic } from './mcat-diagnostic';
 
-/** Remove this device's own copy of the notebook and progress, anything set aside for another account, the calendar's plans, and the saved role. */
+/** Remove this device's own copy of the notebook and progress, anything set aside for another account, the calendar's plans, the MCAT diagnostic result, and the saved role. */
 function clearDevice() {
   try { window.localStorage.removeItem(NOTEBOOK_KEY); window.localStorage.removeItem(PROGRESS_KEY); } catch { /* blocked */ }
   try { clearAside(window.localStorage); } catch { /* blocked */ }   // and any other account's notes set aside here
   clearCalendar();
+  clearDiagnostic();
   clearPrefs();
   window.dispatchEvent(new CustomEvent(NOTEBOOK_EVENT));
   window.dispatchEvent(new CustomEvent(PROGRESS_EVENT));
